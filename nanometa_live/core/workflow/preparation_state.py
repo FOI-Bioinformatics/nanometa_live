@@ -61,26 +61,55 @@ class PreparationBusy(Exception):
         super().__init__(self.sentence)
 
 
-def _read_holder(path: Path) -> Tuple[str, str]:
+def _read_record(path: Path) -> Tuple[str, str, Optional[int]]:
+    """(holder, what, pid) of the lock file's record; empty when unreadable."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return str(data.get("holder", "")), str(data.get("what", ""))
+        pid = data.get("pid")
+        return (str(data.get("holder", "")), str(data.get("what", "")),
+                pid if isinstance(pid, int) and pid > 0 else None)
     except (OSError, ValueError, AttributeError):
-        return "", ""
+        return "", "", None
+
+
+def _read_holder(path: Path) -> Tuple[str, str]:
+    holder, what, _pid = _read_record(path)
+    return holder, what
+
+
+def _alive(pid: Optional[int]) -> bool:
+    if pid is None:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # PermissionError: the process exists
+        return True
+    return True
+
+
+#: Attempts, 10 ms apart, before a start is refused without a live holder.
+TAKE_ATTEMPTS = 6
 
 
 def _take(fd: int, path: Path) -> None:
-    """Take the flock or raise ``PreparationBusy``. The holder writes its
-    record just after taking the lock, so an empty record is retried briefly
-    before the refusal."""
+    """Take the flock or raise ``PreparationBusy``.
+
+    A start is refused at once when the record names a live process. Otherwise
+    the flock is retried briefly before the refusal: the holder writes its
+    record just after taking the lock (an empty record), and a holder that
+    was killed (a Dash Cancel ends its worker, a crash) leaves its record
+    behind, so a reader's momentary shared probe (``current_holder``) is
+    otherwise read as that dead holder still running."""
     attempts = 0
     while True:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return
         except OSError:
-            holder, what = _read_holder(path)
-            if holder or attempts >= 5:
+            holder, what, pid = _read_record(path)
+            if (holder and _alive(pid)) or attempts >= TAKE_ATTEMPTS:
                 raise PreparationBusy(holder, what) from None
             attempts += 1
             time.sleep(0.01)

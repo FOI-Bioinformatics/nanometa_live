@@ -1593,10 +1593,14 @@ def create_missing_genome_item(entry: Dict[str, Any]) -> html.Div:
     Returns:
         html.Div containing the missing genome item
     """
+    from nanometa_live.core.utils.genome_manager import genome_cache_taxid
+
     taxid = entry.get("taxid", 0)
+    # The Download button names the genome as the counts do: the database
+    # taxid first (F4), so the fetched genome lands where the row looks.
+    genome_taxid = genome_cache_taxid(entry) or taxid
     name = entry.get("name", "Unknown")
     threat_level = entry.get("threat_level", "moderate")
-
 
     return html.Div([
         dbc.Row([
@@ -1617,7 +1621,7 @@ def create_missing_genome_item(entry: Dict[str, Any]) -> html.Div:
             dbc.Col([
                 dbc.Button(
                     html.I(className="bi bi-download"),
-                    id={"type": "genome-download-single-btn", "index": taxid},
+                    id={"type": "genome-download-single-btn", "index": genome_taxid},
                     color="primary",
                     size="sm",
                     outline=True,

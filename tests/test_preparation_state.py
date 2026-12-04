@@ -195,3 +195,50 @@ def test_a_damaged_record_is_logged_once_per_version(tmp_path, caplog):
         ps.read_records(tmp_path)
         ps.read_records(tmp_path)
     assert len(caplog.records) == 1
+
+
+def _dead_pid() -> int:
+    import subprocess
+    import sys
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    return proc.pid
+
+
+def test_a_record_left_by_a_cancelled_holder_does_not_refuse_a_start(tmp_path):
+    """A Dash Cancel kills its worker and leaves the worker's record in the
+    lock file (final review of plan 4e, A-m1). A reader's momentary shared
+    probe then made the next start read that dead holder as running; the
+    start retries while the record names no live process."""
+    import fcntl
+    path = tmp_path / ps.LOCK_NAME
+    path.write_text(json.dumps({"holder": "dash", "what": "Scan Database",
+                                "pid": _dead_pid()}))
+    fd = os.open(path, os.O_RDONLY)
+    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)   # a reader's probe
+    timer = threading.Timer(0.02, lambda: (fcntl.flock(fd, fcntl.LOCK_UN),
+                                           os.close(fd)))
+    timer.start()
+    try:
+        with ps.preparation_lock(tmp_path, "v2", "Verify"):
+            pass
+    finally:
+        timer.join()
+
+
+def test_a_record_of_a_live_holder_is_refused_without_waiting(tmp_path):
+    import fcntl
+    path = tmp_path / ps.LOCK_NAME
+    path.write_text(json.dumps({"holder": "cli", "what": "Run All",
+                                "pid": os.getpid()}))
+    fd = os.open(path, os.O_RDONLY)
+    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    try:
+        t = time.monotonic()
+        with pytest.raises(ps.PreparationBusy) as e:
+            with ps.preparation_lock(tmp_path, "v2", "Verify"):
+                pass
+        assert time.monotonic() - t < 0.01
+        assert e.value.holder == "cli"
+    finally:
+        os.close(fd)

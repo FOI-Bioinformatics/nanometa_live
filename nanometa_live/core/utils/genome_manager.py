@@ -561,9 +561,26 @@ class GenomeDownloadManager:
         ``genome_metadata.json`` to disk, while this (main-process) singleton
         keeps a stale in-memory copy. Clearing and reloading lets the live app
         see the newly imported genomes without a restart.
+
+        A genome held in memory that the file does not list yet is kept while
+        its FASTA is on disk: a batch download in this process saves the file
+        once, at its end, and a reload in between (a Dash tab following a
+        change, a readiness check) dropped the genomes it had fetched, so the
+        BLAST stage never built their databases (final review of plan 4e,
+        A-I1). A genome another process deleted has no FASTA and is dropped.
         """
+        held = self._metadata
         self._metadata = {}
         self._load_metadata()
+        for taxid, meta in held.items():
+            if taxid in self._metadata or taxid in self._removed:
+                continue
+            fasta = getattr(meta, "fasta_path", None)
+            try:
+                if fasta and Path(fasta).is_file():
+                    self._metadata[taxid] = meta
+            except OSError:
+                continue
 
     def _save_metadata(self) -> None:
         """Save genome metadata to cache.

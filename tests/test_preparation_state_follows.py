@@ -58,6 +58,29 @@ def test_after_preparation_reloads_the_genome_list(machine, tmp_path):
     assert 1392 in manager._metadata
 
 
+def test_after_preparation_never_builds_a_manager_for_another_folder(
+        machine, tmp_path, monkeypatch):
+    """The follow re-reads the held manager's metadata only when it serves
+    the configured folder; it never builds (scan, makeblastdb) a manager in
+    the caller's thread (final review of plan 4e, A-m6)."""
+    from nanometa_live.core.utils import genome_manager as gm
+
+    held = gm.GenomeDownloadManager(cache_dir=str(tmp_path / "a"),
+                                    offline_mode=True)
+    monkeypatch.setattr(gm, "_genome_manager", held)
+    built = []
+    monkeypatch.setattr(gm, "GenomeDownloadManager",
+                        lambda *a, **k: built.append(a or k))
+    live_mappings.after_preparation(
+        {"kraken_db": "/nonexistent", "genome_cache_dir": str(tmp_path / "b")})
+    assert built == []
+    assert gm._genome_manager is held
+    monkeypatch.setattr(gm, "_genome_manager", None)
+    live_mappings.after_preparation(
+        {"kraken_db": "/nonexistent", "genome_cache_dir": str(tmp_path / "b")})
+    assert built == [] and gm._genome_manager is None
+
+
 def test_after_preparation_never_raises(machine):
     assert live_mappings.after_preparation({}) is None
     assert live_mappings.after_preparation({"kraken_db": 5}) is None

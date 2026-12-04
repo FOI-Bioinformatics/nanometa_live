@@ -450,6 +450,9 @@ def _adopt_bundle_watchlist(result):
 # entry is still counted in the row and in the stats tiles.
 MISSING_GENOME_LIST_CAP = 20
 
+#: What the one-row genome download holds the lock as, and announces.
+ONE_GENOME_WHAT = "Download one genome"
+
 
 def _missing_genome_items(missing_entries):
     """Capped missing-genome list with the hidden count stated."""
@@ -1624,10 +1627,12 @@ def register_preparation_callbacks(app, backend_manager=None):
         try:
             from nanometa_live.core.utils.genome_manager import get_genome_manager
             cache_dir = config.get("genome_cache_dir") if config else None
-            mgr = get_genome_manager(cache_dir=cache_dir)
+            # The manager is built inside the lock (its first scan builds
+            # missing BLAST databases).
             outcome = stage_runs.locked(
                 config, "Import genomes",
-                lambda: _import_mapped(mgr, unrecognized, taxid_values), _Busy)
+                lambda: _import_mapped(get_genome_manager(cache_dir=cache_dir),
+                                       unrecognized, taxid_values), _Busy)
             if isinstance(outcome, _Busy):
                 return _genome_import_payload(n_clicks, {
                     "source": "mapped", "early": outcome.early()})
@@ -2365,41 +2370,46 @@ def register_preparation_callbacks(app, backend_manager=None):
         if not taxid:
             raise PreventUpdate
 
-        if taxid:
-            from nanometa_live.core.utils.genome_manager import get_genome_manager
+        from nanometa_live.core.taxonomy.database_profile import (
+            kingdom_hint_for_database)
+        from nanometa_live.core.utils.genome_manager import get_genome_manager
+        from nanometa_live.core.workflow.mobile_lab_preparer import (
+            download_entry, genome_taxid_for_entry)
 
-            # Resolve the species name from the snapshot rather than the
-            # singleton (empty in this background worker).
-            species_name = "Unknown"
-            for entry in (watchlist_entries_snapshot or []):
-                if str(entry.get("taxid")) == str(taxid):
-                    species_name = entry.get("name", "Unknown")
-                    break
+        # The request names the genome taxid (F4: the database taxid first);
+        # the entry is resolved from the snapshot by the same rule, since the
+        # singleton is empty in this background worker.
+        entry = next((e for e in (watchlist_entries_snapshot or [])
+                      if str(genome_taxid_for_entry(e)) == str(taxid)),
+                     {"taxid": taxid, "name": "Unknown"})
+        species_name = entry.get("name") or "Unknown"
+        cache_dir = config.get("genome_cache_dir") if config else None
+        logger.info(f"Downloading genome for {species_name} (taxid: {taxid})")
 
-            cache_dir = None
-            if config:
-                cache_dir = config.get("genome_cache_dir")
+        def fetch():
+            # Built inside the lock: a fresh worker's manager scans and
+            # builds BLAST databases, which must not race another holder.
             genome_mgr = get_genome_manager(cache_dir=cache_dir)
-            logger.info(f"Downloading genome for {species_name} (taxid: {taxid})")
+            got = genome_mgr.download_genomes_batch(
+                [download_entry(entry)], max_workers=1,
+                kingdom_hint=kingdom_hint_for_database(config or {}))
+            path = got.get(taxid) or got.get(int(taxid))
+            if path:
+                genome_mgr.build_blast_db(int(taxid))
+                logger.info(f"Downloaded genome for taxid {taxid} to {path}")
+            else:
+                logger.warning(f"Failed to download genome for taxid {taxid}")
+            return datetime.now().isoformat()
 
-            def fetch():
-                path = genome_mgr.download_genome(taxid, species_name)
-                if path:
-                    genome_mgr.build_blast_db(taxid)
-                    logger.info(f"Downloaded genome for taxid {taxid} to {path}")
-                else:
-                    logger.warning(f"Failed to download genome for taxid {taxid}")
-                return datetime.now().isoformat()
+        def refused(sentence):
+            _set_busy_toast(sentence)
+            raise PreventUpdate
 
-            def refused(sentence):
-                _set_busy_toast(sentence)
-                raise PreventUpdate
-
-            # Not a stage: it takes the lock and writes no record.
-            return stage_runs.locked(config, "Download one genome", fetch,
-                                     refused)
-
-        raise PreventUpdate
+        # Not a stage: it takes the lock and writes no record. Its end is
+        # announced, so the main process follows the genome it fetched.
+        done = stage_runs.locked(config, ONE_GENOME_WHAT, fetch, refused)
+        announce_finished(ONE_GENOME_WHAT)
+        return done
 
     # =========================================================================
     # BLAST Database Building (moved from watchlist_tab.py)
@@ -2606,9 +2616,6 @@ def register_preparation_callbacks(app, backend_manager=None):
             )
 
         try:
-            genome_mgr = get_genome_manager(cache_dir=cache_dir)
-            logger.info(f"Testing genome download with cache_dir: {genome_mgr.cache_dir}")
-
             set_progress((
                 dbc.Alert(
                     [dbc.Spinner(size="sm", spinner_class_name="me-2"),
@@ -2616,10 +2623,15 @@ def register_preparation_callbacks(app, backend_manager=None):
                     color="info", className="py-2 mb-0",
                 ),
             ))
+            def fetch():  # the manager is built under the lock (A-m5)
+                genome_mgr = get_genome_manager(cache_dir=cache_dir)
+                logger.info("Testing genome download with cache_dir: %s",
+                            genome_mgr.cache_dir)
+                return genome_mgr.download_genome(
+                    taxid=562, species_name="Escherichia coli", force=False)
+
             result = stage_runs.locked(
-                config, "Test Download",
-                lambda: genome_mgr.download_genome(
-                    taxid=562, species_name="Escherichia coli", force=False),
+                config, "Test Download", fetch,
                 lambda sentence: _Busy(sentence))
             if isinstance(result, _Busy):
                 return busy_alert(result.sentence, "py-2 mb-0")

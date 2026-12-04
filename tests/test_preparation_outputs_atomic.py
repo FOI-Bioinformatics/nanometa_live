@@ -506,3 +506,51 @@ def test_a_manager_without_scan_writes_nothing(tmp_path, monkeypatch):
     assert not (cache / "blast").exists()
     assert not (cache / "genome_metadata.json").exists()
     assert reader.has_genome(263)
+
+
+def _fetched_in_memory(manager, taxid):
+    """What one fetch of a batch leaves: the FASTA placed and the entry in
+    memory; the batch saves the metadata file once, at its end."""
+    from nanometa_live.core.utils.genome_manager import GenomeMetadata
+    path = manager.genomes_dir / f"{taxid}.fasta"
+    path.write_text(FASTA)
+    manager._metadata[taxid] = GenomeMetadata(
+        taxid=taxid, species_name=f"Organism {taxid}", accession="GCF_1",
+        source="gtdb", kingdom="Bacteria", fasta_path=str(path),
+        file_size=path.stat().st_size, is_representative=True)
+
+
+def test_a_reload_during_a_batch_keeps_the_genomes_it_fetched(manager, monkeypatch):
+    """A Dash tab's follow gate reloads the shared manager while a /v2 job
+    fetches through it (final review of plan 4e, A-I1). The reload keeps a
+    fetched genome the file does not list yet, so the batch's save holds it
+    and the BLAST stage builds both genomes."""
+    from nanometa_live.core.taxonomy import live_mappings
+    from nanometa_live.core.utils import genome_manager as gm
+
+    monkeypatch.setattr(gm, "_genome_manager", manager, raising=False)
+    monkeypatch.setattr(gm, "get_genome_manager", lambda *a, **k: manager)
+    _fetched_in_memory(manager, 111)
+    live_mappings.after_preparation({"genome_cache_dir": str(manager.cache_dir)})
+    _fetched_in_memory(manager, 222)
+    manager._save_metadata()
+
+    assert set(json.loads(manager.metadata_file.read_text())) == {"111", "222"}
+    built = []
+    monkeypatch.setattr(manager, "_build_blast_db_with_reason",
+                        lambda taxid: (built.append(taxid) or True, None))
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    report = manager.build_missing_blast_dbs_detailed(taxids=[111, 222])
+    assert sorted(built) == [111, 222]
+    assert report["built"] == 2 and report["failed"] == []
+
+
+def test_a_reload_still_drops_a_genome_removed_elsewhere(manager):
+    """The reload keeps an unsaved entry only while its FASTA is on disk: a
+    genome another process deleted (file and entry) leaves this manager."""
+    _fetched_in_memory(manager, 333)
+    manager._save_metadata()
+    other = GenomeDownloadManager(cache_dir=str(manager.cache_dir))
+    assert other.delete_genome(333) is True
+    manager.reload_metadata()
+    assert 333 not in manager._metadata

@@ -122,8 +122,9 @@ def _deploy(args):
     from nanometa_live.core.utils.paths import NanometaPaths
     from nanometa_live.core.workflow.mobile_lab_preparer import MobileLabPreparer
     from nanometa_live.core.workflow.preparation_records import run_succeeded
+    from nanometa_live.core.workflow.preparation_runs import record_writer
     from nanometa_live.core.workflow.preparation_state import (
-        PreparationBusy, preparation_lock, write_record)
+        PreparationBusy, preparation_lock)
 
     config_path = args.config
     if not os.path.exists(config_path):
@@ -168,15 +169,15 @@ def _deploy(args):
     )
 
     # One preparation at a time per installation (D3): the lock is taken as
-    # "cli" and each stage's record is written as it is produced, so the GUI
-    # shows this run's results too.
+    # "cli" and each stage's record is written as it is produced (a failed
+    # write is logged, as in Dash and /v2), so the GUI shows this run too.
     paths = NanometaPaths.from_config(config)
     data_dir = Path(nanometa_home) if nanometa_home else paths.data_dir
     try:
         with preparation_lock(data_dir, "cli", "nanometa-prepare deploy"):
             ran = preparer.run_all(
                 skip_existing=not args.no_skip,
-                on_record=lambda r: write_record(paths.project_state, r))
+                on_record=record_writer(config))
     except PreparationBusy as busy:
         print(f"{_RED}{busy.sentence}{_RESET}", file=sys.stderr)
         sys.exit(1)

@@ -7,10 +7,12 @@ This module provides utility functions for working with Kraken2, including:
 - Extracting taxonomic information from Kraken2 results
 """
 
+import contextlib
 import os
 import logging
 import subprocess
 import shutil
+import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
@@ -103,13 +105,12 @@ def inspect_kraken_db(db_path: str, output_path: str = None) -> Tuple[bool, str]
         # Build the command
         cmd = ["kraken2-inspect", "--db", db_path]
 
-        # If output path is provided, redirect output to a file
+        # If output path is provided, stream into a temporary file in the
+        # same folder and rename it on success: every later index build
+        # trusts an existing inspect.txt, so a failed or timed-out run must
+        # leave no partial file behind.
         if output_path:
-            with open(output_path, "w") as f:
-                result = subprocess.run(
-                    cmd, stdout=f, stderr=subprocess.PIPE, check=True, text=True,
-                    timeout=300,
-                )
+            _inspect_to_file(cmd, output_path)
             return True, f"Inspection report saved to {output_path}"
         else:
             # Otherwise, capture and return the output
@@ -129,6 +130,31 @@ def inspect_kraken_db(db_path: str, output_path: str = None) -> Tuple[bool, str]
         return False, f"kraken2-inspect timed out after {e.timeout}s"
     except (FileNotFoundError, PermissionError, OSError) as e:
         return False, f"Cannot launch kraken2-inspect: {str(e)}"
+
+
+def _inspect_to_file(cmd: List[str], output_path: str) -> None:
+    """Run *cmd* with stdout in a temporary file, then rename it to *output_path*.
+
+    On any failure the temporary file is removed and the exception re-raised,
+    so *output_path* is either the complete output or left as it was.
+    """
+    folder = os.path.dirname(os.path.abspath(output_path))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{os.path.basename(output_path)}.", suffix=".tmp", dir=folder
+    )
+    try:
+        with os.fdopen(fd, "w") as f:
+            subprocess.run(
+                cmd, stdout=f, stderr=subprocess.PIPE, check=True, text=True,
+                timeout=300,
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, output_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def ensure_inspect_file(db_path: str) -> Optional[str]:

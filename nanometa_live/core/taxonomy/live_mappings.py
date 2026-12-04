@@ -196,8 +196,9 @@ def after_preparation(config: Mapping[str, Any]) -> None:
     """Make this process follow a finished preparation action.
 
     Loads the mappings of ``config["kraken_db"]`` (a missing or nonexistent
-    database is skipped) and re-reads the genome manager's metadata. Call it
-    in the main process. Never raises; a failure is logged. Returns None.
+    database is skipped) and re-reads the genome manager's metadata when the
+    process holds a manager of the configured folder. Call it in the main
+    process. Never raises; a failure is logged. Returns None.
     """
     try:
         kraken_db = (config or {}).get("kraken_db")
@@ -206,7 +207,9 @@ def after_preparation(config: Mapping[str, Any]) -> None:
     except Exception as exc:
         logging.warning("Live mappings were not refreshed: %s", type(exc).__name__)
     try:
-        from nanometa_live.core.utils.genome_manager import get_genome_manager
+        from pathlib import Path
+
+        from nanometa_live.core.utils import genome_manager as gm
 
         cfg = config or {}
         cache_dir = cfg.get("genome_cache_dir")
@@ -214,6 +217,13 @@ def after_preparation(config: Mapping[str, Any]) -> None:
             from nanometa_live.core.utils.paths import NanometaPaths
 
             cache_dir = str(NanometaPaths.from_config(dict(cfg)).data_dir)
-        get_genome_manager(cache_dir).reload_metadata()
+        # Only the held manager of this folder is re-read. Building one here
+        # (a scan, makeblastdb for every genome without a database) would run
+        # in the caller's thread, a Dash callback's included; a manager built
+        # later reads the file itself.
+        held = gm._genome_manager
+        wanted = Path(os.path.expanduser(str(cache_dir))).resolve()
+        if held is not None and Path(held.cache_dir) == wanted:
+            held.reload_metadata()
     except Exception as exc:
         logging.warning("Genome list was not refreshed: %s", type(exc).__name__)

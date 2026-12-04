@@ -17,9 +17,9 @@ the polling tick and on ``job-announced`` (written by ``sse_client.js`` when
 a job ends). The gate compares the stamps (mtime_ns, size, inode) of the
 records file and of the genome metadata file with the ones held in the
 tab's ``preparation-seen`` Store (per tab, never a module variable),
-which holds the stamps of the last change followed for this tab: the gate
-writes them, and the renderer advances them only on a render brought by a
-follow, never on a page load or a tab switch. When one moved, the main
+which holds the stamps of the last change followed for this tab: only the
+gate writes them, never a render (a page load, a tab switch, a Dash action's
+own bump of ``genome-download-complete``). When one moved, the main
 process follows (``after_preparation``: the taxid mappings and the genome
 list) and ``genome-download-complete`` is bumped, which the genome
 statistics, the readiness gate and the stage list follow. A moved records
@@ -186,20 +186,18 @@ def register_preparation_follow(app) -> None:
         is shown.
 
         ``preparation-seen`` holds the stamps of the last change the process
-        followed for this tab, and only a render brought by a follow
-        (``genome-download-complete``: every writer of it has just run
-        ``after_preparation``) advances them. A first render or a tab switch
-        keeps them as they were (none on a page load), so a change made
-        elsewhere is still followed by the next tick of the gate."""
+        followed for this tab, and only the gate, which has just run
+        ``after_preparation``, writes them. A render keeps them as they
+        were (none on a page load): not every writer of
+        ``genome-download-complete`` has followed the files (a Dash worker's
+        own change, a change made elsewhere at the same moment), and a render
+        that advanced them hid that change from the gate (final review of
+        plan 4e, A-m2). The cost is one extra follow after a Dash action."""
         trigger = _triggered_id()
         if trigger == "tabs" and active_tab != WATCHLIST_TAB:
             raise PreventUpdate
         config = follow_config(tab_config)
         held = dict(seen) if isinstance(seen, dict) else {}
-        if trigger == "genome-download-complete":
-            # Stamps first: a write between them and the read shows the new
-            # records under the old stamp, which the next tick follows again.
-            held.update(follow_stamps(config))
         busy = running_sentence(config)
         records = preparation_state.read_records(
             NanometaPaths.from_config(config).project_state)

@@ -514,6 +514,31 @@ def test_the_cli_deploy_takes_the_lock_and_prints_the_records(
     assert fake.calls == []
 
 
+def test_a_records_write_error_does_not_end_a_cli_run(
+        tmp_path, fake, capsys, monkeypatch, caplog):
+    """The command line writes its records as Dash and /v2 do: a failed
+    write is logged and the run goes on (final review of plan 4e, A-m3)."""
+    from nanometa_live.cli import prepare as cli
+    from nanometa_live.core.workflow import preparation_runs, preparation_state
+
+    def full(*_a, **_k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(preparation_runs, "write_record", full)
+    monkeypatch.setattr(preparation_state, "write_record", full)
+    monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(f"data_dir: {tmp_path / 'data'}\n")
+    args = _Args(config=str(cfg), db=None, watchlists=None,
+                 home=str(tmp_path / "data"), no_skip=False, output=None,
+                 project=str(tmp_path / "proj"))
+    with caplog.at_level("WARNING"), pytest.raises(SystemExit) as exc:
+        cli._deploy(args)
+    assert exc.value.code == 0
+    assert fake.calls
+    assert "record was not saved: OSError" in caplog.text
+
+
 def test_the_readiness_stage_keeps_pathless_reasons_and_passes_the_entries(
         tmp_path, caplog):
     from nanometa_live.core.workflow.mobile_lab_preparer import (

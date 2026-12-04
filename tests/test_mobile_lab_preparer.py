@@ -291,6 +291,22 @@ class TestCacheTaxonomyStage:
         prep._run_cache_taxonomy(5, result, True)  # must not raise
         assert any("Taxonomy cache export" in w for w in result.warnings)
 
+    def test_a_snapshot_that_was_not_written_is_not_done(self, tmp_path, monkeypatch):
+        """A snapshot write that fails is a warnings record, never "0
+        taxonomy names were cached" read as done (A-m4)."""
+        from nanometa_live.core.utils.offline_cache import OfflineTaxonomyCache
+
+        monkeypatch.setattr(
+            "nanometa_live.core.utils.offline_cache.OfflineTaxonomyCache",
+            lambda: OfflineTaxonomyCache(cache_dir=str(tmp_path / "tc")),
+        )
+        (tmp_path / "cache").write_text("a file where the folder belongs")
+        prep = make_preparer(tmp_path)
+        result = PreparationResult(success=True)
+        record = prep._run_cache_taxonomy(5, result, False)
+        assert record.level == "warnings"
+        assert any("Taxonomy cache export" in w for w in result.warnings)
+
     def test_export_success_no_warning(self, tmp_path, monkeypatch):
         class _OkCache:
             def export_snapshot(self, path):

@@ -17,7 +17,7 @@ quiet tick is two ``os.stat`` calls.
 import ast
 import os
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from dash.exceptions import PreventUpdate
@@ -473,3 +473,57 @@ vm.runInContext(src, ctx);
 listeners[type]();
 setTimeout(function () { console.log(JSON.stringify(written)); }, 600);
 '''
+
+
+def test_a_render_from_a_dash_action_does_not_advance_the_stamps(tmp_path):
+    """A Dash action that bumps ``genome-download-complete`` without a follow
+    (the one-row download's worker) changed the metadata file: the render it
+    brings keeps the stamps, so the gate follows the change on its next tick
+    (final review of plan 4e, A-m2). Only the gate writes the stamps."""
+    config = _config(tmp_path)
+    app = _app()
+    render, gate = _render(app), _gate(app)
+    *_r, seen = render(None, "watchlist-tab", config)
+    with pytest.raises(PreventUpdate):
+        gate(1, None, seen, config)
+    _metadata(config).write_text('{"4005020": {}}')
+    with ctx_with("genome-download-complete"):
+        *_r, after_render = render("t", "watchlist-tab", config, seen)
+    assert after_render.get("genomes") == seen.get("genomes") is None
+    with patch(AFTER) as after:
+        new_seen, bumped, *_m = gate(2, None, after_render, config)
+    assert bumped
+    after.assert_called_once()
+    assert new_seen["genomes"] is not None
+
+
+def test_the_one_row_download_announces_its_end(tmp_path):
+    """The one-row download's worker announces its end, so the main
+    process follows the genome it fetched at once (A-m2); a refused start
+    announces nothing."""
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    app = _app()
+    spec = next(s for s in app.callback_map.values()
+                if [f'{i["id"]}.{i["property"]}' for i in s["inputs"]]
+                == ["genome-download-single-request.data"] and s.get("background"))
+    worker = spec["callback"].__wrapped__
+    manager = MagicMock()
+    manager.download_genomes_batch.return_value = {562: "/g/562.fasta"}
+    with patch("nanometa_live.core.utils.genome_manager.get_genome_manager",
+               return_value=manager), \
+            patch.object(prep, "announce_finished") as announced, \
+            patch.object(prep.stage_runs, "locked",
+                         side_effect=lambda _c, _w, work, _r: work()):
+        worker({"taxid": 562, "n": 1}, [{"taxid": 562, "name": "E. coli"}], {})
+    announced.assert_called_once_with("Download one genome")
+
+    def refuse(_c, _w, _work, refused):
+        return refused("busy")
+
+    with patch.object(prep, "announce_finished") as announced, \
+            patch.object(prep, "_set_busy_toast", create=True), \
+            patch.object(prep.stage_runs, "locked", side_effect=refuse), \
+            pytest.raises(PreventUpdate):
+        worker({"taxid": 562, "n": 1}, [], {})
+    announced.assert_not_called()

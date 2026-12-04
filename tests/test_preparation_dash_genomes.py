@@ -165,3 +165,96 @@ def test_the_backend_status_is_read_live_when_the_backend_is_known():
         out = delete([1], [{"index": 562}], {}, {})
     assert out[1]["message"] == texts.DELETE_DURING_RUN
     assert not locked.called
+
+
+# --------------------------------------------------------------------------- #
+# F4 in Dash's one-row download (final review of plan 4e, A-I2)
+# --------------------------------------------------------------------------- #
+
+_GRAFTED = {"name": "Bacillus anthracis", "taxid": 2_000_000_007,
+            "db_taxid": 4_005_020, "taxid_ncbi": 1392, "enabled": True}
+
+
+def test_a_missing_row_is_named_by_its_genome_taxid():
+    """The row's Download button carries the genome taxid (the database
+    taxid first), the taxid the counts look the genome up by."""
+    from nanometa_live.app.layouts.watchlist_layout import (
+        create_missing_genome_item)
+
+    row = create_missing_genome_item(dict(_GRAFTED))
+    ids = []
+
+    def walk(node):
+        if isinstance(getattr(node, "id", None), dict):
+            ids.append(node.id)
+        children = getattr(node, "children", None)
+        for child in children if isinstance(children, list) else [children]:
+            if child is not None and not isinstance(child, str):
+                walk(child)
+
+    walk(row)
+    assert ids == [{"type": "genome-download-single-btn", "index": 4_005_020}]
+
+
+def test_the_one_row_download_fetches_and_builds_under_the_genome_taxid(app):
+    """The worker finds the entry by its genome taxid and fetches as the
+    /v2 download does (both taxids, the name), so the genome lands under
+    the name the counts read."""
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    spec = next(s for s in app.callback_map.values()
+                if [f'{i["id"]}.{i["property"]}' for i in s["inputs"]]
+                == ["genome-download-single-request.data"] and s.get("background"))
+    worker = spec["callback"].__wrapped__
+    manager = MagicMock()
+    manager.download_genomes_batch.return_value = {4_005_020: "/g/4005020.fasta"}
+    manager.build_blast_db.return_value = True
+    with patch("nanometa_live.core.utils.genome_manager.get_genome_manager",
+               return_value=manager), \
+            patch.object(prep.stage_runs, "locked",
+                         side_effect=lambda _c, _w, work, _r: work()):
+        worker({"taxid": 4_005_020, "n": 1}, [dict(_GRAFTED)],
+               {"kraken_db": "/db"})
+    (batch,), kwargs = manager.download_genomes_batch.call_args
+    assert [(e["taxid"], e["db_taxid"], e["taxid_ncbi"], e["name"])
+            for e in batch] == [(2_000_000_007, 4_005_020, 1392,
+                                 "Bacillus anthracis")]
+    assert kwargs["max_workers"] == 1
+    manager.build_blast_db.assert_called_once_with(4_005_020)
+    assert not manager.download_genome.called
+
+
+def _worker(app, name):
+    for spec in app.callback_map.values():
+        fn = getattr(spec.get("callback"), "__wrapped__", None)
+        if getattr(fn, "__name__", None) == name:
+            return fn
+    raise AssertionError(f"no callback {name}")
+
+
+@pytest.mark.parametrize("name,call", [
+    ("download_single_genome",
+     lambda fn: fn({"taxid": 562, "n": 1}, [{"taxid": 562, "name": "E. coli"}], {})),
+    ("import_mapped_genomes_worker",
+     lambda fn: fn(lambda _v: None, 1, [{"name": "x.fasta", "path": "/x"}],
+                   ["562"], [{"index": 0}], {})),
+    ("test_genome_download", lambda fn: fn(lambda _v: None, 1, {})),
+])
+def test_a_worker_builds_no_genome_manager_outside_the_lock(app, name, call):
+    """A fresh worker's genome manager scans the cache and builds missing
+    BLAST databases; it is built inside the installation's lock (A-m5), so
+    a refused start builds none."""
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    def refuse(_config, _what, _work, refused):
+        return refused("A preparation is running.")
+
+    with patch("nanometa_live.core.utils.genome_manager.get_genome_manager") as get, \
+            patch.object(prep.stage_runs, "locked", side_effect=refuse), \
+            patch.object(prep, "_set_busy_toast", create=True), \
+            patch("shutil.which", return_value="/usr/bin/datasets"):
+        try:
+            call(_worker(app, name))
+        except Exception as exc:  # PreventUpdate from the one-row refusal
+            assert type(exc).__name__ == "PreventUpdate"
+    assert not get.called
