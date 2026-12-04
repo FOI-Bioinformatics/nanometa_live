@@ -165,7 +165,44 @@ combined in this single tab):
 - Browse and activate the 9 built-in watchlists (clinical_pathogens, cdc_bioterrorism, who_priority, foodborne, respiratory, who_drinking_water, nosocomial_eskape, wastewater_surveillance, zoonotic_one_health)
 - Upload custom watchlist YAML files
 - Toggle individual pathogen entries on/off
+- Edit an entry (common name, threat level, safety level, alert threshold,
+  notes), add a custom species, remove a custom species you added, and
+  verify taxonomy IDs against NCBI and GTDB
 - Kraken2 taxid mapping for database compatibility
+
+The same watchlist can be managed from the newer interface at
+`http://localhost:8050/v2/watchlist` (Set-up > Watchlist). Both interfaces
+change one watchlist: a change made in one is shown in the other within a
+second or two, and the Dashboard verdict follows it at once. There, Disable
+All asks for a confirmation that states how many organisms will stop being
+screened; the Dash tab's Disable All does not ask. Only the computer running
+Nanometa Live can change the watchlist; a page opened from another computer
+can read it.
+
+#### What is kept when Nanometa Live restarts
+
+Every watchlist change (lists switched on or off, each entry's switch,
+edits, custom species, imported lists and verification results) is saved at
+once to the project's watchlist state file,
+`<project folder>/.nanometa/watchlist_state.yaml` (the project folder is
+`~/nanometa-projects/<configuration file name>`, or `.../default` without a
+configuration file, unless `--project` names another),
+and is read again at the next start. A change that cannot be saved (a full
+or read-only disk) is not made, and the page says why. The file it replaces
+is kept beside it as `watchlist_state.yaml.previous`; if the file cannot be
+read at start, the previous copy is used and the Watchlist tab and page say
+so until you dismiss the note. The first start of a project takes its
+watchlist from the configuration file's `watchlist` block; later starts
+ignore that block, and a saved configuration no longer carries one.
+
+**After upgrading to this version, check the entries you had switched off.**
+Earlier versions kept only each entry's on/off switch, in
+`watchlist_toggle_state.yaml`. That file is not read any more (it is left on
+disk), so an entry you had switched off is screened again until you switch
+it off once more.
+
+A deployment bundle carries the watchlist state file, and importing a
+bundle in the running program adopts its watchlist.
 
 ### Configuration tab
 
@@ -455,7 +492,8 @@ update_interval_seconds: 30
 pipeline_profile: "conda"
 blast_validation: false
 
-# Watchlists are managed via the watchlist tab in the GUI
+# Watchlists are managed via the watchlist tab in the GUI and kept in the
+# project's .nanometa/watchlist_state.yaml, not in this file
 # 9 built-in watchlists: clinical_pathogens, cdc_bioterrorism, who_priority,
 # foodborne, respiratory, who_drinking_water, nosocomial_eskape,
 # wastewater_surveillance, zoonotic_one_health

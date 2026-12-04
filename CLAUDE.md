@@ -154,7 +154,7 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 
 | Store ID | Purpose |
 |----------|---------|
-| `app-config` | This tab's copy of the configuration service's configuration |
+| `app-config` | This tab's copy of the configuration service's configuration; it holds no watchlist (plan 4d) |
 | `config-version` | `{version, edit_version, running, digest}` of the copy; the follow compares it with the service, and the form's draft is dated with `edit_version` |
 | `config-announced` | Written by `sse_client.js` on `config.changed`; makes the follow read the service |
 | `backend-status` | Pipeline status (running, stage, processes) |
@@ -162,7 +162,9 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | `available-samples` | List of detected samples |
 | `validation-data-store` | Validation results (BLAST/minimap2) |
 | `taxmap-collection` | Kraken2 taxid mapping data |
-| `watchlist-tab-state` | Watchlist UI state trigger |
+| `watchlist-tab-state` | `{last_update, version}`: the Watchlist tab's render trigger, written by every change with the watchlist service's version that change produced (`watchlist_follow.tab_state`) |
+| `watchlist-version-seen` | The watchlist service version this tab last rendered; `follow_watchlist_service` compares it with the service |
+| `watchlist-follow-check` | A `dcc.Interval` (600 ms, one shot) the follow arms; at its fire `render_watchlist_followed` renders a change made elsewhere |
 | `watchlist-entries-snapshot` | Watchlist entries hydrated from main process for background workers |
 | `sample-selector-signature` | The sample-selector signature this tab last rendered; the selector rebuilds its options only when it differs |
 | `analyze-error-toasted` | The analysis error text this tab last toasted; cleared when the run leaves the error state |
@@ -179,7 +181,13 @@ worker's empty singleton makes every watchlist check report "not enabled". The
 snapshot carries `enabled` per entry (set in `watchlist_entries_snapshot`,
 `core/watchlist/snapshot.py`, which the Store's callback
 `hydrate_watchlist_entries_snapshot` and the readiness service both call) so
-the checks can filter to the active set. The taxid mapping collection is a
+the checks can filter to the active set. A worker that loads the watchlist
+itself calls `ensure_manager_loaded(config)` (`core/watchlist/service.py`,
+plan 4d), which boots a read-only service on the project's state file: it
+never writes or moves the file and never reads a `watchlist` block from
+`app-config`, which carries none
+(`tests/test_watchlist_live_readers.py::test_a_worker_reads_the_state_file_not_app_config`,
+`::test_a_worker_never_moves_an_unreadable_state_file`). The taxid mapping collection is a
 singleton too, so the database profile (`taxids_are_ncbi`,
 `generates_gtdb_variants`) read in a worker is the no-profile default
 whatever database is loaded: the Organisms worker `update_main_results`
@@ -206,9 +214,11 @@ microsecond-cost short-circuit through the render memo
 only. `<configs>/last-session.yaml` is written by the configuration
 service (`api/config_service.py`: Apply, Reset, the offline switch and
 `use_database`, which the Kraken2 download's main-process finalize calls)
-and by watchlist edits (`watchlist_tab._save_last_session`, the watchlist
-block only; plan 4d); pipeline Start, Stop and finish do not persist, nor
-do Load, Open Results or a bundle import (which writes `<home>/config.yaml`).
+and carries no watchlist block since plan 4d; pipeline Start, Stop and
+finish do not persist, nor do Load, Open Results or a bundle import (which
+writes `<home>/config.yaml`). Every watchlist change is written by the
+watchlist service to the project's state file instead (`<project
+state>/watchlist_state.yaml`, see "Watchlist System"), which boot does read.
 Boot starts from the defaults or the `--config` file, never from
 `last-session.yaml`, so an imported configuration is used after a restart
 only with `--config <home>/config.yaml` (the import's message says so).
@@ -694,6 +704,174 @@ is refused. A draft refused as stale is discarded for every reader through
 
 ## Watchlist System
 
+**One owner of changes, one state file (plan 4d, 2026-12-04; do not
+regress).** Note: `docs/audit/react-watchlist-phase4d-2026-12-03.md`.
+Before plan 4d the `WatchlistManager` singleton held the live watchlist and
+only each entry's on/off survived a restart (`watchlist_toggle_state.yaml`);
+the lists switched on, custom species, edits and verification results were
+lost, and the edit dialog never recorded an edit at all.
+
+- **The watchlist service is the only code that changes the watchlist**
+  (`core/watchlist/service.py`, `WatchlistService`, installed once per
+  process by `install_watchlist_service` on both servers, with the RAW boot
+  configuration, before the configuration service strips its copy). Dash's
+  Watchlist tab, the Organisms stars, the bundle import, the
+  `nanometa-report` command and the `/api/v1/watchlist` routes call its
+  operations: `set_list_enabled`, `set_entries_enabled`, `set_all_enabled`
+  (Enable/Disable All: every entry, one write, ruling B), `update_entry`,
+  `add_custom`, `remove_custom`, `delete_list`, `adopt_imported_list`,
+  `apply_verification`, `adopt_state_file`, `dismiss_startup_note`. Each
+  returns a `WatchlistOutcome {ok, code, sentence, version}` and never
+  raises (`not_saved` with the exception's type). No operation is a flip:
+  a toggle carries the state it asks for, so two tabs cannot undo each
+  other. Fences:
+  `tests/test_watchlist_dash_service.py::test_only_the_service_calls_a_manager_mutator`
+  (an AST scan of `nanometa_live/` outside `core/watchlist/`) and
+  `tests/test_watchlist_live_readers.py::test_no_module_loads_the_watchlist_from_a_configuration`.
+  `core/watchlist/` imports no pydantic and no `api/` module, because Dash
+  imports it (`tests/test_watchlist_service.py::test_the_module_imports_no_pydantic_and_no_api`).
+- **The state file** is `<project state>/watchlist_state.yaml`
+  (`NanometaPaths.watchlist_state`; schema 1: `enabled_lists`, `disabled`,
+  `custom`, `overrides`, `verification`), with `watchlist_state.lock` and
+  `watchlist_state.yaml.previous` beside it (`core/watchlist/state_file.py`).
+  Every change takes an exclusive `fcntl.flock` on the lock file, re-reads
+  the file, applies the one change, writes a temporary file in the same
+  folder, fsyncs, `os.replace`s it and then refreshes `.previous`, and
+  loads the result into the manager (`WatchlistManager.apply_state`). A
+  change that cannot be written is not made: the manager is left as it was
+  and the answer names the cause
+  (`tests/test_watchlist_service.py::test_a_change_that_cannot_be_saved_is_not_made`,
+  `tests/test_watchlist_state_file.py::test_a_failed_write_leaves_the_file_as_it_was`).
+  The lock is never held across network work: verification runs on a
+  detached copy (`verification_copy`) and applies its results as one change
+  at the end
+  (`tests/test_api_watchlist_jobs.py::test_the_job_holds_no_lock_during_network_work`).
+  A change callback passed to `change_state` must be pure (it must not call
+  `read_state` or `change_state`: the lock is an `flock` on a new
+  descriptor, so a nested call waits for ever). POSIX only (`fcntl`).
+- **First start of a project** (no state file): the configuration's
+  `watchlist` block seeds it and it is written at once; a `custom_files`
+  list outside the watchlist folders is recorded as custom species, read
+  once
+  (`::test_a_seeded_list_outside_the_watchlist_folders_keeps_its_entries`).
+  **Later starts** use the file and ignore the block
+  (`::test_a_later_boot_uses_the_file_and_ignores_the_configuration`).
+  **The old `watchlist_toggle_state.yaml` is never read** (no shim; it is
+  left on disk), so an entry switched off before the upgrade comes back on
+  once, the safe direction (`::test_the_old_toggle_file_is_never_read`).
+- **An unreadable state file is never silent.** Corrupt content is moved
+  aside (`watchlist_state.yaml.unreadable-<YYYY-MM-DD_HH-MM-SS>`) and
+  `.previous` is used; if that cannot be read either, the configuration's
+  block seeds a new file. A file that exists but cannot be OPENED (EMFILE,
+  EIO, EACCES) is never moved aside or written over: the block is used in
+  memory and every change answers `not_saved` until a read succeeds (ruling
+  D; `::test_a_file_that_cannot_be_opened_is_never_written_over`). The
+  service's `startup_note` states which copy is in use until the operator
+  dismisses it (ruling G): Dash's alert above the stats with its own
+  Dismiss (`show_watchlist_startup_note`), `/v2`'s notice and
+  `POST /watchlist/startup-note/dismiss`. A read never dismisses it.
+- **An entry is named by a stable id**, the first 20 hex characters of
+  sha256 of `f"{taxid or ''}\x1f{db_taxid or ''}\x1f{name.strip().casefold()}"`
+  (`state_file.stable_entry_id`), never by the manager's storage key, which
+  depends on load order (a fork pair shares an NCBI taxid). The service
+  maps a stable id to the current key under its lock. A record is resolved
+  by its id, then through `resolve_entry_key`, and accepted only when the
+  name and taxids agree: a record of a removed list is kept in the file and
+  stated, never applied to another organism
+  (`::test_a_record_of_a_removed_organism_is_not_applied_to_one_sharing_its_taxid`).
+  A record held under another id of the same entry is the entry's record
+  (`::test_an_entry_disabled_under_another_id_can_be_enabled_again`). The
+  verification worker takes each entry's id BEFORE the check, because the
+  check can fill a name-only entry's taxid
+  (`tests/test_watchlist_dash_service.py::test_a_verification_that_fills_a_taxid_is_applied_to_its_entry`).
+- **An edit is refused when the entry changed since the dialog opened**
+  (decision 4): `update_entry(entry_id, fields, opened)` compares the
+  opened values (normalised, so padding is not a change) with the entry's
+  current ones and, inside the locked change, the file's record with the
+  one the manager was built from; a refusal carries the current values. An
+  edit of a built-in entry is an `overrides` record, also when a
+  switched-on list holds a custom species of the same organism (overrides
+  are applied after the merge;
+  `::test_an_edit_of_an_entry_a_list_also_holds_takes_effect`).
+  `remove_custom` removes only the custom record when a switched-on list
+  holds the entry; Remove is offered only for `removable_keys()`.
+- **Several instances on one project keep each other's changes** (decision
+  2b). Each change re-reads the file under the lock;
+  `refresh_if_changed()` reloads when the file's (mtime_ns, size, inode,
+  ctime_ns) moved, and re-reads a file younger than `RACY_WINDOW_NS` (2 s)
+  whatever its stamp; otherwise it is one `stat`. It runs on every
+  `GET /watchlist*` and in Dash's Watchlist renders and follow, never in a
+  hub tick (`tests/test_api_watchlist.py::test_each_route_refreshes_from_the_state_file_first`,
+  `::test_dash_takes_on_a_change_by_another_instance`). Between those
+  moments an instance may screen with the other's older choice; the page
+  says the watchlist is shared once it has seen another writer.
+- **The configuration holds no watchlist** (decision 7). The configuration
+  service drops the `watchlist` key at boot and at every operation, a
+  preset saved after plan 4d carries none and a preset loaded with one has
+  it ignored, with `PRESET_WATCHLIST_IGNORED` in Load's notice;
+  `last-session.yaml` and Dash's `app-config` carry none
+  (`tests/test_config_service.py::test_the_configuration_holds_no_watchlist`,
+  `::test_loading_a_preset_with_a_watchlist_states_it_was_not_loaded`). Every
+  reader that loaded the manager from a configuration calls
+  `ensure_manager_loaded(config)` instead: in the main process it does
+  nothing (the installed service loaded the manager); elsewhere it boots a
+  read-only service on the project's state file, which never writes, never
+  creates the lock file and never moves an unreadable file aside. The
+  verdict, readiness "Watchlist Files" (`unresolved_watchlist_ids` asks the
+  live watchlist's switched-on lists), the Start parameters and the export
+  therefore read one watchlist
+  (`tests/test_watchlist_live_readers.py::test_start_sends_the_live_watchlist`,
+  `::test_readiness_watchlist_files_reads_the_live_watchlist`).
+  `nanometa-report` installs a read-only service (decision 8b): the lists it
+  switches on are for its own run only
+  (`::test_the_report_command_never_writes_the_state_file`).
+- **A change wakes the hub and resubmits readiness** (ruling F): the
+  service's `on_change` is `watchlist_change_hook(readiness, config_service,
+  hub.wake)` (`viewmodels/readiness.py`), called once per change outside
+  the locks (`tests/test_server_composition.py::test_a_watchlist_change_wakes_the_hub_and_resubmits_readiness`).
+  The service's version is `"<boot id>-<n>"` and moves with every change
+  whose result differs (a list delete and an import always). The hub
+  publishes `config.changed` when the configuration version, the active
+  watchlist's signature or the watchlist version moves; its data is
+  `{epoch, version, watchlist_version}`
+  (`tests/test_state_hub.py::TestConfigChanged::test_a_watchlist_change_that_leaves_the_signature_publishes_config_changed`).
+- **An open Dash Watchlist tab follows a change made elsewhere** (plan 4d
+  Task 12b; goal 4). Every writer of `watchlist-tab-state` writes
+  `watchlist_follow.tab_state(tag)`, `{last_update, version}` with the
+  version its change produced (fence:
+  `tests/test_watchlist_dash_service.py::test_every_writer_of_the_tab_state_carries_the_version`).
+  `follow_watchlist_service` (synchronous, main process; Inputs
+  `config-announced` and `update-interval`; States `watchlist-version-seen`
+  and `watchlist-tab-state`) calls `refresh_if_changed()` and, when the
+  service is past both versions, arms the one-shot `watchlist-follow-check`
+  (600 ms, `FOLLOW_SETTLE_MS`); `render_watchlist_followed` bumps the tab
+  state only if the service is still past both. The delay exists because a
+  change made in the tab sends its `config.changed` while its own answer is
+  in flight (measured: the event's request left 85 ms after the click,
+  before the answer was applied) and dash-renderer does not hold a callback
+  on a State; without it the tab rendered its own change twice
+  (`::test_a_change_this_tab_made_is_rendered_once_when_its_event_comes_first`,
+  `tests/e2e/test_v2_watchlist.py::test_a_change_made_in_the_dash_tab_is_rendered_once`,
+  `::test_an_open_dash_watchlist_tab_follows_a_change_from_v2`).
+- **The service is the process's owner, not a run-boundary cache** (ruling
+  C): `reset_watchlist_service` is in `scripts/perf/instrument.reset_caches`
+  and the suite's autouse reset, not in `clear_all_loader_caches`; the
+  cache inventory lists the module with that reason
+  (`tests/test_watchlist_service.py::test_the_perf_reset_forgets_the_service_and_a_run_boundary_keeps_it`).
+- **Restating the same watchlist folders keeps the loader's caches**
+  (Task 7). `WatchlistManager._apply_watchlist_search_path` restates the
+  loader's folders before every read, and `WatchlistLoader.set_project_dir`
+  used to clear `_cached_watchlists` and `_loaded_pathogens` each time, so
+  every read re-parsed every watchlist YAML (116-120 ms for the page and
+  180 ms for one list at 133 entries; 0.7 and 1.1 ms after). It now returns
+  when the folders are unchanged; `discover_watchlists` drops the cached
+  pathogen lists whenever it rescans, and `load_watchlist` consults
+  discovery first, so a list edited in place is read again
+  (`tests/test_watchlist_discovery_cache.py::TestRestatingTheSameFoldersKeepsTheCache`).
+  Freshness rests on the corpus fingerprint (path, mtime_ns, size): a
+  same-size rewrite within one coarse mtime tick is missed until the next
+  change (a deferred minor).
+
 **Large-watchlist invariants (2026-08-21 audit; do not regress).** The
 129-entry Bioshield list froze Chrome via three independent mechanisms;
 each now has a guard and a test:
@@ -731,9 +909,15 @@ each now has a guard and a test:
 - **Watchlist import is the worker/Store/finalize split** (`handle_upload`
   stages to `watchlists/.pending/`, `import_watchlist_worker` validates
   with progress and copies, `finalize_watchlist_import` owns the session
-  side effects). `validate_and_parse` returns the parsed data; one import
-  parses the YAML at most twice (pinned in `tests/test_watchlist_upload.py`).
+  side effects through `service.adopt_imported_list`). `validate_and_parse`
+  returns the parsed data; one import parses the imported file three times
+  counting its first render (the worker, the finalize's discovery of the
+  new file and its entries; the render is served from the discovery cache;
+  `tests/test_watchlist_upload.py::TestImportParseCount::test_the_imported_file_is_parsed_three_times_with_the_first_render`).
+  Before plan 4d the chain parsed it twice and the first render once more.
   The collision confirm keeps only {path, filename} in the pending Store.
+  The `/v2` import (`POST /watchlist/imports`) is a job of the server with
+  the same steps (`api/watchlist_jobs.py`).
 
 **One alert per watchlist ENTRY, and entry identity is (NCBI taxid, db_taxid).**
 `_dedupe_alerts_by_entry` keeps the dominant node per entry so a species row
@@ -794,14 +978,15 @@ interface never freezes, and the operator always sees progress. The guards:
   fire the whole fingerprint cascade). Pinned in
   `tests/test_fingerprint_dir_gate.py` and the walk-count test in
   `test_tick_call_counts.py`.
-- **Browser stores are slim; disk files are full.** `export_config(
-  slim=True)` (six fields, ~125 B/entry) is what every `dcc.Store` writer
-  ships — the full form was 96-99% of a 189-721 kB app-config re-uploaded
-  by 24 per-tick callbacks. `_save_last_session` re-fattens the custom
-  block from the live singleton via `_full_watchlist_block` and never
-  writes slim data over a full persisted block. The taxmap store ships
-  `slim_mapping_store_payload`. Budgets pinned in
-  `tests/test_payload_budgets.py`.
+- **Browser stores are slim; the state file is full.** No `dcc.Store`
+  carries the watchlist block any more: since plan 4d `app-config` holds no
+  `watchlist` key (the full form was 96-99% of a 189-721 kB app-config
+  re-uploaded by 24 per-tick callbacks before round 2 slimmed it), and the
+  watchlist is persisted in full by the watchlist service's state file
+  (`_save_last_session` and `export_config(slim=True)`'s writers are gone).
+  The entries snapshot Store carries what the workers need. The taxmap
+  store ships `slim_mapping_store_payload`. Budgets pinned in
+  `tests/test_payload_budgets.py` (`TestStoreWritersAreSlim`).
 - **Click paths never block the request thread without feedback.** Export
   Results, QC plot export, taxonomy lookup, the path pickers and watchlist
   import are `background=True`; Start/Stop run main-process daemon threads
@@ -1319,7 +1504,7 @@ removed in the 2026-05-07 audit pass (commit `4c7c284`).
 Three concerns:
 
 1. **Bundle export/import** (`BundleManager`). Ships pipeline source, plugins,
-   watchlists, genomes/BLAST DBs, conda cache, and `manifest.json` with `build_platform`.
+   watchlists, the watchlist state file, genomes/BLAST DBs, conda cache, and `manifest.json` with `build_platform`.
    Kraken2 DB excluded by size — transferred separately. `import_bundle` rewrites
    relative paths to absolute and warns on platform mismatch.
 
@@ -1361,7 +1546,33 @@ Three concerns:
      cross-machine CI job, 2026-09-05). `results_dir_override` is cleared in
      the same block: it is in neither `PATH_CONFIG_KEYS` nor the readiness
      checks, so nothing else would warn about it, and `resolve_run_outdir`
-     returns it verbatim for the launcher to create.
+     returns it verbatim for the launcher to create. Since plan 4d (ruling
+     H) the rebased config also names the import home as its `project_dir`,
+     so `NanometaPaths.from_config(imported)` resolves the watchlist state
+     file and the operator lists under `<home>/.nanometa/`, where the
+     import restores them.
+
+   **The bundle carries the watchlist state file** (plan 4d; it carried the
+   toggle file before). Export stages the project's
+   `watchlist_state.yaml` after checking that it parses (an unreadable one
+   is an export warning; a project without one ships none and says so only
+   in the log); import restores it with `state_file.change_state` to
+   `<home>/.nanometa/watchlist_state.yaml` (`result["watchlist_state_path"]`)
+   and copies the bundle's operator lists to `<home>/.nanometa/watchlists`,
+   skipping copies of built-in lists. A running GUI's `finalize_import`
+   calls `service.adopt_state_file(path)`, which writes the bundle's state
+   into the SESSION's own state file as one change; the configuration
+   service's `adopt_import` keeps the session's `project_dir`, so the
+   session's results folder, mappings and next bundle export stay on its
+   project. A list the bundle names as switched on that the session's
+   folders do not hold is stated (`LISTS_MISSING`), with the
+   `--config <home>/config.yaml` relaunch that screens it. `resolve_project_dir`
+   honours a `--config` file's `project_dir` only when it resolves to the
+   file's own folder (the imported home), so GUI presets and
+   `last-session.yaml` keep booting on `~/nanometa-projects/<stem>`
+   (`tests/test_bundle_manager.py::TestWatchlistStateTravelsInTheBundle`,
+   `tests/test_project_dir_default.py::TestTheConfigurationFileNamesItsProject`,
+   `tests/test_config_service.py::test_an_import_keeps_the_sessions_project`).
 
    **Note the config-rebase block is skipped entirely when the bundle carries
    no `config.yaml`**, including the `offline_mode` assignment, without
@@ -2191,10 +2402,14 @@ with nanorunner and found the end of a run to be the least truthful moment:
   wall-clock stamp); the collision modal therefore describes Continue in
   real time by what nanometanf's own ledger does (see "Continue in real
   time is the pipeline's job" below).
-- **A watchlist the config names must exist.** `unresolved_watchlist_ids`
+- **A switched-on watchlist must exist.** `unresolved_watchlist_ids`
   (`watchlist_manager.py`) is the single question the CRITICAL readiness
-  check "Watchlist Files" and the startup toast both ask. `bioshield_agents`
-  is not a package built-in: a config copied under a new filename gets a new
+  check "Watchlist Files" and the startup toast both ask. Since plan 4d it
+  asks the live watchlist's switched-on lists, not the configuration's
+  block, and the row reads "Every switched-on watchlist was found" or
+  "Switched-on watchlist(s) were not found: <ids>" (ruling E;
+  `tests/test_unresolved_watchlists.py`). `bioshield_agents` is not a
+  package built-in: a config copied under a new filename gets a new
   project dir with an empty watchlist folder and used to load zero entries
   silently.
 - **RESULTS UNAVAILABLE needs `dir_seen`, and `dir_seen` is per
@@ -2601,7 +2816,10 @@ a per-launch token (`0014-writes-need-a-launch-token.md`). Phase 4b
 (2026-12-03) made the configuration service the one configuration of the
 process and added the Configuration page at `/v2/configuration`. Phase 4c
 (2026-12-03) added the report export, the QC plot files and the Taxonomy
-file (`0014` write guard and the jobs of 4a are reused).
+file (`0014` write guard and the jobs of 4a are reused). Phase 4d
+(2026-12-04) made the watchlist service the one owner of watchlist changes,
+kept the watchlist in a state file across restarts and added the Watchlist
+page at `/v2/watchlist` (see "Watchlist System").
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -2618,12 +2836,14 @@ plan 4b: `configuration_fields.py`, `configuration.py`,
 `configuration_apply.py`, `configuration_groups.py`,
 `configuration_folders.py`; plan 4c adds none: the export's inputs and
 folder rule are in `core/export/report_inputs.py`, `raw_copy.py` and
-`report_folder.py`),
+`report_folder.py`; plan 4d: `watchlist.py`, with the service and state
+file in `core/watchlist/service.py` and `state_file.py`),
 `nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
 `write_guard.py`, `jobs.py`, `run_control.py`, `configuration.py`,
-`exports.py`, `export_registry.py` (plan 4c),
+`exports.py`, `export_registry.py` (plan 4c), `watchlist.py`,
+`watchlist_jobs.py` (plan 4d),
 `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
@@ -2658,19 +2878,26 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/jobs/{job_id}`, `/events`, `/config`, `/config/presets`,
 `/config/path-check`, `/config/folders`, `/exports/defaults`,
 `/exports/{export_id}`, `/exports/{export_id}/report.html`,
-`/taxonomy/export.html`, `/samples/{sample}/taxonomy/export.html`; and
+`/taxonomy/export.html`, `/samples/{sample}/taxonomy/export.html`,
+`/watchlist`, `/watchlist/lists/{list_id}/entries`,
+`/watchlist/download.yaml`, `/watchlist/lookups/{job_id}`; and
 `POST /run/start`, `POST /run/stop`, `PUT /config`, `POST /config/reset`,
 `POST /config/presets`, `POST /config/presets/{name}/load`,
 `DELETE /config/presets/{name}`, `PUT /config/offline`, `POST /exports`,
-`POST /jobs/{job_id}/cancel`.
+`POST /jobs/{job_id}/cancel`, `PUT /watchlist/lists/{list_id}`,
+`DELETE /watchlist/lists/{list_id}`, `PUT /watchlist/entries/enabled`,
+`PUT /watchlist/entries/{entry_id}`, `POST /watchlist/custom`,
+`DELETE /watchlist/custom/{entry_id}`, `POST /watchlist/startup-note/dismiss`,
+`POST /watchlist/imports`, `POST /watchlist/verify`, `POST /watchlist/lookup`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
 the four organisms routes, `SampleView.last_data_at`,
 `SamplesResponse.server_time` and `config.changed` (data
-`{epoch}`, `{epoch, version}` since plan 4b): published when the
-configuration service's version or the
-active watchlist's signature moved, from the values the tick already reads
+`{epoch}`, `{epoch, version}` since plan 4b, `{epoch, version,
+watchlist_version}` since plan 4d): published when the
+configuration service's version, the
+active watchlist's signature or (plan 4d) the watchlist service's version moved, from the values the tick already reads
 for the verdict's key, after `results.changed` and before `samples.changed`
 and `verdict.changed`; a failed signature read is not a change. The Dash
 page script relays it to other tabs and does not bump `sse-tick` for it,
@@ -2735,6 +2962,13 @@ their models (`api/models/exports.py`, `JobCancelRefusal`), the job state
 QC plots are not a route: the page makes them in the browser. Its final
 fix wave added `ExportDefaults.running` (`ExportRunning`) and the refusal
 codes `folder_missing` and `folder_in_copied`.
+Phase 4d (2026-12-04, the Watchlist; note
+`docs/audit/react-watchlist-phase4d-2026-12-03.md`) added the fourteen
+watchlist routes (four reads, ten writes), their models
+(`api/models/watchlist.py`), the job kinds `watchlist_import`,
+`watchlist_verify` (cancellable) and `watchlist_lookup`, the guard
+`require_local_lookup_read` and `watchlist_version` in the data of
+`config.changed`; no event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -4095,8 +4329,8 @@ The API changes only by addition within v1.
 - **Dash writes only through the service, and follows it.** Every Dash
   writer of `app-config` calls a service operation in the main process
   (`tests/test_configuration_dual_rendering.py::test_no_dash_callback_writes_the_configuration_except_through_the_service`;
-  the watchlist tab's three writers change only the `watchlist` key, plan
-  4d). A tab's copy follows the service through `follow_config_service`
+  since plan 4d no watchlist callback writes `app-config`, and the copy
+  holds no watchlist). A tab's copy follows the service through `follow_config_service`
   (`app/callbacks/startup.py`): the per-tab `config-version` Store holds
   `{version, edit_version, running, digest}` of the copy, `sse_client.js`
   writes the `config-announced` Store on `config.changed` (no `sse-tick`),
@@ -4340,6 +4574,86 @@ The API changes only by addition within v1.
   `frontend/src/qc/ExportPlots.test.tsx`,
   `tests/e2e/test_v2_export.py::test_qc_plots_and_the_taxonomy_file_download`,
   `::test_an_offline_export_references_no_cdn`).
+
+- **The watchlist read routes follow the data-page rules** (plan 4d;
+  `api/watchlist.py`, `viewmodels/watchlist.py`). `GET /watchlist?q=&page=&show=`
+  (one page of 25 entries, the stats, the lists, the notes),
+  `GET /watchlist/lists/{list_id}/entries` and `GET /watchlist/download.yaml`
+  are readable from another computer, as the data pages, so a list carries
+  its file name, never its path, and a file's problem names no path
+  (`safe_problem`); each calls `refresh_if_changed()` first and adds nothing
+  to a hub tick. Query text is normalised, never refused; a failure is the
+  view's `error` state naming the exception type, logged once; an unknown
+  list is 404 with a sentence before any file is read
+  (`tests/test_api_watchlist.py::test_a_malformed_query_is_never_an_error`,
+  `::test_the_routes_are_readable_from_another_computer_and_name_no_path`,
+  `::test_a_watchlist_files_problem_names_the_file_never_its_path`,
+  `::test_routes_add_nothing_to_the_tick`). At 129 entries `GET /watchlist`
+  is about 31 kB (budget 64 kB,
+  `::test_the_payload_at_129_entries_is_within_64_kb`); an opened 129-entry
+  list is about 132 kB, with no budget (an owner question). Dash's Download
+  as YAML and the route build the same file
+  (`tests/test_viewmodels_watchlist.py::test_dash_downloads_the_same_yaml`).
+- **The watchlist write routes are service operations behind the guard.**
+  Each takes `require_write`, calls one operation in the thread pool and
+  answers 200 `WatchlistChanged {version, sentence}` or 409
+  `WatchlistRefusal {code, title, detail, current}` (`invalid`,
+  `unknown_entry`, `unknown_list`, `not_custom`, `builtin_list`,
+  `changed_since_opened`, `not_saved`; `current`, the entry as held, only
+  for `changed_since_opened`); a body that cannot be read is `invalid`,
+  never 422; an exception is `not_saved` naming its type, never 500.
+  `PUT /watchlist/entries/enabled` takes `{entry_ids, enabled}` or
+  `{all: true, enabled}` (ruling B) and is registered before
+  `PUT /watchlist/entries/{entry_id}`
+  (`tests/test_api_watchlist.py::test_every_watchlist_write_route_takes_the_guard`,
+  `::test_a_lan_peer_changes_nothing`,
+  `::test_a_malformed_body_is_a_refusal_never_422`,
+  `::test_an_unsaved_change_answers_with_its_type_only`,
+  `::test_write_routes_answer_within_200_ms`,
+  `::test_a_change_from_v2_is_seen_by_dash`).
+- **Import, verification and lookup are jobs** (`api/watchlist_jobs.py`).
+  `POST /watchlist/imports?name=&replace=` takes the YAML as the request
+  body (no multipart dependency), at most 5,242,880 bytes (refused from
+  `Content-Length` before reading, else streamed and stopped one chunk past
+  the cap); the name is reduced with `sanitize_upload_name` and must end in
+  `.yaml` or `.yml`; a built-in name is refused even with `replace`; an
+  existing name is `exists` with a path-free sentence from Python
+  (`import_exists_sentence`, ruling L). The job stages the body under
+  `<user watchlists>/.pending/api-<12 hex>-<name>`, validates it with
+  progress, copies it, calls `adopt_imported_list` and removes the staged
+  file in a `finally`; it is not cancellable. `POST /watchlist/verify`
+  (`{scope: all|entries, entry_ids?, databases}`) runs one at a time
+  (`busy`), is cancellable, verifies a detached copy, and reports "Saving N
+  results..." before it applies, so a cancel during the last entry also
+  applies nothing. `POST /watchlist/lookup` keeps its candidates in the job
+  manager's own map (at most 50) and they are read only on this machine
+  (`GET /watchlist/lookups/{job_id}`, `require_local_lookup_read`), because
+  the job reached the network from it. No job outcome carries a path (an
+  import's names its file), and a lookup's carries neither the name nor a
+  taxid; offline mode answers from the cache and says so
+  (`tests/test_api_watchlist_jobs.py::test_a_too_large_body_is_refused`,
+  `::test_a_replace_is_offered_and_taken`,
+  `::test_cancel_during_verify_applies_nothing`,
+  `::test_a_cancel_during_the_last_entry_applies_nothing`,
+  `::test_a_second_verify_is_refused_busy`,
+  `::test_a_lookup_result_is_read_from_this_machine_only`,
+  `::test_offline_verify_and_lookup_say_cached_data_only`,
+  `::test_the_job_routes_answer_within_200_ms`).
+- **The Watchlist page renders what Python sends** (`frontend/src/watchlist/`).
+  Words decided once in Python (counts, sentences, labels, the Disable All
+  confirmation's `disable_all_sentence`, ruling K; the replace offer, ruling
+  L); a verification link is sent only when it is an https URL (`https_link`,
+  ruling M). One write at a time: every write control waits until the
+  answer and the refetch. A search or page change keeps the page drawn
+  (`placeholderData`), and dialogs return the focus to the control that
+  opened them. The import, verify and lookup jobs live in
+  `WatchlistTasksProvider` in the shell, and a running verification or
+  import is taken up from `GET /jobs` when the page opens, so a navigation
+  or a reload keeps its progress and Cancel. The page has no catalogue
+  entry (ruling J): the catalogue holds the write cookie, and an example
+  click would change the live watchlist. Route budget 20 kB gzip (13.1 kB
+  on 2026-12-04). Pinned in `frontend/src/watchlist/*.test.tsx` and
+  `tests/e2e/test_v2_watchlist.py`.
 
 Known limits of Phase 1:
 
@@ -4766,12 +5080,13 @@ Known limits of Phase 4a (2026-12-02, run control):
 Known limits of Phase 4b (2026-12-03, configuration; note
 `docs/audit/react-configuration-phase4b-2026-12-02.md`):
 
-- Writes outside a version: watchlist edits write `last-session.yaml`
-  directly (the watchlist block, plan 4d); the Kraken2 download
+- Writes outside a version: the Kraken2 download
   (`use_database`), a bundle import (`adopt_import`), the offline switch and
   Open Results are service operations without a version check. An Apply,
   Reset or Load while a start is in flight is replaced by `adopt_launch`
-  without one (4a R8).
+  without one (4a R8). Watchlist edits wrote `last-session.yaml` directly
+  until plan 4d; they are now operations of the watchlist service, which
+  moves no configuration version.
 - Dash's POST routes take only the same-origin check; since 2026-12-03
   C14 refuses the changing Dash actions for a page from another computer:
   background jobs at their start (all but the six read-only jobs) and
@@ -4786,8 +5101,11 @@ Known limits of Phase 4b (2026-12-03, configuration; note
   machine's folders only (loopback read). The branch list is the
   registry's (CFG-62); Negative Controls shows no placeholder (CFG-44); the
   auto-detect line describes the applied folder (CFG-42).
-- Readiness "Watchlist Files" reads the service's watchlist block, not a
-  tab's unapplied toggle; "Check Everything" checks the tab's copy.
+- (Closed by plan 4d.) Readiness "Watchlist Files" read the
+  configuration service's watchlist block, which never followed a change;
+  it now asks the live watchlist, and every watchlist change resubmits
+  readiness (ruling F). "Check Everything" still checks the tab's copy of
+  the configuration.
 - In Dash: an edit made before a tab's first follow answer (one round trip
   after the page loads) is refused once as stale; a change announced during
   the tab's own pending Apply is followed on the next polling tick (up to
@@ -4877,6 +5195,90 @@ Known limits of Phase 4c (2026-12-03, Export; note
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari.
 
+Known limits of Phase 4d (2026-12-04, Watchlist; note
+`docs/audit/react-watchlist-phase4d-2026-12-03.md`):
+
+- The upgrade does not read `watchlist_toggle_state.yaml` (no shim): an
+  entry switched off before the upgrade is screened again until it is
+  switched off once more. The file is left on disk. The release note must
+  say so.
+- The state file is POSIX only (`fcntl.flock`); Windows is not supported.
+  Another instance's change is taken on at this instance's next change, on
+  `GET /watchlist*` or on a Dash Watchlist render or follow, not by the
+  verdict alone: between those moments an instance can screen with the
+  other's older choice. The stamp (mtime_ns, size, inode, ctime_ns) and a
+  re-read of a file younger than 2 s cover coarse clocks; the watchlist
+  loader's own corpus fingerprint (path, mtime_ns, size) can miss a
+  same-size in-place rewrite of a list file within one mtime tick until the
+  next change.
+- A file that exists but cannot be opened at boot leaves the
+  configuration's block in memory and every change refused (`not_saved`)
+  until a read succeeds (ruling D); a background worker then reads the
+  state file itself and sees an empty watchlist. Entries seeded from a
+  `custom_files` file outside the watchlist folders are read once, at
+  seeding; later edits to that file are not followed.
+- Dash's Disable All asks nothing (ruling K covered `/v2` only); `/v2`'s
+  confirmation is offered even when nothing is switched on. Enable All and
+  Disable All act on every entry whatever the search (ruling B).
+- An opened 129-entry list (`GET /watchlist/lists/{id}/entries`) is about
+  132 kB and has no budget; the page draws 25 rows until Show all.
+- A running verification is cancellable in `/v2` only, and one at a time
+  is enforced for the API only: a Dash Verify can overlap a `/v2` one (the
+  per-host failure summary can then mix). A cancel accepted while the
+  results are being applied answers 202 and the job ends `done` with the
+  results applied. An import is not cancellable in either interface. A
+  verification or import started elsewhere after the page opened is not
+  taken up (adoption runs when the page opens); a busy refusal then offers
+  no Cancel. `GET /jobs` is read again on every job event while the page is
+  open.
+- A dismissed startup note stays on other open pages and tabs until they
+  read the watchlist again (the dismiss moves no version and sends no
+  event).
+- A change made elsewhere reaches an open Dash Watchlist tab 600 ms after
+  its `config.changed`; a change committed while that check is in flight
+  waits for the next polling tick (up to 60 s idle), and a change made in
+  the tab whose answer takes longer than 600 ms is rendered twice (one
+  extra render, never a wrong one). The follow's `refresh_if_changed` can
+  wait on the service's operation lock within the 2 s re-read window. The
+  tab-state fence scans literals only.
+- A GUI bundle import adopts the bundle's watchlist into the session's own
+  project; a custom list of the bundle is screened only after a relaunch
+  with `--config <home>/config.yaml`, which the import's message states. A
+  bundle without a state file leaves the live watchlist unchanged without
+  a sentence; a bundle without `config.yaml` restores the state to
+  `<home>/watchlist_state.yaml` and the GUI does not adopt it;
+  `finalize_import` adopts the watchlist before `adopt_import`, so a
+  refused configuration leaves the watchlist changed. An export from a
+  project without a state file ships no watchlist and says so only in the
+  log. `nanometa-report` with a hand-written `--config` that names no
+  `project_dir` reads another project's state file than the GUI did.
+- Smaller deferred items, each recorded in the plan's ledger: a numeric
+  field given `inf`, `nan` or `1e400` answers `not_saved` with a traceback
+  instead of `invalid`; edit field values are not type-checked at the route
+  (a list is stored as its text) and the OpenAPI schema documents integers
+  for fields that also accept text; an import name with control characters
+  is accepted (202) and then fails in the job; `delete_list` answers
+  `not_saved` when only the file removal failed after the switch-off was
+  written; an operation that fails after its write answers `not_saved`
+  while the file holds the change, until the next refresh; `update_entry`
+  edits only the first of several custom records of one organism;
+  `https_link` accepts credentials and an empty host; Save in `/v2` does
+  not wait for the refetch, the search box shows the URL's text rather than
+  the applied one, the error view has no Retry, and a stale-edit refusal
+  replaces the typed values without listing them; a lookup record stays
+  attached after the taxid is edited (Dash the same); the replace offer is
+  dropped when Watchlist Files is closed.
+- Not on `/v2`: the Preparation actions (genome download and delete, BLAST
+  builds, Scan Database, the profile override; plan 4e) and the Organisms
+  page's Watch control (ORG-37). The pre-existing browser test
+  `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
+  fails under parallel load in about 2 of 10 runs (3 of 10 before plan 4d;
+  a missed `config.changed` falling back to the 60 s tick), not
+  investigated further.
+- Nothing was measured with Nextflow, in a live run, on a field laptop, on
+  Linux, or in Firefox or Safari; the toggle round trip was measured on
+  generated data at 129 entries (the audit note).
+
 ## Testing
 
 **CI runs on `dev`, and did not until 2026-07-29.** The nanometanf nf-test
@@ -4919,7 +5321,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8626 tests passed on 2026-12-03 (270 skipped by default, 5 strict xfails
+8839 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

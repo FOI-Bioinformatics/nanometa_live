@@ -243,7 +243,10 @@ from nanometa_live.core.utils.my_loaders import load_my_data  # noqa: F401
 A second interface is being built in React beside the Dash app
 (decision records 0011 to 0013 in `docs/decisions/`). It is served at `/v2`
 by the same server, reads the HTTP API under `/api/v1` (see
-`docs/api-reference.md`, "HTTP API (v1)") and is read-only. As of
+`docs/api-reference.md`, "HTTP API (v1)"). Since plan 4a it also changes
+state, through guarded write routes: run control (plan 4a), the
+Configuration page (plan 4b), Export (plan 4c) and the Watchlist page
+(`/v2/watchlist`, plan 4d, 2026-12-04). As of
 2026-11-30 it covers the application shell (run state, throughput tile,
 verdict strip, readiness, sample selector), the Dashboard tab apart from its
 help, export and refresh controls (verdict banner, waiting banner, alert
@@ -271,6 +274,7 @@ frontend/
     |-- reports/      # Reports page: live performance with the read trend, abundance, assembly, pipeline reports, MultiQC; words.ts
     |-- qc/           # Quality Control page: stage strip, guidance, two cards, Sample Breakdown, charts, technical lines, help; words.ts
     |-- taxonomy/     # Taxonomy page: controls, Sankey or Sunburst with caption, legend and notes, help; words.ts
+    |-- watchlist/    # Watchlist page: stats, quick start, entry table, edit and Remove dialogs, files, import, verify, add species; words.ts
     |-- charts/       # LineChart, BarChart, Sparkline (plain SVG); PlotlyFigure, plotly.ts, sankeyLabels.ts
     |-- components/   # StateFrame / QueryFrame (loading, empty, stale, error), Count, marks
     |-- theme/        # design tokens (one file for both themes), tone -> colour and icon
@@ -562,6 +566,48 @@ file made from a view, or a guarded POST that starts a cancellable job with
 its outcome free of paths; list any write in the Dash remote-refusal fence
 (`tests/test_dash_refuses_remote_changes.py`); add parity rows to
 `docs/parity/export.md`.
+
+### The watchlist service
+
+Plan 4d made one service the owner of every watchlist change
+(`nanometa_live/core/watchlist/service.py`, `WatchlistService`) and kept the
+watchlist across restarts in the project's state file
+(`<project>/.nanometa/watchlist_state.yaml`, `core/watchlist/state_file.py`;
+CLAUDE.md, "Watchlist System"). To change the watchlist from new code:
+
+1. **Call a service operation**, never a `WatchlistManager` mutator:
+   `get_watchlist_service()` and one of `set_list_enabled`,
+   `set_entries_enabled`, `set_all_enabled`, `update_entry`, `add_custom`,
+   `remove_custom`, `delete_list`, `adopt_imported_list`,
+   `apply_verification`, `adopt_state_file`. Each takes the state it asks
+   for (never a flip), names entries by their stable id
+   (`state_file.stable_entry_id`, `service.entry_id_of(key)`), writes the
+   state file under its lock and returns a `WatchlistOutcome` with a
+   sentence; it never raises. A missing service is stated with
+   `NO_SERVICE_SENTENCE`.
+   `tests/test_watchlist_dash_service.py::test_only_the_service_calls_a_manager_mutator`
+   fails on a mutator call outside `core/watchlist/`. Network work (a
+   verification, a lookup) runs outside the service's locks and applies its
+   result as one operation at the end.
+2. **Read the watchlist** from the manager in the main process; elsewhere
+   (a Dash worker, a command) call `ensure_manager_loaded(config)`, which
+   reads the project's state file read-only. Never load it from a
+   configuration's `watchlist` block: the configuration holds none
+   (`tests/test_watchlist_live_readers.py::test_no_module_loads_the_watchlist_from_a_configuration`).
+3. **In Dash**, a callback that changes the watchlist refuses a page from
+   another computer before it calls the service (`remote_refusal`, C14), states a refusal on its
+   own channel with `NOT_CHANGED_TITLE`, and writes `watchlist-tab-state`
+   with `watchlist_follow.tab_state(tag)`, so the tab's renders, the entries
+   snapshot and the verdict follow the change and an open tab does not
+   render it twice.
+4. **In the API**, a write route takes `require_write`, reads the body in the
+   event loop, calls the operation in the thread pool and answers 200
+   `WatchlistChanged` or 409 `WatchlistRefusal` (`api/watchlist.py`); a
+   long operation is a job (`api/watchlist_jobs.py`). A route readable from
+   another computer names no path (`viewmodels.watchlist.safe_problem`).
+5. **Events** need nothing: the service's `on_change` wakes the hub and
+   resubmits readiness, and the hub publishes `config.changed` with
+   `watchlist_version` when the version moves.
 
 ### Adding a configuration field
 

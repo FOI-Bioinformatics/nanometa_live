@@ -324,7 +324,9 @@ The server exposes a typed HTTP API under `/api/v1`. Its `GET` routes
 report state. Since plan 4a (2026-12-02) two write routes start and stop a
 run (`POST /run/start`, `POST /run/stop`, section "Run control"), and since
 plan 4b (2026-12-03) the configuration is read and changed through the
-configuration routes (section "Configuration"); every
+configuration routes (section "Configuration"), and since plan 4d
+(2026-12-04) the watchlist is read and changed through the watchlist routes
+(section "Watchlist"); every
 write route takes the write guard (section "The write guard"), and the long
 part of a write runs as a job (section "Jobs"). Within v1 the API changes
 only by addition: routes, fields and event types are added, never removed
@@ -397,6 +399,20 @@ The API is served only by the default server. With `--debug` or
 | `PUT /api/v1/config/offline` | `{offline: bool}`: the offline switch; 200 with `notice` (null when the mode is already held) | (a write) |
 | `GET /api/v1/config/path-check` | `{field, feedback}` for `?field=&text=`; loopback only | (asked each time) |
 | `GET /api/v1/config/folders` | `{path, parent, folders, more, error}` for `?path=` or `?field=`; loopback only | (asked each time) |
+| `GET /api/v1/watchlist` | The Watchlist page: stats, lists, one page of 25 entries, notes, `version` (section "Watchlist"); readable from another computer | `config.changed` |
+| `GET /api/v1/watchlist/lists/{list_id}/entries` | `{list_id, name, version, entries, message}`: one list's entries; HTTP 404 with a sentence for an unknown list | `config.changed` |
+| `GET /api/v1/watchlist/download.yaml` | The active entries as a v2.0 watchlist file, `watchlist-<YYYY-MM-DD_HH-MM-SS>.yaml`; 409 with a sentence when it cannot be built | (downloaded on request) |
+| `PUT /api/v1/watchlist/lists/{list_id}` | `{enabled}`: switch a list on or off; 200 `{version, sentence}`, 409 `{code, title, detail, current}`, 403 from the write guard | (a write) |
+| `DELETE /api/v1/watchlist/lists/{list_id}` | Delete an operator's custom list (switched off, its file removed); as above | (a write) |
+| `PUT /api/v1/watchlist/entries/enabled` | `{entry_ids, enabled}` or `{all: true, enabled}`; as above | (a write) |
+| `PUT /api/v1/watchlist/entries/{entry_id}` | `{fields, opened}`: an edit; 409 `changed_since_opened` with `current` when the entry changed since the dialog opened | (a write) |
+| `POST /api/v1/watchlist/custom` | Add a custom species; as above | (a write) |
+| `DELETE /api/v1/watchlist/custom/{entry_id}` | Remove a custom species; as above | (a write) |
+| `POST /api/v1/watchlist/startup-note/dismiss` | Dismiss the startup note; 200 with the current version | (a write) |
+| `POST /api/v1/watchlist/imports` | `?name=&replace=`, the YAML as the body (at most 5 MB): 202 `{job}` (kind `watchlist_import`), 409 `{code, title, detail}` | (a write) |
+| `POST /api/v1/watchlist/verify` | `{scope, entry_ids?, databases}`: 202 `{job}` (kind `watchlist_verify`, cancellable), 409 as above | (a write) |
+| `POST /api/v1/watchlist/lookup` | `{name, databases}`: 202 `{job}` (kind `watchlist_lookup`), 409 as above | (a write) |
+| `GET /api/v1/watchlist/lookups/{job_id}` | `{job_id, name, state, sentence, candidates, lookup, offline}`: a lookup's result; this machine only; HTTP 404 with a sentence | `job.done` |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -1448,9 +1464,11 @@ within 200 ms (measured in the suite, `tests/test_api_configuration.py::test_the
 
 A job follows the long part of a write. `JobView` is `{id, kind, state,
 progress_text, outcome_text, started_at, ended_at, cancellable}`: `kind` is
-`start`, `stop` or `export`; `state` is `queued`, `running`, `done`,
+`start`, `stop`, `export`, or (plan 4d) `watchlist_import`,
+`watchlist_verify` or `watchlist_lookup`; `state` is `queued`, `running`, `done`,
 `failed` or `cancelled` (plan 4c); `cancellable` is true for a job that
-`POST /jobs/{job_id}/cancel` can ask to stop (only an export is);
+`POST /jobs/{job_id}/cancel` can ask to stop (an export and a watchlist
+verification are);
 `progress_text` is set while it runs ("Starting the pipeline...",
 "Stopping the pipeline; this can take up to 30 seconds."); `outcome_text`
 is the outcome sentence once it ended; `started_at` (submission) and
@@ -1555,6 +1573,72 @@ write guard; every 404 (no chart, no local plotly.js, an unknown sample)
 carries `nosniff`. The QC plots are not an API route: the page makes the four PNG
 files in the browser from the drawn charts.
 
+### Watchlist
+
+Plan 4d (2026-12-04). One service owns every watchlist change, for Dash and
+the API (`core/watchlist/service.py`), and writes it to the project's state
+file `<project>/.nanometa/watchlist_state.yaml` before it answers: a change
+that cannot be written is not made (409 `not_saved`, naming the exception's
+type only). The watchlist is therefore kept across restarts. An entry is
+named by its `entry_id`, a stable id derived from its NCBI taxid, database
+taxid and name, never by its position or load order.
+
+`GET /watchlist?q=&page=&show=` returns `{state, message, stats, lists,
+invalid_files, invalid_files_sentence, entries, query, page, pages,
+page_size, total_matches, empty_sentence, version, startup_note,
+shared_note, index_missing_sentence, genome_note, validation_note, offline,
+disable_all_sentence}`. `stats` holds Total, Active, Validated (switched-on
+entries) and the four threat counts; `lists` the built-in lists in Dash's
+quick-start order, then the project's and the operator's lists, each with
+`enabled`, `entry_count`, `deletable` (operator lists only), its file name
+(never a path) and `invalid_sentence`; `entries` one page of 25 in Dash's
+order (threat level, then name), searched in name, common name, taxid and
+category; `show` filters by `all`, `on` or `off`. Each `EntryView` carries
+its values, labels and meanings decided in Python (threat, safety level,
+database match, validation, genome and BLAST database for the shown page
+only), `custom`, `removable`, `editable_fields` and, when validated,
+`verification` (links only when they are https URLs). Query text is
+normalised, never refused: a page past the end is the last page. A failure
+is `state: error` with a message naming the exception's type. These reads,
+the list entries and the YAML download take no guard and are readable from
+another computer, as the data pages; a file's problem is stated without its
+path. Each read first takes on a change another instance wrote to the state
+file (one `stat` when there is none).
+
+Writes take the write guard. They answer 200 `{version, sentence}` or 409
+`{code, title, detail, current}` with `title` "Watchlist not changed" and
+`code` one of `invalid` (a body or field that cannot be read), `unknown_entry`,
+`unknown_list`, `not_custom`, `builtin_list`, `changed_since_opened` and
+`not_saved`; `current` (the entry as held) is sent only with
+`changed_since_opened`. Toggles carry the state they ask for, so sending
+`enabled: false` twice leaves the entry off. `PUT /watchlist/entries/enabled`
+with `{all: true, enabled}` acts on every entry, whatever a search shows.
+An edit sends the values its dialog opened with (`opened`); when the entry
+changed since, nothing changes and the answer carries the current values.
+No route answers 422 or 500; every route answers within 200 ms.
+
+The import, the verification and the lookup are jobs (section "Jobs"). An
+import's body is the YAML file, at most 5,242,880 bytes (`too_large`), named
+by `name` (reduced to a plain file name ending in `.yaml` or `.yml`); a name
+of a built-in list is refused (`builtin_collision`) and an existing name is
+refused with `exists` and a sentence offering Replace (send again with
+`replace=true`). A verification checks every entry (`scope: all`, on or
+off, as Dash) or the named ones (`scope: entries`) against the ticked
+`databases` (`ncbi`, `gtdb`; none is `no_databases`); one runs at a time
+(`busy`); it can be cancelled, and a cancelled verification applies
+nothing. A lookup's candidates are read with `GET /watchlist/lookups/{job_id}`
+on this machine only (403 "Lookups can be read only on the machine running
+Nanometa Live." from another computer); its `lookup` record is what
+`POST /watchlist/custom` takes as `lookup`. Job refusal codes:
+`invalid`, `invalid_name`, `too_large`, `builtin_collision`, `exists`,
+`no_databases`, `unknown_entry`, `no_entries`, `busy`, `no_service`,
+`unexpected`. A job's outcome names no path. In offline mode verification and
+lookup use cached data only and say so.
+
+A change moves the watchlist service's `version` (`"<boot id>-<n>"`); the
+hub then publishes `config.changed` with `watchlist_version`, so open pages
+refetch within one event.
+
 ### Event stream
 
 `GET /api/v1/events` sends one `hello` on every connection, then the hub's
@@ -1565,7 +1649,7 @@ change events, and a `heartbeat` when nothing else was sent for 15 s:
 | `hello` | `{epoch, api: "v1"}` | Connected; refetch what is shown |
 | `run.status` | `{status, run}` | The backend status or run state changed, or the throughput tile's state or rate text; the header and the tile are in `/run/status` |
 | `results.changed` | `{epoch, results_dir}` | The results tree or the results directory changed |
-| `config.changed` | `{epoch, version}` | The configuration (its service `version` since plan 4b) or the active watchlist changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms, Dashboard, notices, report and Reports routes). Also sent on the hub's first tick, as the other change events are |
+| `config.changed` | `{epoch, version, watchlist_version}` | The configuration (its service `version` since plan 4b), the active watchlist or (plan 4d) the watchlist service's `watchlist_version` changed; refetch every route that depends on them (`/verdict`, `/alerts`, `/samples`, `/run/readiness`, the organisms, Dashboard, notices, report, Reports and watchlist routes). Also sent on the hub's first tick, as the other change events are |
 | `samples.changed` | `{epoch, samples}` | The sample list changed; also sent on every switch of results directory |
 | `verdict.changed` | `{epoch, verdict}` | The verdict or the alert panel changed |
 | `readiness.changed` | `{}` | The readiness result changed (apart from `computed_at`), or it now describes another configuration; refetch `/run/readiness` and `/run/status` (its `controls`) |
@@ -1643,7 +1727,7 @@ Data stores available in callbacks:
 
 | Store ID | Type | Description |
 |----------|------|-------------|
-| `app-config` | dict | This tab's copy of the configuration service's configuration (written from service answers, and its watchlist key by the watchlist tab, plan 4d) |
+| `app-config` | dict | This tab's copy of the configuration service's configuration (written from service answers); it holds no watchlist since plan 4d |
 | `config-version` | dict | `{version, edit_version, running, digest}` of that copy; `follow_config_service` compares it with the service, and the form's draft is dated with `edit_version` |
 | `config-draft-refused` | dict | `{version}`: the version of a draft refused as stale, or of the form's values an Apply of this tab already took; a draft dated with it is discarded (`live_draft`) |
 | `backend-status` | dict | Pipeline status |
@@ -1652,7 +1736,8 @@ Data stores available in callbacks:
 | `last-update-time` | str | Timestamp of last data refresh |
 | `validation-data-store` | dict | Validation results (BLAST/minimap2) |
 | `taxmap-collection` | dict | Kraken2 taxid mapping data |
-| `watchlist-tab-state` | str | Watchlist UI state trigger |
+| `watchlist-tab-state` | dict | `{last_update, version}`: the Watchlist tab's render trigger, written by every watchlist change with the watchlist service's version the change produced |
+| `watchlist-version-seen` | str | The watchlist service version this tab last rendered; `follow_watchlist_service` compares it with the service |
 
 ### Accessing in Callbacks
 
