@@ -82,7 +82,7 @@ class StageRecord:
         counts = data.get("counts", {})
         if not isinstance(sentence, str) or not isinstance(finished_at, str):
             raise ValueError("sentence and finished_at are text")
-        if isinstance(details, (str, bytes)) or not all(
+        if not isinstance(details, (list, tuple)) or not all(
                 isinstance(d, str) for d in details):
             raise ValueError("details are a list of text")
         if not isinstance(counts, Mapping) or not all(
@@ -96,7 +96,9 @@ class StageRecord:
 def make_record(stage: PrepStage, level: str, sentence: str,
                 details: Sequence[str] = (),
                 counts: Optional[Mapping[str, int]] = None) -> StageRecord:
-    """A record of ``stage`` finished now."""
+    """A record of ``stage`` finished now; ValueError for an unknown level."""
+    if level not in LEVELS:
+        raise ValueError(f"unknown level {level!r}")
     return StageRecord(
         stage=PrepStage(stage).value,
         level=level,  # type: ignore[arg-type]
