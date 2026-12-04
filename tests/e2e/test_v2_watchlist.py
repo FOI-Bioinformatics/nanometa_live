@@ -162,23 +162,6 @@ def _open_dash_watchlist(page, server):
     _expect()(page.locator("#quick-start-foodborne")).to_be_visible()
 
 
-def _reload_dash_watchlist(page):
-    """Reload Dash and show its Watchlist tab (the welcome dialog and the
-    tab shown are remembered for the session, so either may be skipped)."""
-    page.reload()
-    page.wait_for_selector("#tabs")
-    from playwright.sync_api import TimeoutError as PlaywrightTimeout
-    welcome = page.locator("#close-welcome-modal")
-    try:
-        welcome.wait_for(state="visible", timeout=3_000)
-        welcome.click()
-    except PlaywrightTimeout:
-        pass
-    if not page.locator("#quick-start-foodborne").is_visible():
-        page.locator(".tab-watchlist").click()
-    _expect()(page.locator("#quick-start-foodborne")).to_be_visible()
-
-
 def _dash_quick_start_on(page):
     """Dash draws a switched-on list's button filled (``btn-warning`` for
     Food Safety), a switched-off one outlined."""
@@ -216,16 +199,16 @@ def test_a_change_in_v2_is_seen_in_dash_and_back(live_server, context, dataset_c
     # /v2 switches a list on; Dash's quick start shows it on.
     button = _quick_start(v2, foodborne["name"])
     _expect()(button).to_have_attribute("aria-pressed", "false")
+    clicked = time.monotonic()
     with _answer(v2, "PUT", f"/lists/{FOODBORNE}") as answer:
         button.click()
     assert answer.value.status == 200, answer.value.text()
     _expect()(_polite(v2, NOTICES)).to_contain_text(answer.value.json()["sentence"])
     _expect()(button).to_have_attribute("aria-pressed", "true")
     assert _list(server, FOODBORNE)["enabled"] is True
-    # An open Dash tab does not follow (the strict xfail below); a Dash page
-    # opened after the change reads the live watchlist.
-    _reload_dash_watchlist(dash)
+    # The open Dash tab follows (config.changed marks its config-announced).
     _expect()(_dash_quick_start_on(dash)).to_have_count(1)
+    print(f"\n/v2 -> Dash quick start: {time.monotonic() - clicked:.2f} s (load {_load()})")
 
     # Dash switches the watched entry off; /v2 shows it off without a reload.
     _expect()(_switch(v2, ANTHRACIS)).to_be_checked()
@@ -245,16 +228,11 @@ def test_a_change_in_v2_is_seen_in_dash_and_back(live_server, context, dataset_c
     assert outside == []
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Open finding (plan 4d Task 12): an open Dash Watchlist tab does not follow "
-    "a watchlist change made elsewhere. Its quick-start styles, files and table "
-    "re-render only on the tab's own watchlist-tab-state or "
-    "watchlist-table-refresh Stores, which no config.changed or polling tick "
-    "writes; the stats follow on a tab switch, the quick start only on a reload "
-    "(design goal 4, decision 12). The wait covers the event and two polling "
-    "ticks at the active cadence; no tick reaches these callbacks."))
 def test_an_open_dash_watchlist_tab_follows_a_change_from_v2(live_server, context,
                                                              dataset_clear):
+    """The quick start, the stats and the table of an open Dash tab follow a
+    change made in /v2 (Task 12b; it did not until a reload). The wait
+    covers the event and two polling ticks at the active cadence."""
     server = live_server(dataset_clear, full_dash=True)
     dash, v2 = context.new_page(), context.new_page()
     _open_dash_watchlist(dash, server)
@@ -264,6 +242,9 @@ def test_an_open_dash_watchlist_tab_follows_a_change_from_v2(live_server, contex
         _quick_start(v2, name).click()
     assert answer.value.status == 200, answer.value.text()
     _expect()(_dash_quick_start_on(dash)).to_have_count(1, timeout=20_000)
+    total = str(_view(server)["stats"]["total"])
+    _expect()(dash.locator("#watchlist-stat-total")).to_have_text(total)
+    _expect()(dash.locator("#watchlist-pathogen-count")).to_have_text(total)
 
 
 # --------------------------------------------------------------------------- #
@@ -530,7 +511,14 @@ def _capture_click(page, component: str, act) -> str:
     page.route("**/_dash-update-component", handle)
     try:
         act()
-        wait_until(lambda: held, 30, f"Dash's request of a click on {component}")
+        # Wait through Playwright, which runs the route handler only while
+        # one of its calls is in progress (time.sleep would hold every
+        # request of the page, the click's among them).
+        deadline = time.monotonic() + 60
+        while not held:
+            if time.monotonic() > deadline:
+                raise AssertionError(f"no Dash request of a click on {component}")
+            page.wait_for_timeout(100)
     finally:
         page.unroute("**/_dash-update-component", handle)
     return held[0]
@@ -673,12 +661,9 @@ def test_the_watchlist_page_has_no_axe_violations_in_both_schemes(
             "document.documentElement.getAttribute('data-mantine-color-scheme')") == scheme
         found["page"] = run_axe(page)
 
-        # A switched-on list, opened (a switched-off one: the strict xfail below).
+        # A list opened: Food Safety, switched off, whose entries' switches
+        # are disabled (the region itself is the tab stop).
         name = _list(server, FOODBORNE)["name"]
-        with _answer(page, "PUT", f"/lists/{FOODBORNE}") as answer:
-            _quick_start(page, name).click()
-        assert answer.value.status == 200
-        _expect()(_polite(page, NOTICES)).not_to_be_empty()
         _open_files(page)
         _open_list(page, FOODBORNE, name)
         page.get_by_role("button", name=ADD_TITLE).click()
@@ -700,14 +685,10 @@ def test_the_watchlist_page_has_no_axe_violations_in_both_schemes(
     assert outside == []
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Open finding (plan 4d Task 12): the opened entries of a switched-off "
-    "list are a scrollable region (.nm-wl-file-entries, max-height 320px) "
-    "whose switches are all disabled, so nothing in it takes the keyboard "
-    "focus and its overflow cannot be scrolled by keyboard; axe reports "
-    "scrollable-region-focusable (serious)."))
 def test_an_opened_switched_off_list_has_no_axe_violations(live_server, context,
                                                            run_axe, dataset_clear):
+    """Its entries' switches are disabled, so the scrolling region is the
+    keyboard's way in (Task 12b; axe scrollable-region-focusable)."""
     server = live_server(dataset_clear)
     page = context.new_page()
     _open(page, server)

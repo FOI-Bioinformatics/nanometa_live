@@ -138,6 +138,11 @@ describe('Watchlist Files', () => {
     fireEvent.click(within(food).getByRole('button', { name: /Foodborne/ }))
     const opened = await within(food).findByRole('region', { name: OWN_WORDS.listEntries('Foodborne') })
     expect(within(opened).getByRole('switch', { name: OWN_WORDS.screen('Listeria monocytogenes') })).toBeDisabled()
+    // Its switches take no focus, so the region itself is a tab stop: a
+    // keyboard can still scroll it (axe scrollable-region-focusable).
+    expect(opened).toHaveAttribute('tabindex', '0')
+    opened.focus()
+    expect(opened).toHaveFocus()
     const clinical = itemOf(files, 'clinical_pathogens')
     fireEvent.click(within(clinical).getByRole('button', { name: /Clinical Pathogens/ }))
     expect(await within(clinical).findByText(entries('error').message as string)).toBeInTheDocument()

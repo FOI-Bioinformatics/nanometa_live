@@ -23,6 +23,7 @@ from dash.exceptions import PreventUpdate
 
 from nanometa_live.core.watchlist.service import (
     WatchlistOutcome,
+    WatchlistService,
     entry_values,
     get_watchlist_service,
     install_watchlist_service,
@@ -30,6 +31,7 @@ from nanometa_live.core.watchlist.service import (
 )
 from nanometa_live.core.watchlist.state_file import stable_entry_id
 from nanometa_live.core.watchlist.watchlist_manager import (
+    WatchlistManager,
     _get_watchlist_loader,
     get_watchlist_manager,
     reset_watchlist_manager,
@@ -1187,3 +1189,98 @@ def test_only_the_service_calls_a_manager_mutator():
         by_line[(rel, line)] = (rel, name, method)
     assert by_line == {}, sorted(by_line.values())
 
+
+# --------------------------------------------------------------------------- #
+# An open tab follows a change made elsewhere (Task 12b)
+# --------------------------------------------------------------------------- #
+# An open Dash Watchlist tab follows a watchlist change made elsewhere
+# (plan 4d Task 12b; design goal 4, decision 12).
+#
+# A change made in /v2, in another Dash tab or by another instance on the
+# project moves the watchlist service's version without writing this tab's
+# Stores. ``follow_watchlist_service`` (Inputs ``config-announced``, which
+# ``sse_client.js`` marks on ``config.changed``, and the polling tick) bumps
+# ``watchlist-tab-state`` when the service has moved past the version this
+# tab last rendered (``watchlist-version-seen``, recorded by
+# ``record_watchlist_version`` on every ``watchlist-tab-state``), so every
+# render of the tab follows. The browser check is
+# ``tests/e2e/test_v2_watchlist.py::test_an_open_dash_watchlist_tab_follows_a_change_from_v2``.
+
+TAB = PACKAGE / "app" / "tabs" / "watchlist_tab.py"
+
+
+def _follow(app):
+    return get_callback_fn(app, "watchlist-tab-state", input_contains="config-announced")
+
+
+def _record(app):
+    return get_callback_fn(app, "watchlist-version-seen", input_contains="watchlist-tab-state")
+
+
+def test_the_tab_records_the_version_its_renders_read(project, wl_app):
+    assert _record(wl_app)({}) == get_watchlist_service().version
+
+
+def test_a_change_made_elsewhere_bumps_the_tab_state(project, wl_app):
+    service = get_watchlist_service()
+    seen = _record(wl_app)({})
+    assert service.set_list_enabled("beta", True).ok      # as /v2 does
+    state, recorded = _follow(wl_app)({"version": "x"}, None, seen)
+    assert recorded == service.version != seen
+    assert state == {"last_update": f"followed-{service.version}"}
+
+
+def test_the_polling_tick_alone_follows_a_change(project, wl_app):
+    """Without an event stream ``config-announced`` never moves; the tick
+    picks the change up."""
+    service = get_watchlist_service()
+    seen = _record(wl_app)({})
+    assert service.set_list_enabled("beta", True).ok
+    state, recorded = _follow(wl_app)(None, 7, seen)
+    assert recorded == service.version and state["last_update"].startswith("followed-")
+
+
+def test_nothing_new_renders_nothing(project, wl_app):
+    seen = _record(wl_app)({})
+    with pytest.raises(PreventUpdate):
+        _follow(wl_app)(None, 3, seen)
+    with pytest.raises(PreventUpdate):
+        _follow(wl_app)({"version": "x"}, None, seen)
+
+
+def test_a_change_this_tab_made_is_not_rendered_twice(project, wl_app):
+    """The tab's own change bumps ``watchlist-tab-state``, which records the
+    new version; the follow then finds nothing new."""
+    service = get_watchlist_service()
+    assert service.set_list_enabled("beta", True).ok
+    seen = _record(wl_app)({"last_update": "enable-beta"})
+    with pytest.raises(PreventUpdate):
+        _follow(wl_app)({"version": "x"}, 4, seen)
+
+
+def test_the_tick_takes_on_another_instances_change(project, wl_app):
+    """D2b: another instance on the project writes the state file; the
+    tick's ``refresh_if_changed`` loads it and the tab follows."""
+    service = get_watchlist_service()
+    seen = _record(wl_app)({})
+    other = WatchlistService(manager=WatchlistManager())
+    other.boot({"project_dir": str(project),
+                "data_dir": str(project.parent / "data")})
+    assert other.set_list_enabled("beta", True).ok
+    state, recorded = _follow(wl_app)(None, 9, seen)
+    assert recorded == service.version != seen
+    assert "beta" in service.manager.enabled_watchlist_ids()
+
+
+def test_the_follow_is_a_synchronous_main_process_callback():
+    """It takes the per-tick Input, so it must not be a background callback
+    (a spawn per tick); and the version it compares lives in a per-tab
+    Store, never a module variable."""
+    tree = ast.parse(TAB.read_text())
+    follow = next(n for n in ast.walk(tree)
+                  if isinstance(n, ast.FunctionDef) and n.name == "follow_watchlist_service")
+    decorator = ast.unparse(follow.decorator_list[0])
+    assert "update-interval" in decorator and "config-announced" in decorator
+    assert "background" not in decorator
+    assert "State('watchlist-version-seen'" in decorator
+    assert not [n for n in ast.walk(follow) if isinstance(n, (ast.Global, ast.Nonlocal))]

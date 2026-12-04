@@ -106,6 +106,59 @@ def register_watchlist_callbacks(app: Dash) -> None:
         logger.debug("Pending-upload sweep skipped", exc_info=True)
 
     # ---------------------------------------------------------------------
+    # Following a change made elsewhere (plan 4d Task 12b; goal 4, D12)
+    # ---------------------------------------------------------------------
+
+    @app.callback(
+        Output("watchlist-version-seen", "data"),
+        Input("watchlist-tab-state", "data"),
+        prevent_initial_call=False,
+    )
+    def record_watchlist_version(_tab_state):
+        """The watchlist service's version as this tab's renders read it.
+
+        Every render of the tab's watchlist (stats, quick start, files,
+        table, startup note) fires on ``watchlist-tab-state``, and so does
+        this: the page load, a change made in this tab and the follow below
+        all record the version the renders are reading, so the follow does
+        not render again a change this tab already shows. Per tab, in a
+        Store, never in a module variable."""
+        service = get_watchlist_service()
+        return service.version if service is not None else None
+
+    @app.callback(
+        Output("watchlist-tab-state", "data", allow_duplicate=True),
+        Output("watchlist-version-seen", "data", allow_duplicate=True),
+        Input("config-announced", "data"),
+        Input("update-interval", "n_intervals"),
+        State("watchlist-version-seen", "data"),
+        prevent_initial_call=True,
+    )
+    def follow_watchlist_service(_announced, _tick, seen):
+        """Bump ``watchlist-tab-state`` when the watchlist changed elsewhere.
+
+        A change made in /v2, in another Dash tab or by another instance on
+        the project moves the service's version without writing this tab's
+        Stores, so an open Watchlist tab kept its quick start, files and
+        table until a reload. ``config.changed`` (whose data carries the
+        watchlist version) marks ``config-announced`` at once; without an
+        event stream the polling tick picks the change up, and the tick also
+        takes on another instance's write to the state file
+        (``refresh_if_changed``, one ``stat`` when nothing changed). Every
+        reader of ``watchlist-tab-state`` follows: the tab's renders, the
+        entries snapshot of the background workers and the verdict banner.
+        Main process, synchronous and cheap: an unchanged version is
+        ``PreventUpdate``."""
+        service = get_watchlist_service()
+        if service is None:
+            raise PreventUpdate
+        service.refresh_if_changed()
+        version = service.version
+        if version == seen:
+            raise PreventUpdate
+        return {"last_update": f"followed-{version}"}, version
+
+    # ---------------------------------------------------------------------
     # Stats Bar Update
     # ---------------------------------------------------------------------
 

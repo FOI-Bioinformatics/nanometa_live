@@ -120,6 +120,10 @@ def create_watchlist_preparation_layout() -> html.Div:
         # hydrated for the background prep/rescan workers.
         dcc.Store(id="watchlist-tab-state", data={}),
         dcc.Store(id="watchlist-table-refresh", data=0),
+        # The watchlist service's version this tab last rendered; the
+        # follow bumps watchlist-tab-state when the service has moved past
+        # it (a change made in /v2, another tab or another instance).
+        dcc.Store(id="watchlist-version-seen", data=None),
         dcc.Store(id="api-lookup-result", data=None),
         build_genome_import_store(),
 

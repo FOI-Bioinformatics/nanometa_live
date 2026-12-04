@@ -99,8 +99,12 @@ function ListEntries({ list, waiting, onSetEntry }: {
     )
   }
   return (
+    // Focusable: the region scrolls (max-height in watchlist.css), and the
+    // entries of a switched-off list hold only disabled switches, so without
+    // a tab stop of its own a keyboard could not scroll it (axe
+    // scrollable-region-focusable).
     <div role="region" aria-label={OWN_WORDS.listEntries(list.name)} aria-busy={query.isFetching || undefined}
-      className="nm-wl-file-entries">
+      tabIndex={0} className="nm-wl-file-entries">
       {body}
     </div>
   )
