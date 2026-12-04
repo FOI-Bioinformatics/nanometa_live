@@ -7,8 +7,9 @@ configuration gives (``gather_configuration``) and the path feedback
 sentences (``path_feedback``). The view is compared with Dash's form as it
 was recorded before the registry existed
 (``tests/fixtures/configuration_oracle/``), except the corrections C1, C3, C7
-and C11 of the plan and the empty genome storage of CFG-04 (the owner's
-answer of 2026-12-03).
+and C11 of the plan, the empty genome storage of CFG-04 (the owner's
+answer of 2026-12-03) and the database tooltip, which named the database
+download removed on 2026-12-04.
 """
 
 import json
@@ -28,7 +29,9 @@ FAKE_ROOT = "/nonexistent-nanometa-root"
 
 #: The widgets whose words or values plan 4b corrects, and the correction.
 CORRECTED_TOOLTIPS = {"min-reads-for-validation-input": "C1",
-                      "update-interval-input": "C7"}
+                      "update-interval-input": "C7",
+                      # The database download was removed (2026-12-04).
+                      "kraken-db-input": "no download"}
 CORRECTED_HELP = {"gui-port-input": "C11"}
 
 

@@ -250,7 +250,7 @@ FIELDS: Tuple[FieldSpec, ...] = (
         label="Species Identification Database",
         help=None,
         tooltip="Folder containing the Kraken2 reference database used to identify organisms. "
-                "If you do not have one, download it from the Watchlist & Preparation tab.",
+                "Databases are large (8 to 70 GB) and are prepared in advance.",
         kind="path", group=ESSENTIAL, default=_d("kraken_db"),
         placeholder="/path/to/kraken2/database", required=True,
         browse=True),

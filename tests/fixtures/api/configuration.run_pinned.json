@@ -202,7 +202,7 @@
             "shown": true,
             "shown_when": null,
             "step": null,
-            "tooltip": "Folder containing the Kraken2 reference database used to identify organisms. If you do not have one, download it from the Watchlist & Preparation tab.",
+            "tooltip": "Folder containing the Kraken2 reference database used to identify organisms. Databases are large (8 to 70 GB) and are prepared in advance.",
             "value_text": "/data/kraken2"
           },
           {

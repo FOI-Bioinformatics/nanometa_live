@@ -6,9 +6,9 @@ C14 covered Start, Stop, the collision decisions and the Configuration
 tab's service operations (``test_configuration_dual_rendering.py::
 test_dash_controls_refuse_a_page_from_another_machine``). The owner's answer
 extends the same refusal (title ``REMOTE_REFUSAL_TITLE``, sentence
-``LOOPBACK_SENTENCE``, level warning, nothing changed) to the Kraken2
-database download, the bundle import, on-demand validation, Export Results
-and watchlist edits.
+``LOOPBACK_SENTENCE``, level warning, nothing changed) to the bundle
+import, on-demand validation, Export Results and watchlist edits (the
+Kraken2 database download it also covered was removed on 2026-12-04).
 
 A ``background=True`` callback runs in a worker process without a Flask
 request, where ``request_from_another_machine()`` answers False, so the
@@ -120,11 +120,7 @@ def _inputs_of(app, output, input_contains):
 
 
 # --------------------------------------------------------------------------- #
-# 1. The Kraken2 database download
-# --------------------------------------------------------------------------- #
-
-# --------------------------------------------------------------------------- #
-# 2. The bundle import
+# 1. The bundle import
 # --------------------------------------------------------------------------- #
 
 def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
@@ -915,7 +911,7 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
     init = get_callback_fn(app, "taxmap-collection.data", input_contains="update-interval")
     asked = []
     with patch.object(startup, "load_live_mappings",
-                      side_effect=lambda db: asked.append(db)), \
+                      side_effect=lambda db, *_: asked.append(db)), \
             patch.object(startup, "_loaded_mappings_key", None):
         init(1, {"kraken_db": other_db})
     assert asked == [held_db]

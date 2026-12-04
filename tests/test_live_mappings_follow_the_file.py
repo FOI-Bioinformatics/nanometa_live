@@ -48,7 +48,7 @@ def _write_collection(db, entries):
 def _tick():
     app = make_callback_app(lambda a: startup.register_startup(a, MagicMock()))
     fn = get_callback_fn(app, "taxmap-collection", input_contains="update-interval")
-    return lambda config: fn(1, config)
+    return lambda config, db_info=None: fn(1, config, db_info)
 
 
 def _bump(path):
@@ -104,7 +104,7 @@ def test_a_profile_override_written_later_is_applied(machine):
 
 def test_a_file_that_appears_after_the_first_tick_is_loaded(machine):
     tick = _tick()
-    assert tick({"kraken_db": str(machine)}) == (no_update,) * 3
+    assert tick({"kraken_db": str(machine)}) == startup.NO_MAPPINGS
     _write_collection(machine, 5)
     assert tick({"kraken_db": str(machine)})[0] is not no_update
     assert taxid_mapping.get_mapping_collection().total_entries == 5
@@ -154,3 +154,80 @@ def test_a_database_that_cannot_be_loaded_says_so(tmp_path):
         mapper.return_value.load_database.return_value = False
         outputs = scan(lambda _value: None, 1, {"kraken_db": str(tmp_path)}, 0, [])
     assert outputs[4] == SCAN_LOAD_FAILED
+
+
+def test_a_reload_keeps_the_scans_coverage_for_the_same_database(machine):
+    """An override saved after a scan reloads the collection; the coverage
+    panel (organisms not in this database) and the statistics the scan
+    computed must survive, because the reload cannot recompute them."""
+    from nanometa_live.core.taxonomy.database_profile import override_path
+    from nanometa_live.core.utils.paths import get_mappings_dir_from_env
+
+    tick = _tick()
+    _write_collection(machine, 3)
+    tick({"kraken_db": str(machine)})
+    db_hash = taxid_mapping.get_database_hash(str(machine))
+    scanned = {"hash": db_hash, "stats": {"total": 3},
+               "coverage": {"absent": ["Examplea absentia"]}}
+    override_path(db_hash, get_mappings_dir_from_env()).write_text(
+        json.dumps({"taxids_are_ncbi": True}))
+    _collection, info, _when = tick({"kraken_db": str(machine)}, scanned)
+    assert info["coverage"] == {"absent": ["Examplea absentia"]}
+    assert info["stats"] == {"total": 3}
+
+    # Another database's coverage is not carried over.
+    other = dict(scanned, hash="another")
+    _bump(taxid_mapping.get_mapping_cache_path(str(machine)))
+    _collection, info, _when = tick({"kraken_db": str(machine)}, other)
+    assert "coverage" not in info
+
+
+def test_a_deleted_mapping_file_takes_the_mappings_out_of_use(machine):
+    tick = _tick()
+    path = _write_collection(machine, 3)
+    tick({"kraken_db": str(machine)})
+    assert taxid_mapping.get_mapping_collection() is not None
+    path.unlink()
+    assert tick({"kraken_db": str(machine)}) == startup.NO_MAPPINGS
+    assert taxid_mapping.get_mapping_collection() is None
+
+
+def test_a_switch_to_a_database_not_scanned_leaves_no_other_mappings(
+        machine, tmp_path):
+    """Database A's mappings and profile (taxids_are_ncbi) must not stay in
+    use for database B: on a GTDB database that trusts raw taxids, which can
+    name the wrong organism."""
+    tick = _tick()
+    _write_collection(machine, 3)
+    tick({"kraken_db": str(machine)})
+    other = tmp_path / "db_b"
+    other.mkdir()
+    (other / "hash.k2d").write_bytes(b"b" * 2048)
+    assert tick({"kraken_db": str(other)}) == startup.NO_MAPPINGS
+    assert taxid_mapping.get_mapping_collection() is None
+
+
+def test_concurrent_loads_leave_the_newest_file_in_use(machine):
+    """Two threads that reach a changed file at once load it once each in
+    turn, never an older version after a newer one."""
+    import threading
+
+    _write_collection(machine, 3)
+    barrier = threading.Barrier(4)
+    errors = []
+
+    def run():
+        try:
+            barrier.wait()
+            startup.load_live_mappings(str(machine))
+        except Exception as exc:  # pragma: no cover - reported below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert taxid_mapping.get_mapping_collection().total_entries == 3
+    assert startup.load_live_mappings(str(machine)) is None

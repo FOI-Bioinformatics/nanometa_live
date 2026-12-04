@@ -83,15 +83,36 @@ def _mappings_key(kraken_db: str) -> tuple:
             _stamp(override_path(db_hash, folder)))
 
 
-def load_live_mappings(kraken_db: str):
-    """Load ``kraken_db``'s taxid mappings into the process's collection
-    when the mapping file or the profile override changed since the last
-    load (one ``stat`` per file otherwise).
+#: One load at a time: Dash serves requests from many threads, and a load
+#: that recorded its key and then finished after a newer one would leave the
+#: older collection live for good.
+_load_lock = threading.Lock()
+
+#: The Store payloads of "no mappings": the collection was cleared.
+NO_MAPPINGS = (None, None, None)
+
+
+def load_live_mappings(kraken_db: str, prior_info: Optional[dict] = None):
+    """Make the process's taxid mapping collection the one in
+    ``kraken_db``'s mapping file, when the mapping file or the profile
+    override changed since the last load. A quiet call is four filesystem
+    calls (the database folder by the callers, ``hash.k2d``, the mapping
+    file and the override file).
 
     Returns the three Store payloads (slim collection, database info, scan
-    time) after a load, else None: nothing changed, no mapping file, or a
-    file that could not be read (tried again when it changes).
+    time) after a change, else None. A database without a mapping file (a
+    deleted file, or a switch to a database not scanned yet) clears the
+    collection and returns ``NO_MAPPINGS``: another database's mappings and
+    profile (``taxids_are_ncbi``) must not stay live. ``prior_info`` is the
+    tab's ``taxmap-database-info``: its scan statistics and coverage are
+    carried over for the same database, because this load cannot recompute
+    them (``build_db_info``).
     """
+    with _load_lock:
+        return _load_live_mappings_locked(kraken_db, prior_info)
+
+
+def _load_live_mappings_locked(kraken_db: str, prior_info: Optional[dict]):
     global _loaded_mappings_key
     from pathlib import Path
 
@@ -107,10 +128,14 @@ def load_live_mappings(kraken_db: str):
     _loaded_mappings_key = key
     _db, folder, db_hash, mapping_stamp, _override = key
     if mapping_stamp is None:
-        return None
+        set_mapping_collection(None)
+        logging.info("No taxid mappings for %s; none are in use", kraken_db)
+        return NO_MAPPINGS
     collection = TaxidMappingCollection.load(
         str(Path(folder) / f"{db_hash}_mappings.json"))
     if not collection:
+        # Unreadable (a write in progress, a damaged file): keep what is in
+        # use and try again when the file changes.
         return None
     # Apply the operator's profile override before the collection becomes
     # live: detection reads the collection's profile (taxids_are_ncbi), and
@@ -127,12 +152,16 @@ def load_live_mappings(kraken_db: str):
         collection.total_entries, collection.mapped_exact,
         collection.mapped_fuzzy)
     # Shared builder keeps this writer's key set identical to the Scan
-    # Database and override-editor writers (G7).
+    # Database and override-editor writers (G7); the scan's statistics and
+    # coverage are carried over for the same database (the G10 panel).
     from nanometa_live.app.utils.db_info import build_db_info
 
+    prior = prior_info if (prior_info or {}).get("hash") == db_hash else {}
     db_info = build_db_info(collection.profile,
-                            db_hash=collection.database_hash,
-                            path=collection.database_path)
+                            db_hash=collection.database_hash or db_hash,
+                            path=collection.database_path,
+                            stats=(prior or {}).get("stats"),
+                            coverage=(prior or {}).get("coverage"))
     return (slim_mapping_store_payload(collection.to_dict()), db_info,
             collection.updated_at.isoformat())
 
@@ -405,15 +434,17 @@ def register_startup(app, backend_manager):
         Output("taxmap-rescan-complete", "data", allow_duplicate=True),
         Input("update-interval", "n_intervals"),
         State("app-config", "data"),
+        State("taxmap-database-info", "data"),
         prevent_initial_call=True,
     )
-    def initialize_taxid_mappings(_n_intervals, config):
+    def initialize_taxid_mappings(_n_intervals, config, db_info=None):
         """Keep the process's taxid mappings equal to the mapping file.
 
         Loads the configured database's mappings when they changed on disk
         (``load_live_mappings``: a new database, a scan, a preparation run
         or a regeneration in a worker, a profile override, a bundle import)
-        and fills this tab's Stores. A quiet tick is two ``stat`` calls.
+        and fills this tab's Stores; a database without mappings clears
+        them. A quiet tick is four filesystem calls.
         """
         # The collection is process-wide, so it follows the configuration
         # service's database, not the one a tab's copy (which the page
@@ -429,7 +460,7 @@ def register_startup(app, backend_manager):
         if not kraken_db or not os.path.exists(kraken_db):
             return no_update, no_update, no_update
         try:
-            payload = load_live_mappings(kraken_db)
+            payload = load_live_mappings(kraken_db, db_info)
         except Exception as e:  # noqa: BLE001 -- a tick never raises
             logging.debug(f"Could not load taxid mappings: {e}")
             return no_update, no_update, no_update
@@ -440,9 +471,11 @@ def register_startup(app, backend_manager):
     @app.callback(
         Output("taxmap-rescan-status", "title", allow_duplicate=True),
         Input("taxmap-rescan-complete", "data"),
+        State("app-config", "data"),
+        State("taxmap-database-info", "data"),
         prevent_initial_call=True,
     )
-    def adopt_scanned_mappings(_scanned_at):
+    def adopt_scanned_mappings(_scanned_at, tab_config=None, db_info=None):
         """Load the mappings a finished Scan Database wrote, at once.
 
         The scan runs in a worker process, whose collection the app does
@@ -451,15 +484,17 @@ def register_startup(app, backend_manager):
         loaded, which then finds nothing changed.
         """
         service = get_config_service()
-        config = service.config() if service is not None else None
+        config = service.config() if service is not None else tab_config
         kraken_db = (config or {}).get("kraken_db", "")
         if not kraken_db or not os.path.exists(kraken_db):
             raise PreventUpdate
         try:
-            payload = load_live_mappings(kraken_db)
+            payload = load_live_mappings(kraken_db, db_info)
         except Exception as e:  # noqa: BLE001 -- stated in the log only
             logging.warning("Could not load the scanned taxid mappings: %s", e)
             raise PreventUpdate
         if payload is None:
             raise PreventUpdate
+        if payload == NO_MAPPINGS:
+            return "No taxid mappings are in use for this database"
         return f"Mappings in use since {time.strftime('%H:%M:%S')}"

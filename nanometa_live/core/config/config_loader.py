@@ -451,7 +451,6 @@ def default_config() -> Dict[str, Any]:
         # Genome cache directory for downloaded reference genomes.
         # When unset, NanometaPaths resolves this to <data_dir>.
         "genome_cache_dir": os.path.join(os.path.expanduser("~"), ".nanometa"),
-        "external_kraken2_db": "",
         "local_package_management": None,
         "conda_frontend": "mamba",
         "main_dir": "",

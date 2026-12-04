@@ -3,7 +3,6 @@ Layout for the Preparation tab.
 
 Provides UI for:
 - Readiness checking
-- Kraken2 database download (moved from Configuration tab)
 - Taxid mapping / DB rescan (moved from Watchlist tab)
 - Genome downloads and BLAST DB building (moved from Watchlist tab)
 - Preparation execution

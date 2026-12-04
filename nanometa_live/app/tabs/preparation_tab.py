@@ -3,7 +3,6 @@ Callbacks for the Preparation tab.
 
 Handles:
 - Readiness checking
-- Kraken2 database download options (moved from config_tab)
 - Taxid mapping / DB rescan (moved from watchlist_tab)
 - Genome downloads with progress tracking (moved from watchlist_tab)
 - BLAST database building with progress tracking (moved from watchlist_tab)

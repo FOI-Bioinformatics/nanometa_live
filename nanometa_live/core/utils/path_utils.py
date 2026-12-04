@@ -37,7 +37,6 @@ PATH_CONFIG_KEYS: tuple[str, ...] = (
     "results_output_directory",
     "main_dir",
     "kraken_db",
-    "external_kraken2_db",
     "blast_db_dir",
     "genome_cache_dir",
     "data_dir",

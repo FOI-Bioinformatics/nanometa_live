@@ -456,7 +456,7 @@ def _database_settings_item():
                     html.I(className="bi bi-info-circle text-info me-2"),
                     html.Span(
                         "Taxonomy mapping is handled automatically. "
-                        "Database downloads are available in the Watchlist & Preparation tab.",
+                        "Databases are prepared in advance; set its folder in Species Identification Database above.",
                         className="text-muted small"
                     )
                 ], className="mt-2"),

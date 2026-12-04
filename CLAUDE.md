@@ -1332,7 +1332,9 @@ the Preparation tab's download card and its five callbacks,
 `kraken_utils.download_kraken_database`, the bundled download registry
 `kraken2_databases.yaml`, the operator registry
 `<data_dir>/kraken2_databases.local.yaml` (no longer read; a file left on
-disk is ignored) and its Storage Locations row. The Preparation tab's
+disk is ignored) and its Storage Locations row, the `external_kraken2_db`
+key and the `external_kraken2_info` list of the shipped `config.yaml`, and
+the weekly link-check workflow that checked their URLs. The Preparation tab's
 prerequisite alert, shown when the readiness row "Kraken2 Database"
 fails, states this and opens the Configuration tab
 (`DATABASE_PREREQUISITE`). The Dash worker had stopped working before the
@@ -1347,8 +1349,15 @@ regress).** `startup.load_live_mappings` loads the configured database's
 the mapping file or `<db_hash>_profile_override.json` changed since the
 last load (`_mappings_key`: database, mappings folder, database hash and
 both files' (mtime_ns, size, inode, ctime_ns); the hash is memoised on
-`hash.k2d`'s stamp because it reads 64 kB). `initialize_taxid_mappings`
-calls it on every polling tick (two `stat` calls when nothing moved), and
+`hash.k2d`'s stamp because it reads 64 kB), under one lock (a slower load
+of an older version must not finish last). A database without a mapping
+file (a deleted file, a switch to a database not scanned yet) CLEARS the
+collection (`NO_MAPPINGS`): another database's mappings and profile
+(`taxids_are_ncbi`) must not stay in use. The scan's statistics and
+coverage in `taxmap-database-info` are carried over for the same database,
+because a reload cannot recompute them (`build_db_info`).
+`initialize_taxid_mappings` calls it on every polling tick (four
+filesystem calls when nothing moved), and
 `adopt_scanned_mappings` (Input `taxmap-rescan-complete`) calls it as soon
 as a Scan Database finishes. Scan Database, Run Preparation and
 "Regenerate mappings" run in background workers, separate processes that
@@ -5430,7 +5439,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8895 tests passed on 2026-12-04 (281 skipped by default, 5 strict xfails
+8897 tests passed on 2026-12-04 (281 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.

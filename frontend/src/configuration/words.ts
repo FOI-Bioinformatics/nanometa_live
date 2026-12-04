@@ -35,7 +35,7 @@ export const WORDS = {
   // dash: nanometa_live/app/components/config_form.py
   databaseTitle: 'Database Settings',
   // dash: nanometa_live/app/components/config_form.py
-  databaseNote: 'Taxonomy mapping is handled automatically. Database downloads are available in the Watchlist & Preparation tab.',
+  databaseNote: 'Taxonomy mapping is handled automatically. Databases are prepared in advance; set its folder in Species Identification Database above.',
   /** The page's actions beside Apply, with Dash's tooltips. */
   // dash: nanometa_live/app/layouts/config_layout.py
   load: 'Load',
