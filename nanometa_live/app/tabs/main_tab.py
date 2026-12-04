@@ -152,6 +152,43 @@ def _watchlist_store_data(manager):
             for entry in manager.get_active_entries().values()]
 
 
+def _add_row_as_custom(service, config, selected_sample, taxid):
+    """Add the report row ``taxid`` as a custom species (the star of a row
+    no entry is, asking for on), named from the sample's report when it
+    holds the row; returns the service's outcome."""
+    # Add new custom entry to watchlist
+    main_dir = resolve_outdir_for_fingerprint(config)
+    species_name = f"Species (taxid: {taxid})"  # Default name
+
+    # Try to get name from Kraken data
+    try:
+        kraken_df = load_kraken_data(main_dir, selected_sample)
+        if not kraken_df.empty:
+            match = kraken_df[kraken_df['taxid'] == taxid]
+            if not match.empty:
+                species_name = match.iloc[0]['name'].strip()
+    except Exception as e:
+        logging.warning(f"Could not load species name for taxid {taxid}: {e}")
+
+    # Add as custom entry to WatchlistManager. The row's taxid is a
+    # database taxid; it is the entry's NCBI taxid only on an NCBI
+    # database, and elsewhere the entry names the row by db_taxid.
+    entry_data = {
+        "name": species_name,
+        "threat_level": "moderate",  # Default for user-added species
+        "alert_threshold": 10,
+        "enabled": True,
+    }
+    if database_profile.loaded_database_taxids_are_ncbi():
+        entry_data["taxid"] = taxid
+    else:
+        entry_data["db_taxid"] = taxid
+    outcome = service.add_custom(entry_data)
+    if outcome.ok:
+        logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
+    return outcome
+
+
 def register_main_callbacks(app: Dash):
     """
     Register callbacks for the main results tab.
@@ -609,37 +646,9 @@ def register_main_callbacks(app: Dash):
             # A row no entry is cannot be switched off.
             return no_update, no_update, no_update
         else:
-            # Add new custom entry to watchlist
-            main_dir = resolve_outdir_for_fingerprint(config)
-            species_name = f"Species (taxid: {taxid})"  # Default name
-
-            # Try to get name from Kraken data
-            try:
-                kraken_df = load_kraken_data(main_dir, selected_sample)
-                if not kraken_df.empty:
-                    match = kraken_df[kraken_df['taxid'] == taxid]
-                    if not match.empty:
-                        species_name = match.iloc[0]['name'].strip()
-            except Exception as e:
-                logging.warning(f"Could not load species name for taxid {taxid}: {e}")
-
-            # Add as custom entry to WatchlistManager. The row's taxid is a
-            # database taxid; it is the entry's NCBI taxid only on an NCBI
-            # database, and elsewhere the entry names the row by db_taxid.
-            entry_data = {
-                "name": species_name,
-                "threat_level": "moderate",  # Default for user-added species
-                "alert_threshold": 10,
-                "enabled": True,
-            }
-            if database_profile.loaded_database_taxids_are_ncbi():
-                entry_data["taxid"] = taxid
-            else:
-                entry_data["db_taxid"] = taxid
-            outcome = service.add_custom(entry_data)
+            outcome = _add_row_as_custom(service, config, selected_sample, taxid)
             if not outcome.ok:
                 return no_update, _not_changed(outcome.sentence), no_update
-            logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
 
         return (_watchlist_store_data(manager), no_update,
                 tab_state(f"star-{taxid}"))

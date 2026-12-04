@@ -699,10 +699,9 @@ def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
 
 def _ensure_watchlist_loaded(config: Mapping[str, Any],
                              entries_snapshot) -> Optional[str]:
-    """Load the manager when it was never loaded (``ensure_manager_loaded``:
-    nothing where the watchlist service owns it, else the project's state
-    file that ``config`` names), as the verdict and Dash's ``sync_watchlist``
-    do in the app process.
+    """Load the manager where nothing loaded it (``ensure_manager_loaded``:
+    the project's state file ``config`` names, unless the watchlist service
+    owns it), as the verdict and Dash's ``sync_watchlist`` do.
 
     Never in a background worker: there the entries are the snapshot's, and
     the snapshot Store is None until the app process has hydrated it, when
@@ -710,8 +709,7 @@ def _ensure_watchlist_loaded(config: Mapping[str, Any],
     in a worker, and a load there would read the watchlist files in every
     spawned process).
 
-    Returns None, or the reason the load raised (the exception's text, else
-    its type name)."""
+    Returns None, or why the load raised (its text, else its type name)."""
     if entries_snapshot is not None or not config or _in_worker_process():
         return None
     try:

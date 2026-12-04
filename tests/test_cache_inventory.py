@@ -70,8 +70,13 @@ WATCHED_MODULES = [
     # process without the owner of the watchlist the next run screens with.
     # instrument.reset_caches and the test reset forget it
     # (reset_watchlist_service). It holds no module-level dict; listed so
-    # one added beside it is caught.
+    # one added beside it is caught. The modules it was split into (plan
+    # 4d, Task 13b) likewise.
     "core/watchlist/service.py",
+    "core/watchlist/service_outcomes.py",
+    "core/watchlist/service_state.py",
+    "core/watchlist/service_operations.py",
+    "core/watchlist/entry_fields.py",
 ]
 
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,

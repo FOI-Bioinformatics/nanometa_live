@@ -90,6 +90,13 @@ def add_watchlist_routes(router: APIRouter, hub,
                          config_service: ConfigService) -> None:
     """Register the watchlist read and write routes on ``router``."""
     add_watchlist_write_routes(router)
+    _add_page_route(router, config_service)
+    _add_list_entries_route(router)
+    _add_download_route(router)
+
+
+def _add_page_route(router: APIRouter, config_service: ConfigService) -> None:
+    """``GET /watchlist``."""
 
     @router.get("/watchlist", response_model=WatchlistResponse)
     def watchlist(q: Optional[str] = None, page: Optional[str] = None,
@@ -107,6 +114,10 @@ def add_watchlist_routes(router: APIRouter, hub,
         except Exception as exc:  # a state the page can describe, not a 500
             return WatchlistResponse.from_view(vw.error_watchlist_view(
                 _failed(exc), offline=offline))
+
+
+def _add_list_entries_route(router: APIRouter) -> None:
+    """``GET /watchlist/lists/{list_id}/entries``."""
 
     @router.get("/watchlist/lists/{list_id}/entries",
                 response_model=WatchlistListEntriesResponse,
@@ -139,6 +150,10 @@ def add_watchlist_routes(router: APIRouter, hub,
         return WatchlistListEntriesResponse(
             list_id=list_id, name=name, version=service.version,
             entries=entries, message=message)
+
+
+def _add_download_route(router: APIRouter) -> None:
+    """``GET /watchlist/download.yaml``."""
 
     @router.get("/watchlist/download.yaml", response_class=Response,
                 responses={
@@ -381,6 +396,13 @@ def _body_doc(properties: Dict[str, Any], description: str,
 def add_watchlist_write_routes(router: APIRouter) -> None:
     """The seven watchlist write routes, each behind the write guard."""
     write = [Depends(require_write)]
+    _add_list_write_routes(router, write)
+    _add_entry_write_routes(router, write)
+    _add_custom_write_routes(router, write)
+
+
+def _add_list_write_routes(router: APIRouter, write) -> None:
+    """``PUT`` and ``DELETE /watchlist/lists/{list_id}``."""
 
     @router.put("/watchlist/lists/{list_id}", response_model=WatchlistChanged,
                 dependencies=write, responses=_ANSWERS,
@@ -396,6 +418,11 @@ def add_watchlist_write_routes(router: APIRouter) -> None:
         """Switch a custom watchlist file off and delete it; a shipped list
         is refused (``builtin_list``)."""
         return _json(_delete_list(list_id))
+
+
+def _add_entry_write_routes(router: APIRouter, write) -> None:
+    """``PUT /watchlist/entries/enabled`` and
+    ``PUT /watchlist/entries/{entry_id}``."""
 
     # Registered before ``/watchlist/entries/{entry_id}``, which would
     # otherwise take the path.
@@ -427,6 +454,11 @@ def add_watchlist_write_routes(router: APIRouter) -> None:
         with ``current``) when the entry's values are no longer those the
         dialog opened with."""
         return await _with_body(request, _edit, entry_id)
+
+
+def _add_custom_write_routes(router: APIRouter, write) -> None:
+    """``POST /watchlist/custom``, ``DELETE /watchlist/custom/{entry_id}``
+    and ``POST /watchlist/startup-note/dismiss``."""
 
     @router.post("/watchlist/custom", response_model=WatchlistChanged,
                  dependencies=write, responses=_ANSWERS,

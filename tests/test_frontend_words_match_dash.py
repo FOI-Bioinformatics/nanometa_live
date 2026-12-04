@@ -422,6 +422,8 @@ DASH_WATCHLIST_FILES = (
     "nanometa_live/app/layouts/watchlist_preparation_layout.py",
     "nanometa_live/app/tabs/watchlist_tab.py",
     "nanometa_live/viewmodels/watchlist.py",
+    "nanometa_live/viewmodels/watchlist_texts.py",
+    "nanometa_live/viewmodels/watchlist_entries.py",
 )
 
 #: Each words file and the Dash files its OWN_WORDS must not repeat.

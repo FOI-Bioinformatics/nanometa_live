@@ -46,7 +46,8 @@ def _resolve_watchlist_ids(arg_value, results_dir):
     return recorded
 
 
-def main():
+def _parser() -> argparse.ArgumentParser:
+    """The command's arguments."""
     parser = argparse.ArgumentParser(
         prog="nanometa-report",
         description="Generate the operator HTML report from a nanometanf results "
@@ -69,26 +70,12 @@ def main():
                         help="Force a fully offline report (no plotly CDN fallback)")
     parser.add_argument("--no-raw", action="store_true",
                         help="Do not copy raw result files into the bundle")
-    args = parser.parse_args()
+    return parser
 
-    results = os.path.abspath(os.path.expanduser(args.results))
-    if not os.path.isdir(results):
-        print(f"Results directory not found: {results}", file=sys.stderr)
-        sys.exit(1)
 
-    config = {}
-    if args.config:
-        if not os.path.exists(args.config):
-            print(f"Config file not found: {args.config}", file=sys.stderr)
-            sys.exit(1)
-        import yaml
-        with open(args.config) as f:
-            config = yaml.safe_load(f) or {}
-    if args.offline:
-        config["offline_mode"] = True
-    config.setdefault("analysis_name",
-                      os.path.basename(results.rstrip("/")) or "Nanometa Report")
-
+def _load_watchlist(config, watchlist_arg, results) -> None:
+    """Load the project's watchlist into this process (read-only) and
+    switch on the lists ``--watchlist`` names, or those the run recorded."""
     # The project's watchlist, read-only (plan 4d, decision 8b): the
     # project's state file is loaded and never written, so the lists this
     # command switches on below are for its own run only and cannot
@@ -109,7 +96,7 @@ def main():
     # SCREENED (2026-08-17 storage audit, finding R2).
     # The lists are switched on through the read-only service: in this
     # process's manager only, never in the state file.
-    watchlist_ids = _resolve_watchlist_ids(args.watchlist, results)
+    watchlist_ids = _resolve_watchlist_ids(watchlist_arg, results)
     if watchlist_ids:
         from nanometa_live.core.watchlist.service import get_watchlist_service
         service = get_watchlist_service()
@@ -122,6 +109,30 @@ def main():
             if not outcome.ok:
                 print(f"Warning: could not enable watchlist '{wl}': "
                       f"{outcome.sentence}", file=sys.stderr)
+
+
+def main():
+    args = _parser().parse_args()
+
+    results = os.path.abspath(os.path.expanduser(args.results))
+    if not os.path.isdir(results):
+        print(f"Results directory not found: {results}", file=sys.stderr)
+        sys.exit(1)
+
+    config = {}
+    if args.config:
+        if not os.path.exists(args.config):
+            print(f"Config file not found: {args.config}", file=sys.stderr)
+            sys.exit(1)
+        import yaml
+        with open(args.config) as f:
+            config = yaml.safe_load(f) or {}
+    if args.offline:
+        config["offline_mode"] = True
+    config.setdefault("analysis_name",
+                      os.path.basename(results.rstrip("/")) or "Nanometa Report")
+
+    _load_watchlist(config, args.watchlist, results)
 
     output = (os.path.abspath(os.path.expanduser(args.output))
               if args.output else os.path.join(results, "report"))

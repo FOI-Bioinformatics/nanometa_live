@@ -33,291 +33,93 @@ from __future__ import annotations
 import logging
 import math
 import re
-from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, List, Optional, Sequence, Tuple
-from urllib.parse import urlsplit
+from typing import Any, List, Optional, Tuple
 
-from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
 from nanometa_live.core.watchlist.state_file import stable_entry_id
 from nanometa_live.core.watchlist.watchlist_manager import (
-    EDITABLE_FIELDS,
     WatchlistEntry,
     _get_watchlist_loader,
     entry_ref,
 )
+from nanometa_live.viewmodels.watchlist_entries import (
+    _entry_view,
+    _genome_manager,
+    _genome_status,
+    _index_missing,
+    _invalid_files,
+    _invalid_sentence,
+    _lists,
+    _mapping_collection,
+    _stats,
+)
+from nanometa_live.viewmodels.watchlist_texts import (
+    _THREAT_ORDER,
+    BLAST_LABELS,
+    BUILTIN_ORDER,
+    DISABLE_ALL_MANY,
+    DISABLE_ALL_NONE,
+    DISABLE_ALL_ONE,
+    EDITABLE,
+    EMPTY_WATCHLIST,
+    GENOME_LABELS,
+    GENOME_NOTE,
+    IMPORT_EXISTS,
+    IMPORT_EXISTS_OTHER,
+    INDEX_MISSING_SENTENCE,
+    INVALID_FILES_SHOWN,
+    MAPPING_LABELS,
+    NO_MATCH,
+    NO_SERVICE_SENTENCE,
+    NOT_VALIDATED_LABEL,
+    PAGE_SIZE,
+    QUERY_MAX,
+    READ_FAILED,
+    SHARED_NOTE,
+    SHOW_CHOICES,
+    UNKNOWN_LIST,
+    VALIDATED_LABEL,
+    VALIDATION_NOTE,
+    disable_all_sentence,
+    https_link,
+    import_exists_sentence,
+    safe_problem,
+)
+from nanometa_live.viewmodels.watchlist_views import (
+    EntryView,
+    InvalidFileView,
+    ListView,
+    UnknownWatchlistList,
+    VerificationView,
+    WatchlistPageView,
+    WatchlistQuery,
+    WatchlistStats,
+)
 
 logger = logging.getLogger(__name__)
 
-#: Rows per page of the entry table (Dash's ``WATCHLIST_TABLE_PAGE_SIZE``).
-PAGE_SIZE = 25
-#: The longest search text applied; a longer one is cut.
-QUERY_MAX = 200
-#: The invalid watchlist files listed by name (Dash lists five).
-INVALID_FILES_SHOWN = 5
-
-#: The built-in lists in the order of Dash's quick-start buttons.
-BUILTIN_ORDER = (
-    "clinical_pathogens",
-    "foodborne",
-    "who_drinking_water",
-    "respiratory",
-    "cdc_bioterrorism",
-    "who_priority",
-    "nosocomial_eskape",
-    "wastewater_surveillance",
-    "zoonotic_one_health",
-)
-
-#: The fields the edit dialog can change, in the dialog's order.
-EDITABLE = tuple(EDITABLE_FIELDS) + ("enabled",)
-
-SHOW_CHOICES = ("all", "on", "off")
-_THREAT_ORDER = {"critical": 0, "high": 1, "moderate": 2, "low": 3}
-_SOURCE_LABELS = {"builtin": "Builtin", "user": "User", "project": "Project"}
-
-#: Kraken2 mapping states and the words Dash's badge shows for each.
-MAPPING_LABELS = {
-    "exact": "Exact",
-    "fuzzy": "Fuzzy",
-    "manual": "Manual",
-    "partial": "Partial",
-    "unmapped": "Not Found",
-    "unknown": "Not Scanned",
-    "operator_set": "Operator-set",
-    "declared_absent": "Declared, absent",
-}
-
-VALIDATED_LABEL = "Name looked up in public taxonomy (naming only)"
-NOT_VALIDATED_LABEL = "Name not looked up"
-GENOME_LABELS = {True: "Genome: Downloaded", False: "Genome: Not downloaded"}
-BLAST_LABELS = {True: "BLAST DB: Ready", False: "BLAST DB: Not built"}
-GENOME_NOTE = ("The genome and BLAST database status could not be read; the "
-               "genome column is left empty.")
-
-NO_SERVICE_SENTENCE = ("The watchlist service is not running in this process; "
-                       "the watchlist cannot be shown.")
-READ_FAILED = "The watchlist could not be read ({kind})."
-EMPTY_WATCHLIST = "No pathogens in watchlist."
-NO_MATCH = "No watchlist entry matches this search."
-UNKNOWN_LIST = "No watchlist named {list_id} was found."
-
-#: The page's statement that validation targets are taken at Start (D8).
-VALIDATION_NOTE = (
-    "Watchlist changes apply to screening at once. The organisms checked by "
-    "confirmatory validation are taken from the watchlist when a run starts, "
-    "so a change applies to them from the next Start.")
-#: Stated once another instance on the project has changed the state file.
-SHARED_NOTE = (
-    "Another Nanometa Live instance on this project has changed this "
-    "watchlist. Each instance takes the other's changes when it next reads or "
-    "changes the watchlist.")
-#: Disable All's confirmation (ruling K of plan 4d, Task 10): Disable All
-#: acts on every entry, so the page states how many switched-on organisms
-#: stop being screened, whatever its search shows.
-DISABLE_ALL_NONE = ("No organism on the watchlist is switched on; Disable All "
-                    "changes nothing.")
-DISABLE_ALL_ONE = ("Disable All switches off the 1 organism on the watchlist "
-                   "that is switched on, whatever the search shows. It is no "
-                   "longer screened until it is switched on again.")
-DISABLE_ALL_MANY = ("Disable All switches off all {n} organisms on the "
-                    "watchlist that are switched on, whatever the search "
-                    "shows. They are no longer screened until they are "
-                    "switched on again.")
-
-
-def disable_all_sentence(active: int) -> str:
-    """Disable All's confirmation for ``active`` switched-on entries."""
-    if active <= 0:
-        return DISABLE_ALL_NONE
-    if active == 1:
-        return DISABLE_ALL_ONE
-    return DISABLE_ALL_MANY.format(n=active)
-
-
-#: The taxonomy index has not been built (Dash's banner, for a page that
-#: is not on Dash's Watchlist tab).
-#: The import's replace offer (``POST /watchlist/imports`` answering
-#: ``exists``): the file as the server would write it, never its folder
-#: (ruling L of plan 4d, Task 11).
-IMPORT_EXISTS = ("A watchlist file named '{name}' is already among your "
-                 "watchlists. Replace it, or rename the file and import it "
-                 "again.")
-#: The same, when a file of the other extension holds that watchlist.
-IMPORT_EXISTS_OTHER = (
-    "Another file of your watchlists already holds the watchlist "
-    "'{watchlist}', and a watchlist is identified by its file name without "
-    "the extension, so importing '{name}' would hide it. Replace it, or "
-    "rename the file and import it again.")
-
-
-def import_exists_sentence(name: str, kind: str) -> str:
-    """The replace offer for an import named ``name`` (the reduced name)
-    whose collision is ``kind`` (``exists`` or ``stem``, as
-    ``classify_upload_collision`` says)."""
-    if kind == "stem":
-        from pathlib import Path
-        return IMPORT_EXISTS_OTHER.format(name=name, watchlist=Path(name).stem)
-    return IMPORT_EXISTS.format(name=name)
-
-
-INDEX_MISSING_SENTENCE = (
-    "Taxonomy index is empty or stale. The 'In Database' column cannot be "
-    "checked against the Kraken2 database until the taxonomy index has been "
-    "built: Scan Database, in the 'Verify Watchlist Against Database' card "
-    "of the Watchlist tab in the Dash interface, (re)builds it. Enabled "
-    "organisms are still screened by name in the meantime.")
-
-
-# --------------------------------------------------------------------------- #
-# The view
-# --------------------------------------------------------------------------- #
-
-@dataclass(frozen=True)
-class WatchlistStats:
-    """The stats bar: every entry, the active (switched-on) ones, the active
-    ones whose name was looked up, and the active ones per threat level."""
-    total: int
-    active: int
-    validated: int
-    critical: int
-    high: int
-    moderate: int
-    low: int
-
-
-@dataclass(frozen=True)
-class ListView:
-    """One watchlist file. ``kind`` is ``builtin`` (shipped with the
-    program) or ``custom`` (the project's or the operator's folder);
-    ``deletable`` only for an operator's import (``source`` ``user``), the
-    one kind ``delete_list`` removes. ``invalid_sentence`` when the file
-    failed validation."""
-    list_id: str
-    name: str
-    description: str
-    kind: str
-    source: str
-    source_label: str
-    enabled: bool
-    entry_count: int
-    deletable: bool
-    file_name: str
-    invalid_sentence: Optional[str]
-
-
-@dataclass(frozen=True)
-class InvalidFileView:
-    """A watchlist file that failed validation and its first problem."""
-    file_name: str
-    problem: str
-
-
-@dataclass(frozen=True)
-class VerificationView:
-    """What a name lookup found (Dash's API details dialog)."""
-    date: Optional[str]
-    scientific_name: Optional[str]
-    common_name: Optional[str]
-    rank: Optional[str]
-    lineage: List[str]
-    gtdb_taxonomy: Optional[str]
-    ncbi_link: Optional[str]
-    gtdb_link: Optional[str]
-
-
-@dataclass(frozen=True)
-class EntryView:
-    """One watchlist entry as the table (or a list's accordion) shows it.
-
-    ``entry_id`` is the stable id every write route takes. ``taxid`` is the
-    NCBI taxid (null for a name-only entry). The values the edit dialog
-    opens with are ``common_name`` to ``enabled`` (``entry_values``).
-    ``on_watchlist`` is false only for an entry of a list that is switched
-    off (its switch can do nothing). ``custom``: a custom species;
-    ``removable``: a custom species no switched-on list also holds (Remove
-    is offered). ``has_genome``/``has_blast_db`` are null when they were not
-    read (another page than the visible one, a list's accordion, or a
-    genome manager that could not be read).
-    """
-    entry_id: str
-    name: str
-    common_name: str
-    taxid: Optional[int]
-    db_taxid: Optional[int]
-    threat_level: str
-    threat_label: str
-    threat_meaning: str
-    bsl_level: Optional[int]
-    bsl_label: str
-    alert_threshold: int
-    category: Optional[str]
-    organism_type: Optional[str]
-    annotation: str
-    notes: str
-    enabled: bool
-    on_watchlist: bool
-    custom: bool
-    removable: bool
-    list_ids: List[str]
-    validated: bool
-    validation_label: str
-    verification: Optional[VerificationView]
-    mapping_state: str
-    mapping_label: str
-    mapping_db_name: Optional[str]
-    mapping_db_taxid: Optional[int]
-    has_genome: Optional[bool]
-    has_blast_db: Optional[bool]
-    genome_label: Optional[str]
-    blast_label: Optional[str]
-    editable_fields: List[str]
-
-
-@dataclass(frozen=True)
-class WatchlistQuery:
-    """The query the page was computed for, after normalisation."""
-    q: str
-    page: int
-    show: str
-
-
-@dataclass(frozen=True)
-class WatchlistPageView:
-    """The Watchlist page. ``state`` is ``ok`` or ``error`` (``message``
-    then says why, naming an exception's type only)."""
-    state: str
-    message: Optional[str]
-    stats: WatchlistStats
-    lists: List[ListView]
-    invalid_files: List[InvalidFileView]
-    invalid_files_sentence: Optional[str]
-    entries: List[EntryView]
-    query: WatchlistQuery
-    page: int
-    pages: int
-    page_size: int
-    total_matches: int
-    empty_sentence: Optional[str]
-    version: str
-    startup_note: Optional[str]
-    shared_note: Optional[str]
-    index_missing_sentence: Optional[str]
-    genome_note: Optional[str]
-    validation_note: str
-    offline: bool
-    #: Disable All's confirmation: how many switched-on organisms it stops
-    #: screening (``stats.active``, every entry, not the search's rows).
-    disable_all_sentence: str
-
-
-class UnknownWatchlistList(LookupError):
-    """``list_entries`` was asked for a list no watchlist folder holds."""
-
-    def __init__(self, list_id: str):
-        self.sentence = UNKNOWN_LIST.format(list_id=list_id)
-        super().__init__(self.sentence)
+#: The interface of this module. The page's words and text rules
+#: (``watchlist_texts``), its view types (``watchlist_views``) and the
+#: pieces it is built from (``watchlist_entries``) are defined beside it;
+#: importers take the public names from here.
+__all__ = [
+    "BLAST_LABELS", "BUILTIN_ORDER", "DISABLE_ALL_MANY", "DISABLE_ALL_NONE",
+    "DISABLE_ALL_ONE", "EDITABLE", "EMPTY_WATCHLIST", "GENOME_LABELS",
+    "GENOME_NOTE", "IMPORT_EXISTS", "IMPORT_EXISTS_OTHER",
+    "INDEX_MISSING_SENTENCE", "INVALID_FILES_SHOWN", "LOOKUP_NOT_UNDERSTOOD",
+    "MAPPING_LABELS", "NO_MATCH", "NO_SERVICE_SENTENCE",
+    "NOT_VALIDATED_LABEL", "PAGE_SIZE", "QUERY_MAX", "READ_FAILED",
+    "SHARED_NOTE", "SHOW_CHOICES", "UNKNOWN_LIST", "VALIDATED_LABEL",
+    "VALIDATION_NOTE", "EntryView", "InvalidFileView", "ListView",
+    "LookupNotUnderstood", "UnknownWatchlistList", "VerificationView",
+    "WatchlistPageView", "WatchlistQuery", "WatchlistStats",
+    "active_watchlist_yaml", "disable_all_sentence", "download_filename",
+    "entry_view", "error_watchlist_view", "gather_watchlist", "https_link",
+    "import_exists_sentence", "list_entries", "list_name", "log_failure_once",
+    "lookup_fields", "normalise_watchlist_query", "safe_problem",
+    "watchlist_yaml",
+]
 
 
 # --------------------------------------------------------------------------- #
@@ -368,263 +170,6 @@ def _sort_key(entry: WatchlistEntry) -> Tuple[int, str]:
 # --------------------------------------------------------------------------- #
 # Pieces
 # --------------------------------------------------------------------------- #
-
-def _stats(entries: Sequence[WatchlistEntry]) -> WatchlistStats:
-    active = [e for e in entries if getattr(e, "enabled", True)]
-    levels = {level: 0 for level in _THREAT_ORDER}
-    for entry in active:
-        level = entry.threat_level.value
-        if level in levels:
-            levels[level] += 1
-    return WatchlistStats(
-        total=len(entries), active=len(active),
-        validated=sum(1 for e in active if e.validated),
-        critical=levels["critical"], high=levels["high"],
-        moderate=levels["moderate"], low=levels["low"])
-
-
-_YAML_PREFIX = "Invalid YAML syntax: "
-#: A PyYAML mark line: ``  in "<stream name>", line L, column C``.
-_YAML_MARK = re.compile(r'^\s*in "[^"]*", line (\d+), column (\d+)\s*$')
-_ERRNO = re.compile(r"^\[Errno (\d+)\] ")
-_QUOTED_PATH = re.compile(r"(['\"])((?:[A-Za-z]:)?[/\\][^'\"]*)\1")
-_BARE_PATH = re.compile(r"(?<![\w.:/\\])(?:[A-Za-z]:)?[/\\][^\s'\"]+")
-
-
-def _last_part(path: str) -> str:
-    return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
-
-
-def safe_problem(problem: str, file_name: str) -> str:
-    """A watchlist file's problem with no path in it (the page is readable
-    from another computer).
-
-    The loader's texts can name the file by its full path: a YAML syntax
-    error carries PyYAML's marks (``in "<path>", line L, column C``), an
-    unreadable file ``str(OSError)`` (``[Errno 13] Permission denied:
-    '<path>'``) and a missing one ``File not found: <path>``. A YAML error
-    becomes its problem and the problem's line and column; an ``OSError``
-    its type only; any other absolute path is reduced to its last part.
-    """
-    text = str(problem or "")
-    errno = _ERRNO.match(text)
-    if errno:
-        kind = type(OSError(int(errno.group(1)), "")).__name__
-        return f"The file could not be read ({kind})."
-    if text.startswith(_YAML_PREFIX):
-        lines = text[len(_YAML_PREFIX):].split("\n")
-        marks = [i for i, line in enumerate(lines) if _YAML_MARK.match(line)]
-        if marks:
-            last = marks[-1]
-            line_no, column = _YAML_MARK.match(lines[last]).groups()
-            before = [line.strip() for line in lines[:last]
-                      if line.strip() and not _YAML_MARK.match(line)]
-            what = before[-1] if before else "the file could not be parsed"
-            text = f"{_YAML_PREFIX}{what} (line {line_no}, column {column})"
-    text = _QUOTED_PATH.sub(lambda m: m.group(1) + _last_part(m.group(2))
-                            + m.group(1), text)
-    return _BARE_PATH.sub(lambda m: _last_part(m.group(0)), text)
-
-
-def _invalid_files(loader) -> List[InvalidFileView]:
-    try:
-        return [InvalidFileView(file_name=str(name),
-                                problem=safe_problem(problem, str(name)))
-                for name, problem in loader.find_invalid_watchlist_files()]
-    except Exception:
-        logger.exception("The invalid watchlist files could not be listed")
-        return []
-
-
-def _invalid_sentence(invalid: Sequence[InvalidFileView]) -> Optional[str]:
-    if not invalid:
-        return None
-    count = len(invalid)
-    sentence = (f"{count} watchlist file{'s' if count != 1 else ''} failed "
-                f"validation and may be skipped or load incompletely.")
-    if count > INVALID_FILES_SHOWN:
-        sentence += f" The first {INVALID_FILES_SHOWN} are listed."
-    return sentence
-
-
-def _lists(manager, invalid: Sequence[InvalidFileView]) -> List[ListView]:
-    """The watchlist files: built-in in quick-start order (others after, in
-    discovery order), then the project's and the operator's lists."""
-    problems = {f.file_name: f.problem for f in invalid}
-    order = {list_id: i for i, list_id in enumerate(BUILTIN_ORDER)}
-    available = manager.get_available_watchlists()
-    builtin = [wl for wl in available if wl.get("source") == "builtin"]
-    custom = [wl for wl in available if wl.get("source") in ("user", "project")]
-    builtin.sort(key=lambda wl: order.get(wl.get("id", ""), 999))
-    views = []
-    for wl in builtin + custom:
-        source = str(wl.get("source") or "builtin")
-        path = str(wl.get("file_path") or "")
-        file_name = path.replace("\\", "/").rsplit("/", 1)[-1] if path else ""
-        problem = problems.get(file_name)
-        views.append(ListView(
-            list_id=str(wl.get("id", "")),
-            name=str(wl.get("name") or wl.get("id", "")),
-            description=str(wl.get("description") or ""),
-            kind="builtin" if source == "builtin" else "custom",
-            source=source,
-            source_label=_SOURCE_LABELS.get(source, source.title()),
-            enabled=bool(wl.get("enabled")),
-            entry_count=int(wl.get("pathogen_count") or 0),
-            deletable=source == "user",
-            file_name=file_name,
-            invalid_sentence=(f"This file failed validation and may load "
-                              f"incompletely: {problem}") if problem else None,
-        ))
-    return views
-
-
-def _mapping_collection(mapping):
-    if mapping is not None:
-        return mapping
-    try:
-        from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
-        return get_mapping_collection()
-    except Exception:
-        logger.debug("No taxid mapping collection", exc_info=True)
-        return None
-
-
-def _index_missing(collection) -> bool:
-    """Dash's banner: no mapping is loaded at all."""
-    return collection is None or not getattr(collection, "mappings", None)
-
-
-def _mapping(entry: WatchlistEntry, collection) -> Tuple[str, Optional[str], Optional[int]]:
-    """(state, database name, database taxid) of Dash's mapping badge.
-
-    Looked up by the NCBI taxid in the loaded collection, as Dash does; an
-    operator-declared database taxid with no mapping is "operator_set".
-    """
-    info = None
-    taxid = entry.taxid
-    if collection is not None and taxid:
-        try:
-            info = collection.get_mapping(taxid)
-        except Exception:
-            info = None
-    if info is None:
-        if entry.db_taxid:
-            return "operator_set", None, int(entry.db_taxid)
-        return "unknown", None, None
-    method = getattr(info, "match_method", "") or ""
-    db_taxid = getattr(info, "db_taxid", None)
-    db_name = getattr(info, "db_name", None) or None
-    if method == "operator_db_taxid":
-        state = "operator_set"
-    elif method == "operator_db_taxid_absent":
-        state = "declared_absent"
-    else:
-        confidence = getattr(info, "confidence", None)
-        state = getattr(confidence, "value", confidence) or "unknown"
-        if state not in MAPPING_LABELS:
-            state = "unknown"
-    return state, db_name, int(db_taxid) if db_taxid else None
-
-
-def https_link(value: Any) -> Optional[str]:
-    """``value`` when it is an https URL with a host, else None.
-
-    A verification's links are shown as "NCBI Taxonomy" and "GTDB", and they
-    can come from an imported watchlist file as well as from a lookup, so a
-    link of any other scheme (``javascript:``, ``data:``, ``http:``) or a
-    text that is not a plain URL is not sent (ruling M of plan 4d, Task 11).
-    """
-    if not isinstance(value, str) or not value or value != value.strip():
-        return None
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
-        return None
-    try:
-        parts = urlsplit(value)
-    except ValueError:
-        return None
-    if parts.scheme.lower() != "https" or not parts.netloc:
-        return None
-    return value
-
-
-def _verification(entry: WatchlistEntry) -> Optional[VerificationView]:
-    if not entry.validated:
-        return None
-    return VerificationView(
-        date=entry.validation_date, scientific_name=entry.api_sciname,
-        common_name=entry.api_commonname, rank=entry.api_rank,
-        lineage=[str(t) for t in (entry.lineage or [])],
-        gtdb_taxonomy=entry.gtdb_taxonomy, ncbi_link=https_link(entry.ncbi_link),
-        gtdb_link=https_link(entry.gtdb_link))
-
-
-def _entry_lists(entry: WatchlistEntry) -> List[str]:
-    return sorted({str(w) for w in (set(entry.watchlist_ids or ())
-                                    | {entry.watchlist_id}) if w})
-
-
-def _entry_view(entry: WatchlistEntry, *, entry_id: str, collection,
-                custom: bool, removable: bool, on_watchlist: bool = True,
-                genome: Optional[Tuple[bool, bool]] = None) -> EntryView:
-    level = entry.threat_level.value
-    info = threat_level_info(level)
-    bsl = entry.bsl_level.value if entry.bsl_level else None
-    state, db_name, db_taxid = _mapping(entry, collection)
-    has_genome, has_blast = genome if genome is not None else (None, None)
-    return EntryView(
-        entry_id=entry_id,
-        name=entry.name or "Unknown",
-        common_name=entry.common_name or "",
-        taxid=int(entry.taxid) if is_real_ncbi_taxid(entry.taxid) else None,
-        db_taxid=int(entry.db_taxid) if entry.db_taxid else None,
-        threat_level=level,
-        threat_label=info["label"],
-        threat_meaning=info["meaning"],
-        bsl_level=bsl,
-        bsl_label=f"BSL-{bsl}" if bsl else "N/A",
-        alert_threshold=int(entry.alert_threshold),
-        category=entry.category or None,
-        organism_type=entry.organism_type,
-        annotation=entry.annotation or "",
-        notes=entry.notes or "",
-        enabled=bool(entry.enabled) and on_watchlist,
-        on_watchlist=on_watchlist,
-        custom=custom,
-        removable=removable,
-        list_ids=_entry_lists(entry),
-        validated=bool(entry.validated),
-        validation_label=VALIDATED_LABEL if entry.validated else NOT_VALIDATED_LABEL,
-        verification=_verification(entry),
-        mapping_state=state,
-        mapping_label=MAPPING_LABELS[state],
-        mapping_db_name=db_name,
-        mapping_db_taxid=db_taxid,
-        has_genome=has_genome,
-        has_blast_db=has_blast,
-        genome_label=GENOME_LABELS[has_genome] if has_genome is not None else None,
-        # Dash shows the BLAST database only beside a downloaded genome.
-        blast_label=BLAST_LABELS[bool(has_blast)] if has_genome else None,
-        editable_fields=list(EDITABLE),
-    )
-
-
-def _genome_status(genome_manager, taxid: Optional[int]
-                   ) -> Optional[Tuple[bool, bool]]:
-    """(has genome, has BLAST database) for an NCBI taxid; (False, False)
-    for an entry without one; raises when the manager cannot be read."""
-    if not taxid:
-        return False, False
-    has_genome = bool(genome_manager.has_genome(taxid))
-    return has_genome, bool(has_genome and genome_manager.has_blast_db(taxid))
-
-
-def _genome_manager(genome_manager):
-    if genome_manager is not None:
-        return genome_manager
-    from nanometa_live.core.utils.genome_manager import get_genome_manager
-    return get_genome_manager()
-
 
 def _empty_stats() -> WatchlistStats:
     return WatchlistStats(total=0, active=0, validated=0, critical=0, high=0,

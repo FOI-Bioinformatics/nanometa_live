@@ -39,19 +39,54 @@ Dash app imports it.
 
 from __future__ import annotations
 
-import copy
-import json
 import logging
 import secrets
 import threading
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 import yaml
 
-from nanometa_live.core.watchlist.add_checks import custom_species_problem, positive_int
+from nanometa_live.core.watchlist.entry_fields import _THREATS, entry_values
+from nanometa_live.core.watchlist.service_operations import WatchlistOperations
+from nanometa_live.core.watchlist.service_outcomes import (
+    BUILTIN_LIST,
+    BUILTIN_LIST_SENTENCE,
+    CHANGED_SENTENCE,
+    CHANGED_SINCE_OPENED,
+    INVALID,
+    LISTS_MISSING,
+    NAME_REQUIRED_SENTENCE,
+    NO_SERVICE_SENTENCE,
+    NOT_CHANGED_TITLE,
+    NOT_CUSTOM,
+    NOT_CUSTOM_SENTENCE,
+    NOT_SAVED,
+    NOTHING_APPLIED,
+    OK,
+    UNKNOWN_ENTRY,
+    UNKNOWN_ENTRY_SENTENCE,
+    UNKNOWN_LIST,
+    StartupNote,
+    WatchlistOutcome,
+    _never_raises,
+    _Refused,
+)
+from nanometa_live.core.watchlist.service_state import (
+    LIST_DIRS_KEYS,
+    _copy,
+    _empty_state,
+    _entry_lists,
+    _has_content,
+    _list_dirs,
+    _names,
+    _same,
+    _type,
+    state_from_manager,
+    state_path_for,
+)
 from nanometa_live.core.watchlist.state_file import (
     EntryRef,
     StateFileError,
@@ -64,226 +99,37 @@ from nanometa_live.core.watchlist.state_file import (
     stable_entry_id,
 )
 from nanometa_live.core.watchlist.watchlist_manager import (
-    EDITABLE_FIELDS,
-    VERIFICATION_FIELDS,
-    WatchlistEntry,
     WatchlistManager,
-    WatchlistSource,
     _get_watchlist_loader,
-    entry_ref,
     get_watchlist_manager,
-    normalize_organism_type,
     ref_of_record,
 )
 
 logger = logging.getLogger(__name__)
 
-# Outcome codes.
-OK = "ok"
-UNKNOWN_ENTRY = "unknown_entry"
-UNKNOWN_LIST = "unknown_list"
-NOT_CUSTOM = "not_custom"
-BUILTIN_LIST = "builtin_list"
-CHANGED_SINCE_OPENED = "changed_since_opened"
-INVALID = "invalid"
-NOT_SAVED = "not_saved"
-#: A change that was made (``ok``) and names switched-on lists that no
-#: watchlist folder of the project holds (``adopt_state_file``).
-LISTS_MISSING = "lists_missing"
-#: An operation that was asked for nothing the watchlist holds and changed
-#: nothing (``apply_verification`` with no result naming an entry).
-NOTHING_APPLIED = "nothing_applied"
-
-#: The keys of a configuration that place the project's watchlist folders.
-LIST_DIRS_KEYS = ("data_dir", "project_dir", "results_output_directory", "main_dir")
+#: The interface of this module. The outcome codes, sentences and types
+#: (``service_outcomes``), ``entry_values`` (``entry_fields``), the state
+#: helpers (``service_state``) and the operations (``service_operations``)
+#: are defined beside it; importers take them from here.
+__all__ = [
+    "BUILTIN_LIST", "BUILTIN_LIST_SENTENCE", "CHANGED_SENTENCE",
+    "CHANGED_SINCE_OPENED", "INVALID", "LISTS_MISSING", "LIST_DIRS_KEYS",
+    "NAME_REQUIRED_SENTENCE", "NOTHING_APPLIED", "NOT_CHANGED_TITLE",
+    "NOT_CUSTOM", "NOT_CUSTOM_SENTENCE", "NOT_SAVED", "NO_SERVICE_SENTENCE",
+    "OK", "RACY_WINDOW_NS", "StartupNote", "UNKNOWN_ENTRY",
+    "UNKNOWN_ENTRY_SENTENCE", "UNKNOWN_LIST", "WatchlistOutcome",
+    "WatchlistService", "ensure_manager_loaded", "entry_values",
+    "get_watchlist_service", "install_watchlist_service",
+    "reset_watchlist_service", "state_from_manager", "state_path_for",
+]
 
 #: A stamp younger than this (ns) is re-read by ``refresh_if_changed`` even
 #: when it equals the held one: on a coarse clock two writes within one tick
 #: can share a stamp (the "racy" window of git's index, same remedy).
 RACY_WINDOW_NS = 2_000_000_000
 
-_THREATS = ("critical", "high", "moderate", "low")
-_TEXT_FIELDS = ("common_name", "notes", "annotation")
 
-UNKNOWN_ENTRY_SENTENCE = "No watchlist entry has this id; the watchlist may have changed."
-NOT_CUSTOM_SENTENCE = (
-    "Only a custom species can be removed; an entry of a watchlist file can "
-    "be switched off.")
-BUILTIN_LIST_SENTENCE = "Only custom watchlists can be deleted."
-CHANGED_SENTENCE = (
-    "This entry was changed since the dialog was opened; nothing was saved. "
-    "The current values are shown.")
-NAME_REQUIRED_SENTENCE = "A species name is required."
-#: The title under which Dash states a refused watchlist change.
-NOT_CHANGED_TITLE = "Watchlist not changed"
-NO_SERVICE_SENTENCE = (
-    "The watchlist service is not running in this process; nothing was "
-    "changed.")
-
-
-@dataclass(frozen=True)
-class StartupNote:
-    """What boot found and used.
-
-    ``source`` is ``file`` (the state file), ``previous`` (the previous copy,
-    after the state file was found unreadable and moved aside), ``seeded``
-    (the configuration's block, written as a new state file), ``empty``
-    (seeded, and nothing is watched) or ``unreadable`` (the state file could
-    not be opened; the configuration's block is used in memory and nothing
-    is saved). ``unresolved`` are the state's records that name no organism
-    of any available list; ``missing_lists`` the enabled list ids no
-    watchlist folder holds. ``sentence`` states all of it, or is None when
-    there is nothing to say.
-    """
-
-    source: str
-    recovered_from: Optional[Path]
-    unresolved: List[EntryRef] = field(default_factory=list)
-    sentence: Optional[str] = None
-    missing_lists: List[str] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class WatchlistOutcome:
-    """The result of one operation: ``ok``, a ``code`` from the list above,
-    a sentence for the operator and the service's version after it."""
-
-    ok: bool
-    code: str
-    sentence: str
-    version: str
-
-
-def _never_raises(operation):
-    """An operation answers with an outcome, never an exception: anything
-    unexpected is logged and answered as ``not_saved`` naming its type."""
-    import functools
-
-    @functools.wraps(operation)
-    def wrapper(self, *args, **kwargs):
-        try:
-            return operation(self, *args, **kwargs)
-        except Exception as exc:
-            logger.exception("Watchlist operation %s failed", operation.__name__)
-            return self._outcome(False, NOT_SAVED,
-                                 f"The change was not saved ({type(exc).__name__}); "
-                                 "the watchlist is unchanged.")
-
-    return wrapper
-
-
-class _Refused(Exception):
-    """Raised inside a change to stop it; nothing is written."""
-
-    def __init__(self, code: str, sentence: str):
-        super().__init__(sentence)
-        self.code = code
-        self.sentence = sentence
-
-
-def _empty_state() -> WatchlistState:
-    return WatchlistState(enabled_lists=[], disabled=[], custom=[],
-                          overrides=[], verification=[])
-
-
-def _copy(state: Optional[WatchlistState]) -> WatchlistState:
-    return copy.deepcopy(state) if state is not None else _empty_state()
-
-
-def _same(a: Optional[WatchlistState], b: Optional[WatchlistState]) -> bool:
-    if a is None or b is None:
-        return a is b
-    return a.to_yaml() == b.to_yaml()
-
-
-def _has_content(state: WatchlistState) -> bool:
-    return bool(state.enabled_lists or state.custom)
-
-
-def _list_dirs(config: Mapping[str, Any]) -> Dict[str, Any]:
-    return {key: config.get(key) for key in LIST_DIRS_KEYS if config.get(key)}
-
-
-def state_path_for(config: Mapping[str, Any]) -> Path:
-    """The project's state file, resolved as ``NanometaPaths`` does."""
-    from nanometa_live.core.utils.paths import NanometaPaths
-
-    return NanometaPaths.from_config(dict(config or {})).watchlist_state
-
-
-def _names(refs: Sequence[EntryRef], limit: int = 5) -> str:
-    shown = [ref.name or "(unnamed)" for ref in refs[:limit]]
-    rest = len(refs) - len(shown)
-    return ", ".join(shown) + (f" and {rest} more" if rest > 0 else "")
-
-
-def _type(exc: BaseException) -> str:
-    error = getattr(exc, "error", None)
-    return type(error if isinstance(error, BaseException) else exc).__name__
-
-
-def state_from_manager(manager: WatchlistManager,
-                       order: Sequence[str] = (),
-                       available: Optional[Set[str]] = None) -> WatchlistState:
-    """The state that reproduces what a manager loaded from a configuration.
-
-    Used to seed a project's first state file from the configuration's
-    ``watchlist`` block: the block is loaded by ``load_config`` (the path
-    boot used before the state file existed), and the result is recorded.
-    The enabled lists keep the order of ``order`` (the block's ``builtin``
-    list), because load order decides how two lists' entries merge.
-
-    ``available`` is the set of list ids discovery finds in the project's
-    watchlist folders (None: every list the manager enabled counts as one).
-    A list loaded from a file outside those folders (a ``custom_files``
-    path) cannot be loaded again by its id, so its entries are recorded as
-    custom species and its id is not recorded as a switched-on list: the
-    organisms stay screened after a restart, and no file is copied.
-    """
-    with manager._lock:
-        held = set(manager._enabled_watchlists)
-        lists = held if available is None else held & set(available)
-        dropped = held - lists
-        if available is not None:
-            # A list id that discovery cannot find and that holds no entry
-            # (a file that could not be read) is kept, so boot states it as
-            # missing rather than dropping it without a word.
-            holding = set()
-            for entry in manager._entries.values():
-                holding |= set(entry.watchlist_ids) | {entry.watchlist_id}
-            lists |= {wl for wl in dropped if wl not in holding}
-        enabled_lists = [wl for wl in dict.fromkeys(str(w) for w in order) if wl in lists]
-        enabled_lists += sorted(wl for wl in lists if wl not in enabled_lists)
-        custom: List[dict] = []
-        overrides: List[dict] = []
-        disabled: List[EntryRef] = []
-        for entry in manager._entries.values():
-            ref = entry_ref(entry)
-            from_list = bool(entry.watchlist_ids & lists) or (
-                entry.watchlist_id in lists)
-            if entry.source != WatchlistSource.BUILTIN and not from_list:
-                data = entry.to_dict()
-                data.pop("watchlist_id", None)
-                data.pop("watchlist_ids", None)
-                data["enabled"] = True
-                if not ref.taxid:
-                    data["taxid"] = 0
-                custom.append(data)
-            elif entry.user_override:
-                overrides.append({
-                    **ref.to_yaml(),
-                    "fields": {
-                        "alert_threshold": entry.alert_threshold,
-                        "threat_level": entry.threat_level.value,
-                    },
-                })
-            if not entry.enabled:
-                disabled.append(ref)
-    return WatchlistState(enabled_lists=enabled_lists, disabled=disabled,
-                          custom=custom, overrides=overrides, verification=[])
-
-
-class WatchlistService:
+class WatchlistService(WatchlistOperations):
     """The process's owner of watchlist changes (module docstring).
 
     Readers never take the operation lock: ``version``, ``startup_note``,
@@ -405,57 +251,8 @@ class WatchlistService:
         with self._op_lock:
             self._dirs = _list_dirs(config)
             self._path = state_path_for(config)
-            now = self._clock()
             parts: List[str] = []
-            recovered_from: Optional[Path] = None
-            try:
-                read = read_state(self._path, now, recover=not self.read_only)
-            except StateReadError as exc:
-                state = self._seed(config)
-                self._stamp = None
-                self.state_unreadable = True
-                source = "unreadable"
-                parts.append(
-                    f"The watchlist state file could not be opened ({_type(exc)}); "
-                    "the watchlist of the configuration is used, and changes "
-                    "cannot be saved until the file can be read.")
-            else:
-                recovered_from = read.recovered_from
-                if read.state is not None:
-                    state, self._stamp, source = read.state, read.stamp, read.source
-                    if source == "previous" and recovered_from is not None:
-                        parts.append(
-                            "The watchlist state file could not be read; it was "
-                            f"moved to {recovered_from.name} and its previous "
-                            "copy is used.")
-                    elif source == "previous":
-                        parts.append(
-                            "The watchlist state file could not be read; its "
-                            "previous copy is used.")
-                else:
-                    seeded = self._seed(config)
-                    state, self._stamp = seeded, None
-                    if not self.read_only:
-                        try:
-                            state, self._stamp = change_state(
-                                self._path,
-                                lambda held: held if held is not None else _copy(seeded),
-                                now)
-                        except StateWriteError as exc:
-                            parts.append(
-                                "The watchlist could not be saved to its state file "
-                                f"({_type(exc)}); it is taken from the configuration "
-                                "for this session.")
-                    source = "seeded" if _has_content(state) else "empty"
-                    if recovered_from is not None:
-                        parts.insert(0, (
-                            "The watchlist state file and its previous copy could "
-                            f"not be read; the file was moved to {recovered_from.name} "
-                            "and the watchlist was set up again from the "
-                            "configuration."))
-                        if source == "empty":
-                            parts.insert(1, "No list is switched on and no species "
-                                            "is watched.")
+            state, source, recovered_from = self._boot_state(config, parts)
             self._state = _copy(state)
             unresolved = self.manager.apply_state(self._state, list_dirs_config=self._dirs)
             stated, missing = self._stated_gaps(unresolved)
@@ -482,6 +279,64 @@ class WatchlistService:
             if note.sentence:
                 logger.warning("Watchlist: %s", note.sentence)
             return note
+
+    def _boot_state(self, config: Dict[str, Any], parts: List[str]
+                    ) -> Tuple[WatchlistState, str, Optional[Path]]:
+        """Boot's read step: the state to load, its source and the file a
+        recovery moved aside; what happened is appended to ``parts``. Sets
+        the held stamp and ``state_unreadable``. The caller holds the
+        operation lock."""
+        now = self._clock()
+        recovered_from: Optional[Path] = None
+        try:
+            read = read_state(self._path, now, recover=not self.read_only)
+        except StateReadError as exc:
+            state = self._seed(config)
+            self._stamp = None
+            self.state_unreadable = True
+            source = "unreadable"
+            parts.append(
+                f"The watchlist state file could not be opened ({_type(exc)}); "
+                "the watchlist of the configuration is used, and changes "
+                "cannot be saved until the file can be read.")
+        else:
+            recovered_from = read.recovered_from
+            if read.state is not None:
+                state, self._stamp, source = read.state, read.stamp, read.source
+                if source == "previous" and recovered_from is not None:
+                    parts.append(
+                        "The watchlist state file could not be read; it was "
+                        f"moved to {recovered_from.name} and its previous "
+                        "copy is used.")
+                elif source == "previous":
+                    parts.append(
+                        "The watchlist state file could not be read; its "
+                        "previous copy is used.")
+            else:
+                seeded = self._seed(config)
+                state, self._stamp = seeded, None
+                if not self.read_only:
+                    try:
+                        state, self._stamp = change_state(
+                            self._path,
+                            lambda held: held if held is not None else _copy(seeded),
+                            now)
+                    except StateWriteError as exc:
+                        parts.append(
+                            "The watchlist could not be saved to its state file "
+                            f"({_type(exc)}); it is taken from the configuration "
+                            "for this session.")
+                source = "seeded" if _has_content(state) else "empty"
+                if recovered_from is not None:
+                    parts.insert(0, (
+                        "The watchlist state file and its previous copy could "
+                        f"not be read; the file was moved to {recovered_from.name} "
+                        "and the watchlist was set up again from the "
+                        "configuration."))
+                    if source == "empty":
+                        parts.insert(1, "No list is switched on and no species "
+                                        "is watched.")
+        return state, source, recovered_from
 
     def refresh_if_changed(self) -> bool:
         """Reload when the state file changed since this process last read
@@ -560,328 +415,8 @@ class WatchlistService:
             f"{'them' if plural else 'it'}."))
 
     # ------------------------------------------------------------------
-    # Operations
-    # ------------------------------------------------------------------
-
-    @_never_raises
-    def set_list_enabled(self, list_id: str, on: bool) -> WatchlistOutcome:
-        list_id = str(list_id or "")
-        # Switching off also takes a list that is on and whose file is gone;
-        # any other id is refused rather than answered "x is off.".
-        known = list_id in self._available_list_ids() or (
-            not on and list_id in self._state.enabled_lists)
-        if not known:
-            return self._outcome(False, UNKNOWN_LIST,
-                                 f"No watchlist named {list_id} was found.")
-
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held)
-            if on and list_id not in state.enabled_lists:
-                state.enabled_lists.append(list_id)
-            if not on:
-                state.enabled_lists = [w for w in state.enabled_lists if w != list_id]
-            return state
-
-        return self._run(change, f"{list_id} is {'on' if on else 'off'}.")
-
-    @_never_raises
-    def set_all_enabled(self, on: bool) -> WatchlistOutcome:
-        """Enable All / Disable All: every entry, one write (ruling B)."""
-        targets = [(entry_ref(entry), key)
-                   for key, entry in self.manager.entries_by_id().values()]
-        return self._set_refs_enabled(
-            targets, on, f"Every entry is {'on' if on else 'off'}.")
-
-    @_never_raises
-    def set_entries_enabled(self, ids: Sequence[str], on: bool) -> WatchlistOutcome:
-        targets = []
-        held = self.manager.entries_by_id()
-        for entry_id in ids or ():
-            found = held.get(str(entry_id))
-            if found is None:
-                return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
-            targets.append((entry_ref(found[1]), found[0]))
-        word = "on" if on else "off"
-        sentence = (f"{targets[0][0].name} is {word}." if len(targets) == 1
-                    else f"{len(targets)} entries are {word}.")
-        return self._set_refs_enabled(targets, on, sentence)
-
-    @_never_raises
-    def update_entry(self, entry_id: str, fields: Mapping[str, Any],
-                     opened: Mapping[str, Any]) -> WatchlistOutcome:
-        """Edit an entry's fields, refused when the entry's current values
-        differ from ``opened`` (those the dialog opened with)."""
-        clean, problem = _checked_fields(fields)
-        if problem:
-            return self._outcome(False, INVALID, problem)
-        self.refresh_if_changed()
-        with self._op_lock:
-            found = self.manager.entries_by_id().get(str(entry_id))
-            if found is None:
-                return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
-            key, entry = found
-            ref = entry_ref(entry)
-            targets = [(ref, key)]
-            current = entry_values(entry)
-            entry_lists = _entry_lists(entry)
-            for name, value in (opened or {}).items():
-                if name in current and (_norm_value(name, value)
-                                        != _norm_value(name, current[name])):
-                    return self._outcome(False, CHANGED_SINCE_OPENED, CHANGED_SENTENCE)
-            held_record = _record_of(self._state, self._matcher(self._state, targets))
-
-            def change(held: Optional[WatchlistState]) -> WatchlistState:
-                state = _copy(held if held is not None else self._state)
-                matches = self._matcher(state, targets)
-                if _record_of(state, matches) != held_record:
-                    raise _Refused(CHANGED_SINCE_OPENED, CHANGED_SENTENCE)
-                edited = {k: v for k, v in clean.items() if k != "enabled"}
-                customs = _custom_indexes(state, matches)
-                if customs:
-                    state.custom[customs[0]].update(edited)
-                # An entry a switched-on list also holds is merged from the
-                # list and the custom record at load, and the merge keeps
-                # the list's values: the edit is recorded as an override
-                # too, which is applied after the merge.
-                held_by_list = bool(entry_lists & set(state.enabled_lists))
-                if edited and (not customs or held_by_list):
-                    # Every override that resolves to this entry is its
-                    # record: merge them into one under the current id.
-                    fields: Dict[str, Any] = {}
-                    position = None
-                    kept = []
-                    for item in state.overrides:
-                        if matches(ref_of_record(item)):
-                            fields.update(item.get("fields") or {})
-                            position = len(kept) if position is None else position
-                        else:
-                            kept.append(item)
-                    record = {**ref.to_yaml(), "fields": {**fields, **edited}}
-                    kept.insert(len(kept) if position is None else position, record)
-                    state.overrides = kept
-                if "enabled" in clean:
-                    _set_enabled(state, [ref], bool(clean["enabled"]), matches)
-                return state
-
-            outcome, moved = self._run_locked(change, f"{entry.name} was saved.")
-        return self._finish(outcome, moved)
-
-    @_never_raises
-    def add_custom(self, entry: Mapping[str, Any]) -> WatchlistOutcome:
-        data = dict(entry or {})
-        for key in ("taxid", "db_taxid"):
-            if data.get(key) in (0, "0"):
-                data[key] = None
-        name = str(data.get("name") or "").strip()
-        if not name:
-            return self._outcome(False, INVALID, NAME_REQUIRED_SENTENCE)
-        problem = custom_species_problem(
-            name, data.get("taxid"), data.get("db_taxid"),
-            data.get("alert_threshold"), self.manager.get_all_entries())
-        if problem:
-            return self._outcome(False, INVALID, problem)
-        fields, field_problem = _checked_fields(
-            {k: v for k, v in data.items() if k in EDITABLE_FIELDS})
-        if field_problem:
-            return self._outcome(False, INVALID, field_problem)
-        raw = {**{k: v for k, v in data.items()
-                  if k in VERIFICATION_FIELDS or k in ("names_alt", "category",
-                                                       "action_required")},
-               **fields,
-               "name": name,
-               "taxid": positive_int(data.get("taxid")) or 0,
-               "db_taxid": positive_int(data.get("db_taxid")),
-               "enabled": True}
-        raw.setdefault("threat_level", "moderate")
-        raw.setdefault("alert_threshold", 10)
-        record = WatchlistEntry.from_dict(raw, WatchlistSource.USER).to_dict()
-        record["enabled"] = True
-        for key in VERIFICATION_FIELDS:
-            if key in raw:
-                record[key] = raw[key]
-        ref = ref_of_record(record)
-
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held if held is not None else self._state)
-            if _custom_index(state, ref) is not None:
-                raise _Refused(INVALID, f"{name} is already on the watchlist.")
-            state.custom.append(record)
-            state.disabled = [r for r in state.disabled if r.id != ref.id]
-            return state
-
-        return self._run(change, f"Added: {name}")
-
-    @_never_raises
-    def remove_custom(self, entry_id: str) -> WatchlistOutcome:
-        with self._op_lock:
-            found = self.manager.entries_by_id().get(str(entry_id))
-            if found is None:
-                return self._outcome(False, UNKNOWN_ENTRY, UNKNOWN_ENTRY_SENTENCE)
-            key, entry = found
-            ref = entry_ref(entry)
-            targets = [(ref, key)]
-            if not _custom_indexes(self._state, self._matcher(self._state, targets)):
-                return self._outcome(False, NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
-            entry_lists = _entry_lists(entry)
-            holding = sorted(entry_lists & set(self._state.enabled_lists))
-
-            def change(held: Optional[WatchlistState]) -> WatchlistState:
-                state = _copy(held if held is not None else self._state)
-                matches = self._matcher(state, targets)
-                customs = _custom_indexes(state, matches)
-                if not customs:
-                    raise _Refused(NOT_CUSTOM, NOT_CUSTOM_SENTENCE)
-                state.custom = [d for i, d in enumerate(state.custom)
-                                if i not in customs]
-                if entry_lists & set(state.enabled_lists):
-                    # A switched-on list still holds the entry: it stays on
-                    # the watchlist, and the operator's switch-off, edits and
-                    # verification of it are kept.
-                    return state
-                for name in ("overrides", "verification"):
-                    setattr(state, name, [r for r in getattr(state, name)
-                                          if not matches(ref_of_record(r))])
-                state.disabled = [r for r in state.disabled if not matches(r)]
-                return state
-
-            sentence = f"Removed: {ref.name}"
-            if holding:
-                sentence = (f"Removed the custom record of {ref.name}; it stays "
-                            f"on the watchlist through {', '.join(holding)}, "
-                            "and its settings are kept.")
-            outcome, moved = self._run_locked(change, sentence)
-        return self._finish(outcome, moved)
-
-    @_never_raises
-    def delete_list(self, list_id: str) -> WatchlistOutcome:
-        """Switch a custom (user) list off and delete its file. The state is
-        written first, so a failed write leaves the file in place."""
-        list_id = str(list_id or "")
-        target = next((meta for meta in self._discover() if meta.id == list_id),
-                      None)
-        if target is None:
-            return self._outcome(False, UNKNOWN_LIST,
-                                 f"No watchlist named {list_id} was found.")
-        if target.source != "user":
-            return self._outcome(False, BUILTIN_LIST, BUILTIN_LIST_SENTENCE)
-
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held if held is not None else self._state)
-            state.enabled_lists = [w for w in state.enabled_lists if w != list_id]
-            return state
-
-        outcome = self._run(change, f"Removed: {target.name}",
-                            before_load=lambda: self._unlink_list(target),
-                            always_moved=True)
-        if outcome.ok and self._unlink_failed:
-            return self._outcome(
-                False, NOT_SAVED,
-                f"{target.name} was switched off, but its file could not be "
-                f"deleted ({self._unlink_failed}).")
-        return outcome
-
-    @_never_raises
-    def adopt_imported_list(self, path: Path) -> WatchlistOutcome:
-        """Switch on a list the import copied into the user watchlist folder,
-        loading its current file content."""
-        list_id = Path(path).stem
-        self._loader().invalidate_cache()
-        if list_id not in self._available_list_ids():
-            return self._outcome(False, UNKNOWN_LIST,
-                                 f"No watchlist named {list_id} was found.")
-
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held if held is not None else self._state)
-            if list_id not in state.enabled_lists:
-                state.enabled_lists.append(list_id)
-            return state
-
-        # A replaced file under an id already switched on leaves the state as
-        # it was; its entries are still read again, so the version moves.
-        return self._run(change, f"Imported: {list_id}", always_moved=True)
-
-    @_never_raises
-    def apply_verification(self, results: Sequence[Mapping[str, Any]]) -> WatchlistOutcome:
-        """Record verification results (``WatchlistEntry.to_dict()`` payloads,
-        or dicts with an ``entry_id``) on the entries they name."""
-        held = self.manager.entries_by_id()
-        by_key = {key: entry for key, entry in held.values()}
-        records: Dict[str, dict] = {}
-        targets: Dict[str, Tuple[EntryRef, int]] = {}
-        for payload in results or ():
-            found = held.get(str(payload.get("entry_id") or ""))
-            key = found[0] if found is not None else self.manager.key_for_ref(
-                ref_of_record(payload))
-            entry = by_key.get(key) if key is not None else None
-            if entry is None:
-                continue
-            ref = entry_ref(entry)
-            targets[ref.id] = (ref, key)
-            records[ref.id] = {**ref.to_yaml(),
-                               **{k: payload.get(k) for k in VERIFICATION_FIELDS}}
-            records[ref.id]["validated"] = bool(payload.get("validated", False))
-        if not records:
-            return self._outcome(True, NOTHING_APPLIED,
-                                 "No verification result named an entry.")
-
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held if held is not None else self._state)
-            # A verification record held under another id of the same entry
-            # is replaced too.
-            matches = self._matcher(state, list(targets.values()))
-            kept = [r for r in state.verification if not matches(ref_of_record(r))]
-            state.verification = kept + list(records.values())
-            return state
-
-        count = len(records)
-        return self._run(change, f"{count} verification result"
-                                 f"{'s' if count != 1 else ''} saved.")
-
-    # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
-
-    _unlink_failed: Optional[str] = None
-
-    def _unlink_list(self, target) -> None:
-        self._unlink_failed = None
-        try:
-            Path(target.file_path).unlink(missing_ok=True)
-        except OSError as exc:
-            self._unlink_failed = type(exc).__name__
-            logger.warning("Watchlist file %s could not be deleted: %s",
-                           target.file_path, exc)
-        loader = self._loader()
-        loader.invalidate_cache()
-
-    def _matcher(self, state: WatchlistState, targets: Sequence[Tuple[EntryRef, int]]
-                 ) -> Matcher:
-        """A test of whether a reference held in ``state`` is the record of
-        one of ``targets`` ((reference, storage key) pairs): its own id, or
-        any id the manager resolves to the same storage key (as
-        ``apply_state`` resolves it). Called inside a change, under the
-        operation lock, so the manager is the one built from the held
-        state; it reads no file."""
-        ids = {ref.id for ref, _key in targets}
-        keys = {key for _ref, key in targets}
-        resolved = self.manager.keys_for_refs(
-            [ref for ref in _state_refs(state) if ref.id not in ids])
-
-        def matches(ref: EntryRef) -> bool:
-            return ref.id in ids or resolved.get(ref.id) in keys
-
-        return matches
-
-    def _set_refs_enabled(self, targets: List[Tuple[EntryRef, int]], on: bool,
-                          sentence: str) -> WatchlistOutcome:
-        refs = [ref for ref, _key in targets]
-
-        def change(held: Optional[WatchlistState]) -> WatchlistState:
-            state = _copy(held if held is not None else self._state)
-            _set_enabled(state, refs, on, self._matcher(state, targets))
-            return state
-
-        return self._run(change, sentence)
 
     def _run(self, change, sentence: str, *, before_load=None,
              always_moved: bool = False) -> WatchlistOutcome:
@@ -1028,145 +563,6 @@ class WatchlistService:
                   if ref.id not in dormant_ids
                   and (ref.name or "").strip().casefold() not in dormant_names]
         return stated, missing
-
-
-# ----------------------------------------------------------------------
-# Pure helpers
-# ----------------------------------------------------------------------
-
-
-def _entry_lists(entry: WatchlistEntry) -> Set[str]:
-    """The ids of the watchlist files an entry was loaded from."""
-    return {str(w) for w in (set(entry.watchlist_ids or ()) | {entry.watchlist_id})
-            if w}
-
-
-def entry_values(entry: WatchlistEntry) -> Dict[str, Any]:
-    """An entry's editable values in the form the edit dialog sends."""
-    return {
-        "common_name": entry.common_name or "",
-        "threat_level": entry.threat_level.value,
-        "bsl_level": entry.bsl_level.value if entry.bsl_level else None,
-        "alert_threshold": entry.alert_threshold,
-        "notes": entry.notes or "",
-        "organism_type": entry.organism_type,
-        "annotation": entry.annotation or "",
-        "enabled": bool(entry.enabled),
-    }
-
-
-def _norm_value(name: str, value: Any) -> Any:
-    if name in _TEXT_FIELDS:
-        return str(value or "").strip()
-    if name == "threat_level":
-        return str(value or "").strip().lower()
-    if name == "bsl_level":
-        from nanometa_live.core.watchlist.watchlist_manager import _bsl_level
-        level = _bsl_level(value)
-        return level.value if level else None
-    if name == "alert_threshold":
-        return positive_int(value)
-    if name == "organism_type":
-        return normalize_organism_type(value)
-    if name == "enabled":
-        return bool(value)
-    return value
-
-
-def _checked_fields(fields: Mapping[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:
-    """The edited fields in stored form, or a sentence naming what is wrong."""
-    clean: Dict[str, Any] = {}
-    for name, value in (fields or {}).items():
-        if name not in EDITABLE_FIELDS and name != "enabled":
-            return {}, f"{name} cannot be edited."
-        if name == "threat_level":
-            level = str(value or "").strip().lower()
-            if level not in _THREATS:
-                return {}, "Threat level must be critical, high, moderate or low."
-            clean[name] = level
-        elif name == "bsl_level":
-            if value in (None, ""):
-                clean[name] = None
-            else:
-                from nanometa_live.core.watchlist.watchlist_manager import _bsl_level
-                level = _bsl_level(value)
-                if level is None:
-                    return {}, "Biosafety level must be 1, 2, 3 or 4."
-                clean[name] = level.value
-        elif name == "alert_threshold":
-            number = positive_int(value)
-            if number is None:
-                return {}, "Alert threshold must be a whole number of reads, 1 or more."
-            clean[name] = number
-        elif name == "organism_type":
-            if value in (None, ""):
-                clean[name] = None
-            else:
-                kind = normalize_organism_type(value)
-                if kind is None:
-                    return {}, f"{value} is not an organism type."
-                clean[name] = kind
-        elif name == "enabled":
-            if not isinstance(value, bool):
-                return {}, "enabled must be true or false."
-            clean[name] = value
-        else:
-            clean[name] = str(value or "").strip()
-    return clean, None
-
-
-#: Whether a record's reference belongs to the entries an operation targets.
-Matcher = Callable[[EntryRef], bool]
-
-
-def _state_refs(state: WatchlistState) -> List[EntryRef]:
-    """Every reference a state holds (disabled, custom, override, verification)."""
-    return [*state.disabled,
-            *(ref_of_record(r) for r in state.custom),
-            *(ref_of_record(r) for r in state.overrides),
-            *(ref_of_record(r) for r in state.verification)]
-
-
-def _custom_index(state: WatchlistState, ref: EntryRef) -> Optional[int]:
-    for i, data in enumerate(state.custom):
-        if ref_of_record(data).id == ref.id:
-            return i
-    return None
-
-
-def _custom_indexes(state: WatchlistState, matches: Matcher) -> List[int]:
-    return [i for i, data in enumerate(state.custom) if matches(ref_of_record(data))]
-
-
-def _record_of(state: WatchlistState, matches: Matcher) -> Tuple:
-    """Everything the state records about one entry, under any id that
-    resolves to it (for the edit check)."""
-    custom = [state.custom[i] for i in _custom_indexes(state, matches)]
-    overrides = [r.get("fields") for r in state.overrides
-                 if matches(ref_of_record(r))]
-    disabled = any(matches(r) for r in state.disabled)
-    return (json.dumps(custom, sort_keys=True, default=str),
-            json.dumps(overrides, sort_keys=True, default=str), disabled)
-
-
-def _set_enabled(state: WatchlistState, refs: Sequence[EntryRef], on: bool,
-                 matches: Matcher) -> None:
-    """Switch the targeted entries on or off. Every disabled reference that
-    resolves to a targeted entry is that entry's record, whatever id it was
-    written under (an entry's id moves with the load order of two lists
-    that merge into it); switching off keeps one reference per entry, under
-    its current id."""
-    state.disabled = [r for r in state.disabled if not matches(r)]
-    if on:
-        for data in state.custom:
-            if matches(ref_of_record(data)):
-                data["enabled"] = True
-    else:
-        held = set()
-        for ref in refs:
-            if ref.id not in held:
-                state.disabled.append(ref)
-                held.add(ref.id)
 
 
 # ----------------------------------------------------------------------

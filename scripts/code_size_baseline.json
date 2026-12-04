@@ -83,7 +83,6 @@
     "nanometa_live/app/tabs/validation_tab.py::register_validation_callbacks",
     "nanometa_live/app/tabs/watchlist_tab.py",
     "nanometa_live/app/tabs/watchlist_tab.py::register_watchlist_callbacks",
-    "nanometa_live/app/tabs/watchlist_tab.py::register_watchlist_callbacks.add_custom_species",
     "nanometa_live/app/tabs/watchlist_tab.py::register_watchlist_callbacks.handle_edit_modal",
     "nanometa_live/app/tabs/watchlist_tab.py::register_watchlist_callbacks.update_pathogens_table",
     "nanometa_live/app/tabs/watchlist_tab.py::register_watchlist_callbacks.validate_entries",

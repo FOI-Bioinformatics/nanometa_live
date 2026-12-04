@@ -635,9 +635,14 @@ def test_concurrent_operations_of_one_process_keep_every_change(project):
 def test_the_module_imports_no_pydantic_and_no_api():
     import ast
 
-    source = Path(svc.__file__).read_text()
+    # The service and the modules it was split into (plan 4d, Task 13b).
+    folder = Path(svc.__file__).parent
+    sources = [Path(svc.__file__).read_text()] + [
+        (folder / name).read_text()
+        for name in ("service_outcomes.py", "service_state.py",
+                     "service_operations.py", "entry_fields.py")]
     names = set()
-    for node in ast.walk(ast.parse(source)):
+    for node in (n for source in sources for n in ast.walk(ast.parse(source))):
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
