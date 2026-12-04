@@ -263,6 +263,72 @@ it: the Python suite 8839 passed, 284 skipped, 5 xfailed (110.6 s), the
 `NANOMETA_E2E=1` `tests/e2e/test_v2_watchlist.py` 12 passed, the OpenAPI
 schema and `tests/fixtures/api/` unchanged.
 
+## Final fix wave (2026-12-04)
+
+The findings of the two whole-branch reviews (server and frontend seats,
+ruling Q), each fixed with a failing test first:
+
+1. `set_list_enabled` copied the state read from the file, which is None
+   when no readable copy exists (a seed write that failed at boot, a file
+   removed while the app runs): one list switch dropped every other list
+   and custom species. It now falls back to the held state, as every other
+   change does
+   (`tests/test_watchlist_service_final_review.py::test_a_list_switch_after_a_failed_seed_write_keeps_the_other_lists`,
+   `::test_a_list_switch_after_the_state_file_was_removed_keeps_the_other_lists`,
+   `::test_every_change_falls_back_to_the_held_state`).
+2. `update_entry` recorded every field it was sent as an override, so an
+   unchanged Save masked a later release of the list. It records only the
+   fields whose normalised value differs, and none when nothing differs
+   (`::test_an_unchanged_save_records_no_override`,
+   `::test_an_edit_of_the_notes_records_the_notes_only`,
+   `::test_an_unchanged_save_keeps_an_existing_override`).
+3. `verification_copy` reads the ids and the copies under the manager's
+   lock and takes each id from its copy
+   (`::test_a_verification_names_each_copy_by_its_own_id`).
+4. Dash's `toggle_pathogen_entry` no longer flips the held state when the
+   row carries no wanted state; it changes nothing
+   (`tests/test_watchlist_dash_final_review.py::test_a_row_switch_without_its_wanted_state_changes_nothing`).
+5. `positive_int` refuses inf, nan and `1e400`: such a threshold or taxid
+   is `invalid`, not `not_saved` with a traceback
+   (`tests/test_api_watchlist_final_review.py::test_a_threshold_that_is_not_finite_is_invalid`).
+6. A custom list switched off whose file could not be deleted answers the
+   new code `file_not_removed` under the title "Watchlist file not
+   removed" (API 409, Dash warning alert with the title; the version moved
+   and both interfaces redraw). The unlink result is local to the call (the
+   instance attribute it replaced was shared between threads). OpenAPI
+   snapshot, fixtures (`watchlist_refusal.file_not_removed`) and
+   `schema.d.ts` regenerated
+   (`::test_a_list_whose_file_cannot_be_removed_says_it_is_switched_off`,
+   `tests/test_watchlist_service_final_review.py::test_a_list_whose_file_cannot_be_removed_has_its_own_outcome`,
+   `tests/test_watchlist_dash_final_review.py::test_a_list_whose_file_cannot_be_removed_is_stated_and_drawn_again`).
+7. The initial `app-config` and `saved-config-snapshot` Stores carry the
+   boot configuration without its `watchlist` key (`config_follow.tab_copy`)
+   (`tests/test_watchlist_dash_final_review.py::test_the_first_app_config_carries_no_watchlist`).
+8. `https_link` refuses credentials and an empty host
+   (`tests/test_watchlist_service_final_review.py::test_a_link_with_credentials_or_no_host_is_not_sent`).
+9. The `/v2` edit dialog closes after a Save once the page was read again
+   (`frontend/src/watchlist/WatchlistPage.test.tsx`, "a Save closes the
+   dialog only once the page was read again").
+10. An opened list's entries held while their refetch failed carry the
+    not-current mark (`frontend/src/watchlist/ListFiles.test.tsx`, "an
+    opened list whose refetch fails keeps its entries and marks them not
+    current").
+11. The e2e verification test takes its progress text from
+    `api/watchlist_jobs.VERIFYING`.
+12. Four blank lines removed from `tests/e2e/test_v2_dashboard.py`.
+13. Known limits (stale database and genome columns, Download as YAML as a
+    plain link) and the frontend README's note on jobs held in the shell.
+
+Gates after the wave: the full Python suite 8876 passed, 284 skipped, 5
+xfailed (`-n 4`, nf-core env); vitest 882 passed in 99 files
+(`--maxWorkers=2`); lint, typecheck, build, `npm run size` (Watchlist route
+13.1 kB of 20 kB) and `check:api` pass; the frontend fences
+(`test_frontend_contract`, `test_frontend_words_match_dash`,
+`test_frontend_watchlist_vocabulary`), the OpenAPI snapshot and the
+fixture check pass; `scripts/check_code_size.py` reports no new violation;
+`NANOMETA_E2E=1` `tests/e2e/test_v2_watchlist.py`,
+`test_v2_configuration.py` and `test_v2_organisms.py`: 36 passed.
+
 ## Open questions for the project owner
 
 1. Should Dash's Disable All also ask for a confirmation? Ruling K covered

@@ -227,10 +227,15 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   is gone. The edit dialog sends the values it
   opened with; a refusal because the entry changed since then refills the
   dialog with the current values and keeps it open. An import, a
-  verification and a lookup are jobs (`src/watchlist/jobs.ts`): the page
-  follows each through `job.progress` and `job.done`, shows its progress,
-  offers Cancel when the job can be cancelled, states its outcome and reads
-  the page again when it ends. An import's file is the request body; the
+  verification and a lookup are jobs (`src/watchlist/jobs.ts`), held in the
+  shell (`WatchlistTasksProvider`), so a navigation away and back keeps
+  them; after a reload the page takes up a running import or verification
+  from `GET /jobs` when it opens. The page follows each through
+  `job.progress` and `job.done`, shows its progress, offers Cancel when the
+  job can be cancelled, states its outcome and reads the page again when it
+  ends. A Save in the edit dialog closes the dialog once the page was read
+  again, and an opened list whose entries could not be read again keeps
+  them with the not-current mark. An import's file is the request body; the
   replace offer is worded without the folder the server names. An opened
   list reads its entries only while open and draws 25 of them until Show
   all. The Databases choice is the page's state and is sent as it is: with

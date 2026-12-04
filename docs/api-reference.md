@@ -1607,10 +1607,13 @@ file (one `stat` when there is none).
 
 Writes take the write guard. They answer 200 `{version, sentence}` or 409
 `{code, title, detail, current}` with `title` "Watchlist not changed" and
-`code` one of `invalid` (a body or field that cannot be read), `unknown_entry`,
-`unknown_list`, `not_custom`, `builtin_list`, `changed_since_opened` and
-`not_saved`; `current` (the entry as held) is sent only with
-`changed_since_opened`. Toggles carry the state they ask for, so sending
+`code` one of `invalid` (a body or field that cannot be read, a number that
+is not a finite whole number included), `unknown_entry`, `unknown_list`,
+`not_custom`, `builtin_list`, `changed_since_opened` and `not_saved`;
+`current` (the entry as held) is sent only with `changed_since_opened`.
+`file_not_removed` (title "Watchlist file not removed") is the one 409
+after which the watchlist changed: `DELETE /watchlist/lists/{list_id}`
+switched the list off (the version moved) and could not delete its file. Toggles carry the state they ask for, so sending
 `enabled: false` twice leaves the entry off. `PUT /watchlist/entries/enabled`
 with `{all: true, enabled}` acts on every entry, whatever a search shows.
 An edit sends the values its dialog opened with (`opened`); when the entry

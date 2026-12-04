@@ -154,7 +154,7 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 
 | Store ID | Purpose |
 |----------|---------|
-| `app-config` | This tab's copy of the configuration service's configuration; the service's copy holds no watchlist (plan 4d), but the Store's initial value is the raw boot configuration, `watchlist` block included, until the tab's first follow replaces it |
+| `app-config` | This tab's copy of the configuration service's configuration; it never carries a watchlist (plan 4d): the layout's initial value is the boot configuration without its `watchlist` key (`config_follow.tab_copy`), as is `saved-config-snapshot` |
 | `config-version` | `{version, edit_version, running, digest}` of the copy; the follow compares it with the service, and the form's draft is dated with `edit_version` |
 | `config-announced` | Written by `sse_client.js` on `config.changed`; makes the follow read the service |
 | `backend-status` | Pipeline status (running, stage, processes) |
@@ -185,9 +185,8 @@ the checks can filter to the active set. A worker that loads the watchlist
 itself calls `ensure_manager_loaded(config)` (`core/watchlist/service.py`,
 plan 4d), which boots a read-only service on the project's state file: it
 never writes or moves the file, and reads a `watchlist` block from the
-configuration it is handed only when the project has no state file (the
-followed `app-config` carries none; its initial value can, see "Known
-limits of Phase 4d")
+configuration it is handed only when the project has no state file
+(`app-config` never carries one)
 (`tests/test_watchlist_live_readers.py::test_a_worker_reads_the_state_file_not_app_config`,
 `::test_a_worker_never_moves_an_unreadable_state_file`). The taxid mapping collection is a
 singleton too, so the database profile (`taxids_are_ncbi`,
@@ -726,10 +725,16 @@ lost, and the edit dialog never recorded an edit at all.
   returns a `WatchlistOutcome {ok, code, sentence, version}` and never
   raises (`not_saved` with the exception's type). No operation is a flip:
   a toggle carries the state it asks for, so two tabs cannot undo each
-  other. (One caller keeps a flip as a fallback: Dash's
-  `toggle_pathogen_entry` sends the opposite of the held state when the row
-  button carries no `value`; every row Dash draws carries one, so it is not
-  reached today.) Fences:
+  other; a Dash row switch drawn without the state it asks for changes
+  nothing (`toggle_pathogen_entry` raises `PreventUpdate`; final review of
+  plan 4d,
+  `tests/test_watchlist_dash_final_review.py::test_a_row_switch_without_its_wanted_state_changes_nothing`).
+  An edit records only the fields whose value it changed, so an unchanged
+  Save writes no override and a later release of a list that tightens a
+  threshold still takes effect; a change with no readable state file (a
+  seed write that failed at boot, a file removed while the app runs) starts
+  from the held state, never an empty one
+  (`tests/test_watchlist_service_final_review.py`). Fences:
   `tests/test_watchlist_dash_service.py::test_only_the_service_calls_a_manager_mutator`
   (an AST scan of `nanometa_live/` outside `core/watchlist/`) and
   `tests/test_watchlist_live_readers.py::test_no_module_loads_the_watchlist_from_a_configuration`.
@@ -814,9 +819,10 @@ lost, and the edit dialog never recorded an edit at all.
   service drops the `watchlist` key at boot and at every operation, a
   preset saved after plan 4d carries none and a preset loaded with one has
   it ignored, with `PRESET_WATCHLIST_IGNORED` in Load's notice;
-  `last-session.yaml` carries none, and Dash's `app-config` carries none
-  once the tab's first follow has replaced its initial value (the raw boot
-  configuration; see "Known limits of Phase 4d")
+  `last-session.yaml` carries none, and Dash's `app-config` carries none,
+  its initial value included (`create_app` strips the boot configuration's
+  block;
+  `tests/test_watchlist_dash_final_review.py::test_the_first_app_config_carries_no_watchlist`)
   (`tests/test_config_service.py::test_the_configuration_holds_no_watchlist`,
   `::test_loading_a_preset_with_a_watchlist_states_it_was_not_loaded`). Every
   reader that loaded the manager from a configuration calls
@@ -991,10 +997,9 @@ interface never freezes, and the operator always sees progress. The guards:
   replaces a tab's `app-config` with it (the full form was 96-99% of a
   189-721 kB app-config re-uploaded by 24 per-tick callbacks before round 2
   slimmed it). The layout's initial `app-config` and
-  `saved-config-snapshot` (`app/app.py`, `create_app`) are still the raw boot
-  configuration, so a `--config` file's `watchlist` block rides in them
-  until the first follow (one round trip after the page loads). The
-  watchlist is persisted in full by the watchlist service's state file
+  `saved-config-snapshot` (`app/app.py`, `create_app`) are the boot
+  configuration without its `watchlist` key, so `app-config` never carries
+  a watchlist. The watchlist is persisted in full by the watchlist service's state file
   (`_save_last_session` and `export_config(slim=True)`'s writers are gone).
   The entries snapshot Store carries what the workers need. The taxmap
   store ships `slim_mapping_store_payload`. Budgets pinned in
@@ -5268,17 +5273,6 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   project without a state file ships no watchlist and says so only in the
   log. `nanometa-report` with a hand-written `--config` that names no
   `project_dir` reads another project's state file than the GUI did.
-- The layout's initial `app-config` and `saved-config-snapshot` Stores
-  (`app/app.py`, `create_app`) hold the raw boot configuration, so a
-  `--config` file's `watchlist` block reaches the browser and stays in the
-  tab's copy until `follow_config_service` replaces it, one round trip after
-  the page loads. Nothing screens with it: the manager is the service's.
-  Until then a Dash worker started from that copy on a project without a
-  state file would seed its in-memory watchlist from the block, and
-  readiness's "Watchlist Active" fallback could read it. The fix would be
-  one line in `create_app` (the Stores' data with the `watchlist` key
-  removed, as `api/config_service.without_watchlist` does; the helper lives
-  in `api/`, so Dash would inline the comprehension); not made in plan 4d.
 - Readiness's "Watchlist Active" fallback
   (`readiness_checker._check_watchlist_active`, reached only when neither
   the entries snapshot nor the manager answers) reads the configuration's
@@ -5313,18 +5307,22 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   is not wrapped in `StateWriteError` (the service still answers
   `not_saved`); the failed refresh of `.previous` after a saved change is
   logged and not tested.
-- Smaller deferred items, each recorded in the plan's ledger: a numeric
-  field given `inf`, `nan` or `1e400` answers `not_saved` with a traceback
-  instead of `invalid`; edit field values are not type-checked at the route
+- The "In Database" and "Genome/BLAST" columns of the `/v2` Watchlist page
+  do not follow a Scan Database, a mapping regeneration or a genome
+  download until a reload or a watchlist change: no event announces those
+  (plan 4e). Download as YAML is a plain link, so a 409 answered after the
+  page's last update is saved as the file (as the Organisms Export, 3a).
+- A custom list switched off whose file could not be deleted answers
+  `file_not_removed` under its own title ("Watchlist file not removed"; the
+  one 409 after which the watchlist changed and the version moved); the
+  list stays in Watchlist Files and can be deleted again.
+- Smaller deferred items, each recorded in the plan's ledger: edit field values are not type-checked at the route
   (a list is stored as its text) and the OpenAPI schema documents integers
   for fields that also accept text; an import name with control characters
-  is accepted (202) and then fails in the job; `delete_list` answers
-  `not_saved` when only the file removal failed after the switch-off was
-  written; an operation that fails after its write answers `not_saved`
-  while the file holds the change, until the next refresh; `update_entry`
-  edits only the first of several custom records of one organism;
-  `https_link` accepts credentials and an empty host; Save in `/v2` does
-  not wait for the refetch, the search box shows the URL's text rather than
+  is accepted (202) and then fails in the job; an operation that fails
+  after its write answers `not_saved` while the file holds the change,
+  until the next refresh; `update_entry` edits only the first of several
+  custom records of one organism; the search box shows the URL's text rather than
   the applied one, the error view has no Retry, and a stale-edit refusal
   replaces the typed values without listing them; a lookup record stays
   attached after the taxid is edited (Dash the same); the replace offer is
@@ -5382,7 +5380,7 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-8839 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
+8876 tests passed on 2026-12-04 (284 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
