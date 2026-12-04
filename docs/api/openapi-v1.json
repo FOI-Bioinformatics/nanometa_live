@@ -3210,6 +3210,620 @@
         "title": "PipelineReportView",
         "type": "object"
       },
+      "PrepDatabaseView": {
+        "description": "The configured Kraken2 database by its folder name, its profile (of\nthe loaded taxid mappings; None before a scan), the operator's override,\nthe mapping counts and what the watchlist cannot be screened for.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "coverage_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Summary"
+          },
+          "coverage_warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Coverage Warnings",
+            "type": "array"
+          },
+          "detected_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detected By"
+          },
+          "last_scan_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Scan At"
+          },
+          "mapped": {
+            "title": "Mapped",
+            "type": "integer"
+          },
+          "mapping_count_text": {
+            "title": "Mapping Count Text",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "nomenclature": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ncbi",
+                  "gtdb",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nomenclature"
+          },
+          "overridden": {
+            "title": "Overridden",
+            "type": "boolean"
+          },
+          "profile_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Label"
+          },
+          "taxids_are_ncbi": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxids Are Ncbi"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "type_text": {
+            "title": "Type Text",
+            "type": "string"
+          },
+          "unmapped": {
+            "title": "Unmapped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configured",
+          "name",
+          "complete",
+          "profile_label",
+          "detected_by",
+          "overridden",
+          "taxids_are_ncbi",
+          "nomenclature",
+          "type_text",
+          "mapped",
+          "unmapped",
+          "total",
+          "mapping_count_text",
+          "last_scan_at",
+          "coverage_summary",
+          "coverage_warnings"
+        ],
+        "title": "PrepDatabaseView",
+        "type": "object"
+      },
+      "PrepDeleteAllView": {
+        "description": "What Delete All deletes: every genome in the cache (``count``), of\nwhich ``outside_watchlist`` belong to no switched-on organism.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "outside_watchlist": {
+            "title": "Outside Watchlist",
+            "type": "integer"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "outside_watchlist",
+          "sentence"
+        ],
+        "title": "PrepDeleteAllView",
+        "type": "object"
+      },
+      "PrepGenomeCountsView": {
+        "description": "The switched-on watchlist's genomes: ``wanted`` in all, ``present``,\n``missing``, present with a BLAST database, and the present genomes'\nsize.",
+        "properties": {
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "present": {
+            "title": "Present",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "size_text": {
+            "title": "Size Text",
+            "type": "string"
+          },
+          "wanted": {
+            "title": "Wanted",
+            "type": "integer"
+          },
+          "with_blast": {
+            "title": "With Blast",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "wanted",
+          "present",
+          "missing",
+          "with_blast",
+          "size_bytes",
+          "size_text"
+        ],
+        "title": "PrepGenomeCountsView",
+        "type": "object"
+      },
+      "PrepGenomeRowView": {
+        "description": "One organism of a genome list, named by its genome taxid (the\ndatabase taxid where the entry carries one). Only a present genome\ncarries ``source``, ``kingdom``, ``accession``, ``blast`` and\n``size_text``.",
+        "properties": {
+          "accession": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accession"
+          },
+          "blast": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blast"
+          },
+          "genome_taxid": {
+            "title": "Genome Taxid",
+            "type": "integer"
+          },
+          "kingdom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kingdom"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Text"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "name",
+          "genome_taxid",
+          "source",
+          "kingdom",
+          "accession",
+          "blast",
+          "size_text"
+        ],
+        "title": "PrepGenomeRowView",
+        "type": "object"
+      },
+      "PrepGenomesView": {
+        "description": "The counts and one page (``page`` of ``pages``, ``page_size`` rows)\nof the missing or the present list (``show``); ``empty_sentence`` when\nthe list is empty.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/PrepGenomeCountsView"
+          },
+          "empty_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empty Sentence"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PrepGenomeRowView"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "show": {
+            "enum": [
+              "missing",
+              "present"
+            ],
+            "title": "Show",
+            "type": "string"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counts",
+          "show",
+          "page",
+          "pages",
+          "page_size",
+          "total_rows",
+          "rows",
+          "empty_sentence"
+        ],
+        "title": "PrepGenomesView",
+        "type": "object"
+      },
+      "PrepRunningView": {
+        "description": "The preparation that holds the installation's lock: where it was\nstarted (``holder``), what runs and the sentence a refused start\nstates.",
+        "properties": {
+          "holder": {
+            "title": "Holder",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "holder",
+          "what",
+          "sentence"
+        ],
+        "title": "PrepRunningView",
+        "type": "object"
+      },
+      "PrepStageRecordView": {
+        "description": "A stage's last record, written by whichever process ran it (a\n``/v2`` job, a Dash worker or ``nanometa-prepare``).",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "details": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "finished_at": {
+            "title": "Finished At",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "done",
+              "warnings",
+              "failed",
+              "skipped",
+              "cancelled"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "sentence",
+          "details",
+          "counts",
+          "finished_at"
+        ],
+        "title": "PrepStageRecordView",
+        "type": "object"
+      },
+      "PrepStageView": {
+        "description": "One stage: ``record`` is None when it never ran (``status_label``\n\"Not run\"); ``fact`` is what is on disk for it.",
+        "properties": {
+          "fact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepStageRecordView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stage": {
+            "enum": [
+              "verify_db",
+              "build_index",
+              "generate_mappings",
+              "download_genomes",
+              "build_blast_dbs",
+              "cache_taxonomy",
+              "check_tools",
+              "readiness_check"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label",
+          "record",
+          "status_label",
+          "fact"
+        ],
+        "title": "PrepStageView",
+        "type": "object"
+      },
+      "PrepToolView": {
+        "description": "A tool preparation runs on this computer; its path is not sent.",
+        "properties": {
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "label",
+          "purpose",
+          "found"
+        ],
+        "title": "PrepToolView",
+        "type": "object"
+      },
+      "PreparationResponse": {
+        "description": "``GET /preparation``: the Preparation page.\n\n``state`` ``error`` with ``message`` (naming an exception's type only)\nwhen the page cannot be read. ``delete_refused`` is the sentence a\ndelete is refused with now (an analysis running or starting, or an\non-demand validation running), else None. ``running`` names the\npreparation in progress, else None.",
+        "properties": {
+          "database": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepDatabaseView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delete_all": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepDeleteAllView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delete_refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Refused"
+          },
+          "genomes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepGenomesView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "offline": {
+            "title": "Offline",
+            "type": "boolean"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrepRunningView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/PrepStageView"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/PrepToolView"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "stages",
+          "database",
+          "genomes",
+          "tools",
+          "offline",
+          "running",
+          "delete_all",
+          "delete_refused"
+        ],
+        "title": "PreparationResponse",
+        "type": "object"
+      },
       "QcBandedView": {
         "description": "A measured value with its band: ``value`` null when not measured\n(``text`` is then the not-measured mark), ``level`` and its word\n``label``.",
         "properties": {
@@ -10225,6 +10839,69 @@
           }
         },
         "summary": "Organism Report"
+      }
+    },
+    "/api/v1/preparation": {
+      "get": {
+        "description": "The Preparation page: ``show`` is ``missing`` or ``present`` (the\ngenome list paged; anything else ``missing``), ``page`` the page of\n25 (a text that is not a whole number from 1 is 1, one past the end\nthe last).",
+        "operationId": "preparation_api_v1_preparation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "in": "query",
+            "name": "show",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Show"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreparationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preparation"
       }
     },
     "/api/v1/qc": {

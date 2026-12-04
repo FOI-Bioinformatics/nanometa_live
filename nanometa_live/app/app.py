@@ -948,7 +948,7 @@ def register_callbacks(app: Dash, backend_manager: BackendManager):
     register_watchlist_callbacks(app)
     register_validation_callbacks(app)
     register_reports_callbacks(app, backend_manager)
-    register_preparation_callbacks(app)
+    register_preparation_callbacks(app, backend_manager)
 
     # Clientside callback: watchlist collapse toggle (pure UI, no server needed)
     # Clientside callback for countdown timer (smooth, no server round-trips)

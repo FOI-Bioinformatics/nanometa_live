@@ -36,6 +36,8 @@ from nanometa_live.api.models import (  # noqa: E402
     ValidationReadsResponse, ValidationResponse, VerdictResponse)
 from nanometa_live.api.models.configuration import (  # noqa: E402
     ConfigPresetsResponse, ConfigurationResponse)
+from nanometa_live.api.models.preparation import (  # noqa: E402
+    PreparationResponse)
 from nanometa_live.api.models.watchlist import (  # noqa: E402
     WatchlistChanged, WatchlistJobRefusal, WatchlistJobRefusalCode,
     WatchlistJobStarted, WatchlistListEntriesResponse, WatchlistLookupResponse,
@@ -68,7 +70,8 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "watchlist_refusal": WatchlistRefusal,
           "watchlist_job_started": WatchlistJobStarted,
           "watchlist_job_refusal": WatchlistJobRefusal,
-          "watchlist_lookup": WatchlistLookupResponse}
+          "watchlist_lookup": WatchlistLookupResponse,
+          "preparation": PreparationResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -196,6 +199,9 @@ _EXPORTS_GROUP = "exports"
 _WATCHLIST_GROUPS = ("watchlist", "watchlist_entries", "watchlist_changed",
                      "watchlist_refusal", "watchlist_job_started",
                      "watchlist_job_refusal", "watchlist_lookup")
+#: The Preparation page (``GET /preparation``): read from the installation's
+#: files and the hub's held status, not a results epoch, so no epoch.
+_PREPARATION_GROUP = "preparation"
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
@@ -203,7 +209,8 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
     assert {name.split(".")[0] for name in bodies} == set(GROUPS)
     for name, body in bodies.items():
         if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP,
-                                  _EXPORTS_GROUP, *_WATCHLIST_GROUPS):
+                                  _EXPORTS_GROUP, *_WATCHLIST_GROUPS,
+                                  _PREPARATION_GROUP):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name
@@ -708,3 +715,19 @@ def test_watchlist_fixtures_hold_every_state_and_note():
     entries = _on_disk("watchlist_entries")
     assert {e["on_watchlist"] for b in entries.values()
             for e in b["entries"]} == {True, False}
+
+
+def test_preparation_fixtures_hold_every_case():
+    bodies = _on_disk("preparation")
+    assert set(bodies) == {f"preparation.{n}" for n in (
+        "default", "running", "offline", "empty", "error")}
+    assert bodies["preparation.error"]["state"] == "error"
+    running = bodies["preparation.running"]
+    assert running["running"]["holder"] == "v2"
+    assert running["delete_refused"]
+    assert bodies["preparation.offline"]["offline"] is True
+    assert bodies["preparation.empty"]["database"]["configured"] is False
+    default = bodies["preparation.default"]
+    assert default["delete_all"]["outside_watchlist"] == 2
+    assert {s["record"]["level"] for s in default["stages"] if s["record"]} == {
+        "done", "warnings"}

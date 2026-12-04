@@ -123,6 +123,13 @@
     "not_watched",
     "watched_not_detected"
   ],
+  "preparation": [
+    "default",
+    "empty",
+    "error",
+    "offline",
+    "running"
+  ],
   "qc": [
     "all_samples",
     "amplicon",

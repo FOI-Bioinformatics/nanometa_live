@@ -46,6 +46,8 @@ type Bodies = {
   watchlist_job_started: Schemas['WatchlistJobStarted']
   watchlist_job_refusal: Schemas['WatchlistJobRefusal']
   watchlist_lookup: Schemas['WatchlistLookupResponse']
+  // GET /preparation.
+  preparation: Schemas['PreparationResponse']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

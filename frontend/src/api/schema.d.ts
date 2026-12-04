@@ -556,6 +556,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/preparation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preparation
+         * @description The Preparation page: ``show`` is ``missing`` or ``present`` (the
+         *     genome list paged; anything else ``missing``), ``page`` the page of
+         *     25 (a text that is not a whole number from 1 is 1, one past the end
+         *     the last).
+         */
+        get: operations["preparation_api_v1_preparation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/qc": {
         parameters: {
             query?: never;
@@ -2834,6 +2857,228 @@ export interface components {
             produced: boolean;
             /** Url */
             url: string | null;
+        };
+        /**
+         * PrepDatabaseView
+         * @description The configured Kraken2 database by its folder name, its profile (of
+         *     the loaded taxid mappings; None before a scan), the operator's override,
+         *     the mapping counts and what the watchlist cannot be screened for.
+         */
+        PrepDatabaseView: {
+            /** Complete */
+            complete: boolean;
+            /** Configured */
+            configured: boolean;
+            /** Coverage Summary */
+            coverage_summary: string | null;
+            /** Coverage Warnings */
+            coverage_warnings: string[];
+            /** Detected By */
+            detected_by: string | null;
+            /** Last Scan At */
+            last_scan_at: string | null;
+            /** Mapped */
+            mapped: number;
+            /** Mapping Count Text */
+            mapping_count_text: string;
+            /** Name */
+            name: string | null;
+            /** Nomenclature */
+            nomenclature: ("ncbi" | "gtdb" | "unknown") | null;
+            /** Overridden */
+            overridden: boolean;
+            /** Profile Label */
+            profile_label: string | null;
+            /** Taxids Are Ncbi */
+            taxids_are_ncbi: boolean | null;
+            /** Total */
+            total: number;
+            /** Type Text */
+            type_text: string;
+            /** Unmapped */
+            unmapped: number;
+        };
+        /**
+         * PrepDeleteAllView
+         * @description What Delete All deletes: every genome in the cache (``count``), of
+         *     which ``outside_watchlist`` belong to no switched-on organism.
+         */
+        PrepDeleteAllView: {
+            /** Count */
+            count: number;
+            /** Outside Watchlist */
+            outside_watchlist: number;
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * PrepGenomeCountsView
+         * @description The switched-on watchlist's genomes: ``wanted`` in all, ``present``,
+         *     ``missing``, present with a BLAST database, and the present genomes'
+         *     size.
+         */
+        PrepGenomeCountsView: {
+            /** Missing */
+            missing: number;
+            /** Present */
+            present: number;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Size Text */
+            size_text: string;
+            /** Wanted */
+            wanted: number;
+            /** With Blast */
+            with_blast: number;
+        };
+        /**
+         * PrepGenomeRowView
+         * @description One organism of a genome list, named by its genome taxid (the
+         *     database taxid where the entry carries one). Only a present genome
+         *     carries ``source``, ``kingdom``, ``accession``, ``blast`` and
+         *     ``size_text``.
+         */
+        PrepGenomeRowView: {
+            /** Accession */
+            accession: string | null;
+            /** Blast */
+            blast: boolean | null;
+            /** Genome Taxid */
+            genome_taxid: number;
+            /** Kingdom */
+            kingdom: string | null;
+            /** Name */
+            name: string;
+            /** Size Text */
+            size_text: string | null;
+            /** Source */
+            source: string | null;
+        };
+        /**
+         * PrepGenomesView
+         * @description The counts and one page (``page`` of ``pages``, ``page_size`` rows)
+         *     of the missing or the present list (``show``); ``empty_sentence`` when
+         *     the list is empty.
+         */
+        PrepGenomesView: {
+            counts: components["schemas"]["PrepGenomeCountsView"];
+            /** Empty Sentence */
+            empty_sentence: string | null;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pages */
+            pages: number;
+            /** Rows */
+            rows: components["schemas"]["PrepGenomeRowView"][];
+            /**
+             * Show
+             * @enum {string}
+             */
+            show: "missing" | "present";
+            /** Total Rows */
+            total_rows: number;
+        };
+        /**
+         * PrepRunningView
+         * @description The preparation that holds the installation's lock: where it was
+         *     started (``holder``), what runs and the sentence a refused start
+         *     states.
+         */
+        PrepRunningView: {
+            /** Holder */
+            holder: string;
+            /** Sentence */
+            sentence: string;
+            /** What */
+            what: string;
+        };
+        /**
+         * PrepStageRecordView
+         * @description A stage's last record, written by whichever process ran it (a
+         *     ``/v2`` job, a Dash worker or ``nanometa-prepare``).
+         */
+        PrepStageRecordView: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Details */
+            details: string[];
+            /** Finished At */
+            finished_at: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "done" | "warnings" | "failed" | "skipped" | "cancelled";
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * PrepStageView
+         * @description One stage: ``record`` is None when it never ran (``status_label``
+         *     "Not run"); ``fact`` is what is on disk for it.
+         */
+        PrepStageView: {
+            /** Fact */
+            fact: string | null;
+            /** Label */
+            label: string;
+            record: components["schemas"]["PrepStageRecordView"] | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "verify_db" | "build_index" | "generate_mappings" | "download_genomes" | "build_blast_dbs" | "cache_taxonomy" | "check_tools" | "readiness_check";
+            /** Status Label */
+            status_label: string;
+        };
+        /**
+         * PrepToolView
+         * @description A tool preparation runs on this computer; its path is not sent.
+         */
+        PrepToolView: {
+            /** Found */
+            found: boolean;
+            /** Label */
+            label: string;
+            /** Purpose */
+            purpose: string;
+            /** Tool */
+            tool: string;
+        };
+        /**
+         * PreparationResponse
+         * @description ``GET /preparation``: the Preparation page.
+         *
+         *     ``state`` ``error`` with ``message`` (naming an exception's type only)
+         *     when the page cannot be read. ``delete_refused`` is the sentence a
+         *     delete is refused with now (an analysis running or starting, or an
+         *     on-demand validation running), else None. ``running`` names the
+         *     preparation in progress, else None.
+         */
+        PreparationResponse: {
+            database: components["schemas"]["PrepDatabaseView"] | null;
+            delete_all: components["schemas"]["PrepDeleteAllView"] | null;
+            /** Delete Refused */
+            delete_refused: string | null;
+            genomes: components["schemas"]["PrepGenomesView"] | null;
+            /** Message */
+            message: string | null;
+            /** Offline */
+            offline: boolean;
+            running: components["schemas"]["PrepRunningView"] | null;
+            /** Stages */
+            stages: components["schemas"]["PrepStageView"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "error";
+            /** Tools */
+            tools: components["schemas"]["PrepToolView"][];
         };
         /**
          * QcBandedView
@@ -6032,6 +6277,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preparation_api_v1_preparation_get: {
+        parameters: {
+            query?: {
+                page?: string | null;
+                show?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationResponse"];
+                };
             };
             /** @description Validation Error */
             422: {

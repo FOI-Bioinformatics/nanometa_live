@@ -55,6 +55,13 @@ def _database_hash(kraken_db: str) -> str:
     return digest
 
 
+def database_hash(kraken_db: str) -> str:
+    """The database's hash (``get_database_hash``), read again only when
+    ``hash.k2d`` changed: a page polled every few seconds must not read
+    64 kB of it each time."""
+    return _database_hash(kraken_db)
+
+
 def _mappings_key(kraken_db: str) -> tuple:
     from pathlib import Path
 

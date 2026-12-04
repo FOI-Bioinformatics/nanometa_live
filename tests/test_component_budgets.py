@@ -413,7 +413,7 @@ class TestGenomeStatsTabGate:
         with patch.object(preparation_tab, "ctx") as mock_ctx:
             mock_ctx.triggered_id = "tabs"
             with pytest.raises(PreventUpdate):
-                fn(None, None, "qc-tab", {})
+                fn(None, None, "qc-tab", None, None, {})
 
 
 class TestNestedToggleSpuriousFire:

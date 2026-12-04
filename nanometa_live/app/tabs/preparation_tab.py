@@ -25,12 +25,16 @@ from nanometa_live.app.utils.config_follow import (
     refusal_alert, remote_refusal, toast_message)
 from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
-from nanometa_live.core.workflow.mobile_lab_preparer import genome_taxid_for_entry
+from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 from nanometa_live.core.workflow.preparation_records import PrepStage
 from nanometa_live.core.workflow.preparation_state import PreparationBusy
 from nanometa_live.app.tabs import preparation_stage_runs as stage_runs
 from nanometa_live.app.tabs.preparation_stage_runs import (
     announce_finished, build_prep_result, busy_alert, stage_alert)
+from nanometa_live.viewmodels import preparation_genomes as genome_counts
+from nanometa_live.viewmodels.preparation import delete_all_view
+from nanometa_live.viewmodels.preparation_texts import (
+    DELETE_REFUSED_TITLE, delete_refusal)
 from nanometa_live.app.tabs.preparation_helpers import (
     WIZARD_WHAT,
     WizardStepBusy,
@@ -650,8 +654,25 @@ def _run_wizard_steps(set_progress, wizard_state, config, export_opts):
     return results, all_ok
 
 
-def register_preparation_callbacks(app):
-    """Register all preparation tab callbacks."""
+def register_preparation_callbacks(app, backend_manager=None):
+    """Register all preparation tab callbacks.
+
+    ``backend_manager``, when given, is asked for the run's status before a
+    genome is deleted (D13); without it the tab's ``backend-status`` copy
+    is read."""
+
+    def _delete_refused(tab_status):
+        """The delete refusal as a toast, or None (D13)."""
+        status = tab_status
+        if backend_manager is not None:
+            try:
+                status = backend_manager.get_status()
+            except Exception as exc:  # noqa: BLE001 -- the tab's copy instead
+                logger.debug("Backend status not read: %s", exc)
+        sentence = delete_refusal(status or {})
+        if sentence is None:
+            return None
+        return toast_message(DELETE_REFUSED_TITLE, sentence, "warning")
 
     # --- Readiness checklist (pure renderer of the shared readiness-state Store) ---
     # The check itself runs in callbacks/readiness.py:update_readiness_state, which
@@ -2017,6 +2038,12 @@ def register_preparation_callbacks(app):
             Input("genome-refresh-btn", "n_clicks"),
             Input("genome-download-complete", "data"),
             Input("tabs", "active_tab"),
+            # A scan, a mapping reload and a database switch write these
+            # two (the scan's worker and the polling tick's mapping load),
+            # so the counts follow them (F14); neither moves on an idle
+            # tick.
+            Input("taxmap-rescan-complete", "data"),
+            Input("taxmap-database-info", "data"),
         ],
         State("app-config", "data"),
         prevent_initial_call=False,
@@ -2025,9 +2052,13 @@ def register_preparation_callbacks(app):
         refresh_clicks: int,
         download_complete: Any,
         active_tab: str,
+        rescan_complete: Any,
+        database_info: Any,
         config: Dict,
     ) -> Tuple:
-        """Update genome download statistics and list."""
+        """Update genome download statistics and list: the switched-on
+        watchlist's genomes, each named by its genome taxid (F4, F5),
+        counted as the Preparation view counts them."""
         # The tabs Input exists so the stats populate when the operator
         # first opens this tab -- but it fires on EVERY tab switch, and the
         # loop below stats every enabled entry (~500 syscalls at 129
@@ -2055,32 +2086,12 @@ def register_preparation_callbacks(app):
 
         entries = manager.get_entries_with_toggle_state()
 
-        # Collect enabled taxids and count stats scoped to enabled entries
-        downloaded = 0
-        missing = 0
-        with_blast = 0
-        total_size = 0
-        missing_entries = []
-        downloaded_taxids = []
-        for entry in entries:
-            if not entry.get("enabled"):
-                continue
-            taxid = genome_taxid_for_entry(entry)
-            if not taxid:
-                continue
-            if genome_mgr.has_genome(taxid):
-                downloaded += 1
-                downloaded_taxids.append(taxid)
-                if genome_mgr.has_blast_db(taxid):
-                    with_blast += 1
-                meta = genome_mgr._metadata.get(taxid)
-                if meta:
-                    total_size += meta.file_size
-            else:
-                missing += 1
-                missing_entries.append(entry)
-
-        total_size_mb = round(total_size / (1024 * 1024), 2) if total_size else 0
+        count = genome_counts.count_genomes(entries, genome_mgr)
+        downloaded = len(count.present)
+        missing = len(count.missing)
+        with_blast = count.with_blast
+        missing_entries = [entry for _taxid, entry in count.missing]
+        downloaded_taxids = count.present_taxids
 
         if missing_entries:
             missing_list = _missing_genome_items(missing_entries)
@@ -2125,7 +2136,7 @@ def register_preparation_callbacks(app):
             str(downloaded),
             str(missing),
             str(with_blast),
-            f"{total_size_mb} MB",
+            genome_counts.size_text(count.size_bytes),
             missing_list,
             genome_list,
             missing_data,
@@ -2216,14 +2227,16 @@ def register_preparation_callbacks(app):
         Input({"type": "genome-delete-btn", "index": ALL}, "n_clicks"),
         State({"type": "genome-delete-btn", "index": ALL}, "id"),
         State("app-config", "data"),
+        State("backend-status", "data"),
         prevent_initial_call=True,
     )
     def delete_genome(
         delete_clicks: List[int],
         delete_ids: List[Dict],
         config: Optional[Dict] = None,
+        backend_status: Optional[Dict] = None,
     ) -> Any:
-        """Handle genome deletion."""
+        """Handle genome deletion; refused during an analysis (D13)."""
 
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -2241,6 +2254,9 @@ def register_preparation_callbacks(app):
         refused = remote_refusal()
         if refused:
             return no_update, toast_message(*refused)
+        during_run = _delete_refused(backend_status)
+        if during_run:
+            return no_update, during_run
 
         def delete():
             from nanometa_live.core.utils.genome_manager import get_genome_manager
@@ -2263,15 +2279,20 @@ def register_preparation_callbacks(app):
             Output("genome-remove-all-count", "children"),
         ],
         Input("genome-remove-all-btn", "n_clicks"),
+        State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def open_remove_all_modal(n_clicks):
+    def open_remove_all_modal(n_clicks, config=None):
+        """The confirmation states what Remove All deletes (F6): every genome
+        in the cache, with those of no switched-on organism named. It counts
+        the manager the delete uses, without a scan."""
         if not n_clicks:
             raise PreventUpdate
         from nanometa_live.core.utils.genome_manager import get_genome_manager
         genome_mgr = get_genome_manager()
-        count = len(genome_mgr.get_all_genomes())
-        return True, f"{count} genome(s) and associated BLAST databases will be deleted."
+        view = delete_all_view(watchlist_entries_snapshot(config),
+                               genome_counts.cached_metadata(genome_mgr))
+        return True, view.sentence
 
     @app.callback(
         [
@@ -2284,9 +2305,11 @@ def register_preparation_callbacks(app):
             Input("genome-remove-all-cancel-btn", "n_clicks"),
         ],
         State("app-config", "data"),
+        State("backend-status", "data"),
         prevent_initial_call=True,
     )
-    def handle_remove_all(confirm_clicks, cancel_clicks, config=None):
+    def handle_remove_all(confirm_clicks, cancel_clicks, config=None,
+                          backend_status=None):
         if not ctx.triggered_id:
             raise PreventUpdate
         if ctx.triggered_id == "genome-remove-all-cancel-btn":
@@ -2294,6 +2317,9 @@ def register_preparation_callbacks(app):
         refused = remote_refusal()
         if refused:
             return False, no_update, toast_message(*refused)
+        during_run = _delete_refused(backend_status)
+        if during_run:
+            return False, no_update, during_run
 
         def delete_all():
             from nanometa_live.core.utils.genome_manager import get_genome_manager

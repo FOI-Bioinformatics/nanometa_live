@@ -57,7 +57,7 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "run_control", "jobs", "rules", "configuration", "config_presets",
           "exports", "watchlist", "watchlist_entries", "watchlist_changed",
           "watchlist_refusal", "watchlist_job_started",
-          "watchlist_job_refusal", "watchlist_lookup")
+          "watchlist_job_refusal", "watchlist_lookup", "preparation")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -3276,6 +3276,177 @@ def watchlist_job_fixtures(root: Path) -> Dict[str, dict]:
     return out
 
 
+# --------------------------------------------------------------------------- #
+# Preparation (plan 4e, Task 7)
+# --------------------------------------------------------------------------- #
+
+#: When every preparation fixture's records finished, and its scan.
+PREP_FINISHED_AT = "2026-12-04T09:30:00+00:00"
+
+#: The watchlist of the preparation fixtures: a grafted agent cached under
+#: its database taxid, two by their NCBI taxid, and one switched off.
+_PREP_ENTRIES = [
+    {"name": "Bacillus anthracis", "taxid": 2_057_967_092,
+     "db_taxid": 4_005_020, "enabled": True},
+    {"name": "Francisella tularensis", "taxid": 263, "db_taxid": None,
+     "enabled": True},
+    {"name": "Yersinia pestis", "taxid": 632, "db_taxid": None,
+     "enabled": True},
+    {"name": "Brucella melitensis", "taxid": 29459, "db_taxid": None,
+     "enabled": False},
+]
+
+
+class _PrepGenomes:
+    """A genome cache: two switched-on genomes present (one with a BLAST
+    database), the switched-off organism's and one of no watchlist."""
+
+    def __init__(self, present=((4_005_020, True), (263, False),
+                                (29459, True), (562, False))):
+        from nanometa_live.core.utils.genome_manager import GenomeMetadata
+        self._metadata = {
+            taxid: GenomeMetadata(
+                taxid=taxid, species_name=f"Organism {taxid}",
+                accession=f"GCF_{taxid:09d}.1",
+                source="gtdb" if taxid > 4_000_000 else "ncbi",
+                kingdom="Bacteria", fasta_path=f"/cache/genomes/{taxid}.fasta",
+                file_size=(3 + i) * 1024 * 1024)
+            for i, (taxid, _blast) in enumerate(present)}
+        self._blast = {taxid for taxid, blast in present if blast}
+
+    def has_genome(self, taxid):
+        return taxid in self._metadata
+
+    def has_blast_db(self, taxid):
+        return taxid in self._blast
+
+
+def _prep_records(project_state: Path, records) -> None:
+    from dataclasses import replace
+    from nanometa_live.core.workflow.preparation_state import write_record
+    for record in records:
+        write_record(project_state, replace(record, finished_at=PREP_FINISHED_AT))
+
+
+def _prep_mappings():
+    """A scanned database: one exact, one genus-level, one absent."""
+    from datetime import datetime, timezone
+    from nanometa_live.core.taxonomy.database_profile import (
+        DatabaseProfile, Nomenclature)
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        MappingConfidence, TaxidMapping, TaxidMappingCollection)
+    stamp = datetime(2026, 12, 4, 9, 0, tzinfo=timezone.utc)
+    collection = TaxidMappingCollection(
+        database_path="/db/k2_bioshield", profile=DatabaseProfile(
+            taxids_are_ncbi=True, nomenclature=Nomenclature.GTDB,
+            detected_by="19/19 reference taxa match; GTDB rank prefixes"),
+        created_at=stamp, updated_at=stamp)
+    for taxid, db_taxid, name, db_name, confidence in (
+            (263, 263, "Francisella tularensis", "Francisella tularensis",
+             "exact"),
+            (2_057_967_092, 4_005_000, "Bacillus anthracis", "Bacillus_A",
+             "fuzzy"),
+            (632, None, "Yersinia pestis", None, "unmapped"),
+            (29459, 29459, "Brucella melitensis", "Brucella melitensis",
+             "exact")):
+        collection.mappings[taxid] = TaxidMapping(
+            ncbi_taxid=taxid, canonical_name=name, db_taxid=db_taxid,
+            db_name=db_name, confidence=MappingConfidence(confidence),
+            match_score=1.0)
+    return collection
+
+
+@contextlib.contextmanager
+def _prep_installation(root: Path, *, database: bool = True
+                       ) -> Iterator[Dict[str, Any]]:
+    """A configuration over a temporary installation whose database has a
+    taxonomy index; the taxid mapping collection and the tool lookup are
+    fixed while it is held."""
+    from nanometa_live.core.taxonomy import taxid_mapping
+    from nanometa_live.core.taxonomy.live_mappings import database_hash
+    from nanometa_live.viewmodels import preparation as vp
+
+    folder = Path(tempfile.mkdtemp(prefix="prep-", dir=root))
+    project, data = folder / "project", folder / "data"
+    db = folder / "databases" / "k2_bioshield"
+    for path in (project, data, db):
+        path.mkdir(parents=True)
+    for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+        (db / name).write_bytes(b"fixture " + name.encode())
+    mappings = project / ".nanometa" / "mappings"
+    mappings.mkdir(parents=True)
+    (mappings / f"{database_hash(str(db))}_index.json").write_text("{}")
+    saved_env = {k: os.environ.get(k)
+                 for k in ("NANOMETA_DATA_DIR", "NANOMETA_PROJECT_DIR")}
+    saved = taxid_mapping._mapping_collection
+    os.environ["NANOMETA_DATA_DIR"] = str(data)
+    os.environ["NANOMETA_PROJECT_DIR"] = str(project)
+    taxid_mapping._mapping_collection = _prep_mappings() if database else None
+    try:
+        with patch.object(vp.shutil, "which",
+                          lambda tool: None if tool == "kraken2-inspect"
+                          else f"/usr/bin/{tool}"):
+            yield {"project_dir": str(project), "data_dir": str(data),
+                   "kraken_db": str(db) if database else "",
+                   "genome_cache_dir": str(data), "offline_mode": False}
+    finally:
+        taxid_mapping._mapping_collection = saved
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def preparation_fixtures(root: Path) -> Dict[str, dict]:
+    """``GET /preparation``: a prepared installation with a download that
+    failed for one organism, a preparation running during an analysis,
+    offline mode, an installation with nothing configured, and the error
+    state."""
+    from nanometa_live.api.models.preparation import PreparationResponse
+    from nanometa_live.core.workflow import preparation_records as rec
+    from nanometa_live.core.workflow.preparation_state import preparation_lock
+    from nanometa_live.viewmodels import preparation as vp
+    from nanometa_live.viewmodels.preparation_texts import READ_FAILED
+
+    def body(config, status=None, entries=_PREP_ENTRIES, genomes=None,
+             **query):
+        view = vp.gather_preparation(
+            config=config, status=status or {}, entries=entries,
+            genome_manager=genomes if genomes is not None else _PrepGenomes(),
+            **query)
+        assert view.state == "ok", view.message
+        return PreparationResponse.from_view(view).model_dump(mode="json")
+
+    out: Dict[str, dict] = {}
+    with _prep_installation(root) as config:
+        state = Path(config["project_dir"]) / ".nanometa"
+        _prep_records(state, [
+            rec.database_verified(), rec.index_built(),
+            rec.mappings_generated(4),
+            rec.genomes_with_failures(1, 1, ["Yersinia pestis"]),
+            rec.blast_record(1, 0, [])])
+        out["preparation.default"] = body(config)
+        with preparation_lock(Path(config["data_dir"]), "v2", "Run All"):
+            out["preparation.running"] = body(
+                config, status={"running": True}, show="present")
+    with _prep_installation(root) as config:
+        state = Path(config["project_dir"]) / ".nanometa"
+        _prep_records(state, [rec.genomes_offline(
+            1, ["Francisella tularensis", "Yersinia pestis"])])
+        out["preparation.offline"] = body(
+            dict(config, offline_mode=True),
+            genomes=_PrepGenomes(present=((4_005_020, True), (29459, True))))
+    with _prep_installation(root, database=False) as config:
+        out["preparation.empty"] = body(
+            config, entries=[dict(e, enabled=False) for e in _PREP_ENTRIES],
+            genomes=_PrepGenomes(present=()))
+    out["preparation.error"] = PreparationResponse.from_view(
+        vp.error_preparation_view(READ_FAILED.format(kind="OSError"))
+    ).model_dump(mode="json")
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3306,6 +3477,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(watchlist_fixtures(root))
         fixtures.update(watchlist_change_fixtures(root))
         fixtures.update(watchlist_job_fixtures(root))
+        fixtures.update(preparation_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

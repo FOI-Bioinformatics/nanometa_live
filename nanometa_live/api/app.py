@@ -22,6 +22,7 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.exports import add_export_job_routes
 from nanometa_live.api.jobs import UNKNOWN_JOB, JobManager
 from nanometa_live.api.organisms import add_export_routes, add_organism_routes
+from nanometa_live.api.preparation import add_preparation_routes
 from nanometa_live.api.qc import add_qc_routes
 from nanometa_live.api.reports import add_reports_routes
 from nanometa_live.api.run_control import RunControl, add_run_control_routes
@@ -409,7 +410,7 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
             add_report_routes, add_reports_routes, add_qc_routes,
             add_taxonomy_routes, add_validation_routes,
             add_validation_coverage_routes, add_configuration_routes,
-            add_watchlist_routes):
+            add_watchlist_routes, add_preparation_routes):
         add_page_routes(router, hub, config_service)
 
     @router.get("/events", response_class=EventSourceResponse)
