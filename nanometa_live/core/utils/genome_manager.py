@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
@@ -1642,7 +1642,12 @@ class GenomeDownloadManager:
         """
         return self.build_missing_blast_dbs_detailed()["built"]
 
-    def build_missing_blast_dbs_detailed(self, retry: bool = True) -> Dict[str, Any]:
+    def build_missing_blast_dbs_detailed(
+        self,
+        retry: bool = True,
+        taxids: Optional[Iterable[int]] = None,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> Dict[str, Any]:
         """Build missing BLAST DBs and report an honest breakdown.
 
         Returns a dict ``{built, already_present, failed}`` where ``failed`` is a
@@ -1652,12 +1657,24 @@ class GenomeDownloadManager:
         ``failed`` (genuine build errors, e.g. a bad FASTA or makeblastdb
         missing). With ``retry`` set, each failure is attempted once more before
         being recorded, since transient causes (brief disk pressure) often clear.
+
+        ``taxids`` limits the work to those genomes (the switched-on
+        watchlist's); None means every genome in the cache. ``cancelled`` is
+        asked before each build: once it returns True no new build starts and
+        ``not_attempted`` counts the databases left unbuilt.
         """
-        report: Dict[str, Any] = {"built": 0, "already_present": 0, "failed": []}
+        report: Dict[str, Any] = {
+            "built": 0, "already_present": 0, "failed": [], "not_attempted": 0,
+        }
+        wanted = None if taxids is None else set(taxids)
+        genomes = [
+            (taxid, meta) for taxid, meta in list(self._metadata.items())
+            if wanted is None or taxid in wanted
+        ]
 
         if not shutil.which("makeblastdb"):
             logger.error("makeblastdb not found. Install BLAST+ toolkit.")
-            for taxid, meta in self._metadata.items():
+            for taxid, meta in genomes:
                 if Path(meta.fasta_path).exists():
                     report["failed"].append({
                         "taxid": taxid,
@@ -1666,13 +1683,17 @@ class GenomeDownloadManager:
                     })
             return report
 
-        for taxid, meta in self._metadata.items():
+        for taxid, meta in genomes:
             genome_path = Path(meta.fasta_path)
             if not genome_path.exists():
                 continue
 
             if self.has_blast_db(taxid):
                 report["already_present"] += 1
+                continue
+
+            if cancelled():
+                report["not_attempted"] += 1
                 continue
 
             logger.info(f"Building BLAST database for taxid {taxid} ({meta.species_name})")
@@ -1885,6 +1906,7 @@ class GenomeDownloadManager:
         max_workers: Optional[int] = None,
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         kingdom_hint: Optional[str] = None,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> Dict[int, Optional[Path]]:
         """
         Download genomes for multiple watchlist entries concurrently.
@@ -1900,9 +1922,12 @@ class GenomeDownloadManager:
                 _default_download_workers() (network-bound, capped at 16).
             progress_callback: Optional callback(completed, total, name)
                 invoked after each download finishes.
+            cancelled: Asked before each fetch starts. Once it returns True
+                no new fetch starts; fetches already in progress finish.
 
         Returns:
-            Dict mapping taxid to Path (success) or None (failure).
+            Dict mapping taxid to Path (success) or None (failure). A genome
+            whose fetch never started because of a cancel has no key.
         """
         if max_workers is None:
             max_workers = _default_download_workers()
@@ -1949,6 +1974,8 @@ class GenomeDownloadManager:
         if not to_download:
             logger.info("All genomes already downloaded")
             return results
+        if cancelled():
+            return results
 
         total = len(to_download)
         logger.info(f"Batch download: {total} genomes to download")
@@ -1991,16 +2018,20 @@ class GenomeDownloadManager:
             and e.get("_fetch_taxid")
         ]
         ncbi_accessions: Dict[int, Tuple[str, Dict[str, Any]]] = {}
-        if ncbi_lookup_taxids:
+        if ncbi_lookup_taxids and not cancelled():
             ncbi_accessions = self.fetch_ncbi_accessions_batch(ncbi_lookup_taxids)
 
         completed = 0
         lock = __import__("threading").Lock()
+        not_started = object()
 
-        def _download_single(entry: Dict[str, Any]) -> Tuple[int, Optional[Path]]:
+        def _download_single(entry: Dict[str, Any]) -> Tuple[int, Any]:
             """Worker function for a single genome download."""
             nonlocal completed
             taxid = entry["taxid"]
+            # A cancel starts no new fetch; one already running finishes.
+            if cancelled():
+                return taxid, not_started
             name = entry.get("name", f"taxid {taxid}")
             kingdom = entry.get("_kingdom")
 
@@ -2129,6 +2160,8 @@ class GenomeDownloadManager:
             }
             for future in as_completed(futures):
                 taxid, path = future.result()
+                if path is not_started:
+                    continue
                 results[taxid] = path
 
         # Save metadata once at the end

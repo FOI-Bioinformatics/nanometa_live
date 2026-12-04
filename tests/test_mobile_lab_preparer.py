@@ -356,6 +356,14 @@ class TestBuildIndexAndMappings:
         assert any("No watchlist entries" in w for w in result.warnings)
 
 
+def _batch_via_single(manager, entries, **kwargs):
+    """The batch download as the stage now calls it, one entry at a time."""
+    return {
+        e["taxid"]: manager.download_genome(e["taxid"], e["name"])
+        for e in entries
+    }
+
+
 class TestDownloadAndBlastStages:
     def test_download_genomes_counts_new(self, tmp_path, monkeypatch):
         class _Manager:
@@ -363,6 +371,8 @@ class TestDownloadAndBlastStages:
                 return taxid == 999  # one already present
             def download_genome(self, taxid, name, **kwargs):
                 return f"/genomes/{taxid}.fasta"
+            def download_genomes_batch(self, entries, **kwargs):
+                return _batch_via_single(self, entries, **kwargs)
         monkeypatch.setattr(
             "nanometa_live.core.utils.genome_manager.get_genome_manager",
             lambda d, offline_mode=False: _Manager(),
@@ -385,6 +395,8 @@ class TestDownloadAndBlastStages:
                 return False
             def download_genome(self, taxid, name, **kwargs):
                 return None if taxid == 1280 else f"/genomes/{taxid}.fasta"
+            def download_genomes_batch(self, entries, **kwargs):
+                return _batch_via_single(self, entries, **kwargs)
         monkeypatch.setattr(
             "nanometa_live.core.utils.genome_manager.get_genome_manager",
             lambda d, offline_mode=False: _Manager(),
@@ -422,13 +434,14 @@ class TestDownloadAndBlastStages:
 
     def test_build_blast_dbs_records_count(self, tmp_path, monkeypatch):
         class _Manager:
-            def build_missing_blast_dbs_detailed(self, retry=True):
+            def build_missing_blast_dbs_detailed(self, retry=True, **kwargs):
                 return {"built": 4, "already_present": 2, "failed": []}
         monkeypatch.setattr(
             "nanometa_live.core.utils.genome_manager.get_genome_manager",
             lambda d, offline_mode=False: _Manager(),
         )
         prep = make_preparer(tmp_path)
+        monkeypatch.setattr(prep, "_get_watchlist_entries", lambda: [])
         result = PreparationResult(success=True)
         prep._run_build_blast_dbs(4, result, True)
         assert result.blast_dbs_built == 4
@@ -437,7 +450,7 @@ class TestDownloadAndBlastStages:
 
     def test_build_blast_dbs_reports_failures_as_warning(self, tmp_path, monkeypatch):
         class _Manager:
-            def build_missing_blast_dbs_detailed(self, retry=True):
+            def build_missing_blast_dbs_detailed(self, retry=True, **kwargs):
                 return {
                     "built": 1,
                     "already_present": 0,
@@ -449,6 +462,7 @@ class TestDownloadAndBlastStages:
             lambda d, offline_mode=False: _Manager(),
         )
         prep = make_preparer(tmp_path)
+        monkeypatch.setattr(prep, "_get_watchlist_entries", lambda: [])
         result = PreparationResult(success=True)
         prep._run_build_blast_dbs(4, result, True)
         assert result.blast_dbs_built == 1
@@ -460,15 +474,17 @@ class TestDownloadAndBlastStages:
 
 class TestGetWatchlistEntries:
     def test_returns_mapped_entries(self, tmp_path, monkeypatch):
-        class _Entry:
-            def __init__(self, taxid, name):
-                self.taxid = taxid
-                self.name = name
-                self.names_alt = []
-
         class _WM:
-            def get_all_entries(self):
-                return [_Entry(562, "E. coli"), _Entry(1280, "S. aureus")]
+            def get_entries_with_toggle_state(self):
+                return [
+                    {"taxid": 562, "name": "E. coli", "enabled": True},
+                    {"taxid": 1280, "name": "S. aureus", "enabled": False},
+                ]
+
+        monkeypatch.setattr(
+            "nanometa_live.core.watchlist.service.ensure_manager_loaded",
+            lambda config: None,
+        )
 
         class _MC:
             def get_db_taxid(self, taxid):
@@ -487,6 +503,7 @@ class TestGetWatchlistEntries:
         assert [e["taxid"] for e in entries] == [562, 1280]
         assert entries[0]["kraken_taxid"] == 563  # remapped
         assert entries[0]["name"] == "E. coli"
+        assert [e["enabled"] for e in entries] == [True, False]
 
     def test_import_error_returns_empty(self, tmp_path, monkeypatch):
         def _boom():
