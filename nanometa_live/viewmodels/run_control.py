@@ -22,7 +22,11 @@ order, on the first press and again on every decision:
 4. no start or stop transition is in progress, and no run is active. This
    comes before readiness: a launch writes the derived folder into the
    configuration, which moves its readiness fingerprint, and a second press
-   during or after a launch is told a start is in progress;
+   during or after a launch is told a start is in progress. Nor does a
+   bundle import hold the preparation lock of the installation the
+   configuration names (``import_running``, plan 4f): a run started during
+   the copy would read genomes, the conda cache and a configuration being
+   replaced;
 5. readiness: the readiness service's snapshot must describe this
    configuration (Correction R6) and have no failing critical check;
 6. the run's folder can be determined (``resolve_run_outdir``);
@@ -59,7 +63,9 @@ import os
 from dataclasses import dataclass, replace
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
+from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
+from nanometa_live.core.workflow.bundle_import_marker import import_running
 from nanometa_live.viewmodels.readiness import (
     ReadinessSnapshot,
     readiness_fingerprint,
@@ -71,7 +77,7 @@ STOP_LABEL = "Stop Analysis"
 REFUSAL_CODES = (
     "no_config", "not_ready", "readiness_other_config", "visualization_only",
     "in_progress", "orphan", "no_folder", "resume_without_record",
-    "input_differs", "not_running", "not_understood",
+    "input_differs", "not_running", "not_understood", "import_running",
 )
 
 # The refusals after which the caller submits the configuration to the
@@ -102,6 +108,8 @@ IN_PROGRESS_AT_DECISION_TITLE = "Already in progress"
 IN_PROGRESS = "A start or stop is already in progress."
 RUNNING_TITLE = "Analysis running"
 RUNNING = "An analysis is already running."
+IMPORT_RUNNING_TITLE = "Bundle import running"
+IMPORT_RUNNING = "A bundle import is running; start the analysis after it ends."
 ORPHAN_TITLE = "A pipeline from an earlier session is still running"
 NO_FOLDER_TITLE = "Results folder unknown"
 NO_FOLDER = (
@@ -418,6 +426,16 @@ def _transition_refusal(status, backend, deciding: bool
     return None
 
 
+def _import_refusal(config: Mapping[str, Any]) -> Optional[RefusalView]:
+    """A bundle import holds the preparation lock of the installation the
+    configuration names: a run started now would read genomes, the conda
+    cache and a configuration being replaced."""
+    if import_running(NanometaPaths.from_config(config).data_dir):
+        return RefusalView(IMPORT_RUNNING_TITLE, IMPORT_RUNNING,
+                           "import_running", "warning")
+    return None
+
+
 def _as_plan(refusal: RefusalView) -> StartPlan:
     return _refuse(refusal.title, refusal.message, refusal.code, refusal.level)
 
@@ -475,6 +493,7 @@ def plan_start(*, config: Optional[Mapping[str, Any]],
         return _refuse(VISUALIZATION_ONLY_TITLE, VISUALIZATION_ONLY,
                        "visualization_only", "info")
     refusal = (_transition_refusal(status, backend, deciding)
+               or _import_refusal(config)
                or readiness_refusal(config, readiness, entries))
     if refusal is not None:
         return _as_plan(refusal)
@@ -521,7 +540,8 @@ def _start_unavailable_reason(config, status, readiness, entries
         return IN_PROGRESS
     if status.get("running"):
         return RUNNING
-    refusal = readiness_refusal(config, readiness, entries)
+    refusal = (_import_refusal(config)
+               or readiness_refusal(config, readiness, entries))
     return refusal.message if refusal is not None else None
 
 

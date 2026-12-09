@@ -91,14 +91,18 @@ def read_marker(data_dir: Path) -> Optional[ImportMarker]:
                         holder=_text(data, "holder"))
 
 
+def import_running(data_dir: Path) -> bool:
+    """Whether a bundle import holds the installation's preparation lock.
+    Never blocks."""
+    holding = current_holder(Path(data_dir))
+    return holding is not None and holding[1] == IMPORT_WHAT
+
+
 def interrupted_import(data_dir: Path) -> Optional[ImportMarker]:
     """The marker of an import that stopped partway: present while no import
     holds the installation's preparation lock. None otherwise."""
     marker = read_marker(data_dir)
-    if marker is None:
-        return None
-    holding = current_holder(Path(data_dir))
-    if holding is not None and holding[1] == IMPORT_WHAT:
+    if marker is None or import_running(data_dir):
         return None
     return marker
 

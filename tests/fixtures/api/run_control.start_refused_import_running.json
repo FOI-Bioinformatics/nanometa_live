@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "import_running",
+    "level": "warning",
+    "message": "A bundle import is running; start the analysis after it ends.",
+    "title": "Bundle import running"
+  }
+}

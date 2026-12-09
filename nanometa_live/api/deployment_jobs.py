@@ -547,8 +547,15 @@ class DeploymentWrites:
                 path=result["config_path"])
         to_act_on = len(detail.action_items) + sum(
             1 for n in notes if n.level != "info")
-        outcome = texts.import_outcome(bool(result.get("success")), to_act_on)
-        return outcome + (texts.IMPORT_CANCEL_CAME_LATE if late else "")
+        success = bool(result.get("success"))
+        outcome = (texts.import_outcome(success, to_act_on)
+                   + (texts.IMPORT_CANCEL_CAME_LATE if late else ""))
+        if not success:
+            # An import that did not happen (a refused check, a configuration
+            # that could not be written after the copy) ends failed, so it
+            # never reads as a completed job; the detail stays readable.
+            raise JobFailed(outcome)
+        return outcome
 
     # --- answers ---------------------------------------------------------- #
 

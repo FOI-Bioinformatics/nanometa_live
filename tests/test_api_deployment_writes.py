@@ -637,7 +637,10 @@ def test_a_failed_import_adopts_nothing(rig, fake):
     job = _started(rig.write("POST", "/deployment/import", _import_body(rig)),
                    "bundle_import")
     ended = _wait(rig, job["id"])
-    assert ended["state"] == "done"
+    # An import that did not happen is a failed job, so a notice coloured
+    # by the job's state does not read it as completed.
+    assert ended["state"] == "failed"
+    assert ended["outcome_text"] == texts.import_outcome(False, 0)
     assert ended["outcome_text"] == "Not imported."
     assert not fake.offline.called and not fake.after.called
     assert _detail(rig, job["id"])["warnings"] == ["Checksum mismatch."]

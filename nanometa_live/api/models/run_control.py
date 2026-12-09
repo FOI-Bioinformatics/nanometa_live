@@ -33,7 +33,8 @@ class WriteRefusalView(BaseModel):
 RefusalCode = Literal[
     "no_config", "not_ready", "readiness_other_config", "visualization_only",
     "in_progress", "orphan", "no_folder", "resume_without_record",
-    "input_differs", "not_running", "not_understood", "unexpected"]
+    "input_differs", "not_running", "not_understood", "import_running",
+    "unexpected"]
 RefusalLevel = Literal["danger", "warning", "info"]
 SectionLevel = Literal["danger", "warning"]
 

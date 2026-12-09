@@ -2539,6 +2539,16 @@ def _plan(backend=None, *, config=RUN_CONTROL_CONFIG, state=None,
                       **decision)
 
 
+def _import_running_plan():
+    """The plan of a Start while a bundle import holds the preparation lock
+    of a scratch installation."""
+    from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
+    from nanometa_live.core.workflow.preparation_state import preparation_lock
+    with tempfile.TemporaryDirectory() as data_dir:
+        with preparation_lock(Path(data_dir), "v2", IMPORT_WHAT):
+            return _plan(config=dict(RUN_CONTROL_CONFIG, data_dir=data_dir))
+
+
 def _decided(backend, decision):
     """The plan of ``decision`` for the collision a first press showed."""
     shown = _plan(backend).collision
@@ -2624,6 +2634,7 @@ def run_control_fixtures() -> Dict[str, dict]:
         "start_refused_in_progress": start(_plan(_PlanBackend(transition=True))),
         "start_refused_running": start(_plan(status={"running": True})),
         "start_refused_orphan": start(_plan(_PlanBackend(orphan=True))),
+        "start_refused_import_running": start(_import_running_plan()),
         "start_refused_no_folder": start(no_folder),
         "start_refused_resume_without_record": start(
             _decided(_PlanBackend(**no_record), "continue")),
@@ -3695,7 +3706,7 @@ def _deployment_job_views() -> Dict[str, Any]:
                                    outcome=dt.import_outcome(True, 0)),
         "bundle_import_to_act_on": _job(imported, "done",
                                         outcome=dt.import_outcome(True, 2)),
-        "bundle_import_failed": _job(imported, "done",
+        "bundle_import_failed": _job(imported, "failed",
                                      outcome=dt.import_outcome(False, 0)),
         "bundle_import_cancelled": _job(
             imported, "cancelled", cancellable=True,

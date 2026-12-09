@@ -388,7 +388,7 @@
       "outcome_text": "Not imported.",
       "progress_text": null,
       "started_at": "2026-12-01T08:00:00+00:00",
-      "state": "done"
+      "state": "failed"
     },
     {
       "cancellable": true,

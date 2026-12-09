@@ -235,7 +235,7 @@ def activity_refusal(status: Optional[Mapping[str, Any]],
     st = status or {}
     if analysis_starting(st):
         return sentences["starting"]
-    if st.get("running"):
+    if analysis_active(st):
         return sentences["running"]
     if _on_demand_running():
         return sentences["on_demand"]

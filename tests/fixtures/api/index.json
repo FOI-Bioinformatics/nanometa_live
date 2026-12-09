@@ -280,6 +280,7 @@
     "start_collision_input_differs",
     "start_collision_no_record",
     "start_job",
+    "start_refused_import_running",
     "start_refused_in_progress",
     "start_refused_input_differs",
     "start_refused_no_config",

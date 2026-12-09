@@ -17,6 +17,11 @@ from unittest.mock import patch
 
 import pytest
 
+from nanometa_live.core.workflow.bundle_import_marker import (
+    EXPORT_WHAT,
+    IMPORT_WHAT,
+)
+from nanometa_live.core.workflow.preparation_state import preparation_lock
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import (
     ReadinessService,
@@ -259,6 +264,10 @@ def test_each_refusal_is_its_own_code_and_sentence(tmp_path):
         "not_understood": plan(config_for(record), FakeBackend(),
                                decision="maybe", decided_outdir=record),
     }
+    data_dir = tmp_path / "data"
+    with preparation_lock(data_dir, "v2", IMPORT_WHAT):
+        refusals["import_running"] = plan(
+            config_for(clean, data_dir=str(data_dir)), FakeBackend())
     with patch("nanometa_live.app.utils.outdir_resolution.resolve_run_outdir",
                return_value=""):
         refusals["no_folder"] = plan(dict(BASE_CONFIG), FakeBackend())
@@ -283,6 +292,29 @@ def test_each_refusal_is_its_own_code_and_sentence(tmp_path):
     # An outdir that is not text is not understood either.
     assert plan(config_for(record), FakeBackend(), decision="archive",
                 decided_outdir=["x"]).refusal.code == "not_understood"
+
+
+def test_a_start_during_a_bundle_import_is_refused(tmp_path):
+    """A run started while an import copies would read genomes, the conda
+    cache and a configuration being replaced."""
+    data_dir = tmp_path / "data"
+    config = config_for(str(tmp_path / "clean"), data_dir=str(data_dir))
+    with preparation_lock(data_dir, "v2", IMPORT_WHAT):
+        p = plan(config, FakeBackend())
+        # It is decided before readiness: an unchecked configuration is
+        # refused for the import, not for readiness.
+        unchecked = plan(config, FakeBackend(), None)
+    assert p.kind == "refuse"
+    assert p.refusal.code == "import_running"
+    assert p.refusal.level == "warning"
+    assert p.refusal.title == "Bundle import running"
+    assert p.refusal.message == (
+        "A bundle import is running; start the analysis after it ends.")
+    assert unchecked.refusal.code == "import_running"
+    # Another preparation does not refuse a start, nor does a lock released.
+    with preparation_lock(data_dir, "v2", EXPORT_WHAT):
+        assert plan(config, FakeBackend()).kind == "launch"
+    assert plan(config, FakeBackend()).kind == "launch"
 
 
 def test_a_stop_is_refused_while_a_transition_runs():
@@ -655,6 +687,13 @@ def test_run_controls_say_why_start_is_not_available(tmp_path):
     assert other["reason"] == rc.READINESS_OTHER_CONFIG
     unchecked = controls(state=None)["start"]
     assert "Readiness has not been checked yet." in unchecked["reason"]
+    data_dir = tmp_path / "data"
+    importing = dict(config, data_dir=str(data_dir))
+    with preparation_lock(data_dir, "v2", IMPORT_WHAT):
+        held = controls(config=importing)["start"]
+    assert held == {"available": False, "label": "Start Analysis",
+                    "reason": rc.IMPORT_RUNNING}
+    assert controls(config=importing)["start"]["available"] is True
 
 
 def test_the_module_imports_no_web_framework():
