@@ -90,6 +90,12 @@ def run_child(
     """Run ``cmd`` as ``subprocess.run(cmd, timeout=timeout, **popen_kwargs)``
     would, and end it when ``cancelled()`` answers true.
 
+    ``check``, ``capture_output`` and ``input`` are taken as
+    ``subprocess.run`` takes them; every other keyword goes to
+    ``subprocess.Popen``. The child always starts in a session of its own,
+    because a cancel and a timeout signal its process group:
+    ``start_new_session=False`` raises ``ValueError``.
+
     Returns a ``CompletedProcess``; raises ``CalledProcessError`` for a
     non-zero exit when ``check`` is true, ``TimeoutExpired`` after
     ``timeout`` seconds (the child's process group killed), and
@@ -100,7 +106,16 @@ def run_child(
     if popen_kwargs.pop("capture_output", False):
         popen_kwargs["stdout"] = subprocess.PIPE
         popen_kwargs["stderr"] = subprocess.PIPE
-    popen_kwargs.setdefault("start_new_session", True)
+    if not popen_kwargs.get("start_new_session", True):
+        raise ValueError(
+            "run_child starts the child in a session of its own; "
+            "start_new_session cannot be turned off.")
+    popen_kwargs["start_new_session"] = True
+    pending_input = popen_kwargs.pop("input", None)
+    if pending_input is not None:
+        if "stdin" in popen_kwargs:
+            raise ValueError("stdin and input arguments may not both be used.")
+        popen_kwargs["stdin"] = subprocess.PIPE
 
     if cancelled():
         raise BundleCancelled()
@@ -115,8 +130,12 @@ def run_child(
                 stdout, stderr = proc.communicate()
                 raise subprocess.TimeoutExpired(
                     proc.args, timeout, output=stdout, stderr=stderr)
+            # The input goes with the first call; a later call carries on
+            # writing what is left of it.
+            chunk, pending_input = pending_input, None
             try:
-                stdout, stderr = proc.communicate(timeout=min(POLL_S, remaining))
+                stdout, stderr = proc.communicate(
+                    chunk, timeout=min(POLL_S, remaining))
                 break
             except subprocess.TimeoutExpired:
                 pass
@@ -131,7 +150,7 @@ def run_child(
             proc.wait()
         raise
     finally:
-        for stream in (proc.stdout, proc.stderr):
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
             if stream is not None:
                 stream.close()
 

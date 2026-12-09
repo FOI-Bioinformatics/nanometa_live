@@ -16,6 +16,7 @@ Plan 4f, Task 2 (spec decisions 4, 5 and 6; defects D1, D2, D4):
 
 import ast
 import errno
+import os
 import subprocess
 import sys
 import tarfile
@@ -26,6 +27,7 @@ from unittest.mock import patch
 import pytest
 
 from nanometa_live.core.workflow import bundle_children
+from nanometa_live.core.workflow import bundle_manager as bundle_manager_module
 from nanometa_live.core.workflow.bundle_children import run_child
 from nanometa_live.core.workflow.bundle_manager import (
     BundleCancelled,
@@ -130,6 +132,23 @@ def test_an_existing_bundle_is_refused_unless_replace(tmp_path):
     assert _leftovers(dest) == []
 
 
+
+def test_a_name_collision_of_the_partial_file_removes_nothing(tmp_path):
+    """The partial name is random; should it name a file already there (a
+    concurrent export drawing the same name), that file is not this
+    export's to remove."""
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    out = dest / "bundle.tar.gz"
+    other = dest / ".bundle.tar.gz.00000000.partial"
+    other.write_bytes(b"another export's partial file")
+    with patch.object(bundle_manager_module.secrets, "token_hex",
+                      return_value="00000000"):
+        with pytest.raises(FileExistsError):
+            _export(tmp_path, out)
+    assert other.read_bytes() == b"another export's partial file"
+    assert not out.exists()
+
 def test_a_full_disk_keeps_the_existing_bundle(tmp_path):
     dest = tmp_path / "dest"
     dest.mkdir()
@@ -209,12 +228,16 @@ def test_cancel_ends_the_running_child_and_leaves_nothing(tmp_path):
     with pytest.raises(BundleCancelled):
         run_child(["sleep", "60"], timeout=120, capture_output=True,
                   cancelled=lambda: time.monotonic() - start > 1)
-    assert time.monotonic() - start < 2.5
+    # The cancel is asked for after 1 s and answered within one poll.
+    assert time.monotonic() - start < 2.0
 
     # A child that ignores SIGTERM is killed after the grace period, and
-    # so is the grandchild that holds its output pipe open.
+    # so is the grandchild that holds its output pipe open (it inherits the
+    # ignored SIGTERM).
     pid_file = tmp_path / "pid"
-    script = f"echo $$ > {pid_file}; trap '' TERM; sleep 60"
+    sleep_pid_file = tmp_path / "sleep_pid"
+    script = (f"echo $$ > {pid_file}; trap '' TERM; "
+              f"sleep 60 & echo $! > {sleep_pid_file}; wait")
     with patch.object(bundle_children, "CHILD_GRACE_S", 0.5):
         start = time.monotonic()
         with pytest.raises(BundleCancelled):
@@ -222,7 +245,40 @@ def test_cancel_ends_the_running_child_and_leaves_nothing(tmp_path):
                       cancelled=lambda: time.monotonic() - start > 1)
         elapsed = time.monotonic() - start
     assert elapsed < 3.5
-    assert pid_file.read_text().strip()
+    for pid in (int(pid_file.read_text()), int(sleep_pid_file.read_text())):
+        assert _gone(pid), f"process {pid} outlived the cancel"
+
+
+def _gone(pid: int, wait_s: float = 3.0) -> bool:
+    """True once ``pid`` no longer exists (an orphan is reaped by init a
+    moment after it dies, so allow for that)."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+
+
+@_POSIX_ONLY
+def test_run_child_always_starts_its_own_session():
+    with pytest.raises(ValueError):
+        run_child(["true"], timeout=10, start_new_session=False)
+    done = run_child(
+        [sys.executable, "-c", "import os; print(os.getsid(0))"],
+        timeout=30, capture_output=True, text=True, check=True)
+    assert int(done.stdout) != os.getsid(0)
+
+
+def test_run_child_takes_input_as_subprocess_run_does():
+    done = run_child(["cat"], timeout=10, input="sample data\n",
+                     capture_output=True, text=True, check=True)
+    assert done.stdout == "sample data\n"
+    with pytest.raises(ValueError):
+        run_child(["cat"], timeout=10, input="x", stdin=subprocess.DEVNULL)
 
 
 def test_a_cancel_before_the_start_starts_nothing(tmp_path):

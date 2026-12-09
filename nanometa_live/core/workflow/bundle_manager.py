@@ -3784,8 +3784,11 @@ def _write_archive(
         return tarinfo
 
     partial = output.parent / f".{output.name}.{secrets.token_hex(4)}.partial"
+    # Opened before the ``try`` that removes it: a name collision
+    # (FileExistsError) names a file this export did not create.
+    raw_file = open(partial, "xb")
     try:
-        with open(partial, "xb") as raw:
+        with raw_file as raw:
             # ``name`` keeps the bundle's own name in the gzip header.
             with tarfile.open(name=str(output), mode="w:gz",
                               fileobj=raw) as tar:
