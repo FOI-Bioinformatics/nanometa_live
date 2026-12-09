@@ -38,10 +38,14 @@ from nanometa_live.core.taxonomy.profile_override import (
     refresh_live_profile as _refresh_live_profile)
 from nanometa_live.viewmodels.preparation_texts import (
     DELETE_REFUSED_TITLE, delete_refusal)
+from nanometa_live.viewmodels.deployment_texts import (
+    IMPORT_REFUSED_TITLE, import_refusal)
+from nanometa_live.core.workflow.bundle_adoption import adopt_imported_bundle
 from nanometa_live.app.tabs.preparation_helpers import (
     WIZARD_WHAT,
     WizardStepBusy,
     _run_export,
+    _run_import,
     _build_export_opts,
     _build_mapping_table,
     _alert_text,
@@ -299,149 +303,6 @@ SCAN_LOAD_FAILED = (
     "The Kraken2 database could not be loaded. Check that the folder holds "
     "a complete database (hash.k2d, opts.k2d, taxo.k2d) and that "
     "kraken2-inspect is installed, then scan again.")
-
-
-def _adopt_bundle_mappings(result):
-    """Copy the imported bundle's taxid mappings into this session's project.
-
-    Main-process only. ``import_bundle`` restores the mappings and the
-    database index in the imported configuration's project
-    (``result["mappings_path"]``, ``<home>/.nanometa/mappings``); the session
-    keeps its own project (``ConfigService.adopt_import``), whose mappings
-    folder (``get_mappings_dir_from_env``) is the one this app reads. A file
-    the session lacks is copied; a file it holds with other content is kept,
-    because it may carry this machine's own verifications, and named. When
-    the import restored into the session's own folder (after a relaunch with
-    ``--config <home>/config.yaml``) the import's own lists
-    (``mappings_copied``, ``mappings_kept``) are stated. After any copy the
-    next polling tick loads the configured database's mappings again
-    (``live_mappings.forget_loaded_mappings``). Never raises: a failure is stated.
-
-    Returns ``(sentence, color)``, or None when nothing was copied, kept or
-    refused.
-    """
-    import shutil
-
-    from nanometa_live.core.taxonomy.live_mappings import forget_loaded_mappings
-    from nanometa_live.core.utils.paths import get_mappings_dir_from_env
-    from nanometa_live.core.workflow.bundle_manager import (
-        _BUNDLE_COPY_SUFFIX,
-        _file_md5,
-    )
-
-    source = result.get("mappings_path")
-    if not source or not Path(source).is_dir():
-        return None
-    source = Path(source)
-    target = Path(get_mappings_dir_from_env())
-    copied, kept, failed = [], [], []
-    try:
-        same = source.resolve() == target.resolve()
-    except OSError:
-        same = False
-    if same:
-        copied = list(result.get("mappings_copied") or [])
-        kept = list(result.get("mappings_kept") or [])
-        kept_where = f"beside {'it' if len(kept) == 1 else 'them'} with the suffix {_BUNDLE_COPY_SUFFIX}"
-    else:
-        kept_where = f"in {source}"
-        try:
-            for src_file in sorted(source.rglob("*")):
-                if src_file.is_symlink() or not src_file.is_file():
-                    continue
-                rel = src_file.relative_to(source).as_posix()
-                dst_file = target / rel
-                try:
-                    if dst_file.exists():
-                        if (dst_file.stat().st_size != src_file.stat().st_size
-                                or _file_md5(dst_file) != _file_md5(src_file)):
-                            kept.append(rel)
-                        continue
-                    dst_file.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(src_file, dst_file)
-                    copied.append(rel)
-                except OSError as exc:
-                    failed.append(f"{rel} ({type(exc).__name__})")
-        except OSError as exc:
-            failed.append(f"{source} could not be read ({type(exc).__name__})")
-    if copied:
-        forget_loaded_mappings()
-    parts = []
-    if copied:
-        noun = "file was" if len(copied) == 1 else "files were"
-        parts.append(f"{len(copied)} taxid mapping {noun} copied from the "
-                     f"bundle to this session's project ({target}).")
-    if kept:
-        parts.append(
-            f"This session's own {', '.join(kept)} "
-            f"{'was' if len(kept) == 1 else 'were'} kept; the bundle's "
-            f"{'copy is' if len(kept) == 1 else 'copies are'} {kept_where}.")
-    if failed:
-        parts.append(f"Not copied to {target}: {', '.join(failed)}.")
-    if not parts:
-        return None
-    return " ".join(parts), ("warning" if kept or failed else "info")
-
-
-def _adopt_bundle_watchlist(result):
-    """Make the imported bundle's watchlist the LIVE one.
-
-    Main-process only. ``import_bundle`` restores the bundle's watchlist
-    state file in the imported configuration's project (the import folder,
-    ``result["watchlist_state_path"]``); the running session's watchlist
-    service adopts it as one change (``adopt_state_file``): it is written to
-    the session's own state file (its project), so a restart on that project
-    keeps it, and loaded into the manager the verdict, readiness and Start
-    read (2026-08-27 audit, GUI finding 5: without this the running app kept
-    the pre-import watchlist until a restart).
-
-    The bundle's own watchlist files are restored in the import folder's
-    project only. When the session's operator watchlist folder is another
-    one, they are not copied into it; the sentence says where they are and
-    that a launch with ``--config <import folder>/config.yaml`` screens them
-    (Ruling H of plan 4d).
-
-    Returns ``(sentence, color)`` for the import's result, or None when the
-    bundle carries no watchlist state (an older bundle: the live watchlist is
-    left as it is).
-    """
-    from nanometa_live.core.utils.paths import get_watchlists_dir_from_env
-    from nanometa_live.core.watchlist.service import (
-        NO_SERVICE_SENTENCE,
-        OK,
-        get_watchlist_service,
-    )
-
-    path = result.get("watchlist_state_path")
-    if not path:
-        return None
-    service = get_watchlist_service()
-    if service is None:
-        return NO_SERVICE_SENTENCE, "warning"
-    outcome = service.adopt_state_file(Path(path))
-    sentence = outcome.sentence
-    color = "info" if outcome.ok and outcome.code == OK else "warning"
-    names = result.get("operator_watchlists") or []
-    folder = result.get("operator_watchlists_dir")
-    if outcome.ok and names and folder:
-        try:
-            same = (Path(folder).resolve()
-                    == Path(get_watchlists_dir_from_env()).resolve())
-        except OSError:
-            same = False
-        if not same:
-            plural = len(names) > 1
-            config_path = result.get("config_path")
-            launch = (f"--config {config_path}" if config_path
-                      else f"--project {Path(folder).parent.parent}")
-            sentence = (
-                f"{sentence} The bundle's own watchlist file"
-                f"{'s' if plural else ''} {', '.join(names)} "
-                f"{'are' if plural else 'is'} in {folder}, not in this "
-                f"session's project; {'they are' if plural else 'it is'} "
-                f"screened after launching with {launch}.")
-            color = "warning"
-    return sentence, color
 
 
 # Missing-genome items rendered before the "and N more" summary row takes
@@ -1051,6 +912,7 @@ def register_preparation_callbacks(app, backend_manager=None):
         # (pass / warn+force / critical-block) mis-evaluates. Same bridge as
         # run_preparation / run_rescan.
         State("watchlist-entries-snapshot", "data"),
+        State("bundle-export-replace", "value"),
         prevent_initial_call=True,
         background=True,
         manager=background_callback_manager,
@@ -1062,7 +924,7 @@ def register_preparation_callbacks(app, backend_manager=None):
     )
     def export_bundle(set_progress, n_clicks, directory, filename, pre_warm,
                       containerization, target_platform, config,
-                      watchlist_snapshot):
+                      watchlist_snapshot, replace=False):
         """Check readiness, then export or show issues.
 
         Runs in a DiskcacheManager worker because pre-warming conda
@@ -1121,6 +983,7 @@ def register_preparation_callbacks(app, backend_manager=None):
                 containerization=containerization,
                 target_platform=target_platform,
                 progress_cb=_progress_alert_cb(set_progress),
+                replace=bool(replace),
             )
             set_progress(("",))  # clear the stage line under the result
             return html.Div(), {"display": "none"}, result, False
@@ -1192,6 +1055,7 @@ def register_preparation_callbacks(app, backend_manager=None):
         State("bundle-containerization-radio", "value"),
         State("bundle-target-platform", "value"),
         State("app-config", "data"),
+        State("bundle-export-replace", "value"),
         prevent_initial_call=True,
         background=True,
         manager=background_callback_manager,
@@ -1207,7 +1071,7 @@ def register_preparation_callbacks(app, backend_manager=None):
     )
     def force_export_bundle(set_progress, n_clicks, directory, filename,
                             pre_warm, containerization, target_platform,
-                            config):
+                            config, replace=False):
         """Export bundle after user acknowledged warnings.
 
         Background for the same reason as export_bundle: conda pre-warming
@@ -1230,6 +1094,7 @@ def register_preparation_callbacks(app, backend_manager=None):
             containerization=containerization,
             target_platform=target_platform,
             progress_cb=_progress_alert_cb(set_progress),
+            replace=bool(replace),
         )
         set_progress(("",))
         return result
@@ -1244,11 +1109,27 @@ def register_preparation_callbacks(app, backend_manager=None):
     # with the click count so re-importing produces a distinct Store value and
     # the finalize callback re-fires.
     # Main-process gate in front of the import worker (C14 as extended on
-    # 2026-12-03).
+    # 2026-12-03). It also refuses an import during an analysis (plan 4f,
+    # decision 14): the backend status and this process's on-demand
+    # validation job are read here, in the main process, because the worker
+    # runs in a process of its own that sees neither.
+    def _import_refused():
+        status = {}
+        if backend_manager is not None:
+            try:
+                status = backend_manager.get_status()
+            except Exception as exc:  # noqa: BLE001 -- no run known then
+                logger.debug("Backend status not read: %s", exc)
+        sentence = import_refusal(status or {})
+        if sentence is None:
+            return None
+        return IMPORT_REFUSED_TITLE, sentence, "warning"
+
     register_request_gate(
         app, button="import-bundle-btn", request="import-bundle-request",
         refusal_outputs=[Output("import-result", "children", allow_duplicate=True)],
         refuse_with=lambda refused: (refusal_alert(refused),),
+        refuse=_import_refused,
     )
 
     @app.callback(
@@ -1267,79 +1148,25 @@ def register_preparation_callbacks(app, backend_manager=None):
     )
     def import_bundle_worker(set_progress, n_clicks, bundle_path,
                              kraken_db_path, force, config):
+        """Import the bundle under the installation's preparation lock as
+        ``dash`` (``_run_import``); the outcome goes to the Store, wrapped
+        with the click count so a second import re-fires the finalize."""
         if not n_clicks:
             raise PreventUpdate
 
-        def _wrap(result):
-            return {"_click": n_clicks, "result": result}
+        def _show_progress():
+            set_progress((
+                dbc.Alert(
+                    [dbc.Spinner(size="sm", spinner_class_name="me-2"),
+                     "Importing bundle... (extracting and verifying; this can "
+                     "take a few minutes for a large bundle)"],
+                    color="info", className="mt-2 py-2",
+                ),
+            ))
 
-        if not bundle_path:
-            return _wrap({"success": False,
-                          "early_error": "Please provide a bundle path.",
-                          "color": "warning"})
-        if not kraken_db_path:
-            return _wrap({"success": False,
-                          "early_error": "Please provide the Kraken2 database path.",
-                          "color": "warning"})
-        if not Path(bundle_path).exists():
-            return _wrap({"success": False,
-                          "early_error": f"Bundle not found: {bundle_path}",
-                          "color": "danger"})
-
-        # Resolve the data home the way EXPORT does (from the app config),
-        # not from the env default -- a config loaded after launch with a
-        # different data_dir made export read one tree and import write
-        # another (2026-08-27 audit, GUI finding 13).
-        from nanometa_live.core.utils.paths import NanometaPaths
-        home = str(NanometaPaths.from_config(config or {}).data_dir)
-
-        # Free-space preflight: a gzip bundle expands well beyond its file size
-        # once extracted and copied. Stop early rather than fail mid-extract.
-        try:
-            import shutil as _sh
-            from nanometa_live.core.workflow.bundle_manager import human_size
-            bundle_size = Path(bundle_path).stat().st_size
-            free = _sh.disk_usage(home).free
-            if free < bundle_size * 3:
-                return _wrap({
-                    "success": False,
-                    "color": "danger",
-                    "early_error": (
-                        f"Not enough free space to import: the bundle is "
-                        f"{human_size(bundle_size)} and unpacking needs roughly "
-                        f"{human_size(bundle_size * 3)}, but only "
-                        f"{human_size(free)} is free at {home}. Free up space "
-                        "and try again."
-                    ),
-                })
-        except Exception as e:
-            logger.debug(f"Import space preflight skipped: {e}")
-
-        set_progress((
-            dbc.Alert(
-                [dbc.Spinner(size="sm", spinner_class_name="me-2"),
-                 "Importing bundle... (extracting and verifying; this can "
-                 "take a few minutes for a large bundle)"],
-                color="info", className="mt-2 py-2",
-            ),
-        ))
-        try:
-            from nanometa_live.core.workflow.bundle_manager import BundleManager
-            manager = BundleManager()
-            result = manager.import_bundle(
-                bundle_path, kraken_db_path,
-                nanometa_home=home,
-                force=bool(force),
-            )
-            if force:
-                result.setdefault("warnings", []).append(
-                    "Import was FORCED past non-fatal problems; review the "
-                    "warnings above before trusting this installation."
-                )
-            return _wrap(result)
-        except Exception as e:
-            logger.error(f"Import failed: {e}", exc_info=True)
-            return _wrap({"success": False, "exception": str(e)})
+        result = _run_import(bundle_path, kraken_db_path, force, config,
+                             on_start=_show_progress)
+        return {"_click": n_clicks, "result": result}
 
     @app.callback(
         Output("import-result", "children", allow_duplicate=True),
@@ -1351,19 +1178,17 @@ def register_preparation_callbacks(app, backend_manager=None):
     def finalize_import(payload):
         """Main-process finalizer for the background import.
 
-        On a successful import: activates offline mode (re-inits the live
-        singletons -- only possible here, not in the worker), makes the
-        imported configuration the configuration service's
-        (``ConfigService.adopt_import``; every tab follows it), and makes
-        the bundle's watchlist the live one (``_adopt_bundle_watchlist``,
-        stated below the result). Without the change the running app keeps
-        the PRE-import config: the OFFLINE badge stays hidden, the readiness
-        checklist evaluates stale paths, the next Start launches the old
-        settings, and the bundle's watchlists are invisible until a restart
-        (2026-08-27 audit, GUI finding 5). A change the service refuses is
-        stated below the import's result.
+        On a successful import runs the shared adoption
+        (``adopt_imported_bundle``, as the ``/v2`` import job does): offline
+        mode on (the live singletons, only possible here, not in the
+        worker), the bundle's watchlist and taxid mappings, the imported
+        configuration as the configuration service's (every tab follows
+        it), the import records and the follow of the mappings. Each note
+        of the adoption is stated below the import's result. The tab's copy
+        is given the service's configuration when the configuration changed.
         """
         from dash import no_update
+        from nanometa_live.api.config_service import get_config_service
 
         if not payload:
             raise PreventUpdate
@@ -1374,26 +1199,17 @@ def register_preparation_callbacks(app, backend_manager=None):
         rendered = _render_import_result(result)
         if not result.get("success"):
             return rendered, no_update, no_update
-        from nanometa_live.app.app import _init_offline_mode
-        _init_offline_mode(True)
-        imported_cfg = result.get("imported_config")
-        if not imported_cfg:
+        service = get_config_service()
+        before = service.version if service is not None else None
+        notes = adopt_imported_bundle(result, service, holder="dash")
+        if notes:
+            rendered = html.Div([rendered] + [
+                dbc.Alert(note.sentence, className="mt-2", color=note.level)
+                for note in notes])
+        if service is None or service.version == before:
             return rendered, no_update, no_update
-        for adopted in (_adopt_bundle_watchlist(result),
-                        _adopt_bundle_mappings(result)):
-            if adopted is not None:
-                sentence, color = adopted
-                rendered = html.Div([rendered, dbc.Alert(
-                    sentence, className="mt-2", color=color)])
-        from nanometa_live.app.utils.config_follow import config_service, held_for_tab
-        service = config_service()
-        source = os.path.basename(str(result.get("config_path") or "")) or None
-        changed = service.adopt_import(imported_cfg, source)
-        if not changed.ok:
-            refusal = changed.refusal
-            return html.Div([rendered, dbc.Alert(refusal.message, color=refusal.level)]), \
-                no_update, no_update
-        app_config, held = held_for_tab(service, imported_cfg)
+        from nanometa_live.app.utils.config_follow import held_for_tab
+        app_config, held = held_for_tab(service, None)
         return rendered, app_config, held
 
     @app.callback(

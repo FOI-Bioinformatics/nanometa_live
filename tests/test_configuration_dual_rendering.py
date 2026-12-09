@@ -1031,7 +1031,7 @@ def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):
                                input_contains="import-bundle-result-store")
     before = service.version
     with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-            patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
+            patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None) as adopt_wl:
         out, tab, held = finalize(payload)
     init_off.assert_called_once_with(True)
     adopt_wl.assert_called_once_with(payload["result"])
@@ -1047,7 +1047,7 @@ def test_an_imported_bundle_changes_the_services_configuration(tmp_path, hold):
     with patch("nanometa_live.api.config_service.resolve_run_outdir",
                side_effect=RuntimeError("boom")), \
             patch("nanometa_live.app.app._init_offline_mode"), \
-            patch.object(prep, "_adopt_bundle_watchlist", return_value=None):
+            patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None):
         out, tab, held = finalize(dict(payload, _click=2))
     assert "The configuration could not be changed: RuntimeError." in _label_text(out)
     assert tab is no_update and held is no_update

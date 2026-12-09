@@ -90,7 +90,8 @@ def register_request_gate(app, *, button: Any, request: Any,
                           refuse_with: Callable[[Refusal], Sequence[Any]],
                           disable: bool = True,
                           busy: Optional[State] = None,
-                          accept: Optional[Callable[[Any], Any]] = None):
+                          accept: Optional[Callable[[Any], Any]] = None,
+                          refuse: Optional[Callable[[], Optional[Refusal]]] = None):
     """Register the gate of one changing job and return its function.
 
     ``button`` is the id whose ``n_clicks`` asks for the job, ``request``
@@ -101,7 +102,10 @@ def register_request_gate(app, *, button: Any, request: Any,
     whose disabled state cannot be a running output). ``busy`` is a State
     that is truthy while a job of this kind runs. ``accept(n_clicks)``
     gives the request's value (None: not a real click); by default the
-    click count.
+    click count. ``refuse()``, asked in the main process for a page on this
+    machine, gives a refusal (title, sentence, level) the action has for a
+    reason of its own (an import during an analysis), stated as a page from
+    another computer is; None lets the job start.
 
     The function answers ``(*refusal values, request[, disabled])``.
     """
@@ -120,6 +124,8 @@ def register_request_gate(app, *, button: Any, request: Any,
         if not n_clicks or any(held):
             raise PreventUpdate
         refused = remote_refusal()
+        if not refused and refuse is not None:
+            refused = refuse()
         if refused:
             values = tuple(refuse_with(refused))
             return values + (no_update,) + ((no_update,) if disable else ())

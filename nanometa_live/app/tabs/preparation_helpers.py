@@ -17,7 +17,11 @@ from dash import html
 # only the file named with --config. One definition, shared with the CLI.
 from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
 from nanometa_live.core.workflow.preparation_records import PrepStage
-from nanometa_live.app.tabs.preparation_stage_runs import run_stages, stage_alert
+from nanometa_live.core.workflow.bundle_import_marker import (
+    EXPORT_WHAT, IMPORT_WHAT)
+from nanometa_live.app.tabs import preparation_stage_runs as stage_runs
+from nanometa_live.app.tabs.preparation_stage_runs import (
+    busy_alert, locked, run_stages, stage_alert)
 
 logger = logging.getLogger(__name__)
 
@@ -37,18 +41,19 @@ def _build_export_opts(directory, filename, pre_warm, containerization):
 
 def _run_export(config, filename=None, directory=None, pre_warm=True,
                 containerization="conda", target_platform=None,
-                progress_cb=None):
+                progress_cb=None, replace=False):
     """Perform the actual bundle export. Returns an Alert component.
 
     ``progress_cb`` (a ``str -> None`` callable, usually wrapping a
     background callback's ``set_progress``) receives stage messages during
     the multi-minute export; ``target_platform`` is the container platform
     for docker/singularity pulls (default linux/amd64 in the manager).
+    The export holds the installation's preparation lock as ``dash``
+    (plan 4f, decision 3); a busy lock is stated and nothing is exported.
+    An existing file is refused unless ``replace`` (decision 6).
     """
-    from nanometa_live.core.workflow.bundle_manager import (
-        BundleExists,
-        BundleManager,
-    )
+    from nanometa_live.core.workflow.bundle_manager import BundleExists
+
     try:
         export_dir = Path(directory) if directory else Path.home() / "Downloads"
         if not export_dir.exists():
@@ -57,57 +62,144 @@ def _run_export(config, filename=None, directory=None, pre_warm=True,
                 color="danger",
             )
         output_path = export_dir / (filename or "mobile_lab_bundle.tar.gz")
-
-        manager = BundleManager()
-        pipeline_path = _pipeline_path_from_config(config)
-        result = manager.export_bundle(
-            str(output_path),
-            config,
-            pipeline_path=pipeline_path,
-            pre_warm_conda_envs=bool(pre_warm),
-            containerization=containerization or "conda",
-            target_platform=target_platform,
-            progress_cb=progress_cb,
-        )
-        path = result.path
-        size_mb = path.stat().st_size / (1024 * 1024)
-        summary = (
-            f"Bundle exported: {path} ({size_mb:.1f} MB) "
-            f"-- engine: {containerization or 'conda'}"
-        )
-
-        # A produced bundle can still be incomplete (skipped container
-        # pull, failed pre-warm). Green only when the export recorded no
-        # warnings; otherwise amber with the warnings listed, so the
-        # operator learns on the BUILD machine, not offline in the field.
-        if result.warnings:
-            return dbc.Alert(
-                [
-                    html.I(className="bi bi-exclamation-triangle me-2"),
-                    html.Strong(summary),
-                    html.Div(
-                        "The bundle may be incomplete -- review before "
-                        "shipping:",
-                        className="mt-2",
-                    ),
-                    html.Ul(
-                        [html.Li(w, className="small") for w in result.warnings]
-                    ),
-                ],
-                color="warning",
-            )
-
-        return dbc.Alert([
-            html.I(className="bi bi-check-circle me-2"),
-            summary,
-        ], color="success")
-
+        return locked(config, EXPORT_WHAT, lambda: _export_alert(
+            config, output_path, pre_warm, containerization, target_platform,
+            progress_cb, replace), busy_alert)
     except BundleExists as exists:
         # Refused before any work: nothing was staged or written.
         return dbc.Alert(exists.sentence, color="danger")
     except Exception as e:
         logger.error(f"Export failed: {e}", exc_info=True)
         return dbc.Alert(f"Export failed: {e}", color="danger")
+
+
+def _export_alert(config, output_path, pre_warm, containerization,
+                  target_platform, progress_cb, replace):
+    """Export the bundle to ``output_path``; its outcome as an Alert."""
+    from nanometa_live.core.workflow.bundle_manager import BundleManager
+
+    manager = BundleManager()
+    result = manager.export_bundle(
+        str(output_path),
+        config,
+        pipeline_path=_pipeline_path_from_config(config),
+        pre_warm_conda_envs=bool(pre_warm),
+        containerization=containerization or "conda",
+        target_platform=target_platform,
+        progress_cb=progress_cb,
+        replace=bool(replace),
+    )
+    path = result.path
+    size_mb = path.stat().st_size / (1024 * 1024)
+    summary = (
+        f"Bundle exported: {path} ({size_mb:.1f} MB) "
+        f"-- engine: {containerization or 'conda'}"
+    )
+
+    # A produced bundle can still be incomplete (skipped container
+    # pull, failed pre-warm). Green only when the export recorded no
+    # warnings; otherwise amber with the warnings listed, so the
+    # operator learns on the BUILD machine, not offline in the field.
+    if result.warnings:
+        return dbc.Alert(
+            [
+                html.I(className="bi bi-exclamation-triangle me-2"),
+                html.Strong(summary),
+                html.Div(
+                    "The bundle may be incomplete -- review before "
+                    "shipping:",
+                    className="mt-2",
+                ),
+                html.Ul(
+                    [html.Li(w, className="small") for w in result.warnings]
+                ),
+            ],
+            color="warning",
+        )
+
+    return dbc.Alert([
+        html.I(className="bi bi-check-circle me-2"),
+        summary,
+    ], color="success")
+
+
+def _import_space_refusal(bundle_path, home):
+    """The early error of an import whose bundle needs more free space than
+    ``home`` has (three times the bundle's size), or None. A free-space
+    reading that fails lets the import go ahead."""
+    import shutil
+
+    from nanometa_live.core.workflow.bundle_manager import human_size
+    try:
+        bundle_size = Path(bundle_path).stat().st_size
+        free = shutil.disk_usage(home).free
+    except OSError as e:
+        logger.debug(f"Import space preflight skipped: {e}")
+        return None
+    if free >= bundle_size * 3:
+        return None
+    return {
+        "success": False,
+        "color": "danger",
+        "early_error": (
+            f"Not enough free space to import: the bundle is "
+            f"{human_size(bundle_size)} and unpacking needs roughly "
+            f"{human_size(bundle_size * 3)}, but only "
+            f"{human_size(free)} is free at {home}. Free up space "
+            "and try again."
+        ),
+    }
+
+
+def _run_import(bundle_path, kraken_db_path, force, config, on_start=None):
+    """Import a bundle in Dash's worker; the result dict the finalize reads.
+
+    The data home is resolved the way the export resolves it (from the app
+    configuration, not the environment default: a configuration loaded after
+    launch with another ``data_dir`` made export read one tree and import
+    write another; 2026-08-27 audit, GUI finding 13). The import holds the
+    installation's preparation lock as ``dash`` (plan 4f, decision 3); a busy
+    lock is an early error with the holder's sentence. ``on_start()`` is
+    called once the checks passed, before the import starts.
+    """
+    if not bundle_path:
+        return {"success": False, "color": "warning",
+                "early_error": "Please provide a bundle path."}
+    if not kraken_db_path:
+        return {"success": False, "color": "warning",
+                "early_error": "Please provide the Kraken2 database path."}
+    if not Path(bundle_path).exists():
+        return {"success": False, "color": "danger",
+                "early_error": f"Bundle not found: {bundle_path}"}
+    from nanometa_live.core.utils.paths import NanometaPaths
+    home = str(NanometaPaths.from_config(config or {}).data_dir)
+    # A gzip bundle expands well beyond its file size once extracted and
+    # copied: stop early rather than fail mid-extract.
+    refused = _import_space_refusal(bundle_path, home)
+    if refused is not None:
+        return refused
+
+    def _import():
+        from nanometa_live.core.workflow.bundle_manager import BundleManager
+        if on_start is not None:
+            on_start()
+        result = BundleManager().import_bundle(
+            bundle_path, kraken_db_path, nanometa_home=home,
+            force=bool(force), holder=stage_runs.HOLDER)
+        if force:
+            result.setdefault("warnings", []).append(
+                "Import was FORCED past non-fatal problems; review the "
+                "warnings above before trusting this installation.")
+        return result
+
+    def _busy(sentence):
+        return {"success": False, "color": "warning", "early_error": sentence}
+
+    try:
+        return locked(config, IMPORT_WHAT, _import, _busy)
+    except Exception as e:
+        logger.error(f"Import failed: {e}", exc_info=True)
+        return {"success": False, "exception": str(e)}
 
 
 def _pipeline_path_from_config(config):

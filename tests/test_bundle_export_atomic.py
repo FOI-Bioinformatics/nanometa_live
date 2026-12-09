@@ -393,6 +393,8 @@ def test_the_command_line_states_an_existing_bundle(tmp_path, capsys,
     with pytest.raises(SystemExit) as exc:
         cli._export(Args())
     assert exc.value.code == 1
+    # The command line offers the replace it can do (--replace).
     assert (f"A file named bundle.tar.gz already exists in {tmp_path}. "
-            "Choose another name or replace it.") in capsys.readouterr().err
+            "Choose another name or use --replace to replace it."
+            ) in capsys.readouterr().err
     assert out.read_bytes() == b"an older bundle"

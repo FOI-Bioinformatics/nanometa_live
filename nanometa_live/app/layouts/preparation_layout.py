@@ -339,7 +339,8 @@ def build_export_bundle_card():
                     value="mobile_lab_bundle.tar.gz",
                     type="text",
                 ),
-            ], className="mb-3"),
+            ], className="mb-2"),
+            _build_replace_checkbox(),
             # Containerization engine + adaptive platform banner. Conda mode
             # keeps the legacy pre-warm checkbox visible so operators can opt
             # out for very large bundles or cross-platform builds.
@@ -375,6 +376,17 @@ def build_export_bundle_card():
                         type="default"),
         ]),
     ])
+
+
+def _build_replace_checkbox():
+    """An existing bundle is refused unless this is ticked (plan 4f,
+    decision 6): the export used to overwrite it without asking."""
+    return dbc.Checkbox(
+        id="bundle-export-replace",
+        label="Replace the existing file",
+        value=False,
+        className="mb-3 small",
+    )
 
 
 def _build_prewarm_toggle():

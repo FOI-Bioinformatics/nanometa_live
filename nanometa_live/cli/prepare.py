@@ -11,6 +11,7 @@ Provides six subcommands:
 """
 
 import argparse
+import contextlib
 import os
 import shutil
 import subprocess
@@ -142,6 +143,7 @@ def _deploy(args):
     if args.watchlists:
         config["watchlists"] = args.watchlists.split(",")
     project = _use_project(args, config)
+    _refuse_existing_output(args.output, getattr(args, "replace", False))
 
     print(f"{_BOLD}Nanometa Live - Offline Deployment Preparation{_RESET}")
     print(f"{_DIM}Config: {config_path}{_RESET}")
@@ -187,15 +189,20 @@ def _deploy(args):
     success = run_succeeded(ran)
     _print_records(ran, success)
 
-    # Export bundle if output path given
     if args.output and success:
-        print(f"\n{_CYAN}Exporting bundle to {args.output}...{_RESET}")
-        from nanometa_live.core.workflow.bundle_manager import BundleManager
-        export_result = _export_or_exit(
-            BundleManager(), args.output, config, nanometa_home=nanometa_home)
-        _print_export_outcome(export_result)
-
+        _deploy_export(args, config, nanometa_home)
     sys.exit(0 if success else 1)
+
+
+def _deploy_export(args, config, nanometa_home):
+    """Export the bundle ``deploy --output`` asked for."""
+    from nanometa_live.core.workflow.bundle_manager import BundleManager
+
+    print(f"\n{_CYAN}Exporting bundle to {args.output}...{_RESET}")
+    export_result = _export_or_exit(
+        BundleManager(), args.output, config, nanometa_home=nanometa_home,
+        replace=getattr(args, "replace", False))
+    _print_export_outcome(export_result)
 
 
 _LEVEL_COLOURS = {"done": _GREEN, "skipped": _DIM, "warnings": _YELLOW,
@@ -281,16 +288,62 @@ def _check(args):
     sys.exit(0 if report.ready else 1)
 
 
-def _export_or_exit(bm, output, config, **kwargs):
-    """``bm.export_bundle``; an existing file at ``output`` is stated on
-    stderr and ends the command with exit code 1 (the export refuses it
-    before any work)."""
-    from nanometa_live.core.workflow.bundle_manager import BundleExists
+#: An existing bundle file, in the command line's words: it offers the
+#: replace the command line can do (plan 4f, decision 6).
+CLI_BUNDLE_EXISTS = (
+    "A file named {name} already exists in {folder}. "
+    "Choose another name or use --replace to replace it."
+)
+
+
+def _exists_sentence(path) -> str:
+    path = Path(path)
+    return CLI_BUNDLE_EXISTS.format(name=path.name, folder=path.parent)
+
+
+def _refuse_existing_output(output, replace):
+    """End the command with exit code 1 when ``output`` exists and
+    ``--replace`` was not given; ``deploy`` asks before it prepares."""
+    if output and os.path.exists(output) and not replace:
+        print(f"{_RED}{_exists_sentence(os.path.abspath(output))}{_RESET}",
+              file=sys.stderr)
+        sys.exit(1)
+
+
+@contextlib.contextmanager
+def _cli_lock(data_dir, what):
+    """Hold the installation's preparation lock as ``cli`` (plan 4f,
+    decision 3); a busy lock is stated on stderr and ends the command with
+    exit code 1."""
+    from nanometa_live.core.workflow.preparation_state import (
+        PreparationBusy, preparation_lock)
 
     try:
-        return bm.export_bundle(output, config, **kwargs)
+        with preparation_lock(Path(data_dir), "cli", what):
+            yield
+    except PreparationBusy as busy:
+        print(f"{_RED}{busy.sentence}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _export_or_exit(bm, output, config, *, nanometa_home=None, replace=False,
+                    **kwargs):
+    """``bm.export_bundle`` under the installation's preparation lock; an
+    existing file at ``output`` (without ``replace``) and a busy lock are
+    stated on stderr and end the command with exit code 1 (the export
+    refuses the file before any work)."""
+    from nanometa_live.core.utils.paths import NanometaPaths
+    from nanometa_live.core.workflow.bundle_import_marker import EXPORT_WHAT
+    from nanometa_live.core.workflow.bundle_manager import BundleExists
+
+    data_dir = (Path(nanometa_home) if nanometa_home
+                else NanometaPaths.from_config(config).data_dir)
+    try:
+        with _cli_lock(data_dir, EXPORT_WHAT):
+            return bm.export_bundle(output, config, nanometa_home=nanometa_home,
+                                    replace=replace, **kwargs)
     except BundleExists as exists:
-        print(f"{_RED}{exists.sentence}{_RESET}", file=sys.stderr)
+        print(f"{_RED}{_exists_sentence(exists.path)}{_RESET}", file=sys.stderr)
         sys.exit(1)
 
 
@@ -388,6 +441,7 @@ def _export(args):
         pipeline_path=pipeline_path,
         containerization=containerization,
         target_platform=target_platform,
+        replace=getattr(args, "replace", False),
     )
     _print_export_outcome(export_result)
     sys.exit(0)
@@ -406,16 +460,25 @@ def _import_bundle(args):
         print(f"{_RED}--db is required for import (local Kraken2 DB path){_RESET}", file=sys.stderr)
         sys.exit(1)
 
+    if getattr(args, "config", None):
+        _refuse_visible_run(args)
+
     print(f"{_BOLD}Nanometa Live - Import Bundle{_RESET}")
     print(f"  Bundle: {bundle_path}")
     print(f"  Kraken2 DB: {args.db}")
     print()
 
+    from nanometa_live.core.utils.paths import get_data_dir_from_env
+    from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
+
     bm = BundleManager()
-    result = bm.import_bundle(
-        bundle_path, args.db, args.home,
-        force=getattr(args, "force", False),
-    )
+    with _cli_lock(args.home or get_data_dir_from_env(), IMPORT_WHAT):
+        result = bm.import_bundle(
+            bundle_path, args.db, args.home,
+            force=getattr(args, "force", False),
+            holder="cli",
+        )
+        _record_import(result)
 
     if result["success"]:
         print(f"{_GREEN}Bundle imported.{_RESET}")
@@ -437,6 +500,51 @@ def _import_bundle(args):
         print(f"{_DIM}Files in bundle: {len(checksums)}{_RESET}")
 
     sys.exit(0 if result["success"] else 1)
+
+
+def _refuse_visible_run(args):
+    """End the command with exit code 1 when a pipeline runs in the results
+    folder of ``args.config`` (plan 4f, decision 14, as the command line
+    can see it: the lock record of a live run, ``read_orphan_run``)."""
+    import yaml
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    from nanometa_live.core.utils.paths import resolve_project_dir
+    from nanometa_live.core.workflow.backend_manager import BackendManager
+    from nanometa_live.viewmodels.deployment_texts import IMPORT_DURING_RUN
+
+    if not os.path.exists(args.config):
+        print(f"{_RED}Config file not found: {args.config}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+    with open(args.config) as f:
+        config = yaml.safe_load(f) or {}
+    config["project_dir"] = resolve_project_dir(
+        getattr(args, "project", None), config_path=args.config)
+    if BackendManager.read_orphan_run(resolve_run_outdir(config)):
+        print(f"{_RED}{IMPORT_DURING_RUN}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _record_import(result):
+    """Write the import records (``build_index``, ``generate_mappings``) in
+    the imported configuration's project when the bundle carried the
+    configured database's mappings (plan 4f, decision 16). A failed write is
+    a warning; the import stands."""
+    from nanometa_live.core.utils.paths import NanometaPaths
+    from nanometa_live.core.workflow.bundle_adoption import (
+        import_records_due, record_imported_index)
+
+    imported = result.get("imported_config")
+    mappings = result.get("mappings_path")
+    if not (result.get("success") and imported and mappings):
+        return
+    try:
+        if import_records_due(result, imported, Path(mappings)):
+            record_imported_index(
+                NanometaPaths.from_config(imported).project_state,
+                result.get("manifest") or {})
+    except OSError as exc:
+        print(f"{_YELLOW}The import records were not written "
+              f"({type(exc).__name__}).{_RESET}", file=sys.stderr)
 
 
 def main():
@@ -516,6 +624,11 @@ def main():
         "--no-skip", action="store_true",
         help="Re-run all steps even if already completed",
     )
+    deploy_p.add_argument(
+        "--replace", action="store_true",
+        help="Replace an existing file at --output (without it an existing "
+             "file is refused before the preparation starts)",
+    )
     deploy_p.set_defaults(func=_deploy)
 
     # check
@@ -580,6 +693,11 @@ def main():
              "that cannot run on an x86_64 field machine. Ignored in conda "
              "mode.",
     )
+    export_p.add_argument(
+        "--replace", action="store_true",
+        help="Replace an existing file at --output (without it an existing "
+             "file is refused)",
+    )
     export_p.set_defaults(func=_export)
 
     # verify
@@ -618,6 +736,12 @@ def main():
             "that `verify` refers to; without it a failed verification "
             "aborts the import."
         ),
+    )
+    import_p.add_argument(
+        "--config", "-c", default=None,
+        help=("Configuration of this installation. With it the import is "
+              "refused while a pipeline runs in that configuration's "
+              "results folder. Without --config no run is checked."),
     )
     import_p.set_defaults(func=_import_bundle)
 

@@ -34,6 +34,8 @@ MARKER_NAME = ".bundle-import-in-progress.json"
 
 #: What an import names itself in the preparation lock's record.
 IMPORT_WHAT = "Import bundle"
+#: What an export names itself in the preparation lock's record.
+EXPORT_WHAT = "Export bundle"
 
 UNKNOWN = "unknown"
 

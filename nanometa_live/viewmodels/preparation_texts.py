@@ -210,6 +210,25 @@ def _on_demand_running() -> bool:
     return on_demand_validation_running()
 
 
+def activity_refusal(status: Optional[Mapping[str, Any]],
+                     sentences: Mapping[str, str]) -> Optional[str]:
+    """Why an action that changes the reference data may not run now, or
+    None: the sentence of ``sentences`` for what runs (``starting``,
+    ``running`` or ``on_demand``).
+
+    Read from the backend status (an analysis starting or running) and from
+    this process's on-demand validation job. Shared by the delete refusal
+    (D13) and the import refusal (plan 4f, decision 14)."""
+    st = status or {}
+    if st.get("starting") or st.get("pipeline_status") == "starting":
+        return sentences["starting"]
+    if st.get("running"):
+        return sentences["running"]
+    if _on_demand_running():
+        return sentences["on_demand"]
+    return None
+
+
 def delete_refusal(status: Optional[Mapping[str, Any]]) -> Optional[str]:
     """Why a genome may not be deleted now, or None (D13).
 
@@ -217,11 +236,6 @@ def delete_refusal(status: Optional[Mapping[str, Any]]) -> Optional[str]:
     starting, or while an on-demand validation runs: both read genomes and
     BLAST databases from the cache, and a delete would break them partway.
     """
-    st = status or {}
-    if st.get("starting") or st.get("pipeline_status") == "starting":
-        return DELETE_DURING_START
-    if st.get("running"):
-        return DELETE_DURING_RUN
-    if _on_demand_running():
-        return DELETE_DURING_ON_DEMAND
-    return None
+    return activity_refusal(status, {"starting": DELETE_DURING_START,
+                                     "running": DELETE_DURING_RUN,
+                                     "on_demand": DELETE_DURING_ON_DEMAND})

@@ -141,7 +141,7 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
     before = (service.config(), service.version)
 
     with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-            patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
+            patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None) as adopt_wl:
         with _request_from(LAN_PEER):
             out, request, _disabled = gate(1)
             _assert_refused("import", (out, request))
@@ -945,6 +945,7 @@ WRITE_CALLS = re.compile(
     r"|\.(?:delete_genome|delete_all_genomes)\(|\b(?:save_override|clear_override)\("
     r"|\b_write_pending_upload\(|\b_discard_pending_upload\("
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
+    r"|\badopt_imported_bundle\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")

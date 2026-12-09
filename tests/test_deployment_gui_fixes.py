@@ -156,7 +156,7 @@ class TestFinalizeImportRefreshesApp:
         from tests.dash_test_utils import hold_config
         service = hold_config({})
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-             patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
+             patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None) as adopt_wl:
             out = self._fn(app)(payload)
         init_off.assert_called_once_with(True)
         adopt_wl.assert_called_once_with(payload["result"])
@@ -169,7 +169,7 @@ class TestFinalizeImportRefreshesApp:
 
         payload = {"_click": 1, "result": {"success": False, "warnings": ["x"]}}
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-             patch.object(prep, "_adopt_bundle_watchlist", return_value=None) as adopt_wl:
+             patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None) as adopt_wl:
             out = self._fn(app)(payload)
         assert not init_off.called
         assert not adopt_wl.called
@@ -180,7 +180,7 @@ class TestFinalizeImportRefreshesApp:
 
         payload = {"_click": 1, "result": {"success": True}}
         with patch("nanometa_live.app.app._init_offline_mode"), \
-             patch.object(prep, "_adopt_bundle_watchlist", return_value=None):
+             patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None):
             out = self._fn(app)(payload)
         assert out[1] is no_update
 

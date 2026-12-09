@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from nanometa_live.core.taxonomy import live_mappings
-from nanometa_live.app.tabs.preparation_tab import _adopt_bundle_mappings
+from nanometa_live.core.workflow.bundle_adoption import _adopt_bundle_mappings
 
 
 @pytest.fixture
@@ -122,11 +122,17 @@ def test_a_copy_that_fails_is_stated(tmp_path, session, monkeypatch):
 
 
 def test_finalize_import_adopts_the_mappings():
-    source = Path(__import__("inspect").getsourcefile(_adopt_bundle_mappings)
-                  ).read_text()
-    body = source.split("def finalize_import(payload):", 1)[1].split(
-        "@app.callback", 1)[0]
-    assert "_adopt_bundle_mappings(result)" in body
+    """Dash's finalize runs the shared adoption, which copies the mappings."""
+    from nanometa_live.app.tabs import preparation_tab
+    from nanometa_live.core.workflow import bundle_adoption
+
+    adoption = Path(bundle_adoption.__file__).read_text()
+    body = adoption.split("def adopt_imported_bundle(", 1)[1].split(
+        "\ndef ", 1)[0]
+    assert "_adopt_bundle_mappings" in body
+    finalize = Path(preparation_tab.__file__).read_text().split(
+        "def finalize_import(payload):", 1)[1].split("@app.callback", 1)[0]
+    assert "adopt_imported_bundle(result, service, holder=\"dash\")" in finalize
 
 
 def test_storage_locations_name_the_projects_mappings(tmp_path):
