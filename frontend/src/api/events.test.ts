@@ -323,6 +323,18 @@ describe('INVALIDATES', () => {
     }
   })
 
+  it('the run status and the configuration mark the Deployment page stale; job.done leaves it to the kind check', () => {
+    // The page states an analysis that runs (an import is refused, an export
+    // competes with it) and offline mode.
+    for (const type of ['run.status', 'config.changed'] as const) {
+      expect(marks(type, keys.deploymentAll), type).toBe(true)
+    }
+    expect(marks('job.done', keys.deploymentAll)).toBe(false)
+    expect(JSON.stringify(keys.deployment).startsWith(JSON.stringify(keys.deploymentAll).slice(0, -1) + ',')).toBe(true)
+    // A job's details sit under the jobs prefix: its job's events mark them.
+    expect(JSON.stringify(keys.deploymentJob('j1')).startsWith(JSON.stringify(keys.jobsAll).slice(0, -1) + ',')).toBe(true)
+  })
+
   it('readiness.changed and config.changed mark the run status stale: its controls follow both', () => {
     // Whether Start is available depends on the readiness result for the
     // session's configuration (/run/status controls).

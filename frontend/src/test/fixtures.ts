@@ -54,6 +54,15 @@ type Bodies = {
   preparation_changed: Schemas['PrepChanged']
   preparation_refusal: Schemas['PreparationRefusal']
   preparation_unrecognised: Schemas['PrepUnrecognisedResponse']
+  // GET /deployment, /deployment/defaults, /deployment/estimate and
+  // /deployment/jobs/{job_id}; the answers of the Deployment write routes:
+  // 202 (a job started) and 409 (refusal).
+  deployment: Schemas['DeploymentResponse']
+  deployment_defaults: Schemas['DeploymentDefaultsResponse']
+  deployment_estimate: Schemas['DeploymentEstimateResponse']
+  deployment_detail: Schemas['DeploymentDetail']
+  deployment_job_started: Schemas['DeploymentJobStarted']
+  deployment_refusal: Schemas['DeploymentRefusal']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

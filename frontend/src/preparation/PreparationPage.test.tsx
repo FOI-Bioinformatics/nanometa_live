@@ -294,6 +294,15 @@ describe('PreparationPage', () => {
     expect(config).toHaveAttribute('href', '/v2/configuration?sample=barcode02')
   })
 
+  it('an interrupted bundle import\'s row links to the Deployment page', async () => {
+    const readiness: ReadinessResponse = structuredClone(fixture('readiness', 'critical_failure'))
+    readiness.checks.push({ name: 'Bundle Import', passed: false, severity: 'critical', message: 'SENTINEL import stopped' })
+    await show(view('default'), { 'GET /run/readiness': json(readiness) }, '/preparation?sample=barcode02')
+    const rows = within(within(main()).getByRole('list', { name: OWN_WORDS.readinessRows }))
+    const row = within((await rows.findByText('SENTINEL import stopped')).closest('li') as HTMLElement)
+    expect(row.getByRole('link', { name: WORDS.fix })).toHaveAttribute('href', '/v2/deployment?sample=barcode02')
+  })
+
   it('Check Everything submits and the rows refetch', async () => {
     const before = fixture('readiness', 'not_checked')
     const after = fixture('readiness', 'critical_failure')

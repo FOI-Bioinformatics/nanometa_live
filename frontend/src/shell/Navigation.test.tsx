@@ -6,8 +6,6 @@ import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { Navigation } from './Navigation'
 
-const LATER = { 'Set-up': ['Deployment'] }
-
 describe('Navigation', () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
@@ -80,18 +78,14 @@ describe('Navigation', () => {
     expect(names).toEqual(['Configuration', 'Watchlist', 'Preparation', 'Deployment'])
   })
 
-  it('shows the other pages as disabled controls with the hint visible', async () => {
-    await renderWithData(<Navigation />)
+  it('Deployment is the last link under Set-up, keeps the selected sample, and no page is left as a disabled control', async () => {
+    await renderWithData(<Navigation />, { url: '/?sample=barcode02' })
     const nav = screen.getByRole('navigation')
-    for (const [group, names] of Object.entries(LATER)) {
-      const section = within(nav).getByRole('group', { name: group })
-      for (const name of names) {
-        const control = within(section).getByRole('button', { name: new RegExp(`^${name}`) })
-        expect(control).toBeDisabled()
-        expect(control).toHaveAccessibleDescription('in the current interface')
-        expect(within(control).getByText('in the current interface')).toBeVisible()
-      }
-    }
+    const section = within(nav).getByRole('group', { name: 'Set-up' })
+    const link = within(section).getByRole('link', { name: 'Deployment' })
+    expect(link.getAttribute('href')).toBe('/v2/deployment?sample=barcode02')
+    expect(section.querySelector('.nm-nav-item:last-of-type')).toBe(link)
+    expect(within(nav).queryAllByRole('button')).toEqual([])
   })
 
   it('reaches the Dashboard link from the keyboard', async () => {

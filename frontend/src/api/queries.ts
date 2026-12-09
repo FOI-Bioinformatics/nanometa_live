@@ -11,7 +11,8 @@ import { skipToken, useQuery, useQueryClient, type Query } from '@tanstack/react
 import {
   api, ApiError, type ReportRoute, type TaxonomyResponse, type ValidationConsensusResponse, type ValidationCoverageDetailResponse,
   type ValidationCoverageResponse, type ValidationReadsResponse,
-  type ValidationResponse, type WatchlistResponse, type PreparationResponse, type FolderMode,
+  type ValidationResponse, type WatchlistResponse, type PreparationResponse, type FolderMode, type DeploymentResponse,
+  type DeploymentEngine,
 } from './client'
 import { keys } from './keys'
 
@@ -196,13 +197,68 @@ export function useConfigPathCheck(field: string, text: string, enabled: boolean
 export function useConfigFolders(path: string | undefined, field: string | undefined, enabled: boolean,
   mode: FolderMode = 'folder') {
   // The folder mode is the server's default and is not sent.
-  const archives = mode === 'archive' ? mode : undefined
+  const files = mode === 'folder' ? undefined : mode
   return useQuery({
     ...shared,
     ...askedEachTime,
-    queryKey: keys.configFolders(path, field, archives),
-    queryFn: ({ signal }) => api.configFolders({ path, field: path === undefined ? field : undefined, mode: archives }, signal),
+    queryKey: keys.configFolders(path, field, files),
+    queryFn: ({ signal }) => api.configFolders({ path, field: path === undefined ? field : undefined, mode: files }, signal),
     enabled,
+  })
+}
+
+/** How often the Deployment page is read again while it is visible. */
+export const DEPLOYMENT_POLL_MS = 10_000
+
+/** A refusal by the read guard (403, a page from another computer) is not changed by asking again. */
+const notRefused = (failures: number, error: Error) =>
+  !(error instanceof ApiError && error.status === 403) && failures < shared.retry
+
+/**
+ * The Deployment page (GET /deployment). An export or an import started from
+ * Dash or the command line announces no event, so the page is read every
+ * 10 s while visible, as the Preparation page is; a job's end, the run status
+ * and the configuration mark it stale too.
+ */
+export function useDeployment() {
+  return useQuery({
+    ...shared,
+    queryKey: keys.deployment,
+    queryFn: api.deployment,
+    refetchInterval: DEPLOYMENT_POLL_MS,
+    refetchIntervalInBackground: false,
+    placeholderData: (previous: DeploymentResponse | undefined) => previous,
+  })
+}
+
+/** Where an export starts (GET /deployment/defaults, this machine only), asked each time the page opens. */
+export function useDeploymentDefaults() {
+  return useQuery({ ...shared, ...askedEachTime, retry: notRefused, queryKey: keys.deploymentDefaults, queryFn: api.deploymentDefaults })
+}
+
+/** The estimated size of a bundle for the options chosen (GET /deployment/estimate, this machine only). */
+export function useDeploymentEstimate(engine: DeploymentEngine, preWarm: boolean) {
+  return useQuery({
+    ...shared,
+    ...askedEachTime,
+    retry: notRefused,
+    queryKey: keys.deploymentEstimate(engine, preWarm),
+    queryFn: () => api.deploymentEstimate(engine, preWarm),
+  })
+}
+
+/**
+ * A deployment job's details (GET /deployment/jobs/{id}, this machine only),
+ * read once the job has ended (`enabled`). A 404 (the server no longer holds
+ * the job) or a 403 (another computer) is not retried: the page then states
+ * the job's own outcome, which names no path.
+ */
+export function useDeploymentJobDetail(id: string | null, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && notRefused(failures, error),
+    queryKey: keys.deploymentJob(id ?? ''),
+    queryFn: id !== null && enabled ? () => api.deploymentJob(id) : skipToken,
   })
 }
 

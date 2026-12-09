@@ -43,4 +43,12 @@ export const OWN_WORDS = {
   archiveList: 'Archives',
   // Archive mode: a folder that holds neither folders nor archives; Dash has no such list.
   archiveEmpty: 'No folders or archives',
+  // Title of the browser in bundle mode (a bundle to verify or import); Dash opens a native file picker.
+  bundleTitle: 'Select Bundle',
+  // What bundle mode lists and accepts; Dash opens a native file picker.
+  bundleHelp: 'Open a folder, choose a .tar.gz or .tgz bundle in it, then Select.',
+  // Accessible name of the bundle list in bundle mode; Dash has no such list.
+  bundleList: 'Bundles',
+  // Bundle mode: a folder that holds neither folders nor bundles; Dash has no such list.
+  bundleEmpty: 'No folders or bundles',
 }

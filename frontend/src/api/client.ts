@@ -78,12 +78,38 @@ export type PrepGenomesView = Schemas['PrepGenomesView']
 export type PrepGenomeRowView = Schemas['PrepGenomeRowView']
 export type PrepDeleteAllView = Schemas['PrepDeleteAllView']
 export type PrepUnrecognisedResponse = Schemas['PrepUnrecognisedResponse']
+export type DeploymentResponse = Schemas['DeploymentResponse']
+export type DeploymentEngineView = Schemas['DeploymentEngineView']
+export type DeploymentDefaultsResponse = Schemas['DeploymentDefaultsResponse']
+export type DeploymentEstimateResponse = Schemas['DeploymentEstimateResponse']
+export type DeploymentRefusal = Schemas['DeploymentRefusal']
+export type DeploymentJobStarted = Schemas['DeploymentJobStarted']
+export type DeploymentDetail = Schemas['DeploymentDetail']
+/** A containerization engine of a bundle. */
+export type DeploymentEngine = DeploymentEngineView['engine']
+/** The answer of a Deployment route that starts a job: 202 with the job, or 409 with why none was started. */
+export type DeploymentJobAnswer = WriteAnswer<DeploymentJobStarted | DeploymentRefusal>
+/** What POST /deployment/export sends: the options of the export form. */
+export interface DeploymentExportRequest {
+  folder: string
+  filename: string
+  engine: DeploymentEngine
+  pre_warm: boolean
+  target_platform: string | null
+  replace: boolean
+  /** The names of the readiness warnings the operator confirmed (null: none shown yet). */
+  accept_warnings: string[] | null
+}
 /** Where a genome import reads from: a folder, or an archive file. */
 export type PrepImportKind = 'folder' | 'archive'
 /** A file of the last import given a taxid; a text that is not a whole number is sent as typed, for the server to refuse. */
 export interface PrepMappedFile { name: string; taxid: number | string }
-/** What the folder browser lists: folders, or folders and the archives a genome import reads. */
-export type FolderMode = 'folder' | 'archive'
+/**
+ * What the folder browser lists: folders; or folders and the archives a
+ * genome import reads (archive); or folders and the bundles an import or a
+ * verification reads, .tar.gz and .tgz (bundle).
+ */
+export type FolderMode = 'folder' | 'archive' | 'bundle'
 /** The databases Verify and Look up ask. */
 export type WatchlistDatabase = 'ncbi' | 'gtdb'
 /** What Add custom species sends (POST /watchlist/custom); a number the form could not read is sent as typed. */
@@ -480,6 +506,18 @@ export const api = {
     post<PrepJobStarted | PreparationRefusal>('/preparation/genomes/import-mapped', { files }),
   /** The files of the last import that wait for a taxid (this machine only). */
   preparationUnrecognised: () => get<PrepUnrecognisedResponse>('/preparation/genomes/unrecognised'),
+  /** The Deployment page before any action (readable from another computer; no path). */
+  deployment: () => get<DeploymentResponse>('/deployment'),
+  /** Where an export starts: the folder, the file name and the Kraken2 database (this machine only). */
+  deploymentDefaults: () => get<DeploymentDefaultsResponse>('/deployment/defaults'),
+  /** The estimated size of a bundle for these options (this machine only). */
+  deploymentEstimate: (engine: DeploymentEngine, preWarm: boolean) =>
+    get<DeploymentEstimateResponse>(`/deployment/estimate${queryOf({ engine, pre_warm: preWarm ? 'true' : 'false' })}`),
+  /** Export a bundle, as a cancellable job whose first phase is the readiness check. */
+  deploymentExport: (request: DeploymentExportRequest) =>
+    post<DeploymentJobStarted | DeploymentRefusal>('/deployment/export', request),
+  /** A deployment job's details: paths, warnings, blockers, what waits for a confirmation (this machine only). */
+  deploymentJob: (id: string) => get<DeploymentDetail>(`/deployment/jobs/${encodeURIComponent(id)}`),
   runStatus: () => get<RunStatusResponse>('/run/status'),
   verdict: () => get<VerdictResponse>('/verdict'),
   samples: () => get<SamplesResponse>('/samples'),

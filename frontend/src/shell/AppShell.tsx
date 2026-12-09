@@ -18,6 +18,7 @@ import { ShellThroughput } from './ThroughputTile'
 import { ThemeToggle } from './ThemeToggle'
 import { VerdictStrip } from './VerdictStrip'
 import { WatchlistTasksProvider } from '../watchlist/WatchlistTasksProvider'
+import { DeploymentTasksProvider } from '../deployment/DeploymentTasksProvider'
 import { PreparationTasksProvider } from '../preparation/PreparationTasksProvider'
 
 /**
@@ -35,7 +36,8 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * dialog follows is held here too (ExportFollowProvider), so leaving the
  * Dashboard does not lose it, and so are the Watchlist page's jobs
  * (WatchlistTasksProvider): a verification or an import outlives leaving
- * that page, and the Preparation page's (PreparationTasksProvider).
+ * that page, and the Preparation page's (PreparationTasksProvider) and the
+ * Deployment page's (DeploymentTasksProvider).
  */
 export function AppShell() {
   return (
@@ -45,6 +47,7 @@ export function AppShell() {
         <ExportFollowProvider>
         <WatchlistTasksProvider>
         <PreparationTasksProvider>
+        <DeploymentTasksProvider>
         <div className="nm-shell">
           <header className="nm-banner">
             <div className="nm-topbar">
@@ -72,6 +75,7 @@ export function AppShell() {
             </main>
           </div>
         </div>
+        </DeploymentTasksProvider>
         </PreparationTasksProvider>
         </WatchlistTasksProvider>
         </ExportFollowProvider>

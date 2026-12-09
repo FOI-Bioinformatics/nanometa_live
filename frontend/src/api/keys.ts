@@ -109,6 +109,18 @@ export const keys = {
   // The files of the last genome import that wait for a taxid, under the
   // page's prefix so that whatever reads the page again reads them too.
   preparationUnrecognised: ['preparation', 'unrecognised'],
+  // The Deployment page's view: a prefix of its own, which a deployment
+  // job's end, the run status and the configuration mark stale.
+  deploymentAll: ['deployment'],
+  deployment: ['deployment', 'view'],
+  // Where an export starts and the estimated size for the options: answers
+  // about this machine's folders and installation, asked each time the page
+  // opens (prefixes of their own, never marked stale by an event).
+  deploymentDefaults: ['deployment-defaults'],
+  deploymentEstimate: (engine: string, preWarm: boolean) => ['deployment-estimate', engine, preWarm] as readonly unknown[],
+  // One deployment job's details (this machine only), under the jobs prefix
+  // so that its job's events mark it stale.
+  deploymentJob: (id: string) => ['jobs', 'deployment', id] as const,
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

@@ -1,13 +1,9 @@
 import { Link } from '@tanstack/react-router'
 import { useId } from 'react'
 
-const HINT = 'in the current interface'
+type Page = { name: string; to: '/' | '/organisms' | '/taxonomy' | '/qc' | '/validation' | '/reports' | '/configuration' | '/watchlist' | '/preparation' | '/deployment' }
 
-type Page = { name: string; to?: '/' | '/organisms' | '/taxonomy' | '/qc' | '/validation' | '/reports' | '/configuration' | '/watchlist' | '/preparation' }
-
-// Each group's pages in the order of the current interface's tabs. A page
-// with `to` is a page of this interface; one without exists only in the
-// current interface.
+// Each group's pages in the order of the current interface's tabs.
 const GROUPS: { name: string; pages: Page[] }[] = [
   {
     name: 'Monitoring',
@@ -26,29 +22,17 @@ const GROUPS: { name: string; pages: Page[] }[] = [
       { name: 'Configuration', to: '/configuration' },
       { name: 'Watchlist', to: '/watchlist' },
       { name: 'Preparation', to: '/preparation' },
-      { name: 'Deployment' },
+      { name: 'Deployment', to: '/deployment' },
     ],
   },
 ]
-
-// A page that exists only in the current interface: a real disabled control
-// whose hint is visible text and is also its description.
-function Later({ name }: { name: string }) {
-  const hint = useId()
-  return (
-    <button type="button" className="nm-nav-item" disabled aria-describedby={hint}>
-      <span>{name}</span>
-      <span id={hint} className="nm-nav-hint">{HINT}</span>
-    </button>
-  )
-}
 
 function NavGroup({ name, pages }: (typeof GROUPS)[number]) {
   const heading = useId()
   return (
     <div role="group" aria-labelledby={heading} className="nm-nav-group">
       <div id={heading} className="nm-nav-heading">{name}</div>
-      {pages.map((page) => (page.to === undefined ? <Later key={page.name} name={page.name} /> : (
+      {pages.map((page) => (
         <Link
           key={page.name}
           to={page.to}
@@ -59,7 +43,7 @@ function NavGroup({ name, pages }: (typeof GROUPS)[number]) {
         >
           {page.name}
         </Link>
-      )))}
+      ))}
     </div>
   )
 }

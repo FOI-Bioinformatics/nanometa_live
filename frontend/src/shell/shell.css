@@ -232,20 +232,10 @@
   box-sizing: border-box;
 }
 
-.nm-nav-item:disabled {
-  color: var(--nm-text-muted);
-  cursor: not-allowed;
-}
-
 .nm-nav-link[aria-current='page'] {
   font-weight: 600;
   background: var(--nm-tone-neutral-bg);
   color: var(--nm-tone-neutral-fg);
-}
-
-.nm-nav-hint {
-  font-size: 12px;
-  color: var(--nm-text-muted);
 }
 
 .nm-nav-foot {

@@ -2,7 +2,7 @@
 
 `frontend/src/preparation/ReadinessList.tsx` points a failed readiness row at
 the stage that addresses it (``FIX_STAGES``) or at the Configuration page
-(``CONFIGURATION_ROW``), by the row's name as the readiness checker writes
+(``CONFIGURATION_ROW``) or the Deployment page (``DEPLOYMENT_ROW``), by the row's name as the readiness checker writes
 it. A check renamed in `core/workflow/readiness_checker.py` would silently
 lose its link; this test fails instead (Task 9 review).
 """
@@ -22,6 +22,7 @@ CHECKER = ROOT / "nanometa_live" / "core" / "workflow" / "readiness_checker.py"
 _FIX_BLOCK = re.compile(r"const FIX_STAGES[^{]*\{(.*?)\n\}", re.S)
 _ENTRY = re.compile(r"^\s*'([^']+)':\s*'(\w+)',?\s*$", re.M)
 _CONFIGURATION_ROW = re.compile(r"^const CONFIGURATION_ROW = '([^']+)'", re.M)
+_DEPLOYMENT_ROW = re.compile(r"^const DEPLOYMENT_ROW = '([^']+)'", re.M)
 
 
 def _fix_links() -> tuple[dict[str, str], str]:
@@ -63,6 +64,12 @@ def test_each_fix_link_key_is_a_check_the_checker_writes():
     names = _check_names()
     assert sorted(set(stages) - names) == []
     assert row in names
+
+
+def test_the_deployment_row_is_a_check_the_checker_writes():
+    row = _DEPLOYMENT_ROW.search(READINESS_LIST.read_text(encoding="utf-8"))
+    assert row is not None, "DEPLOYMENT_ROW was not found"
+    assert row.group(1) in _check_names()
 
 
 def test_each_fix_link_points_at_a_stage():

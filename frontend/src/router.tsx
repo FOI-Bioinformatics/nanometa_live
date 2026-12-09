@@ -228,8 +228,15 @@ const preparationRoute = createRoute({
   component: lazyRouteComponent(() => import('./preparation/PreparationPage'), 'PreparationPage'),
 })
 
+// The Deployment page is its own chunk.
+const deploymentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/deployment',
+  component: lazyRouteComponent(() => import('./deployment/DeploymentPage'), 'DeploymentPage'),
+})
+
 const routeTree = rootRoute.addChildren([dashboardRoute, organismsRoute, taxonomyRoute, qcRoute, validationRoute,
-  reportsRoute, configurationRoute, watchlistRoute, preparationRoute, catalogueRoute])
+  reportsRoute, configurationRoute, watchlistRoute, preparationRoute, deploymentRoute, catalogueRoute])
 
 export function createAppRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/v2', history, ...rootSearchOptions })

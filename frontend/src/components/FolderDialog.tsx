@@ -25,7 +25,8 @@ export interface FolderDialogProps {
   /**
    * `folder` (the default) chooses the folder listed; `archive` lists the
    * archives a genome import reads (.tar.gz, .tgz, .tar, .zip) too, and
-   * chooses one of them.
+   * chooses one of them; `bundle` lists the bundles a verification or an
+   * import reads (.tar.gz, .tgz) and chooses one of them.
    */
   mode?: FolderMode
   onSelect: (path: string) => void
@@ -41,13 +42,18 @@ export interface FolderDialogProps {
  * folder listed into the field. A path typed into the box is listed on Enter.
  * In archive mode (the Preparation page's genome import) the archives of the
  * folder listed are listed below its folders; a click chooses one, and Select
- * writes the archive chosen.
+ * writes the archive chosen. Bundle mode (the Deployment page) does the same
+ * for the bundle files the server lists.
  */
 export function FolderDialog({ field, start, mode = 'folder', onSelect, onClose }: FolderDialogProps) {
   const [place, setPlace] = useState<Place>(start === undefined ? {} : { path: start })
   const query = useConfigFolders(place.path, field, true, mode)
   const listing = query.data
-  const archives = mode === 'archive'
+  // Archive and bundle mode choose a file of the folder listed.
+  const archives = mode !== 'folder'
+  const fileWords = mode === 'bundle'
+    ? { title: OWN_WORDS.bundleTitle, help: OWN_WORDS.bundleHelp, list: OWN_WORDS.bundleList, empty: OWN_WORDS.bundleEmpty }
+    : { title: OWN_WORDS.archiveTitle, help: OWN_WORDS.archiveHelp, list: OWN_WORDS.archiveList, empty: OWN_WORDS.archiveEmpty }
   // The archive chosen, by its path; only one of the folder listed counts.
   const [chosen, setChosen] = useState<string | null>(null)
   const files = archives ? listing?.files ?? [] : []
@@ -71,8 +77,8 @@ export function FolderDialog({ field, start, mode = 'folder', onSelect, onClose 
   }
   const errorStyle = configLevelStyle('warning')
   return (
-    <Modal opened onClose={onClose} title={archives ? OWN_WORDS.archiveTitle : WORDS.folderTitle} size="lg" withCloseButton={false}>
-      {archives && <p className="nm-folder-help nm-folder-intro">{OWN_WORDS.archiveHelp}</p>}
+    <Modal opened onClose={onClose} title={archives ? fileWords.title : WORDS.folderTitle} size="lg" withCloseButton={false}>
+      {archives && <p className="nm-folder-help nm-folder-intro">{fileWords.help}</p>}
       <div className="nm-folders-bar">
         <VisuallyHidden><label htmlFor={boxId}>{OWN_WORDS.folderPath}</label></VisuallyHidden>
         <IconFolder size={16} aria-hidden="true" />
@@ -105,7 +111,7 @@ export function FolderDialog({ field, start, mode = 'folder', onSelect, onClose 
             <span>{listing.error}</span>
           </p>
         ) : listing.folders.length === 0 && files.length === 0 ? (
-          <p className="nm-folder-help">{archives ? OWN_WORDS.archiveEmpty : WORDS.folderEmpty}</p>
+          <p className="nm-folder-help">{archives ? fileWords.empty : WORDS.folderEmpty}</p>
         ) : listing.folders.length === 0 ? null : (
           <ul id={listId} className="nm-folder-list" aria-label={OWN_WORDS.folderList}>
             {listing.folders.map((f) => (
@@ -126,7 +132,7 @@ export function FolderDialog({ field, start, mode = 'folder', onSelect, onClose 
           </ul>
         )}
         {listing !== undefined && listing.error === null && files.length > 0 && (
-          <ul className="nm-folder-list" aria-label={OWN_WORDS.archiveList}>
+          <ul className="nm-folder-list" aria-label={fileWords.list}>
             {files.map((f) => (
               <li key={f.path}>
                 <button type="button" className="nm-folder" aria-pressed={f.path === chosenHere}

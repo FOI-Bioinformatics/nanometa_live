@@ -24,6 +24,8 @@ const FIX_STAGES: Record<string, string> = {
 }
 // The database is chosen on the Configuration page (Dash's prerequisite alert).
 const CONFIGURATION_ROW = 'Kraken2 Database'
+// An import that stopped partway is imported again on the Deployment page.
+const DEPLOYMENT_ROW = 'Bundle Import'
 
 /**
  * A row's colour and icon: a passed check is plain with a check (green is
@@ -62,6 +64,9 @@ function Row({ check }: { check: Check }) {
       )}
       {!check.passed && check.name === CONFIGURATION_ROW && (
         <Link to="/configuration" search={(prev) => prev}>{WORDS.openConfiguration}</Link>
+      )}
+      {!check.passed && check.name === DEPLOYMENT_ROW && (
+        <Link to="/deployment" search={(prev) => prev}>{WORDS.fix}</Link>
       )}
     </li>
   )

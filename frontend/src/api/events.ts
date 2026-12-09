@@ -40,9 +40,11 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // open coverage detail has a prefix of its own and follows the results,
   // the configuration and the sample list only (V20).
   // The Configuration form states whether a run keeps its folders, which a
-  // run's start and end change without changing the configuration.
+  // run's start and end change without changing the configuration. The
+  // Deployment page states an analysis that starts or runs (an import is
+  // refused then, an export competes with it).
   'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll,
-    keys.validationAll, keys.config],
+    keys.validationAll, keys.config, keys.deploymentAll],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
@@ -52,11 +54,11 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // The Configuration form and the saved configurations among them, and the
   // Watchlist page: the event is published when the watchlist's version moves.
   // The Preparation page counts the genomes of the switched-on watchlist and
-  // states the configured database.
+  // states the configured database; the Deployment page states offline mode.
   'config.changed': [keys.runStatus, keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll, keys.watchlistAll,
-    keys.preparationAll],
+    keys.preparationAll, keys.deploymentAll],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
   // default minimum of All Samples scales with it); not the run status. The

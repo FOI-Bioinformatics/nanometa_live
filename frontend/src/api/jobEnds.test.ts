@@ -5,7 +5,7 @@ import { fixture } from '../test/fixtures'
 import { json, requests, serve } from '../test/serve'
 import { api, type JobView } from './client'
 import { watchJobEnds } from './jobEnds'
-import { PAGE_CHANGING_KINDS, PAGE_JOB_KINDS } from './jobKinds'
+import { CONFIGURATION_CHANGING_KINDS, DEPLOYMENT_KINDS, PAGE_CHANGING_KINDS, PAGE_JOB_KINDS } from './jobKinds'
 import { keys } from './keys'
 
 const ended = (name: string, id: string): JobView => ({ ...(structuredClone(fixture('jobs', name)) as JobView), id })
@@ -93,8 +93,35 @@ describe('watchJobEnds', () => {
     expect(isStale(qc, keys.watchlist(''))).toBe(true)
   })
 
+  it('a bundle export or verification marks the Deployment page stale and no other; an import marks the Configuration, Preparation and Watchlist pages too', async () => {
+    let jobs: JobView[] = [ended('bundle_export_written', 'b1'), ended('bundle_verify_safe', 'b2')]
+    serve({ 'GET /jobs': () => Response.json({ jobs }) })
+    const qc = client()
+    const pages = [keys.deployment, keys.config, keys.preparation(''), keys.watchlist('')]
+    const reset = () => { for (const key of pages) qc.setQueryData(key, {}) }
+    reset()
+    const onJobDone = watchJobEnds(qc)
+    await onJobDone()
+    expect(pages.map((key) => isStale(qc, key))).toEqual([true, false, false, false])
+
+    reset()
+    jobs = [...jobs, ended('bundle_import_done', 'b3')]
+    await onJobDone()
+    expect(pages.map((key) => isStale(qc, key))).toEqual([true, true, true, true])
+  })
+
+  it('reads GET /jobs while only the Deployment page is held', async () => {
+    const fetch = serve({ 'GET /jobs': json({ jobs: [] }) })
+    const qc = client()
+    qc.setQueryData(keys.deployment, {})
+    await watchJobEnds(qc)()
+    expect(requests(fetch, 'GET /jobs')).toHaveLength(1)
+  })
+
   it('every changing kind is a page kind, and a lookup is not a changing kind', () => {
-    for (const kind of PAGE_CHANGING_KINDS) expect(PAGE_JOB_KINDS as readonly string[]).toContain(kind)
+    for (const kind of [...PAGE_CHANGING_KINDS, ...CONFIGURATION_CHANGING_KINDS, ...DEPLOYMENT_KINDS]) {
+      expect(PAGE_JOB_KINDS as readonly string[]).toContain(kind)
+    }
     expect(PAGE_CHANGING_KINDS.has('watchlist_lookup')).toBe(false)
     expect(PAGE_CHANGING_KINDS.has('export')).toBe(false)
   })
