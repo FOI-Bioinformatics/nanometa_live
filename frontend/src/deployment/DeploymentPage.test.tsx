@@ -334,6 +334,113 @@ describe('DeploymentPage', () => {
     expect(within(exportAssertive()).queryByRole('button', { name: RUN_WORDS.reload })).toBeNull()
   })
 
+  it('focus returns to Browse when the folder browser closes', async () => {
+    await show(view('default'), { 'GET /config/folders': json(FOLDER) })
+    await ready()
+    const browse = exportSection().getByRole('button', { name: WORDS.browseFolder })
+    fireEvent.click(browse)
+    let dialog = await screen.findByRole('dialog', { name: FOLDER_WORDS.folderTitle })
+    fireEvent.click(within(dialog).getByRole('button', { name: FOLDER_WORDS.folderCancel }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(browse))
+
+    fireEvent.click(browse)
+    dialog = await screen.findByRole('dialog', { name: FOLDER_WORDS.folderTitle })
+    await within(dialog).findByText('old')
+    fireEvent.click(within(dialog).getByRole('button', { name: FOLDER_WORDS.folderSelect }))
+    await waitFor(() => expect(document.activeElement).toBe(browse))
+  })
+
+  it('after navigating away and back, Export Incomplete Bundle resends the confirmed request', async () => {
+    let n = 0
+    const confirm = fixture('deployment_detail', 'export_to_confirm')
+    const { fetch, router } = await show(view('default'), {
+      'POST /deployment/export': () => { n += 1; return Response.json(started(`e${n}`), { status: 202 }) },
+      'GET /jobs/e1': () => Response.json(job('bundle_export_to_confirm', 'e1')),
+      'GET /deployment/jobs/e1': json(confirm),
+      'GET /jobs/e2': () => Response.json(job('bundle_export_written', 'e2')),
+      'GET /deployment/jobs/e2': json(fixture('deployment_detail', 'export_written')),
+    })
+    await ready()
+    const docker = view('default').engines[1]
+    fireEvent.click(within(exportSection().getByRole('radiogroup', { name: WORDS.containerization }))
+      .getByRole('radio', { name: named(docker.label) }))
+    fireEvent.change(exportSection().getByRole('textbox', { name: WORDS.saveTo }), { target: { value: '/x' } })
+    fireEvent.click(exportButton())
+    await exportSection().findByRole('list', { name: OWN_WORDS.warningsList })
+    const first = requests(fetch, 'POST /deployment/export')[0].body as Record<string, unknown>
+    expect(first).toMatchObject({ folder: '/x', engine: 'docker', target_platform: 'linux/amd64' })
+
+    // Away and back: the form starts again from the defaults, the confirmation stays.
+    await act(async () => { await router.navigate({ to: '/qc' }) })
+    await act(async () => { await router.navigate({ to: '/deployment' }) })
+    await ready()
+    expect(within(exportSection().getByRole('radiogroup', { name: WORDS.containerization }))
+      .getByRole('radio', { name: named(view('default').engines[0].label) })).toBeChecked()
+    await exportSection().findByRole('list', { name: OWN_WORDS.warningsList })
+    fireEvent.click(exportSection().getByRole('checkbox', { name: WORDS.understandIncomplete }))
+    fireEvent.click(exportSection().getByRole('button', { name: WORDS.exportIncomplete }))
+    await waitFor(() => expect(requests(fetch, 'POST /deployment/export')).toHaveLength(2))
+    expect(requests(fetch, 'POST /deployment/export')[1].body)
+      .toEqual({ ...first, accept_warnings: confirm.needs_confirmation.map((w) => w.name) })
+  })
+
+  it('after navigating away and back, Replace resends the refused request with replace set', async () => {
+    const answers = [
+      json(fixture('deployment_refusal', 'exists'), 409),
+      () => Response.json(started('e1'), { status: 202 }),
+    ]
+    const { fetch, router } = await show(view('default'), {
+      'POST /deployment/export': (url, init) => (answers.shift() as typeof answers[0])(url, init),
+      'GET /jobs/e1': () => Response.json(job('bundle_export_written', 'e1')),
+      'GET /deployment/jobs/e1': json(fixture('deployment_detail', 'export_written')),
+    })
+    await ready()
+    fireEvent.change(exportSection().getByRole('textbox', { name: WORDS.filename }), { target: { value: 'field.tar.gz' } })
+    fireEvent.click(exportButton())
+    await within(exportAssertive()).findByText(fixture('deployment_refusal', 'exists').detail)
+    const first = requests(fetch, 'POST /deployment/export')[0].body as Record<string, unknown>
+    await act(async () => { await router.navigate({ to: '/qc' }) })
+    await act(async () => { await router.navigate({ to: '/deployment' }) })
+    await ready()
+    fireEvent.click(await within(exportAssertive()).findByRole('button', { name: OWN_WORDS.replaceOffer }))
+    await waitFor(() => expect(requests(fetch, 'POST /deployment/export')).toHaveLength(2))
+    expect(requests(fetch, 'POST /deployment/export')[1].body).toEqual({ ...first, filename: 'field.tar.gz', replace: true })
+  })
+
+  it('a confirmation of an export taken up from GET /jobs lists its warnings and offers no Export Incomplete Bundle', async () => {
+    const running = job('bundle_export_checking', 'e9')
+    let current: JobView = running
+    await show(view('default'), {
+      'GET /jobs': () => Response.json({ jobs: [current] }),
+      'GET /jobs/e9': () => Response.json(current),
+      'GET /deployment/jobs/e9': json(fixture('deployment_detail', 'export_to_confirm')),
+    })
+    await within(exportPolite()).findByText(running.progress_text as string)
+    current = job('bundle_export_to_confirm', 'e9')
+    await emit('job.done')
+    await exportSection().findByRole('list', { name: OWN_WORDS.warningsList })
+    expect(exportSection().queryByRole('button', { name: WORDS.exportIncomplete })).toBeNull()
+    expect(exportSection().queryByRole('checkbox', { name: WORDS.understandIncomplete })).toBeNull()
+  })
+
+  it('a job.progress event does not read an ended export\'s details again', async () => {
+    const { fetch } = await show(view('default'), {
+      'POST /deployment/export': () => Response.json(started('e1'), { status: 202 }),
+      'GET /jobs/e1': () => Response.json(job('bundle_export_written', 'e1')),
+      'GET /deployment/jobs/e1': json(fixture('deployment_detail', 'export_written')),
+    })
+    await ready()
+    fireEvent.click(exportButton())
+    await within(exportPolite()).findByText(fixture('deployment_detail', 'export_written').path as string)
+    expect(requests(fetch, 'GET /deployment/jobs/e1')).toHaveLength(1)
+    for (let i = 0; i < 3; i += 1) {
+      await emit('job.progress')
+      await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    }
+    expect(requests(fetch, 'GET /deployment/jobs/e1')).toHaveLength(1)
+  })
+
   it('a page that cannot be read states its error and keeps a running export\'s progress and Cancel', async () => {
     const body = view('error')
     const running = job('bundle_export_checking', 'e9')

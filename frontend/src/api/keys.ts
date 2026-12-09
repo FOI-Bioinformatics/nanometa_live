@@ -118,9 +118,11 @@ export const keys = {
   // opens (prefixes of their own, never marked stale by an event).
   deploymentDefaults: ['deployment-defaults'],
   deploymentEstimate: (engine: string, preWarm: boolean) => ['deployment-estimate', engine, preWarm] as readonly unknown[],
-  // One deployment job's details (this machine only), under the jobs prefix
-  // so that its job's events mark it stale.
-  deploymentJob: (id: string) => ['jobs', 'deployment', id] as const,
+  // One deployment job's details (this machine only), read once the job has
+  // ended: they do not change after that, so the prefix is its own, outside
+  // the jobs prefix that every job event marks stale (each job.progress of
+  // any job would read them again).
+  deploymentJob: (id: string) => ['deployment-job', id] as const,
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

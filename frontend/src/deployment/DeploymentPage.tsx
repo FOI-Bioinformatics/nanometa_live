@@ -23,7 +23,7 @@ function DeploymentBody({ view, stale, tasks }: { view: DeploymentResponse; stal
       {stale !== null && <div><StaleMark receivedAt={stale.receivedAt} /></div>}
       {view.interrupted !== null && <Box level="danger" text={view.interrupted.sentence} />}
       {view.running !== null && !tasks.exportJob.running && <Box level="info" text={view.running.sentence} />}
-      <ExportSection view={view} exportJob={tasks.exportJob} />
+      <ExportSection view={view} exportJob={tasks.exportJob} exportRequest={tasks.exportRequest} />
     </>
   )
 }

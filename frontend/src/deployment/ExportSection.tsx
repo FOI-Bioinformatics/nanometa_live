@@ -18,7 +18,7 @@ import { useDeploymentDefaults, useDeploymentEstimate } from '../api/queries'
 import { FolderDialog } from '../components/FolderDialog'
 import { errorText } from '../watchlist/jobs'
 import { ExportRegions } from './ExportOutcome'
-import type { DeploymentJob } from './tasksContext'
+import type { DeploymentJob, ExportRequestState } from './tasksContext'
 import { OWN_WORDS, WORDS } from './words'
 
 /** The engine's platform note: its lead in bold when the sentence starts with it. */
@@ -48,7 +48,9 @@ function useDefaults() {
   return { folder, setFolder, filename, setFilename, problem }
 }
 
-export function ExportSection({ view, exportJob }: { view: DeploymentResponse; exportJob: DeploymentJob }) {
+export function ExportSection({ view, exportJob, exportRequest }: {
+  view: DeploymentResponse; exportJob: DeploymentJob; exportRequest: ExportRequestState
+}) {
   const heading = useId()
   const { folder, setFolder, filename, setFilename, problem } = useDefaults()
   const [engine, setEngine] = useState<DeploymentEngine>('conda')
@@ -56,29 +58,39 @@ export function ExportSection({ view, exportJob }: { view: DeploymentResponse; e
   const [platform, setPlatform] = useState<string | null>(view.target_platforms[0]?.value ?? null)
   const [replace, setReplace] = useState(false)
   const [browsing, setBrowsing] = useState(false)
-  // The request an exists refusal answered, offered again with replace set.
-  const [offer, setOffer] = useState<DeploymentExportRequest | null>(null)
-  // The request whose readiness warnings a confirmation lists.
-  const sent = useRef<DeploymentExportRequest | null>(null)
+  // The folder browser is unmounted when it closes, so Mantine returns no
+  // focus from it: Browse takes it back.
+  const returnTo = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (browsing || returnTo.current === null) return
+    const target = returnTo.current
+    returnTo.current = null
+    if (target.isConnected) target.focus()
+  }, [browsing])
   const chosen = view.engines.find((e) => e.engine === engine) ?? view.engines[0]
   const preWarmSent = chosen?.pre_warm_applies === true && preWarm
   const estimate = useDeploymentEstimate(engine, preWarmSent)
   const busy = exportJob.running || exportJob.pending !== null
 
+  // The request is held beside the job (DeploymentTasksProvider), so a
+  // confirmation or a Replace after a navigation sends it, not the form.
   const send = async (request: DeploymentExportRequest) => {
-    setOffer(null)
     exportJob.clear()
-    sent.current = request
+    exportRequest.send(request)
     const answer = await exportJob.start(() => api.deploymentExport(request))
-    if (answer?.status === 409 && (answer.body as DeploymentRefusal).code === 'exists') setOffer(request)
+    if (answer?.status === 409 && (answer.body as DeploymentRefusal).code === 'exists') exportRequest.offer()
   }
+  const { sent } = exportRequest
   const request = (): DeploymentExportRequest => ({
     folder: folder.trim(), filename: filename.trim(), engine, pre_warm: preWarmSent,
     target_platform: chosen?.target_platform_applies === true ? platform : null, replace, accept_warnings: null,
   })
-  // A confirmation of a job taken up from GET /jobs (another tab, a reload)
-  // confirms the options the form holds.
-  const confirm = (names: string[]) => void send({ ...(sent.current ?? request()), accept_warnings: names })
+  // A job taken up from GET /jobs (another tab, a reload) was started with a
+  // request this tab does not know: its warnings are listed without the
+  // confirmation, and Export starts the check again with the form's options.
+  const confirm = sent === null ? undefined
+    : (names: string[]) => void send({ ...sent, accept_warnings: names })
+  const replaceFile = sent === null ? undefined : () => void send({ ...sent, replace: true })
 
   return (
     <section className="nm-dep-section" aria-labelledby={heading}>
@@ -89,7 +101,7 @@ export function ExportSection({ view, exportJob }: { view: DeploymentResponse; e
         <TextInput className="nm-dep-path-input" size="xs" label={WORDS.saveTo} placeholder={WORDS.folderPlaceholder}
           value={folder} onChange={(e) => setFolder(e.currentTarget.value)} />
         <Button size="xs" variant="default" aria-label={WORDS.browseFolder} title={WORDS.browseFolder}
-          onClick={() => setBrowsing(true)}>
+          onClick={(e) => { returnTo.current = e.currentTarget; setBrowsing(true) }}>
           <IconFolderOpen size={16} aria-hidden="true" />
         </Button>
       </div>
@@ -122,9 +134,7 @@ export function ExportSection({ view, exportJob }: { view: DeploymentResponse; e
         </Button>
       </div>
       <p className="nm-dep-help">{WORDS.exportNote}</p>
-      <ExportRegions follow={exportJob} offer={offer !== null}
-        onReplace={() => { if (offer !== null) void send({ ...offer, replace: true }) }}
-        onConfirm={confirm} />
+      <ExportRegions follow={exportJob} offer={exportRequest.offered} onReplace={replaceFile} onConfirm={confirm} />
       {browsing && (
         <FolderDialog start={folder.trim() === '' ? undefined : folder.trim()}
           onSelect={(path) => { setFolder(path); setBrowsing(false) }}

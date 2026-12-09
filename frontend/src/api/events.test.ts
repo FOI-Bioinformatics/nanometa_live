@@ -331,8 +331,16 @@ describe('INVALIDATES', () => {
     }
     expect(marks('job.done', keys.deploymentAll)).toBe(false)
     expect(JSON.stringify(keys.deployment).startsWith(JSON.stringify(keys.deploymentAll).slice(0, -1) + ',')).toBe(true)
-    // A job's details sit under the jobs prefix: its job's events mark them.
-    expect(JSON.stringify(keys.deploymentJob('j1')).startsWith(JSON.stringify(keys.jobsAll).slice(0, -1) + ',')).toBe(true)
+    // An ended job's details do not change: no event's prefix covers them,
+    // job.progress and job.done of any job included (a resync reads all).
+    const detail = JSON.stringify(keys.deploymentJob('j1'))
+    for (const [type, mapped] of Object.entries(INVALIDATES)) {
+      if (mapped === 'all') continue
+      for (const key of mapped) {
+        const prefix = JSON.stringify(key).slice(0, -1)
+        expect(detail === JSON.stringify(key) || detail.startsWith(prefix + ','), `${type} ${JSON.stringify(key)}`).toBe(false)
+      }
+    }
   })
 
   it('readiness.changed and config.changed mark the run status stale: its controls follow both', () => {
