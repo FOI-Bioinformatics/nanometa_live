@@ -159,6 +159,26 @@ describe('ImportSection', () => {
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById('prep-stage-generate_mappings')))
   })
 
+  it('an import whose only item to act on is a warning note is a caution', async () => {
+    const note = { sentence: 'SENTINEL the configuration of the bundle was not adopted', level: 'warning' }
+    const body = { ...detail('import_done'), notes: [note] }
+    await show(view('default'), {
+      'POST /deployment/import': () => Response.json(started('bundle_import', 'i1'), { status: 202 }),
+      'GET /jobs/i1': () => Response.json({ ...job('bundle_import_to_act_on', 'i1'),
+        outcome_text: 'Imported with 1 item to act on.' }),
+      'GET /deployment/jobs/i1': json(body),
+    })
+    await waitFor(() => expect(krakenField()).toHaveValue(defaults.kraken_db))
+    fireEvent.change(bundleField(), { target: { value: BUNDLE } })
+    fireEvent.click(importButton())
+    // No action items and no warnings: the note alone is what the server counted.
+    expect(body.action_items).toEqual([])
+    expect(body.warnings).toEqual([])
+    await within(importPolite()).findByText(note.sentence)
+    const outcome = within(importPolite()).getByText('Imported with 1 item to act on.')
+    expect(outcome.closest('[data-tone]')).toHaveAttribute('data-tone', 'caution')
+  })
+
   it("import is refused during a run with the server's sentence", async () => {
     const body = view('refused')
     let shown = body

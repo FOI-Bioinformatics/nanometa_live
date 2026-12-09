@@ -52,14 +52,18 @@ function ImportDetails({ detail, job }: { detail: DeploymentDetail; job: JobView
 }
 
 /**
- * An import's level: failed a danger, done with items to act on or
- * warnings a caution (never drawn as done), done without plain, and
- * information while its details are not read or when it was cancelled.
+ * An import's level: failed a danger, done with items to act on, warnings
+ * or an adoption note that is not information a caution (never drawn as
+ * done; the server counts such a note among the items to act on), done
+ * without plain, and information while its details are not read or when it
+ * was cancelled.
  */
 function importLevel(job: JobView, detail: DeploymentDetail | undefined): string {
   if (job.state === 'failed') return 'danger'
   if (job.state !== 'done' || detail === undefined) return 'info'
-  return detail.action_items.length > 0 || detail.warnings.length > 0 ? 'warning' : 'success'
+  const toActOn = detail.action_items.length > 0 || detail.warnings.length > 0
+    || detail.notes.some((n) => n.level !== 'info')
+  return toActOn ? 'warning' : 'success'
 }
 
 /** The import's live regions, also drawn when the page's view could not be read. */
