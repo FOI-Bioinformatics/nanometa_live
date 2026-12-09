@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient
 
 from nanometa_live.core.workflow.bundle_import_marker import (
     EXPORT_WHAT, write_marker)
+from nanometa_live.api.write_guard import DEPLOYMENT_READ_LOOPBACK_SENTENCE
 from nanometa_live.core.workflow.preparation_state import preparation_lock
 from nanometa_live.viewmodels import deployment as vd
 from nanometa_live.viewmodels import deployment_texts as texts
@@ -186,6 +187,11 @@ def test_defaults_and_estimate_are_loopback_only(rig, tmp_path, monkeypatch):
         refused = rig.get(route, client=rig.lan)
         assert refused.status_code == 403, route
         assert str(rig.root) not in refused.text
+        # A sentence of its own: these reads name bundle folders and sizes,
+        # not the configuration.
+        assert refused.json() == {"detail": DEPLOYMENT_READ_LOOPBACK_SENTENCE,
+                                  "code": "loopback", "reload": False}
+    assert "configuration" not in DEPLOYMENT_READ_LOOPBACK_SENTENCE
     defaults = rig.get("/deployment/defaults").json()
     assert defaults == {"folder": str(home / "Downloads"),
                         "filename": "mobile_lab_bundle.tar.gz",

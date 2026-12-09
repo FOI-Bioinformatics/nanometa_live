@@ -1,9 +1,8 @@
-// What the export section's live regions show: the request's answer (a
-// refusal with its offer, a 403, no answer), the job's progress with Cancel,
-// and its end. The end is read in two parts: the job's short outcome (no
-// path, readable from any computer) and, on this machine, its details (GET
-// /deployment/jobs/{id}): the written bundle's file, size and warnings, the
-// critical problems, or the readiness warnings that wait for a confirmation.
+// What the export section's live regions show (JobRegions): the request's
+// answer (a refusal with its Replace offer), the job's progress with Cancel,
+// and its end with, on this machine, its details: the written bundle's file,
+// size and warnings, the critical problems, or the readiness warnings that
+// wait for a confirmation.
 // A confirmation is not a success: it is drawn as a caution and offers
 // Dash's "I understand the bundle is incomplete" and "Export Incomplete
 // Bundle" (the spec's "Export anyway"), which send the warnings' names.
@@ -12,9 +11,8 @@ import { Button, Checkbox } from '@mantine/core'
 import { useState, type ReactNode } from 'react'
 
 import type { DeploymentDetail, JobView } from '../api/client'
-import { useDeploymentJobDetail } from '../api/queries'
-import { errorText } from '../watchlist/jobs'
-import { Box, Regions, RequestNotice } from './notices'
+import { JobRegions } from './JobRegions'
+import { Box } from './notices'
 import type { DeploymentJob } from './tasksContext'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -106,52 +104,16 @@ export function ExportRegions({ follow, offer = false, onReplace, onConfirm }: {
   /** Sends the export again with the warnings' names; without it the warnings are listed only. */
   onConfirm?: (names: string[]) => void
 }) {
-  const { job, running, ended, pending } = follow
-  const done = ended && job.data?.state === 'done'
-  const detail = useDeploymentJobDetail(follow.jobId, done)
-  let polite: ReactNode = null
-  let assertive: ReactNode = null
-  if (follow.notice !== null) {
-    assertive = (
-      <RequestNotice notice={follow.notice} onDismiss={follow.dismiss}>
-        {offer && onReplace !== undefined && follow.notice.kind === 'refusal' && (
-          <div>
-            <Button size="xs" variant="default" disabled={pending !== null} onClick={onReplace}>
-              {OWN_WORDS.replaceOffer}
-            </Button>
-          </div>
-        )}
-      </RequestNotice>
-    )
-  }
-  if (running) {
-    const text = job.data?.progress_text ?? (job.isError ? errorText(job.error, OWN_WORDS.jobUnreadable) : null)
-    polite = (
-      <div className="nm-dep-job">
-        {text !== null && <Box level="info" text={text} />}
-        {job.data?.cancellable === true && (
-          <div>
-            <Button size="xs" variant="default" disabled={pending !== null} onClick={() => void follow.cancel()}>
-              {WORDS.cancel}
-            </Button>
-          </div>
-        )}
-      </div>
-    )
-  } else if (ended) {
-    const data = job.data
-    if (data === undefined || job.isError) {
-      polite = <Box level="info" text={errorText(job.error, OWN_WORDS.jobUnreadable)} onDismiss={follow.clear} />
-    } else if (data.outcome_text !== null) {
-      const box = (
-        <Box level={endLevel(data, detail.data)} text={data.outcome_text} onDismiss={follow.clear}>
-          {done && detail.data !== undefined
-            && <Details detail={detail.data} waiting={pending !== null} onConfirm={onConfirm} />}
-        </Box>
-      )
-      if (data.state === 'failed') assertive = <>{assertive}{box}</>
-      else polite = box
-    }
-  }
-  return <Regions label={OWN_WORDS.exportNotices} polite={polite} assertive={assertive} />
+  const waiting = follow.pending !== null
+  return (
+    <JobRegions label={OWN_WORDS.exportNotices} follow={follow} detailsOf="done" level={endLevel}
+      details={(detail) => <Details detail={detail} waiting={waiting} onConfirm={onConfirm} />}
+      refusalOffer={offer && onReplace !== undefined && (
+        <div>
+          <Button size="xs" variant="default" disabled={waiting} onClick={onReplace}>
+            {OWN_WORDS.replaceOffer}
+          </Button>
+        </div>
+      )} />
+  )
 }

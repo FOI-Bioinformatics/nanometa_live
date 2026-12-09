@@ -14,8 +14,9 @@ lock is never taken (``current_holder`` only looks).
 
 ``GET /deployment/defaults`` (the export folder, the file name, the Kraken2
 database) and ``GET /deployment/estimate?engine=&pre_warm=`` (a size of
-this installation) are this machine's only (``require_local_read``). The
-estimate's queries are texts normalised by the view, never refused.
+this installation) are this machine's only
+(``require_local_deployment_read``, whose refusal names bundle folders and
+sizes, not the configuration). The estimate's queries are texts normalised by the view, never refused.
 
 The writes (Task 7): ``POST /deployment/export``, ``/deployment/verify``
 and ``/deployment/import`` take the write guard and start a job
@@ -37,7 +38,8 @@ from nanometa_live.api.models.deployment import (
     DeploymentDefaultsResponse, DeploymentDetail, DeploymentEstimateResponse,
     DeploymentJobStarted, DeploymentRefusal, DeploymentResponse)
 from nanometa_live.api.models.run_control import WriteRefusalView
-from nanometa_live.api.write_guard import require_local_read, require_write
+from nanometa_live.api.write_guard import (
+    require_local_deployment_read, require_write)
 from nanometa_live.viewmodels import deployment as vd
 from nanometa_live.viewmodels.deployment_texts import (
     READ_FAILED, UNKNOWN_DEPLOYMENT_JOB)
@@ -45,7 +47,7 @@ from nanometa_live.viewmodels.preparation import log_failure_once
 
 _403 = {403: {"model": WriteRefusalView,
               "description": "Refused: this machine only"}}
-_LOCAL = [Depends(require_local_read)]
+_LOCAL = [Depends(require_local_deployment_read)]
 
 
 def deployment_response(hub, config_service: ConfigService

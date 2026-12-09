@@ -48,8 +48,12 @@ function useDefaults() {
   return { folder, setFolder, filename, setFilename, problem }
 }
 
-export function ExportSection({ view, exportJob, exportRequest }: {
-  view: DeploymentResponse; exportJob: DeploymentJob; exportRequest: ExportRequestState
+export function ExportSection({ view, busy, exportJob, exportRequest }: {
+  view: DeploymentResponse
+  /** A deployment job of this page runs or is asked for: one runs at a time. */
+  busy: boolean
+  exportJob: DeploymentJob
+  exportRequest: ExportRequestState
 }) {
   const heading = useId()
   const { folder, setFolder, filename, setFilename, problem } = useDefaults()
@@ -70,7 +74,6 @@ export function ExportSection({ view, exportJob, exportRequest }: {
   const chosen = view.engines.find((e) => e.engine === engine) ?? view.engines[0]
   const preWarmSent = chosen?.pre_warm_applies === true && preWarm
   const estimate = useDeploymentEstimate(engine, preWarmSent)
-  const busy = exportJob.running || exportJob.pending !== null
 
   // The request is held beside the job (DeploymentTasksProvider), so a
   // confirmation or a Replace after a navigation sends it, not the form.

@@ -104,6 +104,12 @@ EXPORT_READ_LOOPBACK_SENTENCE = ("Exports can be read only on the machine "
 #: this machine, so its candidates are read only here.
 LOOKUP_READ_LOOPBACK_SENTENCE = ("Lookups can be read only on the machine "
                                  "running Nanometa Live.")
+#: The refusal of the Deployment page's reads of this machine (plan 4f):
+#: the export defaults, the size estimate and a job's details name bundle
+#: folders and sizes, not the configuration.
+DEPLOYMENT_READ_LOOPBACK_SENTENCE = ("Bundle folders and sizes can be read "
+                                     "only on the machine running Nanometa "
+                                     "Live.")
 
 #: The cause of each refusal, sent as ``code``.
 REFUSAL_CODES = {
@@ -116,6 +122,7 @@ REFUSAL_CODES = {
     READ_LOOPBACK_SENTENCE: "loopback",
     EXPORT_READ_LOOPBACK_SENTENCE: "loopback",
     LOOKUP_READ_LOOPBACK_SENTENCE: "loopback",
+    DEPLOYMENT_READ_LOOPBACK_SENTENCE: "loopback",
 }
 
 #: The causes a reload of the page can remove: it fetches the /v2 page,
@@ -250,6 +257,13 @@ def require_local_lookup_read(request: Request) -> None:
     """The same dependency for a watchlist lookup's result (plan 4d),
     refused with a sentence that names lookups."""
     _require_local(request, LOOKUP_READ_LOOPBACK_SENTENCE)
+
+
+def require_local_deployment_read(request: Request) -> None:
+    """The same dependency for the Deployment page's reads of this machine
+    (plan 4f), refused with a sentence that names bundle folders and
+    sizes."""
+    _require_local(request, DEPLOYMENT_READ_LOOPBACK_SENTENCE)
 
 
 def require_write(request: Request) -> None:

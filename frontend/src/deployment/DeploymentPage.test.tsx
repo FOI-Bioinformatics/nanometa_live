@@ -144,6 +144,8 @@ describe('DeploymentPage', () => {
       'POST /jobs/e1/cancel': () => Response.json(current, { status: 202 }),
     })
     await ready()
+    // Dash's note under the button: a large export takes minutes, with progress below.
+    expect(exportSection().getByText(WORDS.exportNote)).toBeInTheDocument()
     fireEvent.click(exportButton())
     await waitFor(() => expect(requests(fetch, 'POST /deployment/export').map((r) => r.body)).toEqual([{
       folder: defaults.folder, filename: defaults.filename, engine: 'conda', pre_warm: false,
@@ -270,7 +272,7 @@ describe('DeploymentPage', () => {
   })
 
   it('on another computer the page shows the short outcome and no path', async () => {
-    const loopback = { detail: 'The configuration can be read only on the machine running Nanometa Live.', code: 'loopback', reload: false }
+    const loopback = { detail: 'Bundle folders and sizes can be read only on the machine running Nanometa Live.', code: 'loopback', reload: false }
     const { fetch } = await show(view('default'), {
       'GET /deployment/defaults': json(loopback, 403),
       'GET /deployment/estimate': json(loopback, 403),

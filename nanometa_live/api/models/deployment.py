@@ -161,6 +161,15 @@ class DeploymentNote(BaseModel):
     level: Literal["info", "warning", "danger"]
 
 
+class DeploymentStageLink(BaseModel):
+    """A Preparation stage an action item of an import points at (the
+    stage's value, ``build_index`` or ``generate_mappings``, and its
+    label): the bundled taxid mappings were built for another Kraken2
+    database, and these stages rebuild them here."""
+    stage: str
+    label: str
+
+
 class DeploymentDetail(BaseModel):
     """A deployment job's details, on this machine only (paths of this
     machine). ``path``: the bundle written (export) or read (verify,
@@ -171,7 +180,9 @@ class DeploymentDetail(BaseModel):
     import left to do; ``needs_confirmation``: every readiness warning of
     an export that waits for a confirmation; ``notes``: the adoption's
     sentences; ``restart_note``: how to start on the imported
-    configuration after a restart."""
+    configuration after a restart; ``stage_links``: the Preparation stages
+    that rebuild the index and the mappings after an import whose bundled
+    mappings were built for another Kraken2 database (empty otherwise)."""
     kind: DeploymentJobKind
     state: JobState
     path: Optional[str]
@@ -182,3 +193,4 @@ class DeploymentDetail(BaseModel):
     needs_confirmation: List[DeploymentConfirmItem]
     notes: List[DeploymentNote]
     restart_note: Optional[str]
+    stage_links: List[DeploymentStageLink]

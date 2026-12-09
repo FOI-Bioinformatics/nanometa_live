@@ -125,6 +125,7 @@ class _Detail:
     needs_confirmation: List[Dict[str, str]] = field(default_factory=list)
     notes: List[Dict[str, str]] = field(default_factory=list)
     restart_note: Optional[str] = None
+    stage_links: List[Dict[str, str]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -357,7 +358,8 @@ class DeploymentWrites:
             "blockers": list(held.blockers),
             "action_items": list(held.action_items),
             "needs_confirmation": list(held.needs_confirmation),
-            "notes": list(held.notes), "restart_note": held.restart_note})
+            "notes": list(held.notes), "restart_note": held.restart_note,
+            "stage_links": list(held.stage_links)})
 
     # --- export ----------------------------------------------------------- #
 
@@ -540,6 +542,7 @@ class DeploymentWrites:
         detail.warnings = [str(w) for w in result.get("warnings") or []]
         detail.action_items = texts.import_action_items(
             result, texts.REGENERATE_IN_V2)
+        detail.stage_links = texts.mapping_stage_links(result)
         detail.notes = [{"sentence": n.sentence, "level": n.level}
                         for n in notes]
         if result.get("config_path"):

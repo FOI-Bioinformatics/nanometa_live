@@ -45,6 +45,7 @@ from nanometa_live.core.workflow.bundle_manager import (
 from nanometa_live.core.workflow.preparation_state import (
     busy_sentence, current_holder, preparation_lock)
 from nanometa_live.viewmodels import deployment_texts as texts
+from nanometa_live.api.write_guard import DEPLOYMENT_READ_LOOPBACK_SENTENCE
 from tests.test_api_preparation_writes import (
     API, LOCAL, PEER, PORT, _write_routes as _prep_write_routes,
     rig_factory)  # noqa: F401 -- the fixture is used through ``rig``
@@ -631,6 +632,33 @@ def test_an_import_adopts_the_bundle_in_this_process(rig, fake, tmp_path):
         "The watchlist of the bundle is used.")
 
 
+def test_a_database_mismatch_links_the_index_and_mapping_stages(rig, fake):
+    """Decision 9: a database-hash mismatch is an action item whose link
+    opens the Preparation page's index and mapping stages; the detail
+    names the stages and their labels, decided here."""
+    from nanometa_live.core.workflow.preparation_records import (
+        STAGE_LABELS, PrepStage)
+    fake.import_result = {"success": True, "warnings": [], "manifest": {},
+                          "db_hash_mismatch": True}
+    job = _started(rig.write("POST", "/deployment/import", _import_body(rig)),
+                   "bundle_import")
+    assert _wait(rig, job["id"])["state"] == "done"
+    detail = _detail(rig, job["id"])
+    assert detail["action_items"] == texts.import_action_items(
+        {"db_hash_mismatch": True}, texts.REGENERATE_IN_V2)
+    assert detail["stage_links"] == [
+        {"stage": "build_index",
+         "label": STAGE_LABELS[PrepStage.BUILD_INDEX]},
+        {"stage": "generate_mappings",
+         "label": STAGE_LABELS[PrepStage.GENERATE_MAPPINGS]}]
+    # Without a mismatch, no stage is linked.
+    fake.import_result = {"success": True, "warnings": [], "manifest": {}}
+    job = _started(rig.write("POST", "/deployment/import", _import_body(rig)),
+                   "bundle_import")
+    _wait(rig, job["id"])
+    assert _detail(rig, job["id"])["stage_links"] == []
+
+
 def test_a_failed_import_adopts_nothing(rig, fake):
     fake.import_result = {"success": False, "warnings": ["Checksum mismatch."],
                           "manifest": {}}
@@ -724,6 +752,8 @@ def test_the_detail_is_loopback_only(rig, fake):
     assert rig.get(f"/deployment/jobs/{job['id']}").status_code == 200
     r = rig.get(f"/deployment/jobs/{job['id']}", client=rig.lan)
     assert r.status_code == 403 and str(rig.root) not in r.text
+    # The refusal names bundles, not the configuration.
+    assert r.json()["detail"] == DEPLOYMENT_READ_LOOPBACK_SENTENCE
     r = rig.get("/deployment/jobs/not-a-job")
     assert r.status_code == 404
     assert r.json()["detail"] == texts.UNKNOWN_DEPLOYMENT_JOB

@@ -35,17 +35,31 @@ export interface DeploymentTasks {
   /** A bundle export (job kind `bundle_export`). */
   exportJob: DeploymentJob
   exportRequest: ExportRequestState
+  /** A bundle verification (`bundle_verify`), a dry run. */
+  verifyJob: DeploymentJob
+  /** A bundle import (`bundle_import`). */
+  importJob: DeploymentJob
+}
+
+/** One deployment job runs at a time on the server: any of the page's running or asked for. */
+export function anyDeploymentJobBusy(tasks: DeploymentTasks): boolean {
+  return [tasks.exportJob, tasks.verifyJob, tasks.importJob].some((j) => j.running || j.pending !== null)
 }
 
 // When a deployment job ends, the page is read again: the lock it held, or
 // an import's marker, is part of the view. The event job.done marks it too
 // (api/jobEnds.ts); this covers a job whose event came before its record
-// was read.
-const REFRESH: readonly (readonly unknown[])[] = [keys.deploymentAll]
+// was read. An import also changes the Preparation, Watchlist and
+// Configuration pages (the bundle's genomes, mappings, watchlist and
+// configuration).
+export const DEPLOYMENT_REFRESH: readonly (readonly unknown[])[] = [keys.deploymentAll]
+export const IMPORT_REFRESH: readonly (readonly unknown[])[] = [
+  keys.deploymentAll, keys.preparationAll, keys.watchlistAll, keys.configAll,
+]
 
-/** One job of the Deployment page. */
-export function useDeploymentJob(): DeploymentJob {
-  return useFollowedJob<DeploymentJobAnswer>(REFRESH)
+/** One job of the Deployment page; `refresh` is a constant (compared by identity). */
+export function useDeploymentJob(refresh: readonly (readonly unknown[])[] = DEPLOYMENT_REFRESH): DeploymentJob {
+  return useFollowedJob<DeploymentJobAnswer>(refresh)
 }
 
 export const DeploymentTasksContext = createContext<DeploymentTasks | null>(null)

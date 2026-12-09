@@ -1,5 +1,6 @@
 import { Button, Checkbox } from '@mantine/core'
-import { useId } from 'react'
+import { useRouterState } from '@tanstack/react-router'
+import { useEffect, useId, useRef } from 'react'
 
 import type { PrepRunStage, PrepStageView, PreparationResponse } from '../api/client'
 import { prepLevelStyle } from '../theme/tone'
@@ -56,6 +57,25 @@ function Stage({ stage, disabled, onRun }: { stage: PrepStageView; disabled: boo
 }
 
 /**
+ * A link from another page to a stage of this one (the Deployment page's
+ * links after an import whose mappings were built for another database)
+ * names the stage's item in the location's hash: once the stages are drawn,
+ * that item takes the focus, once per hash.
+ */
+function useFocusNamedStage() {
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const done = useRef<string | null>(null)
+  useEffect(() => {
+    if (hash === '' || done.current === hash) return
+    const target = document.getElementById(hash)
+    if (target === null || !target.id.startsWith(stageAnchor(''))) return
+    done.current = hash
+    target.scrollIntoView?.({ block: 'start' })
+    target.focus()
+  })
+}
+
+/**
  * The Prepare sequence: the eight stages in order, each with its last record
  * and what is on disk for it, a Run for each, and Run All with "Skip
  * already-completed steps" (on by default, as Dash's). The page decides only
@@ -73,6 +93,7 @@ export function StageList({ view, busy, skipExisting, onSkipExisting, onRun }: {
   onRun: (stage: PrepRunStage) => void
 }) {
   const heading = useId()
+  useFocusNamedStage()
   return (
     <section aria-labelledby={heading} className="nm-prep-section">
       <h2 id={heading} className="nm-prep-heading">{WORDS.runTitle}</h2>

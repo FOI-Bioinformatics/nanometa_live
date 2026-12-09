@@ -1,0 +1,22 @@
+{
+  "action_items": [],
+  "blockers": [],
+  "kind": "bundle_import",
+  "needs_confirmation": [],
+  "notes": [
+    {
+      "level": "info",
+      "sentence": "The watchlist of the bundle is used."
+    },
+    {
+      "level": "info",
+      "sentence": "Imported from a bundle built on 2026-12-01 10:15."
+    }
+  ],
+  "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
+  "restart_note": "After a restart, Nanometa Live uses this configuration only when it is started with --config /home/operator/.nanometa/data/config.yaml.",
+  "size_text": null,
+  "stage_links": [],
+  "state": "done",
+  "warnings": []
+}

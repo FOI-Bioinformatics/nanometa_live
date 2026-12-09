@@ -2689,7 +2689,9 @@ export interface components {
          *     import left to do; ``needs_confirmation``: every readiness warning of
          *     an export that waits for a confirmation; ``notes``: the adoption's
          *     sentences; ``restart_note``: how to start on the imported
-         *     configuration after a restart.
+         *     configuration after a restart; ``stage_links``: the Preparation stages
+         *     that rebuild the index and the mappings after an import whose bundled
+         *     mappings were built for another Kraken2 database (empty otherwise).
          */
         DeploymentDetail: {
             /** Action Items */
@@ -2711,6 +2713,8 @@ export interface components {
             restart_note: string | null;
             /** Size Text */
             size_text: string | null;
+            /** Stage Links */
+            stage_links: components["schemas"]["DeploymentStageLink"][];
             /**
              * State
              * @enum {string}
@@ -2867,6 +2871,19 @@ export interface components {
             sentence: string;
             /** What */
             what: string;
+        };
+        /**
+         * DeploymentStageLink
+         * @description A Preparation stage an action item of an import points at (the
+         *     stage's value, ``build_index`` or ``generate_mappings``, and its
+         *     label): the bundled taxid mappings were built for another Kraken2
+         *     database, and these stages rebuild them here.
+         */
+        DeploymentStageLink: {
+            /** Label */
+            label: string;
+            /** Stage */
+            stage: string;
         };
         /**
          * DeploymentTargetPlatformView

@@ -85,6 +85,7 @@ export type DeploymentEstimateResponse = Schemas['DeploymentEstimateResponse']
 export type DeploymentRefusal = Schemas['DeploymentRefusal']
 export type DeploymentJobStarted = Schemas['DeploymentJobStarted']
 export type DeploymentDetail = Schemas['DeploymentDetail']
+export type DeploymentStageLink = Schemas['DeploymentStageLink']
 /** A containerization engine of a bundle. */
 export type DeploymentEngine = DeploymentEngineView['engine']
 /** The answer of a Deployment route that starts a job: 202 with the job, or 409 with why none was started. */
@@ -99,6 +100,17 @@ export interface DeploymentExportRequest {
   replace: boolean
   /** The names of the readiness warnings the operator confirmed (null: none shown yet). */
   accept_warnings: string[] | null
+}
+/** What POST /deployment/verify sends: the bundle file and, optionally, the Kraken2 database folder. */
+export interface DeploymentVerifyRequest {
+  bundle: string
+  kraken_db: string | null
+}
+/** What POST /deployment/import sends: the bundle file, the Kraken2 database folder and Force. */
+export interface DeploymentImportRequest {
+  bundle: string
+  kraken_db: string
+  force: boolean
 }
 /** Where a genome import reads from: a folder, or an archive file. */
 export type PrepImportKind = 'folder' | 'archive'
@@ -516,6 +528,12 @@ export const api = {
   /** Export a bundle, as a cancellable job whose first phase is the readiness check. */
   deploymentExport: (request: DeploymentExportRequest) =>
     post<DeploymentJobStarted | DeploymentRefusal>('/deployment/export', request),
+  /** Verify a bundle without installing it (a dry run), as a cancellable job. */
+  deploymentVerify: (request: DeploymentVerifyRequest) =>
+    post<DeploymentJobStarted | DeploymentRefusal>('/deployment/verify', request),
+  /** Import a bundle into this installation, as a job cancellable until its copy starts. */
+  deploymentImport: (request: DeploymentImportRequest) =>
+    post<DeploymentJobStarted | DeploymentRefusal>('/deployment/import', request),
   /** A deployment job's details: paths, warnings, blockers, what waits for a confirmation (this machine only). */
   deploymentJob: (id: string) => get<DeploymentDetail>(`/deployment/jobs/${encodeURIComponent(id)}`),
   runStatus: () => get<RunStatusResponse>('/run/status'),

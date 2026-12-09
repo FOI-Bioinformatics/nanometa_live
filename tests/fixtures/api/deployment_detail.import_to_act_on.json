@@ -10,15 +10,21 @@
     {
       "level": "info",
       "sentence": "The watchlist of the bundle is used."
-    },
-    {
-      "level": "info",
-      "sentence": "Imported from a bundle built on 2026-12-01 10:15."
     }
   ],
   "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
   "restart_note": "After a restart, Nanometa Live uses this configuration only when it is started with --config /home/operator/.nanometa/data/config.yaml.",
   "size_text": null,
+  "stage_links": [
+    {
+      "label": "Building taxonomy index",
+      "stage": "build_index"
+    },
+    {
+      "label": "Generating taxid mappings",
+      "stage": "generate_mappings"
+    }
+  ],
   "state": "done",
   "warnings": [
     "Import was FORCED past non-fatal problems; review the warnings above before trusting this installation."

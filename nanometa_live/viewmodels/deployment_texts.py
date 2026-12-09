@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Tuple
 
+from nanometa_live.core.workflow.preparation_records import (
+    STAGE_LABELS, PrepStage)
 from nanometa_live.viewmodels.preparation_texts import (
     activity_refusal, analysis_active)
 
@@ -325,6 +327,18 @@ REGENERATE_IN_DASH = ("click 'Regenerate mappings for this database' below to "
                       "rebuild them here")
 REGENERATE_IN_V2 = ("run the taxid mappings stage on the Preparation page to "
                     "rebuild them here")
+
+
+def mapping_stage_links(result: Mapping[str, Any]) -> list:
+    """The Preparation stages an import's hash-mismatch item points at
+    (``{stage, label}``, in their order on that page): the bundled taxid
+    mappings were built for another Kraken2 database, and building the
+    index and generating the mappings rebuilds them here. Empty without a
+    mismatch."""
+    if not result.get("db_hash_mismatch"):
+        return []
+    return [{"stage": stage.value, "label": STAGE_LABELS[stage]}
+            for stage in (PrepStage.BUILD_INDEX, PrepStage.GENERATE_MAPPINGS)]
 
 
 def import_action_items(result: Mapping[str, Any],

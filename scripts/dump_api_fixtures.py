@@ -3720,8 +3720,9 @@ def _deployment_job_views() -> Dict[str, Any]:
 def deployment_write_fixtures() -> Dict[str, dict]:
     """The Deployment write routes' answers: one refusal per code, a job
     started of each kind, and the details of an export waiting for a
-    confirmation, a written export, a verify that would not import and an
-    import with items to act on."""
+    confirmation, a written export, verifies that are safe, importable
+    with warnings and would not import, and imports that completed, have
+    items to act on (a database mismatch) and failed."""
     from nanometa_live.api import deployment_jobs as dj
     from nanometa_live.api.models.deployment import (
         DeploymentDetail, DeploymentJobStarted)
@@ -3748,7 +3749,8 @@ def deployment_write_fixtures() -> Dict[str, dict]:
             .model_dump(mode="json")
     empty = {"path": None, "size_text": None, "warnings": [], "blockers": [],
              "action_items": [], "needs_confirmation": [], "notes": [],
-             "restart_note": None}
+             "restart_note": None, "stage_links": []}
+    mismatch = {"kraken_db_unset": True, "db_hash_mismatch": True}
     cases = {
         "export_to_confirm": dict(empty, kind="bundle_export", state="done",
                                   needs_confirmation=[
@@ -3771,15 +3773,36 @@ def deployment_write_fixtures() -> Dict[str, dict]:
         "import_to_act_on": dict(
             empty, kind="bundle_import", state="done", path=DEPLOY_BUNDLE,
             warnings=[dt.IMPORT_FORCED],
-            action_items=dt.import_action_items(
-                {"kraken_db_unset": True, "db_hash_mismatch": True},
-                dt.REGENERATE_IN_V2),
+            action_items=dt.import_action_items(mismatch, dt.REGENERATE_IN_V2),
+            stage_links=dt.mapping_stage_links(mismatch),
+            # No import record on a mismatch (decision 16).
+            notes=[{"sentence": "The watchlist of the bundle is used.",
+                    "level": "info"}],
+            restart_note=IMPORT_RESTART_NOTE.format(
+                path=f"{DEPLOY_HOME}/config.yaml")),
+        "import_done": dict(
+            empty, kind="bundle_import", state="done", path=DEPLOY_BUNDLE,
             notes=[{"sentence": "The watchlist of the bundle is used.",
                     "level": "info"},
                    {"sentence": IMPORTED_RECORD.format(
                        date="2026-12-01 10:15"), "level": "info"}],
             restart_note=IMPORT_RESTART_NOTE.format(
                 path=f"{DEPLOY_HOME}/config.yaml")),
+        "verify_safe": dict(empty, kind="bundle_verify", state="done",
+                            path=DEPLOY_BUNDLE),
+        "verify_warnings": dict(empty, kind="bundle_verify", state="done",
+                                path=DEPLOY_BUNDLE,
+                                warnings=["Nextflow is older on this "
+                                          "machine."]),
+        "import_failed": dict(empty, kind="bundle_import", state="failed",
+                              path=DEPLOY_BUNDLE,
+                              warnings=["Bundle was built on Linux/x86_64 "
+                                        "but field machine is "
+                                        "Darwin/arm64. Pre-warmed conda "
+                                        "envs and bundled binaries will "
+                                        "likely not work. Plan to rebuild "
+                                        "conda envs from environment.yml "
+                                        "on the field machine."]),
     }
     for name, body in cases.items():
         out[f"deployment_detail.{name}"] = DeploymentDetail.model_validate(

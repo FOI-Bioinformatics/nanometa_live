@@ -1769,7 +1769,7 @@
         "type": "object"
       },
       "DeploymentDetail": {
-        "description": "A deployment job's details, on this machine only (paths of this\nmachine). ``path``: the bundle written (export) or read (verify,\nimport); ``size_text``: the written bundle's size; ``warnings``: the\nexport's, the verify's (without its blockers) or the import's;\n``blockers``: the export's critical readiness problems (\"name:\nmessage\") or what would stop an import; ``action_items``: the setup an\nimport left to do; ``needs_confirmation``: every readiness warning of\nan export that waits for a confirmation; ``notes``: the adoption's\nsentences; ``restart_note``: how to start on the imported\nconfiguration after a restart.",
+        "description": "A deployment job's details, on this machine only (paths of this\nmachine). ``path``: the bundle written (export) or read (verify,\nimport); ``size_text``: the written bundle's size; ``warnings``: the\nexport's, the verify's (without its blockers) or the import's;\n``blockers``: the export's critical readiness problems (\"name:\nmessage\") or what would stop an import; ``action_items``: the setup an\nimport left to do; ``needs_confirmation``: every readiness warning of\nan export that waits for a confirmation; ``notes``: the adoption's\nsentences; ``restart_note``: how to start on the imported\nconfiguration after a restart; ``stage_links``: the Preparation stages\nthat rebuild the index and the mappings after an import whose bundled\nmappings were built for another Kraken2 database (empty otherwise).",
         "properties": {
           "action_items": {
             "items": {
@@ -1841,6 +1841,13 @@
             ],
             "title": "Size Text"
           },
+          "stage_links": {
+            "items": {
+              "$ref": "#/components/schemas/DeploymentStageLink"
+            },
+            "title": "Stage Links",
+            "type": "array"
+          },
           "state": {
             "enum": [
               "queued",
@@ -1870,7 +1877,8 @@
           "action_items",
           "needs_confirmation",
           "notes",
-          "restart_note"
+          "restart_note",
+          "stage_links"
         ],
         "title": "DeploymentDetail",
         "type": "object"
@@ -2168,6 +2176,25 @@
           "sentence"
         ],
         "title": "DeploymentRunningView",
+        "type": "object"
+      },
+      "DeploymentStageLink": {
+        "description": "A Preparation stage an action item of an import points at (the\nstage's value, ``build_index`` or ``generate_mappings``, and its\nlabel): the bundled taxid mappings were built for another Kraken2\ndatabase, and these stages rebuild them here.",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label"
+        ],
+        "title": "DeploymentStageLink",
         "type": "object"
       },
       "DeploymentTargetPlatformView": {

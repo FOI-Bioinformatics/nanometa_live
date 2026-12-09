@@ -57,9 +57,13 @@
     "export_critical",
     "export_to_confirm",
     "export_written",
+    "import_done",
+    "import_failed",
     "import_running",
     "import_to_act_on",
-    "verify_blocked"
+    "verify_blocked",
+    "verify_safe",
+    "verify_warnings"
   ],
   "deployment_estimate": [
     "default",
