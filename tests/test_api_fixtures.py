@@ -36,6 +36,9 @@ from nanometa_live.api.models import (  # noqa: E402
     ValidationReadsResponse, ValidationResponse, VerdictResponse)
 from nanometa_live.api.models.configuration import (  # noqa: E402
     ConfigPresetsResponse, ConfigurationResponse)
+from nanometa_live.api.models.deployment import (  # noqa: E402
+    DeploymentDefaultsResponse, DeploymentEstimateResponse,
+    DeploymentResponse)
 from nanometa_live.api.models.preparation import (  # noqa: E402
     PreparationResponse)
 from nanometa_live.api.models.watchlist import (  # noqa: E402
@@ -71,7 +74,10 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "watchlist_job_started": WatchlistJobStarted,
           "watchlist_job_refusal": WatchlistJobRefusal,
           "watchlist_lookup": WatchlistLookupResponse,
-          "preparation": PreparationResponse}
+          "preparation": PreparationResponse,
+          "deployment": DeploymentResponse,
+          "deployment_defaults": DeploymentDefaultsResponse,
+          "deployment_estimate": DeploymentEstimateResponse}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -205,6 +211,11 @@ _PREPARATION_GROUP = "preparation"
 #: The Preparation write routes' answers (plan 4e, Task 8): no epoch.
 _PREPARATION_WRITE_GROUPS = ("preparation_refusal", "preparation_job_started",
                              "preparation_changed", "preparation_unrecognised")
+#: The Deployment page (``GET /deployment``, ``/deployment/defaults``,
+#: ``/deployment/estimate``; plan 4f, Task 6): read from the installation
+#: and the hub's held status, not a results epoch, so no epoch.
+_DEPLOYMENT_GROUPS = ("deployment", "deployment_defaults",
+                      "deployment_estimate")
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
@@ -214,7 +225,8 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
         if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP,
                                   _EXPORTS_GROUP, *_WATCHLIST_GROUPS,
                                   _PREPARATION_GROUP,
-                                  *_PREPARATION_WRITE_GROUPS):
+                                  *_PREPARATION_WRITE_GROUPS,
+                                  *_DEPLOYMENT_GROUPS):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name
@@ -735,3 +747,19 @@ def test_preparation_fixtures_hold_every_case():
     assert default["delete_all"]["outside_watchlist"] == 2
     assert {s["record"]["level"] for s in default["stages"] if s["record"]} == {
         "done", "warnings"}
+
+
+def test_the_deployment_fixtures_cover_the_page_states():
+    bodies = _on_disk("deployment")
+    assert set(bodies) == {f"deployment.{n}" for n in (
+        "default", "running", "interrupted", "refused", "error")}
+    assert bodies["deployment.running"]["running"]["what"] == "Export bundle"
+    assert bodies["deployment.interrupted"]["interrupted"]["bundle"] == \
+        "mobile_lab_bundle.tar.gz"
+    refused = bodies["deployment.refused"]
+    assert refused["import_refused"] and refused["export_during_run"]
+    assert refused["offline"] is True
+    assert bodies["deployment.error"]["state"] == "error"
+    default = bodies["deployment.default"]
+    assert default["running"] is None and default["interrupted"] is None
+    assert default["import_refused"] is None

@@ -18,11 +18,13 @@ left out and counted in ``more``: a JSON answer cannot carry the name. The only 
 directory: nothing outside the listed folder is listed until the operator
 opens the link.
 
-In archive mode (``list_folders(path, archives=True)``, the Preparation
-page's genome import, plan 4e) the listing also holds the regular files
-whose names end with ``.tar.gz``, ``.tgz``, ``.tar`` or ``.zip``, hidden ones
-left out, sorted and bounded as the folders are; a link to such a file is
-listed by its own name and marked ``link``.
+With file suffixes (``list_folders(path, suffixes=...)``) the listing also
+holds the regular files whose names end with one of them (case ignored),
+hidden ones left out, sorted and bounded as the folders are; a link to such
+a file is listed by its own name and marked ``link``. ``FILE_MODES`` names
+the two modes of ``/config/folders``: ``archive`` (``.tar.gz``, ``.tgz``,
+``.tar``, ``.zip``: the Preparation page's genome import, plan 4e) and
+``bundle`` (``.tar.gz``, ``.tgz``: the Deployment page's bundle, plan 4f).
 
 No web framework is imported.
 """
@@ -37,6 +39,7 @@ from nanometa_live.viewmodels.configuration import (
     DIRECTORY_MISSING, NOT_A_DIRECTORY)
 from nanometa_live.viewmodels.configuration_fields import (
     FIELD_BY_KEY, is_valid_text, pipeline_source_parts)
+from nanometa_live.viewmodels.deployment_texts import BUNDLE_SUFFIXES
 
 #: At most this many folders are listed.
 FOLDER_LIMIT = 500
@@ -61,12 +64,15 @@ class FolderListing:
     folders: Tuple[FolderEntry, ...]
     more: Optional[str]
     error: Optional[str]
-    #: The archive files listed in archive mode; empty otherwise.
+    #: The files listed for the suffixes asked for; empty otherwise.
     files: Tuple[FolderEntry, ...] = ()
 
 
 #: The archive names the genome import takes (``genome_manager``).
 ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".zip")
+#: The file suffixes each file-listing mode of ``/config/folders`` lists;
+#: any other mode lists folders only.
+FILE_MODES = {"archive": ARCHIVE_SUFFIXES, "bundle": BUNDLE_SUFFIXES}
 
 
 def more_sentence(count: int, unnamed: int = 0,
@@ -126,8 +132,8 @@ def _refused(folder: str, parent: Optional[str], sentence: str) -> FolderListing
                          error=sentence)
 
 
-def _is_archive(entry: os.DirEntry) -> bool:
-    if not entry.name.lower().endswith(ARCHIVE_SUFFIXES):
+def _is_listed_file(entry: os.DirEntry, suffixes: Tuple[str, ...]) -> bool:
+    if not suffixes or not entry.name.lower().endswith(suffixes):
         return False
     try:
         return entry.is_file()
@@ -135,10 +141,10 @@ def _is_archive(entry: os.DirEntry) -> bool:
         return False
 
 
-def _scan(folder: str, archives: bool):
-    """(folders, files, unnamed): (name, is_link) of the directories and,
-    in archive mode, of the archive files; the count of names that are not
-    valid text."""
+def _scan(folder: str, suffixes: Tuple[str, ...]):
+    """(folders, files, unnamed): (name, is_link) of the directories and of
+    the files ending with one of ``suffixes``; the count of names that are
+    not valid text."""
     found, files = [], []
     unnamed = 0
     with os.scandir(folder) as entries:
@@ -149,7 +155,7 @@ def _scan(folder: str, archives: bool):
                 is_dir = entry.is_dir()
             except OSError:
                 continue
-            if not is_dir and not (archives and _is_archive(entry)):
+            if not is_dir and not _is_listed_file(entry, suffixes):
                 continue
             if not is_valid_text(entry.name):
                 unnamed += is_dir
@@ -165,9 +171,9 @@ def _entries(folder: str, named) -> Tuple[FolderEntry, ...]:
                  for name, link in named[:FOLDER_LIMIT])
 
 
-def list_folders(path: str, archives: bool = False) -> FolderListing:
-    """The folders inside ``path``, and in archive mode its archive files
-    (see the module docstring)."""
+def list_folders(path: str, suffixes: Tuple[str, ...] = ()) -> FolderListing:
+    """The folders inside ``path``, and its files ending with one of
+    ``suffixes`` (see the module docstring)."""
     if "\x00" in path or not path.strip():
         return _refused(path, None, DIRECTORY_MISSING)
     folder = _absolute(path)
@@ -178,7 +184,7 @@ def list_folders(path: str, archives: bool = False) -> FolderListing:
             return _refused(folder, parent, DIRECTORY_MISSING)
         if not os.path.isdir(folder):
             return _refused(folder, parent, NOT_A_DIRECTORY)
-        found, files, unnamed = _scan(folder, archives)
+        found, files, unnamed = _scan(folder, tuple(suffixes))
     except PermissionError:
         return _refused(folder, parent, PERMISSION_DENIED)
     except OSError as exc:

@@ -420,6 +420,9 @@ def _clear_run_memos():
     # And the Configuration view's scan of the input folder.
     from nanometa_live.viewmodels.configuration import clear_configuration_memo
     clear_configuration_memo()
+    # And the Deployment page's bundle size estimates.
+    from nanometa_live.viewmodels.deployment import clear_estimate_memo
+    clear_estimate_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (

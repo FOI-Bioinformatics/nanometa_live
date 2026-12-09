@@ -16,6 +16,7 @@ import nanometa_live
 from nanometa_live.api.configuration import add_configuration_routes
 from nanometa_live.api.dashboard import (
     add_dashboard_routes, add_report_routes)
+from nanometa_live.api.deployment import add_deployment_routes
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
@@ -411,7 +412,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
             add_report_routes, add_reports_routes, add_qc_routes,
             add_taxonomy_routes, add_validation_routes,
             add_validation_coverage_routes, add_configuration_routes,
-            add_watchlist_routes, add_preparation_routes):
+            add_watchlist_routes, add_preparation_routes,
+            add_deployment_routes):
         add_page_routes(router, hub, config_service)
 
     @router.get("/events", response_class=EventSourceResponse)

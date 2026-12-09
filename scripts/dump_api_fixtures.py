@@ -59,7 +59,8 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "watchlist_refusal", "watchlist_job_started",
           "watchlist_job_refusal", "watchlist_lookup", "preparation",
           "preparation_refusal", "preparation_job_started",
-          "preparation_changed", "preparation_unrecognised")
+          "preparation_changed", "preparation_unrecognised", "deployment",
+          "deployment_defaults", "deployment_estimate")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -3562,6 +3563,82 @@ def preparation_write_fixtures() -> Dict[str, dict]:
     return out
 
 
+#: The build machine every Deployment fixture describes.
+DEPLOY_PLATFORM = ("Linux", "x86_64")
+#: When the interrupted import of the fixture started.
+DEPLOY_STARTED_AT = "2026-12-09T10:15:00+00:00"
+
+
+@contextlib.contextmanager
+def _deploy_machine(root: Path) -> Iterator[Dict[str, Any]]:
+    """A configuration over a temporary installation, on a Linux build
+    machine where Docker is found and Apptainer is not."""
+    from nanometa_live.viewmodels import deployment as vd
+
+    folder = Path(tempfile.mkdtemp(prefix="deploy-", dir=root))
+    data, project = folder / "data", folder / "project"
+    for path in (data, project):
+        path.mkdir(parents=True)
+    with patch.object(vd.platform, "system", lambda: DEPLOY_PLATFORM[0]), \
+            patch.object(vd.platform, "machine", lambda: DEPLOY_PLATFORM[1]), \
+            patch.object(vd.shutil, "which",
+                         lambda tool: "/usr/bin/docker" if tool == "docker"
+                         else None):
+        yield {"data_dir": str(data), "project_dir": str(project),
+               "kraken_db": str(folder / "db"), "offline_mode": False}
+
+
+def deployment_fixtures(root: Path) -> Dict[str, dict]:
+    """``GET /deployment``: an idle installation, an export from Dash
+    running during an analysis, an import that stopped partway, the import
+    refused while an analysis starts in offline mode, and the error state;
+    ``GET /deployment/defaults`` and ``GET /deployment/estimate``."""
+    from nanometa_live.api.models.deployment import (
+        DeploymentDefaultsResponse, DeploymentEstimateResponse,
+        DeploymentResponse)
+    from nanometa_live.core.workflow.bundle_import_marker import (
+        EXPORT_WHAT, MARKER_NAME)
+    from nanometa_live.core.workflow.preparation_state import preparation_lock
+    from nanometa_live.core.workflow.bundle_manager import human_size
+    from nanometa_live.viewmodels import deployment as vd
+    from nanometa_live.viewmodels import deployment_texts as dt
+
+    def body(config, status=None):
+        view = vd.gather_deployment(config=config, status=status or {})
+        assert view.state == "ok", view.message
+        return DeploymentResponse.from_view(view).model_dump(mode="json")
+
+    out: Dict[str, dict] = {}
+    with _deploy_machine(root) as config:
+        out["deployment.default"] = body(config)
+        with preparation_lock(Path(config["data_dir"]), "dash", EXPORT_WHAT):
+            out["deployment.running"] = body(config, {"running": True})
+    with _deploy_machine(root) as config:
+        (Path(config["data_dir"]) / MARKER_NAME).write_text(json.dumps({
+            "bundle": "mobile_lab_bundle.tar.gz",
+            "started_at": DEPLOY_STARTED_AT, "holder": "dash"}))
+        out["deployment.interrupted"] = body(config)
+    with _deploy_machine(root) as config:
+        out["deployment.refused"] = body(
+            dict(config, offline_mode=True), {"pipeline_status": "starting"})
+    out["deployment.error"] = DeploymentResponse.from_view(
+        vd.error_deployment_view(dt.READ_FAILED.format(kind="OSError"))
+    ).model_dump(mode="json")
+    out["deployment_defaults.default"] = DeploymentDefaultsResponse.from_defaults(
+        vd.DeploymentDefaults(folder="/home/operator/Downloads",
+                              filename=dt.DEFAULT_BUNDLE_NAME,
+                              kraken_db="/data/databases/k2_bioshield")
+    ).model_dump(mode="json")
+    size = 3 * 1024 ** 3 + 412 * 1024 ** 2
+    out["deployment_estimate.default"] = DeploymentEstimateResponse.from_estimate(
+        vd.EstimateView(bytes=size, text=dt.ESTIMATE_TEXT.format(
+            size=human_size(size)))).model_dump(mode="json")
+    out["deployment_estimate.failed"] = DeploymentEstimateResponse.from_estimate(
+        vd.EstimateView(bytes=None, text=dt.ESTIMATE_FAILED.format(
+            kind="PermissionError"))).model_dump(mode="json")
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3594,6 +3671,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(watchlist_job_fixtures(root))
         fixtures.update(preparation_fixtures(root))
         fixtures.update(preparation_write_fixtures())
+        fixtures.update(deployment_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

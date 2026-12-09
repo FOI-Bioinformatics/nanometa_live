@@ -1725,6 +1725,274 @@
         "title": "DeclinedTargetView",
         "type": "object"
       },
+      "DeploymentDefaultsResponse": {
+        "description": "Where an export starts: ``~/Downloads`` when it exists, else the home\nfolder; the default file name; the configuration's Kraken2 database\n(empty when none). Paths of this machine.",
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "kraken_db": {
+            "title": "Kraken Db",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "filename",
+          "kraken_db"
+        ],
+        "title": "DeploymentDefaultsResponse",
+        "type": "object"
+      },
+      "DeploymentEngineView": {
+        "description": "One containerization engine: whether its tool is found on this\nmachine, its label, the platform sentence (``platform_lead`` is its\nfirst words, shown in bold) and whether the conda pre-warm and the\nimage platform apply to it.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "engine": {
+            "enum": [
+              "conda",
+              "docker",
+              "singularity"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "platform_lead": {
+            "title": "Platform Lead",
+            "type": "string"
+          },
+          "platform_sentence": {
+            "title": "Platform Sentence",
+            "type": "string"
+          },
+          "pre_warm_applies": {
+            "title": "Pre Warm Applies",
+            "type": "boolean"
+          },
+          "target_platform_applies": {
+            "title": "Target Platform Applies",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "engine",
+          "label",
+          "available",
+          "platform_lead",
+          "platform_sentence",
+          "pre_warm_applies",
+          "target_platform_applies"
+        ],
+        "title": "DeploymentEngineView",
+        "type": "object"
+      },
+      "DeploymentEstimateResponse": {
+        "description": "The estimated size of a bundle of this installation for the options\nasked for, before compression; ``bytes`` is None when it could not be\nestimated, and ``text`` then says why.",
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "text"
+        ],
+        "title": "DeploymentEstimateResponse",
+        "type": "object"
+      },
+      "DeploymentInterruptedView": {
+        "description": "An import that stopped partway (its marker is present and no import\nholds the lock): the bundle's file name, the start time as recorded,\nwho started it and the sentence with the remedy.",
+        "properties": {
+          "bundle": {
+            "title": "Bundle",
+            "type": "string"
+          },
+          "holder": {
+            "title": "Holder",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bundle",
+          "started_at",
+          "holder",
+          "sentence"
+        ],
+        "title": "DeploymentInterruptedView",
+        "type": "object"
+      },
+      "DeploymentResponse": {
+        "description": "The Deployment page before any action. ``import_refused`` is why an\nimport is refused now (an analysis starting or running, an on-demand\nvalidation); ``export_during_run`` is stated while an analysis starts\nor runs. In the ``error`` state ``message`` names the exception's\ntype and the lists are empty.",
+        "properties": {
+          "engines": {
+            "items": {
+              "$ref": "#/components/schemas/DeploymentEngineView"
+            },
+            "title": "Engines",
+            "type": "array"
+          },
+          "export_during_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export During Run"
+          },
+          "import_refused": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Refused"
+          },
+          "interrupted": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentInterruptedView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "offline": {
+            "title": "Offline",
+            "type": "boolean"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeploymentRunningView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target_platforms": {
+            "items": {
+              "$ref": "#/components/schemas/DeploymentTargetPlatformView"
+            },
+            "title": "Target Platforms",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "engines",
+          "target_platforms",
+          "running",
+          "interrupted",
+          "import_refused",
+          "export_during_run",
+          "offline"
+        ],
+        "title": "DeploymentResponse",
+        "type": "object"
+      },
+      "DeploymentRunningView": {
+        "description": "The export or import that holds the installation's preparation\nlock: who started it (``v2``, ``dash`` or ``cli``), what it is, and the\nbusy sentence a second start is refused with.",
+        "properties": {
+          "holder": {
+            "title": "Holder",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "holder",
+          "what",
+          "sentence"
+        ],
+        "title": "DeploymentRunningView",
+        "type": "object"
+      },
+      "DeploymentTargetPlatformView": {
+        "description": "One choice of the image platform (docker and singularity).",
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "DeploymentTargetPlatformView",
+        "type": "object"
+      },
       "ExportDefaults": {
         "description": "What the export dialog opens with.",
         "properties": {
@@ -9892,7 +10160,7 @@
     },
     "/api/v1/config/folders": {
       "get": {
-        "description": "The folders inside ``path``, or inside the field's folder (else\nthe home directory) when no path is given. ``mode=archive`` lists\nthe ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the\nPreparation page's genome import).",
+        "description": "The folders inside ``path``, or inside the field's folder (else\nthe home directory) when no path is given. ``mode=archive`` lists\nthe ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the\nPreparation page's genome import), ``mode=bundle`` the ``.tar.gz``\nand ``.tgz`` files (the Deployment page's bundle).",
         "operationId": "config_folders_api_v1_config_folders_get",
         "parameters": [
           {
@@ -10438,6 +10706,127 @@
           }
         },
         "summary": "Dashboard Samples"
+      }
+    },
+    "/api/v1/deployment": {
+      "get": {
+        "description": "The Deployment page before any action.",
+        "operationId": "deployment_api_v1_deployment_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Deployment"
+      }
+    },
+    "/api/v1/deployment/defaults": {
+      "get": {
+        "description": "Where an export starts: the folder, the file name and the\nKraken2 database; this machine only.",
+        "operationId": "deployment_defaults_api_v1_deployment_defaults_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDefaultsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused: this machine only"
+          }
+        },
+        "summary": "Deployment Defaults"
+      }
+    },
+    "/api/v1/deployment/estimate": {
+      "get": {
+        "description": "The estimated size of a bundle for ``engine`` (``conda``,\n``docker`` or ``singularity``; anything else ``conda``) and\n``pre_warm`` (``true``, ``1``, ``yes`` or ``on``; counted for conda\nonly), before\ncompression; this machine only.",
+        "operationId": "deployment_estimate_api_v1_deployment_estimate_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "engine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Engine"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pre_warm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pre Warm"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentEstimateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused: this machine only"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deployment Estimate"
       }
     },
     "/api/v1/events": {

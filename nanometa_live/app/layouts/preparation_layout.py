@@ -10,7 +10,6 @@ Provides UI for:
 """
 
 import platform
-import shutil
 from pathlib import Path
 from typing import Tuple
 
@@ -19,41 +18,33 @@ from dash import html, dcc
 
 from nanometa_live.app.components.modern_components import WorkflowStepper, ActionRow
 from nanometa_live.core.workflow.preparation_records import STAGE_LABELS
+from nanometa_live.viewmodels.deployment_texts import TARGET_PLATFORMS
 
 
 def _detect_engine_availability() -> Tuple[bool, bool, bool]:
-    """Return ``(conda_ok, docker_ok, apptainer_ok)`` for the build host.
-
-    Conda is always available because nanometa_live itself runs in a
-    conda env. Docker and Apptainer are detected by their CLI presence
-    on PATH; the radio for an unavailable engine is rendered disabled.
-    """
-    conda_ok = True
-    docker_ok = shutil.which("docker") is not None
-    apptainer_ok = (
-        shutil.which("apptainer") is not None
-        or shutil.which("singularity") is not None
-    )
-    return conda_ok, docker_ok, apptainer_ok
+    """Return ``(conda_ok, docker_ok, apptainer_ok)`` for the build host
+    (``viewmodels.deployment.engine_availability``, which the ``/v2``
+    page's view reads too); the radio for an unavailable engine is
+    rendered disabled."""
+    from nanometa_live.viewmodels.deployment import engine_availability
+    return engine_availability()
 
 
 def _build_platform_banner() -> dbc.Alert:
     """Banner that adapts to the selected containerization engine.
 
-    The body text is updated client-side via the
-    ``platform-banner-body`` callback in preparation_tab.py; the
-    initial render shows the conda mode message because conda is the
-    default radio selection.
+    The body text is updated by the ``platform-banner-body`` callback in
+    preparation_tab.py; the initial render shows the conda sentence because
+    conda is the default radio selection. The sentence is
+    ``deployment_texts.platform_note``'s, shared with the ``/v2`` page.
     """
-    system = platform.system()
-    machine = platform.machine()
+    from nanometa_live.viewmodels.deployment_texts import platform_note
+    lead, rest = platform_note("conda", platform.system(), platform.machine())
     return dbc.Alert(
         [
             html.I(className="bi bi-info-circle me-2"),
             html.Span(id="platform-banner-body", children=[
-                html.Strong(f"Build platform: {system} {machine}. "),
-                "Pre-warmed conda environments only run on a field machine "
-                "with the same OS and CPU architecture.",
+                html.Strong(lead), rest,
             ]),
         ],
         color="info",
@@ -69,34 +60,17 @@ def _build_containerization_radio() -> dbc.RadioItems:
     ``docs/plan-2026-04-28-throughput-fixes.md``. Docker and
     Apptainer options are radio-disabled when their CLI is not on the
     build host's PATH; the platform banner above the radio adapts
-    its text based on the selected engine.
+    its text based on the selected engine. The labels are
+    ``deployment_texts.engine_label``'s, shared with the ``/v2`` page.
     """
-    _, docker_ok, apptainer_ok = _detect_engine_availability()
-
-    options = [
-        {
-            "label": " Conda environments  (this OS+arch only; ~5 GB bundle)",
-            "value": "conda",
-        },
-        {
-            "label": (
-                " Docker images  (cross-platform; ~2 GB bundle)"
-                if docker_ok
-                else " Docker images  (Docker not detected on build host)"
-            ),
-            "value": "docker",
-            "disabled": not docker_ok,
-        },
-        {
-            "label": (
-                " Apptainer/Singularity  (Linux field hosts only; ~1.5 GB bundle)"
-                if apptainer_ok
-                else " Apptainer/Singularity  (apptainer not detected on build host)"
-            ),
-            "value": "singularity",
-            "disabled": not apptainer_ok,
-        },
-    ]
+    from nanometa_live.viewmodels.deployment_texts import ENGINES, engine_label
+    options = []
+    for engine, available in zip(ENGINES, _detect_engine_availability()):
+        option = {"label": " " + engine_label(engine, available),
+                  "value": engine}
+        if engine != "conda":
+            option["disabled"] = not available
+        options.append(option)
 
     return dbc.RadioItems(
         id="bundle-containerization-radio",
@@ -410,13 +384,9 @@ def _build_target_platform_select():
             ),
             dbc.Select(
                 id="bundle-target-platform",
-                options=[
-                    {"label": "linux/amd64 (Intel/AMD -- most field "
-                              "machines)", "value": "linux/amd64"},
-                    {"label": "linux/arm64 (Jetson, Ampere, Raspberry-class)",
-                     "value": "linux/arm64"},
-                ],
-                value="linux/amd64",
+                options=[{"label": label, "value": value}
+                         for value, label in TARGET_PLATFORMS],
+                value=TARGET_PLATFORMS[0][0],
                 size="sm",
                 className="mb-2",
             ),

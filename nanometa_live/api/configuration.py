@@ -9,8 +9,9 @@ the configuration names every data path and the pipeline source):
 - ``GET /config/presets``: the saved configurations, by name and date;
 - ``GET /config/path-check?field=&text=``: the sentence a typed path earns;
 - ``GET /config/folders?path=&field=&mode=``: the folders inside one
-  folder, and with ``mode=archive`` its archive files
-  (``viewmodels/configuration_folders.py`` states the rule).
+  folder, and with ``mode=archive`` its archive files, with ``mode=bundle``
+  its bundle files (``viewmodels/configuration_folders.py`` states the
+  rule).
 
 Writes, behind 4a's write guard (``require_write``), each one operation of
 the configuration service: ``PUT /config`` (``{version, values}``),
@@ -52,7 +53,7 @@ from nanometa_live.api.models.run_control import WriteRefusalView
 from nanometa_live.api.write_guard import require_local_read, require_write
 from nanometa_live.viewmodels.configuration import gather_configuration, path_check
 from nanometa_live.viewmodels.configuration_folders import (
-    FOLDER_UNREADABLE, list_folders, start_folder)
+    FILE_MODES, FOLDER_UNREADABLE, list_folders, start_folder)
 
 logger = logging.getLogger(__name__)
 
@@ -272,11 +273,13 @@ class ConfigurationRoutes:
     def folders(self, path: Optional[str], field: Optional[str],
                 mode: Optional[str] = None) -> ConfigFoldersResponse:
         """The listing of ``path``; ``mode`` ``archive`` adds the archive
-        files (any other mode lists folders only)."""
+        files and ``bundle`` the bundle files (any other mode lists folders
+        only)."""
         try:
             if not (path and path.strip()):
                 path = start_folder(field, self.service.config())
-            listing = list_folders(path, archives=(mode == "archive"))
+            listing = list_folders(path, suffixes=FILE_MODES.get(mode, ())
+                                   if isinstance(mode, str) else ())
         except Exception as exc:
             return ConfigFoldersResponse(
                 path=path or "", parent=None, folders=[], more=None,
@@ -357,7 +360,8 @@ def _add_read_routes(router: APIRouter, routes: ConfigurationRoutes) -> None:
         """The folders inside ``path``, or inside the field's folder (else
         the home directory) when no path is given. ``mode=archive`` lists
         the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the
-        Preparation page's genome import)."""
+        Preparation page's genome import), ``mode=bundle`` the ``.tar.gz``
+        and ``.tgz`` files (the Deployment page's bundle)."""
         return _json(200, routes.folders(path, field, mode))
 
 

@@ -43,6 +43,20 @@
     "ninety_six",
     "no_results"
   ],
+  "deployment": [
+    "default",
+    "error",
+    "interrupted",
+    "refused",
+    "running"
+  ],
+  "deployment_defaults": [
+    "default"
+  ],
+  "deployment_estimate": [
+    "default",
+    "failed"
+  ],
   "exports": [
     "defaults",
     "defaults_no_results",

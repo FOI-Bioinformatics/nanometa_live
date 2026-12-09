@@ -108,7 +108,8 @@ export interface paths {
          * @description The folders inside ``path``, or inside the field's folder (else
          *     the home directory) when no path is given. ``mode=archive`` lists
          *     the ``.tar.gz``, ``.tgz``, ``.tar`` and ``.zip`` files as well (the
-         *     Preparation page's genome import).
+         *     Preparation page's genome import), ``mode=bundle`` the ``.tar.gz``
+         *     and ``.tgz`` files (the Deployment page's bundle).
          */
         get: operations["config_folders_api_v1_config_folders_get"];
         put?: never;
@@ -282,6 +283,71 @@ export interface paths {
          *     Built once per (results folder, loader epoch, sample list).
          */
         get: operations["dashboard_samples_api_v1_dashboard_samples_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deployment
+         * @description The Deployment page before any action.
+         */
+        get: operations["deployment_api_v1_deployment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deployment Defaults
+         * @description Where an export starts: the folder, the file name and the
+         *     Kraken2 database; this machine only.
+         */
+        get: operations["deployment_defaults_api_v1_deployment_defaults_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deployment Estimate
+         * @description The estimated size of a bundle for ``engine`` (``conda``,
+         *     ``docker`` or ``singularity``; anything else ``conda``) and
+         *     ``pre_warm`` (``true``, ``1``, ``yes`` or ``on``; counted for conda
+         *     only), before
+         *     compression; this machine only.
+         */
+        get: operations["deployment_estimate_api_v1_deployment_estimate_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2496,6 +2562,127 @@ export interface components {
             target: string;
             /** Taxid */
             taxid: number | null;
+        };
+        /**
+         * DeploymentDefaultsResponse
+         * @description Where an export starts: ``~/Downloads`` when it exists, else the home
+         *     folder; the default file name; the configuration's Kraken2 database
+         *     (empty when none). Paths of this machine.
+         */
+        DeploymentDefaultsResponse: {
+            /** Filename */
+            filename: string;
+            /** Folder */
+            folder: string;
+            /** Kraken Db */
+            kraken_db: string;
+        };
+        /**
+         * DeploymentEngineView
+         * @description One containerization engine: whether its tool is found on this
+         *     machine, its label, the platform sentence (``platform_lead`` is its
+         *     first words, shown in bold) and whether the conda pre-warm and the
+         *     image platform apply to it.
+         */
+        DeploymentEngineView: {
+            /** Available */
+            available: boolean;
+            /**
+             * Engine
+             * @enum {string}
+             */
+            engine: "conda" | "docker" | "singularity";
+            /** Label */
+            label: string;
+            /** Platform Lead */
+            platform_lead: string;
+            /** Platform Sentence */
+            platform_sentence: string;
+            /** Pre Warm Applies */
+            pre_warm_applies: boolean;
+            /** Target Platform Applies */
+            target_platform_applies: boolean;
+        };
+        /**
+         * DeploymentEstimateResponse
+         * @description The estimated size of a bundle of this installation for the options
+         *     asked for, before compression; ``bytes`` is None when it could not be
+         *     estimated, and ``text`` then says why.
+         */
+        DeploymentEstimateResponse: {
+            /** Bytes */
+            bytes: number | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * DeploymentInterruptedView
+         * @description An import that stopped partway (its marker is present and no import
+         *     holds the lock): the bundle's file name, the start time as recorded,
+         *     who started it and the sentence with the remedy.
+         */
+        DeploymentInterruptedView: {
+            /** Bundle */
+            bundle: string;
+            /** Holder */
+            holder: string;
+            /** Sentence */
+            sentence: string;
+            /** Started At */
+            started_at: string;
+        };
+        /**
+         * DeploymentResponse
+         * @description The Deployment page before any action. ``import_refused`` is why an
+         *     import is refused now (an analysis starting or running, an on-demand
+         *     validation); ``export_during_run`` is stated while an analysis starts
+         *     or runs. In the ``error`` state ``message`` names the exception's
+         *     type and the lists are empty.
+         */
+        DeploymentResponse: {
+            /** Engines */
+            engines: components["schemas"]["DeploymentEngineView"][];
+            /** Export During Run */
+            export_during_run: string | null;
+            /** Import Refused */
+            import_refused: string | null;
+            interrupted: components["schemas"]["DeploymentInterruptedView"] | null;
+            /** Message */
+            message: string | null;
+            /** Offline */
+            offline: boolean;
+            running: components["schemas"]["DeploymentRunningView"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "error";
+            /** Target Platforms */
+            target_platforms: components["schemas"]["DeploymentTargetPlatformView"][];
+        };
+        /**
+         * DeploymentRunningView
+         * @description The export or import that holds the installation's preparation
+         *     lock: who started it (``v2``, ``dash`` or ``cli``), what it is, and the
+         *     busy sentence a second start is refused with.
+         */
+        DeploymentRunningView: {
+            /** Holder */
+            holder: string;
+            /** Sentence */
+            sentence: string;
+            /** What */
+            what: string;
+        };
+        /**
+         * DeploymentTargetPlatformView
+         * @description One choice of the image platform (docker and singularity).
+         */
+        DeploymentTargetPlatformView: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
         };
         /**
          * ExportDefaults
@@ -6139,6 +6326,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SampleTableResponse"];
+                };
+            };
+        };
+    };
+    deployment_api_v1_deployment_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentResponse"];
+                };
+            };
+        };
+    };
+    deployment_defaults_api_v1_deployment_defaults_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentDefaultsResponse"];
+                };
+            };
+            /** @description Refused: this machine only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+        };
+    };
+    deployment_estimate_api_v1_deployment_estimate_get: {
+        parameters: {
+            query?: {
+                engine?: string | null;
+                pre_warm?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentEstimateResponse"];
+                };
+            };
+            /** @description Refused: this machine only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

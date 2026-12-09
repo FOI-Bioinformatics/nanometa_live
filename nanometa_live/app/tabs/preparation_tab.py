@@ -931,40 +931,14 @@ def register_preparation_callbacks(app, backend_manager=None):
         Input("bundle-containerization-radio", "value"),
     )
     def adapt_platform_banner(engine):
-        """Rewrite the banner text to match the selected engine.
-
-        Conda mode warns about OS+arch lock. Docker mode tells
-        operators which hosts can consume the bundle. Singularity
-        mode flags Linux-only.
-        """
+        """Rewrite the banner text to match the selected engine: the
+        sentence is decided once in ``deployment_texts.platform_note``, for
+        Dash and the ``/v2`` page (plan 4f, decision 11)."""
         import platform as _plat
-        system = _plat.system()
-        machine = _plat.machine()
-
-        if engine == "docker":
-            return [
-                html.Strong("Docker mode: "),
-                "Bundle ships pre-pulled linux/amd64 images. Field "
-                "machine needs Docker (Desktop on macOS / Windows, "
-                "Engine on Linux). Build platform "
-                f"{system} {machine} pulls images compatible with all "
-                "three host OSes.",
-            ]
-        if engine == "singularity":
-            return [
-                html.Strong("Apptainer/Singularity mode: "),
-                "Bundle ships .sif files. Field machine must be Linux "
-                "(x86_64 or arm64) with Apptainer >=1.0 or Singularity "
-                ">=3.5 installed. Build platform: "
-                f"{system} {machine}.",
-            ]
-        # Default: conda
-        return [
-            html.Strong(f"Conda mode -- build platform: {system} {machine}. "),
-            "Pre-warmed conda environments only run on a field machine "
-            "with the same OS and CPU architecture. For cross-platform "
-            "deployment, switch to Docker mode above.",
-        ]
+        from nanometa_live.viewmodels.deployment_texts import platform_note
+        lead, rest = platform_note(engine or "conda", _plat.system(),
+                                   _plat.machine())
+        return [html.Strong(lead), rest]
 
     register_request_gate(
         app, button="export-force-btn", request="export-force-request",
