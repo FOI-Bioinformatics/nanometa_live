@@ -48,7 +48,7 @@ class TestSingularityPullPinsPlatform:
             return _Done()
 
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run", fake_run
+            "nanometa_live.core.workflow.bundle_manager.run_child", fake_run
         )
 
         mgr = BundleManager()
@@ -94,7 +94,7 @@ class TestSingularityPullPinsPlatform:
             return _Done()
 
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run", fake_run
+            "nanometa_live.core.workflow.bundle_manager.run_child", fake_run
         )
 
         mgr = BundleManager()
@@ -127,7 +127,7 @@ class TestDockerPullPinsPlatform:
             return _Done()
 
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run", fake_run
+            "nanometa_live.core.workflow.bundle_manager.run_child", fake_run
         )
 
         mgr = BundleManager()

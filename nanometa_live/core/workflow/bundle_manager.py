@@ -14,6 +14,7 @@ import logging
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import tarfile
@@ -21,7 +22,15 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+
+# A cancel and an existing destination are the caller's to state; a child
+# process of the export runs through run_child so that a cancel ends it.
+from nanometa_live.core.workflow.bundle_children import (
+    BundleCancelled,
+    BundleExists,
+    run_child,
+)
 
 
 @dataclass
@@ -45,6 +54,12 @@ class ExportResult:
 
 
 logger = logging.getLogger(__name__)
+
+
+def _never_cancelled() -> bool:
+    """The default ``cancelled``: an export nobody can cancel."""
+    return False
+
 
 #: Said after an import that wrote a configuration file (the GUI's success
 #: message and ``nanometa-prepare import``): the imported configuration is
@@ -771,6 +786,8 @@ class BundleManager:
         containerization: Optional[ContainerizationMode] = None,
         target_platform: Optional[str] = None,
         progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
+        replace: bool = False,
     ) -> "ExportResult":
         """
         Export a portable bundle containing all prepared data.
@@ -808,6 +825,20 @@ class BundleManager:
                 installed. ``"singularity"`` runs ``apptainer pull``
                 into the same staging dir as ``.sif`` files; field
                 machine must be Linux with Apptainer installed.
+            progress_cb: ``str -> None`` sink for stage messages; its own
+                exceptions are logged and ignored.
+            cancelled: Asked between staging steps, per container image,
+                per pre-warm scenario, per tar member and before the
+                rename; a true answer ends a running child process
+                (``run_child``) and raises ``BundleCancelled``.
+            replace: Whether an existing file at ``output_path`` may be
+                replaced. When false, an existing file raises
+                ``BundleExists`` before any work.
+
+        The archive is written under a temporary name in the destination
+        folder and renamed when complete (``_write_archive``): a failed or
+        cancelled export leaves no file under the bundle's name and an
+        existing bundle unchanged.
 
         Returns:
             ExportResult with the bundle path, the export warnings the
@@ -829,6 +860,12 @@ class BundleManager:
             nanometa_home = str(NanometaPaths.from_config(config or {}).data_dir)
         home = Path(nanometa_home)
         output = Path(output_path)
+        if not replace and (output.exists() or output.is_symlink()):
+            raise BundleExists(output)
+
+        def _check() -> None:
+            if cancelled():
+                raise BundleCancelled()
 
         def _progress(message: str) -> None:
             # Stage feedback for the GUI/CLI; never let a progress sink's
@@ -842,6 +879,7 @@ class BundleManager:
 
         _progress("Staging data directories (genomes, BLAST DBs, mappings, "
                   "watchlists)...")
+        _check()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             staging = Path(tmpdir) / "bundle"
@@ -917,9 +955,11 @@ class BundleManager:
                 "cache": home / "cache",
             }
             for dirname, src in dirs_to_copy.items():
+                _check()
                 if src.exists():
                     dst = staging / dirname
                     shutil.copytree(src, dst)
+            _check()
 
             # Copy watchlists (include actual YAML files, not just references).
             # Under --project-dir the GUI writes uploads to
@@ -949,11 +989,13 @@ class BundleManager:
 
             # Also include built-in watchlists from the package
             self._copy_builtin_watchlists(staging / "watchlists", manifest)
+            _check()
 
             # Copy containers if available
             containers_dir = home / "containers"
             if containers_dir.exists() and any(containers_dir.iterdir()):
                 shutil.copytree(containers_dir, staging / "containers")
+            _check()
 
             # Export taxonomy snapshot
             try:
@@ -983,6 +1025,7 @@ class BundleManager:
             # record of which lists are on, the entries switched off, the
             # custom species, edited fields and verification results.
             self._stage_watchlist_state(staging, config, home, manifest)
+            _check()
 
             # Bundle the pipeline source checkout so the field machine does
             # not depend on the build-machine's absolute path.
@@ -992,6 +1035,7 @@ class BundleManager:
                 pipeline_path=pipeline_path,
             )
             manifest["pipeline_source"] = pipeline_source_meta
+            _check()
 
             # Bundle the Nextflow plugin cache so registry probes do not
             # fire on a network-restricted field machine.
@@ -1000,6 +1044,7 @@ class BundleManager:
                 config=config,
             )
             manifest["nextflow_plugins"] = nxf_plugins_meta
+            _check()
 
             # Save config (with kraken_db as placeholder and relative
             # pipeline_source when the source was bundled). The
@@ -1041,6 +1086,7 @@ class BundleManager:
                     config=config,
                     pipeline_path=pipeline_path,
                     progress_cb=_progress,
+                    cancelled=cancelled,
                 )
                 if pre_warm_result["success"]:
                     # Embed the operator activation script next to the
@@ -1094,7 +1140,9 @@ class BundleManager:
                     pipeline_path=pipeline_path,
                     target_platform=resolved_target_platform,
                     progress_cb=_progress,
+                    cancelled=cancelled,
                 )
+            _check()
             manifest["containerization"] = {
                 "engine": containerization,
                 "pull_result": container_pull_result,
@@ -1187,27 +1235,19 @@ class BundleManager:
             # A single trailing pass is what makes the coverage a property of
             # the bundle rather than of each copy site, so a future staged
             # directory cannot silently reintroduce the gap.
+            _check()
             _progress("Checksumming bundle files...")
             _checksum_staging_tree(staging, manifest)
+            _check()
 
             # Save manifest (excluded from its own checksums above).
             with open(staging / "manifest.json", "w") as f:
                 json.dump(manifest, f, indent=2)
 
-            # Create tar.gz. Exclude macOS AppleDouble sidecars (._*) and
-            # .DS_Store -- they ride along when a bundle is built on macOS onto
-            # a non-HFS+ volume and confuse Nextflow / extraction on the target.
-            def _tar_filter(tarinfo):
-                base = Path(tarinfo.name).name
-                if base.startswith("._") or base == ".DS_Store":
-                    return None
-                return tarinfo
-
             _progress("Writing the compressed archive (large bundles take a "
                       "few minutes)...")
-            with tarfile.open(str(output), "w:gz") as tar:
-                for item in staging.iterdir():
-                    tar.add(str(item), arcname=item.name, filter=_tar_filter)
+            _write_archive(staging, output, replace=replace,
+                           check_cancel=_check)
 
         if manifest["export_warnings"]:
             logger.warning(
@@ -2304,6 +2344,7 @@ class BundleManager:
         pipeline_path: Optional[str],
         target_platform: Optional[str] = None,
         progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Dict[str, Any]:
         """Pull every unique container image referenced by the pipeline.
 
@@ -2323,6 +2364,8 @@ class BundleManager:
             pipeline_path: Explicit local path to the nanometanf
                 checkout. Required -- the inventory walker needs
                 ``modules/`` to be present.
+            cancelled: Asked before each image and while each child
+                process runs; a true answer raises ``BundleCancelled``.
 
         Returns:
             Status dict with ``attempted``, ``engine``, ``image_count``,
@@ -2412,6 +2455,8 @@ class BundleManager:
         images_dir.mkdir(parents=True, exist_ok=True)
 
         for i, ref in enumerate(refs, start=1):
+            if cancelled():
+                raise BundleCancelled()
             # Apply the pipeline's default registry to bare refs (quay.io),
             # mirroring Nextflow's docker.registry; otherwise biocontainers
             # images are pulled from Docker Hub where they do not exist.
@@ -2426,11 +2471,13 @@ class BundleManager:
             try:
                 if engine == "docker":
                     self._pull_one_docker_image(
-                        pull_ref, images_dir, platform=target_platform
+                        pull_ref, images_dir, platform=target_platform,
+                        cancelled=cancelled,
                     )
                 else:
                     self._pull_one_singularity_image(
-                        pull_ref, images_dir, cli, platform=target_platform
+                        pull_ref, images_dir, cli, platform=target_platform,
+                        cancelled=cancelled,
                     )
                     # Record what actually landed. `--arch` is a request:
                     # apptainer serves the only published architecture when
@@ -2532,7 +2579,11 @@ class BundleManager:
         )
 
     def _pull_one_docker_image(
-        self, ref: str, target_dir: Path, platform: Optional[str] = None
+        self,
+        ref: str,
+        target_dir: Path,
+        platform: Optional[str] = None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> None:
         """``docker pull`` then ``docker save`` one image to a tar.
 
@@ -2544,18 +2595,20 @@ class BundleManager:
         if platform:
             pull_cmd += ["--platform", platform]
         pull_cmd.append(ref)
-        subprocess.run(
+        run_child(
             pull_cmd,
             check=True,
             timeout=_CONTAINER_PULL_TIMEOUT_S,
             capture_output=True,
+            cancelled=cancelled,
         )
         out = target_dir / f"{self._ref_to_safe_filename(ref)}.tar"
-        subprocess.run(
+        run_child(
             ["docker", "save", "-o", str(out), ref],
             check=True,
             timeout=_CONTAINER_PULL_TIMEOUT_S,
             capture_output=True,
+            cancelled=cancelled,
         )
 
     @staticmethod
@@ -2582,6 +2635,7 @@ class BundleManager:
         target_dir: Path,
         cli: str,
         platform: Optional[str] = None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> None:
         """``apptainer pull`` (or ``singularity pull``) one image.
 
@@ -2610,11 +2664,12 @@ class BundleManager:
         if platform and not ref.startswith(("http://", "https://")):
             cmd += ["--arch", _oci_arch(platform)]
         cmd += [str(out), ref]
-        subprocess.run(
+        run_child(
             cmd,
             check=True,
             timeout=_CONTAINER_PULL_TIMEOUT_S,
             capture_output=True,
+            cancelled=cancelled,
         )
 
     def _resolve_local_pipeline_path(
@@ -2642,6 +2697,7 @@ class BundleManager:
         config: Dict[str, Any],
         pipeline_path: Optional[str],
         progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Dict[str, Any]:
         """
         Populate ``staging/conda_cache`` with every per-process env
@@ -2661,6 +2717,9 @@ class BundleManager:
         pipeline checkout) the function logs a warning and returns
         ``success=False`` so the caller falls back to the manual
         workaround documented in the README.
+
+        ``cancelled`` is asked before each scenario and while each Nextflow
+        run lasts; a true answer raises ``BundleCancelled``.
         """
         outcome: Dict[str, Any] = {
             "attempted": True,
@@ -2720,6 +2779,8 @@ class BundleManager:
         env.setdefault("NXF_OFFLINE", "false")
 
         for scenario_no, scenario in enumerate(_PRE_WARM_SCENARIOS, start=1):
+            if cancelled():
+                raise BundleCancelled()
             if progress_cb is not None:
                 try:
                     progress_cb(
@@ -2734,6 +2795,7 @@ class BundleManager:
                 pipeline_dir=resolved_pipeline,
                 staging=staging,
                 env=env,
+                cancelled=cancelled,
             )
             if scenario_ok:
                 outcome["scenarios"].append(scenario["name"])
@@ -2757,10 +2819,13 @@ class BundleManager:
                 )
             except Exception:
                 logger.debug("progress_cb failed", exc_info=True)
+        if cancelled():
+            raise BundleCancelled()
         mat_ok, mat_msg, mat_count = self._materialise_all_module_envs(
             pipeline_dir=resolved_pipeline,
             staging=staging,
             env=env,
+            cancelled=cancelled,
         )
         outcome["module_env_files"] = mat_count
         if not mat_ok:
@@ -3061,6 +3126,7 @@ class BundleManager:
         pipeline_dir: Path,
         staging: Path,
         env: Dict[str, str],
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Tuple[bool, str, int]:
         """Build EVERY module env into the cache via a generated stub run.
 
@@ -3091,7 +3157,8 @@ class BundleManager:
 
         base_dir = staging / "_pre_warm" / "_env_materialise"
         ok, msg = BundleManager._run_env_materialise_workflow(
-            env_files, base_dir / "batch", env, timeout=3600
+            env_files, base_dir / "batch", env, timeout=3600,
+            cancelled=cancelled,
         )
         if ok:
             return True, "ok", len(env_files)
@@ -3101,8 +3168,11 @@ class BundleManager:
         # alone and get named.
         failures: List[str] = []
         for i, env_file in enumerate(env_files):
+            if cancelled():
+                raise BundleCancelled()
             one_ok, one_msg = BundleManager._run_env_materialise_workflow(
-                [env_file], base_dir / f"single_{i}", env, timeout=900
+                [env_file], base_dir / f"single_{i}", env, timeout=900,
+                cancelled=cancelled,
             )
             if not one_ok:
                 module = env_file.parent.relative_to(pipeline_dir)
@@ -3122,11 +3192,11 @@ class BundleManager:
         run_dir: Path,
         env: Dict[str, str],
         timeout: int,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Tuple[bool, str]:
         """One ``nextflow run -stub`` over generated processes for
-        ``env_files``. Returns ``(ok, message)``."""
-        import subprocess
-
+        ``env_files``. Returns ``(ok, message)``; a cancel ends the run and
+        raises ``BundleCancelled``."""
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "main.nf").write_text(
             _env_materialise_workflow_text(env_files)
@@ -3139,13 +3209,14 @@ class BundleManager:
             "-work-dir", str(run_dir / "work"),
         ]
         try:
-            result = subprocess.run(
+            result = run_child(
                 cmd,
                 cwd=str(run_dir),
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                cancelled=cancelled,
             )
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
             return False, f"subprocess error: {exc}"
@@ -3167,13 +3238,13 @@ class BundleManager:
         pipeline_dir: Path,
         staging: Path,
         env: Dict[str, str],
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> tuple:
         """
         Run a single ``nextflow run -stub -profile conda`` invocation
-        for one scenario. Returns ``(ok, message)``.
+        for one scenario. Returns ``(ok, message)``; a cancel ends the run
+        and raises ``BundleCancelled``.
         """
-        import subprocess
-
         scenario_dir = staging / "_pre_warm" / scenario["name"]
         scenario_dir.mkdir(parents=True, exist_ok=True)
 
@@ -3198,13 +3269,14 @@ class BundleManager:
         ]
 
         try:
-            result = subprocess.run(
+            result = run_child(
                 cmd,
                 cwd=str(scenario_dir),
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=1800,
+                cancelled=cancelled,
             )
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
             return False, f"subprocess error: {exc}"
@@ -3683,6 +3755,67 @@ def _is_tar_excluded(name: str) -> bool:
     verify would report a spurious "missing file".
     """
     return name.startswith("._") or name == ".DS_Store"
+
+
+def _write_archive(
+    staging: Path,
+    output: Path,
+    *,
+    replace: bool,
+    check_cancel: Callable[[], None],
+) -> None:
+    """Write ``staging`` as the tar.gz ``output``, complete or not at all.
+
+    The archive is written as ``.<name>.<random>.partial`` in the
+    destination folder, fsynced, and renamed over ``output`` only after
+    ``tarfile`` closed it without error (plan 4f, decision 5): a failure, a
+    full disk or a cancel removes the partial file and leaves an existing
+    ``output`` as it was, so a file carrying the bundle's name is always a
+    finished bundle. ``check_cancel`` raises ``BundleCancelled``; it is asked
+    once per tar member and before the rename. macOS AppleDouble sidecars
+    (``._*``) and ``.DS_Store`` are left out (they confuse Nextflow and
+    extraction on the target).
+    """
+
+    def _member(tarinfo):
+        check_cancel()
+        if _is_tar_excluded(Path(tarinfo.name).name):
+            return None
+        return tarinfo
+
+    partial = output.parent / f".{output.name}.{secrets.token_hex(4)}.partial"
+    try:
+        with open(partial, "xb") as raw:
+            # ``name`` keeps the bundle's own name in the gzip header.
+            with tarfile.open(name=str(output), mode="w:gz",
+                              fileobj=raw) as tar:
+                for item in sorted(staging.iterdir()):
+                    tar.add(str(item), arcname=item.name, filter=_member)
+            raw.flush()
+            os.fsync(raw.fileno())
+        check_cancel()
+        if not replace and (output.exists() or output.is_symlink()):
+            # Another writer made the file while this export ran.
+            raise BundleExists(output)
+        os.replace(partial, output)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    _fsync_folder(output.parent)
+
+
+def _fsync_folder(folder: Path) -> None:
+    """Make a rename in ``folder`` durable where the platform allows it."""
+    try:
+        fd = os.open(str(folder), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _checksum_staging_tree(staging: Path, manifest: Dict[str, Any]) -> None:

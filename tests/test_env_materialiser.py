@@ -44,7 +44,7 @@ class TestModuleEnvMaterialisation:
 
         from unittest.mock import patch as _patch
 
-        with _patch("subprocess.run", side_effect=fake_run):
+        with _patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_run):
             ok, msg, count = BundleManager._materialise_all_module_envs(
                 pipeline_dir=pipeline,
                 staging=staging,
@@ -123,7 +123,7 @@ class TestPerEnvFallback:
                 stderr="PackagesNotFoundError: badb" if rc else "",
             )
 
-        with _patch("subprocess.run", side_effect=fake_run):
+        with _patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_run):
             ok, msg, count = BundleManager._materialise_all_module_envs(
                 pipeline_dir=pipeline,
                 staging=staging,
@@ -151,7 +151,7 @@ class TestPerEnvFallback:
             calls.append(cmd)
             return sp.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        with _patch("subprocess.run", side_effect=fake_run):
+        with _patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_run):
             ok, msg, count = BundleManager._materialise_all_module_envs(
                 pipeline_dir=pipeline,
                 staging=staging,

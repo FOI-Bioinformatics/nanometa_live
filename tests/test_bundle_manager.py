@@ -1041,7 +1041,7 @@ class TestPreWarmCondaEnvs:
 
         # Mock the per-scenario stub run so it "creates" two env dirs
         # in the cache the same way Nextflow's CondaCache would.
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             cache_root = Path(env["NXF_CONDA_CACHEDIR"])
             for env_md5 in (
                 "env-aaaa1111bbbb2222cccc3333dddd4444",
@@ -1180,7 +1180,7 @@ class TestPreWarmCondaEnvs:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-deadbeef")
             return True, "ok"
 
@@ -1220,7 +1220,7 @@ class TestPreWarmCondaEnvs:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-feedface")
             return True, "ok"
 
@@ -1367,7 +1367,7 @@ class TestExtendedPreWarmScenarios:
 
         attempted: list = []
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             attempted.append(scenario["name"])
             _make_complete_env(
                 Path(env["NXF_CONDA_CACHEDIR"]), f"env-{scenario['name']}"
@@ -1427,7 +1427,7 @@ class TestExtendedPreWarmScenarios:
         staging.mkdir()
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        with patch("subprocess.run", side_effect=fake_subprocess_run):
+        with patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_subprocess_run):
             ok, msg = BundleManager._run_pre_warm_scenario(
                 scenario=scenario,
                 pipeline_dir=pipeline_dir,
@@ -1479,7 +1479,7 @@ class TestExtendedPreWarmScenarios:
         staging.mkdir()
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        with patch("subprocess.run", side_effect=fake_subprocess_run):
+        with patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_subprocess_run):
             ok, _ = BundleManager._run_pre_warm_scenario(
                 scenario=scenario,
                 pipeline_dir=pipeline_dir,
@@ -1566,7 +1566,7 @@ class TestActivateOfflineEnvsScript:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-deadbeef")
             return True, "ok"
 
@@ -1633,7 +1633,7 @@ class TestActivateOfflineEnvsScript:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-feedface")
             return True, "ok"
 
@@ -1686,7 +1686,7 @@ class TestActivateOfflineEnvsScript:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-marker")
             return True, "ok"
 
@@ -2211,7 +2211,7 @@ class TestContainerizationModes:
                 stderr = b""
             return _Done()
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             fake_run,
         )
 
@@ -2276,7 +2276,7 @@ class TestContainerizationModes:
                 stderr = b""
             return _Done()
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             fake_run,
         )
 
@@ -2659,7 +2659,7 @@ class TestSingularityBundleWiring:
             return MagicMock(returncode=0)
 
         with patch(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             side_effect=fake_run,
         ):
             mgr._pull_one_singularity_image(
@@ -2679,7 +2679,8 @@ class TestSingularityBundleWiring:
 
         img_name = "quay.io-biocontainers-foo-1.0.img"
 
-        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None):
+        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None,
+                      cancelled=None):
             images = staging / "pipeline_containers"
             images.mkdir(parents=True, exist_ok=True)
             (images / img_name).write_bytes(b"SIF\x00fake-image")
@@ -2748,7 +2749,8 @@ class TestContainerImageCompleteness:
         (home / "genomes" / "1.fasta").write_text(">x\nA\n")
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None):
+        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None,
+                      cancelled=None):
             # Report two images pulled, but only stage one -- models a
             # single failed `docker save` / `apptainer pull` that was
             # caught and warned about rather than aborting the export.

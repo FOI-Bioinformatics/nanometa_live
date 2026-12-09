@@ -108,7 +108,7 @@ class TestScenarioRunnerCommands:
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
         with patch(
-            "subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             side_effect=fake_run,
         ):
             ok, msg = BundleManager._run_pre_warm_scenario(

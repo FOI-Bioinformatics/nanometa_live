@@ -191,8 +191,8 @@ def _deploy(args):
     if args.output and success:
         print(f"\n{_CYAN}Exporting bundle to {args.output}...{_RESET}")
         from nanometa_live.core.workflow.bundle_manager import BundleManager
-        bm = BundleManager()
-        export_result = bm.export_bundle(args.output, config, nanometa_home)
+        export_result = _export_or_exit(
+            BundleManager(), args.output, config, nanometa_home=nanometa_home)
         _print_export_outcome(export_result)
 
     sys.exit(0 if success else 1)
@@ -281,6 +281,19 @@ def _check(args):
     sys.exit(0 if report.ready else 1)
 
 
+def _export_or_exit(bm, output, config, **kwargs):
+    """``bm.export_bundle``; an existing file at ``output`` is stated on
+    stderr and ends the command with exit code 1 (the export refuses it
+    before any work)."""
+    from nanometa_live.core.workflow.bundle_manager import BundleExists
+
+    try:
+        return bm.export_bundle(output, config, **kwargs)
+    except BundleExists as exists:
+        print(f"{_RED}{exists.sentence}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
 def _export(args):
     """Export an offline bundle from an already-prepared ~/.nanometa.
 
@@ -366,7 +379,8 @@ def _export(args):
 
     bm = BundleManager()
     nanometa_home = args.home or None
-    export_result = bm.export_bundle(
+    export_result = _export_or_exit(
+        bm,
         args.output,
         config,
         nanometa_home=nanometa_home,

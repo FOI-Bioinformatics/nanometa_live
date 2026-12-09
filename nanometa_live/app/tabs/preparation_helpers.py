@@ -45,8 +45,11 @@ def _run_export(config, filename=None, directory=None, pre_warm=True,
     the multi-minute export; ``target_platform`` is the container platform
     for docker/singularity pulls (default linux/amd64 in the manager).
     """
+    from nanometa_live.core.workflow.bundle_manager import (
+        BundleExists,
+        BundleManager,
+    )
     try:
-        from nanometa_live.core.workflow.bundle_manager import BundleManager
         export_dir = Path(directory) if directory else Path.home() / "Downloads"
         if not export_dir.exists():
             return dbc.Alert(
@@ -99,6 +102,9 @@ def _run_export(config, filename=None, directory=None, pre_warm=True,
             summary,
         ], color="success")
 
+    except BundleExists as exists:
+        # Refused before any work: nothing was staged or written.
+        return dbc.Alert(exists.sentence, color="danger")
     except Exception as e:
         logger.error(f"Export failed: {e}", exc_info=True)
         return dbc.Alert(f"Export failed: {e}", color="danger")
