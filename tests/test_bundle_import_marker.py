@@ -129,6 +129,28 @@ def test_a_reverify_that_finds_a_mismatch_leaves_the_marker(tmp_path):
     assert read_marker(home) is not None
 
 
+
+def test_a_forced_import_that_completes_removes_the_marker(tmp_path):
+    """With ``force`` the import carries on past a post-copy mismatch and
+    finishes; the marker means an import that did not finish, so it goes,
+    and the result states the mismatch."""
+    bundle, home = _bundle(tmp_path), _home(tmp_path)
+    real_copytree = shutil.copytree
+
+    def _truncating_copytree(src, dst, *args, **kwargs):
+        real_copytree(src, dst, *args, **kwargs)
+        for f in Path(dst).rglob("*.fasta"):
+            f.write_text(">seq1\nAT")
+
+    with patch.object(bundle_manager.shutil, "copytree",
+                      side_effect=_truncating_copytree):
+        result = _import(bundle, home, force=True)
+    assert result["success"] is True
+    assert any("AFTER copy" in w and "force=True" in w
+               for w in result["warnings"])
+    assert read_marker(home) is None
+    assert interrupted_import(home) is None
+
 def test_a_complete_import_removes_the_marker(tmp_path):
     bundle, home = _bundle(tmp_path), _home(tmp_path)
     result = _import(bundle, home)

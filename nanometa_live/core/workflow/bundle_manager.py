@@ -2393,10 +2393,11 @@ class BundleManager:
         # resolve nf-schema.
         self._check_bundled_plugins(home, result)
 
-        # The last write is done. A copy that the checksum pass found
-        # incomplete keeps its marker, also when ``force`` carried on past it.
-        if not post_copy_mismatches:
-            clear_marker(home)
+        # The last write is done: the import ran to its end. A copy that the
+        # checksum pass found incomplete without ``force`` returned above and
+        # keeps its marker; with ``force`` the import finished and its result
+        # states the mismatches, so the marker goes.
+        clear_marker(home)
         logger.info(f"Bundle imported to {home}")
         return result
 
