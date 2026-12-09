@@ -11,11 +11,7 @@ Covers, at callback level:
 - ``finalize_import`` pushes the imported config into the ``app-config``
   store and reloads the live watchlist manager, so the running app matches
   what was just installed (OFFLINE badge, readiness inputs, watchlists);
-- the verify (dry-run) renderer;
-- the wizard single-step callback is a background callback (it used to run
-  a full bundle export on the request thread);
-- a wizard step that ended in "warning" renders a visible badge, not an
-  empty span.
+- the verify (dry-run) renderer.
 """
 from __future__ import annotations
 
@@ -221,43 +217,6 @@ class TestVerifyRenderer:
             {"success": True, "blockers": [], "warnings": []}
         )
         assert alert.color == "success"
-
-
-class TestWizardStepIsBackground:
-    def test_run_wizard_step_declares_background_and_running(self):
-        """Step 7 runs a full bundle export; on the request thread that
-        freezes the UI for up to ~30 min with no cancel. The decorator must
-        declare background=True plus running feedback."""
-        src = Path(prep.__file__).read_text()
-        # The decorator block immediately preceding `def run_wizard_step`.
-        m = re.search(
-            r"@app\.callback\((?P<deco>[^@]*?)\)\s*\n\s*def run_wizard_step\(",
-            src,
-            re.DOTALL,
-        )
-        assert m, "run_wizard_step callback not found"
-        deco = m.group("deco")
-        assert "background=True" in deco
-        assert "running=" in deco
-        assert "watchlist-entries-snapshot" in deco, (
-            "worker singletons are empty; the step executor needs the "
-            "snapshot for the watchlist-dependent steps"
-        )
-
-
-class TestWizardWarningBadge:
-    def test_warning_state_renders_visible_badge(self, app):
-        fn = get_callback_fn(
-            app, "wizard-overall-progress.value",
-            input_contains="wizard-step-state",
-        )
-        state = {"steps": {"0": "warning", "1": "pending"}}
-        statuses, _pct, _label = fn(state)
-        text = _alert_text(statuses[0])
-        assert text.strip(), (
-            "a step that ran-with-warnings must be visually distinct from "
-            "one never run"
-        )
 
 
 class TestExportProgress:

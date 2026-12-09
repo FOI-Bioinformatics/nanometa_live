@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import dash_bootstrap_components as dbc
-from dash import html, Input, Output, State, callback, no_update, ctx, ALL, MATCH, set_props
+from dash import html, Input, Output, State, callback, no_update, ctx, ALL, set_props
 from dash.exceptions import MissingCallbackContextException, PreventUpdate
 
 from nanometa_live.app.app import background_callback_manager
@@ -28,7 +28,6 @@ from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 from nanometa_live.core.workflow.preparation_records import PrepStage
 from nanometa_live.app.tabs.preparation_follow import register_preparation_follow
-from nanometa_live.core.workflow.preparation_state import PreparationBusy
 from nanometa_live.app.tabs import preparation_stage_runs as stage_runs
 from nanometa_live.app.tabs.preparation_stage_runs import (
     announce_finished, build_prep_result, busy_alert, stage_alert)
@@ -42,14 +41,9 @@ from nanometa_live.viewmodels.deployment_texts import (
     IMPORT_REFUSED_TITLE, import_refusal)
 from nanometa_live.core.workflow.bundle_adoption import adopt_imported_bundle
 from nanometa_live.app.tabs.preparation_helpers import (
-    WIZARD_WHAT,
-    WizardStepBusy,
     _run_export,
     _run_import,
-    _build_export_opts,
     _build_mapping_table,
-    _alert_text,
-    _execute_wizard_step,
     _regenerate_mappings,
     _render_import_result,
     _render_genome_import_result,
@@ -346,8 +340,6 @@ CANCEL_GATES = (
      Output("toast-message", "data", allow_duplicate=True), "toast"),
     ("blast-build-cancel-btn", "blast-build-cancel-request",
      Output("toast-message", "data", allow_duplicate=True), "toast"),
-    ("wizard-cancel-btn", "wizard-cancel-request",
-     Output("wizard-run-all-result", "children", allow_duplicate=True), "alert"),
 )
 
 
@@ -416,68 +408,6 @@ def _import_mapped(mgr, unrecognized, taxid_values):
         else:
             skipped += 1
     return imported, skipped
-
-
-_WIZARD_STEP_NAMES = [
-    "Watchlist check", "Verify Kraken2 DB", "Taxonomy index + mappings",
-    "Download genomes", "Build BLAST DBs", "Cache taxonomy",
-    "Readiness check", "Export bundle",
-]
-
-
-def _wizard_status(outcome):
-    """A wizard step's state from its alert's colour: red is a failed step
-    (a failed stage record), amber or blue a step that needs attention."""
-    colour = getattr(outcome, "color", "success")
-    if colour == "danger":
-        return "failed"
-    return "warning" if colour in ("warning", "info") else "done"
-
-
-def _wizard_running_alert(step_idx: int):
-    name = _WIZARD_STEP_NAMES[step_idx]
-    return dbc.Alert(
-        [dbc.Spinner(size="sm", spinner_class_name="me-2"),
-         f"Running step {step_idx + 1}/8: {name}\u2026"],
-        color="info", className="mt-2 py-2",
-    )
-
-
-def _run_wizard_steps(set_progress, wizard_state, config, export_opts):
-    """Run the eight wizard steps in order; return (summary lines, all ok).
-
-    A step that returns without raising has RUN; that is not the same as
-    having succeeded. Its outcome is its alert's colour (a stage step's
-    colour follows its records), and a failed step 2 or 3 (the database
-    check, the index and mappings) stops the run: nothing after them can
-    work."""
-    results = []
-    all_ok = True
-    for step_idx in range(8):
-        name = _WIZARD_STEP_NAMES[step_idx]
-        wizard_state["steps"][str(step_idx)] = "running"
-        # Live stepper + result-area update before the (possibly slow) step.
-        set_progress((_wizard_running_alert(step_idx),))
-        try:
-            outcome = _execute_wizard_step(
-                step_idx, config, export_opts=export_opts
-            )
-        except Exception as e:
-            outcome, status = None, "failed"
-            results.append(f"Step {step_idx + 1} ({name}) failed: {e}")
-        else:
-            status = _wizard_status(outcome)
-            if status != "done":
-                results.append(
-                    f"Step {step_idx + 1} ({name}): {_alert_text(outcome)}")
-        wizard_state["steps"][str(step_idx)] = status
-        if status != "done":
-            all_ok = False
-        if status == "failed" and step_idx in (1, 2):
-            results.append("Aborting: critical step failed.")
-            break
-    return results, all_ok
-
 
 def register_preparation_callbacks(app, backend_manager=None):
     """Register all preparation tab callbacks.
@@ -714,20 +644,16 @@ def register_preparation_callbacks(app, backend_manager=None):
     @app.callback(
         Output("genome-download-complete", "data", allow_duplicate=True),
         Input("preparation-finished", "data"),
-        # A single wizard step relays its state and nothing else: Dash's
-        # diskcache manager keeps only a job's last set_props.
-        Input("wizard-step-state-relay", "data"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
-    def follow_finished_preparation(finished, relayed_step, tab_config):
+    def follow_finished_preparation(finished, tab_config):
         """After a preparation action's worker ended, make this process follow
         what it wrote (``after_preparation``: the taxid mappings and the
         genome list), then repaint the genome statistics. The process-wide
         state follows the configuration service's configuration, as the
-        polling tick's mapping load does. A relayed wizard step of a step that
-        is not a stage makes it reload too, which changes nothing."""
-        if not (finished or relayed_step):
+        polling tick's mapping load does."""
+        if not finished:
             raise PreventUpdate
         from nanometa_live.api.config_service import get_config_service
         from nanometa_live.core.taxonomy.live_mappings import after_preparation
@@ -2500,283 +2426,5 @@ def register_preparation_callbacks(app, backend_manager=None):
         Input("retry-preparation-btn", "n_clicks"),
         prevent_initial_call=True,
     )
-
-    # =========================================================================
-    # Deploy Offline Wizard Callbacks
-    # =========================================================================
-
-    @app.callback(
-        Output({"type": "wizard-step-status", "index": ALL}, "children"),
-        Output("wizard-overall-progress", "value"),
-        Output("wizard-overall-label", "children"),
-        Input("wizard-step-state", "data"),
-    )
-    def update_wizard_display(state):
-        """Update wizard step badges and overall progress based on state."""
-        if not state:
-            from dash import no_update
-            return no_update, no_update, no_update
-
-        steps = state.get("steps", {})
-        statuses = []
-        completed = 0
-        total = 8
-
-        for i in range(total):
-            step_status = steps.get(str(i), "pending")
-            if step_status == "done":
-                completed += 1
-                statuses.append(dbc.Badge(
-                    [html.I(className="bi bi-check-circle me-1"), "Done"],
-                    color="success",
-                    className="ms-1",
-                ))
-            elif step_status == "running":
-                statuses.append(dbc.Spinner(
-                    size="sm",
-                    spinner_class_name="ms-1",
-                ))
-            elif step_status == "failed":
-                statuses.append(dbc.Badge(
-                    [html.I(className="bi bi-x-circle me-1"), "Failed"],
-                    color="danger",
-                    className="ms-1",
-                ))
-            elif step_status == "warning":
-                # Ran, but with a warning outcome -- must be visually
-                # distinct from a step never run.
-                statuses.append(dbc.Badge(
-                    [html.I(className="bi bi-exclamation-triangle me-1"),
-                     "Warning"],
-                    color="warning",
-                    className="ms-1",
-                ))
-            else:
-                statuses.append(html.Span())
-
-        pct = (completed / total) * 100
-        label = f"{completed}/{total} steps"
-        return statuses, pct, label
-
-    @app.callback(
-        Output({"type": "wizard-step-progress", "index": MATCH}, "children",
-               allow_duplicate=True),
-        Output({"type": "wizard-step-request", "index": MATCH}, "data"),
-        Output({"type": "wizard-step-run", "index": MATCH}, "disabled",
-               allow_duplicate=True),
-        Input({"type": "wizard-step-run", "index": MATCH}, "n_clicks"),
-        State({"type": "wizard-step-run", "index": MATCH}, "disabled"),
-        prevent_initial_call=True,
-    )
-    def request_wizard_step(n_clicks, disabled):
-        """Main-process gate of one wizard step. Every step refuses a page
-        from another computer (C14 as extended on 2026-12-03): the steps
-        that change something, and the checks as well, because the step
-        worker is not a read-only job and its start would be refused for
-        such a page anyway (round-4 review, N1). Like
-        ``register_request_gate``, the gate disables the button with the
-        request, and the worker's running clause enables it again."""
-        if not n_clicks or disabled:
-            raise PreventUpdate
-        step_idx = (ctx.triggered_id or {}).get("index") \
-            if isinstance(ctx.triggered_id, dict) else None
-        if step_idx is None:
-            raise PreventUpdate
-        refused = remote_refusal()
-        if refused:
-            return refusal_alert(refused), no_update, no_update
-        return no_update, n_clicks, True
-
-    @app.callback(
-        Output({"type": "wizard-step-progress", "index": MATCH}, "children"),
-        Input({"type": "wizard-step-request", "index": MATCH}, "data"),
-        State("wizard-step-state", "data"),
-        State("app-config", "data"),
-        State("bundle-export-directory", "value"),
-        State("bundle-export-filename", "value"),
-        State("bundle-export-prewarm", "value"),
-        State("bundle-containerization-radio", "value"),
-        # Worker singletons are empty; the watchlist-dependent steps read
-        # this snapshot (same bridge as run_all_wizard_steps' preload).
-        State("watchlist-entries-snapshot", "data"),
-        background=True,
-        manager=background_callback_manager,
-        running=[(
-            Output({"type": "wizard-step-run", "index": MATCH}, "disabled"),
-            True, False,
-        )],
-        cancel=[Input("wizard-cancel-request", "data")],
-        prevent_initial_call=True,
-    )
-    def run_wizard_step(n_clicks, wizard_state, config, export_dir,
-                        export_filename, export_prewarm, export_engine,
-                        watchlist_snapshot):
-        """Run a single wizard step in a background worker.
-
-        Background because several steps are multi-minute (genome download,
-        BLAST build) and step 7 is a full bundle export -- previously it ran
-        on the request thread, freezing the whole UI for up to ~30 minutes
-        with no cancel (2026-08-27 audit, GUI finding 4).
-        """
-        if not n_clicks:
-            raise PreventUpdate
-
-        triggered = ctx.triggered_id
-        if not triggered:
-            raise PreventUpdate
-
-        step_idx = triggered["index"]
-        wizard_state = wizard_state or {
-            "current_step": 0,
-            "steps": {str(i): "pending" for i in range(8)},
-        }
-        config = config or {}
-        export_opts = _build_export_opts(
-            export_dir, export_filename, export_prewarm, export_engine
-        )
-
-        # The WatchlistManager singleton is empty in this worker; steps
-        # 0/3/4 read it. Load it from the project's state file, as
-        # run_all_wizard_steps does.
-        try:
-            ensure_manager_loaded(config)
-        except Exception:
-            logger.debug(
-                "Could not preload watchlist manager in wizard worker",
-                exc_info=True,
-            )
-
-        # Mark running
-        wizard_state["steps"][str(step_idx)] = "running"
-
-        try:
-            result_children = _execute_wizard_step(
-                step_idx, config, export_opts=export_opts,
-                watchlist_entries=watchlist_snapshot,
-            )
-            wizard_state["steps"][str(step_idx)] = _wizard_status(
-                result_children)
-            # One set_props per job: Dash's diskcache manager keeps only a
-            # job's last call. The relay also makes the main process follow
-            # the step (follow_finished_preparation).
-            set_props("wizard-step-state-relay", {"data": wizard_state})
-            return result_children
-        except WizardStepBusy as busy:
-            # Another preparation holds the lock: the step never ran, so its
-            # state stays as it was and only the sentence is shown.
-            return busy_alert(busy.sentence)
-        except Exception as e:
-            wizard_state["steps"][str(step_idx)] = "failed"
-            set_props("wizard-step-state-relay", {"data": wizard_state})
-            return dbc.Alert(
-                [html.I(className="bi bi-x-circle me-2"), str(e)],
-                color="danger",
-                className="mt-2 py-2",
-            )
-
-    @app.callback(
-        Output("wizard-step-state", "data", allow_duplicate=True),
-        Input("wizard-step-state-relay", "data"),
-        prevent_initial_call=True,
-    )
-    def relay_wizard_step_state(relayed_state):
-        """Forward wizard state from the relay store to the main store.
-
-        This is needed because Dash does not allow mixing pattern-matching
-        (MATCH) outputs with plain-ID outputs in the same callback.
-        """
-        if relayed_state is None:
-            raise PreventUpdate
-        return relayed_state
-    # Run All Steps
-    register_request_gate(
-        app, button="wizard-run-all-btn", request="wizard-run-all-request",
-        refusal_outputs=[Output("wizard-run-all-result", "children", allow_duplicate=True)],
-        refuse_with=lambda refused: (refusal_alert(refused),),
-    )
-
-    @app.callback(
-        Output("wizard-step-state", "data", allow_duplicate=True),
-        Input("wizard-run-all-request", "data"),
-        State("wizard-step-state", "data"),
-        State("app-config", "data"),
-        State("bundle-export-directory", "value"),
-        State("bundle-export-filename", "value"),
-        State("bundle-export-prewarm", "value"),
-        State("bundle-containerization-radio", "value"),
-        background=True,
-        manager=background_callback_manager,
-        progress=[Output("wizard-run-all-result", "children")],
-        running=[(Output("wizard-run-all-btn", "disabled"), True, False)],
-        cancel=[Input("wizard-cancel-request", "data")],
-        prevent_initial_call=True,
-    )
-    def run_all_wizard_steps(set_progress, n_clicks, wizard_state, config,
-                             export_dir, export_filename, export_prewarm,
-                             export_engine):
-        """Run all 8 offline-prep wizard steps sequentially in a worker.
-
-        Background so the multi-minute steps (genome download, BLAST build,
-        bundle export) do not freeze the UI. The wizard-step-state stepper is
-        updated live via set_progress as each step transitions; the final
-        summary is written to the result area. The Cancel button is wired via
-        cancel=, so the operator can actually stop the run (the previous
-        cancel_wizard callback only re-enabled the button without stopping
-        anything).
-        """
-        if not n_clicks:
-            raise PreventUpdate
-
-        config = config or {}
-        wizard_state = wizard_state or {
-            "current_step": 0,
-            "steps": {str(i): "pending" for i in range(8)},
-        }
-        export_opts = _build_export_opts(
-            export_dir, export_filename, export_prewarm, export_engine
-        )
-
-        # The WatchlistManager singleton is empty in this worker process, and
-        # steps 0/3/4 read it (get_active_entries / _get_watchlist_entries).
-        # Load it once from the project's state file so every step sees the
-        # operator's watchlist.
-        try:
-            ensure_manager_loaded(config)
-        except Exception:
-            logger.debug("Could not preload watchlist manager in wizard worker",
-                         exc_info=True)
-
-        # One lock for the whole run: each stage step asks for it again
-        # (re-entrant), and another preparation cannot start between steps.
-        try:
-            with stage_runs.dash_preparation(config, WIZARD_WHAT):
-                results, all_ok = _run_wizard_steps(
-                    set_progress, wizard_state, config, export_opts)
-        except PreparationBusy as busy:
-            set_progress((busy_alert(busy.sentence),))
-            return wizard_state
-        announce_finished(WIZARD_WHAT)
-
-        if all_ok:
-            alert = dbc.Alert(
-                [html.I(className="bi bi-check-circle me-2"),
-                 "All 8 steps completed. System is ready for offline deployment."],
-                color="success",
-            )
-        else:
-            alert = dbc.Alert([
-                html.I(className="bi bi-exclamation-triangle me-2"),
-                html.Strong("Not ready for offline deployment:"),
-                html.Ul([html.Li(r) for r in results]),
-            ], color="warning")
-
-        # Final summary into the result area (progress outputs retain their
-        # last value after the callback completes).
-        set_progress((alert,))
-        return wizard_state
-
-    # The wizard Cancel ends run_all_wizard_steps and run_wizard_step through
-    # wizard-cancel-request, which its main-process gate writes only for a
-    # page on this machine (F11); the running= clause re-enables Run All.
 
     logger.info("Preparation tab callbacks registered")

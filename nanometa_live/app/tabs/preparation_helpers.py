@@ -3,7 +3,7 @@ Helper functions for the Preparation tab.
 
 Extracted from preparation_tab.py so the registration function stays
 focused on Dash callback declarations. These helpers are pure logic
-(bundle export, taxid-mapping table builder, wizard-step dispatcher)
+(bundle export, taxid-mapping table builder)
 that do not capture the Dash ``app`` instance.
 """
 
@@ -24,19 +24,6 @@ from nanometa_live.app.tabs.preparation_stage_runs import (
     busy_alert, locked, run_stages, stage_alert)
 
 logger = logging.getLogger(__name__)
-
-
-def _build_export_opts(directory, filename, pre_warm, containerization):
-    """Bundle the Export-card selections into the dict step 7 forwards to
-    ``_run_export``. Shared by the single-step and run-all wizard callbacks so
-    the two entry points stay in lock-step.
-    """
-    return {
-        "directory": directory,
-        "filename": filename,
-        "pre_warm": pre_warm,
-        "containerization": containerization,
-    }
 
 
 def _run_export(config, filename=None, directory=None, pre_warm=True,
@@ -508,111 +495,12 @@ def _build_mapping_table(unrecognized):
         )
     return rows
 
+
 def _alert_text(component) -> str:
-    """Flatten an alert's visible text, for summarising a step's outcome."""
+    """Flatten an alert's visible text."""
     if isinstance(component, str):
         return component
     if isinstance(component, (list, tuple)):
         return " ".join(_alert_text(c) for c in component).strip()
     children = getattr(component, "children", None)
     return _alert_text(children).strip() if children is not None else ""
-
-
-#: What the wizard's lock record names (``PreparationBusy``'s sentence).
-WIZARD_WHAT = "Deploy Offline wizard"
-
-
-class WizardStepBusy(Exception):
-    """A wizard step refused because another preparation holds the lock;
-    the message is the refusal's sentence."""
-
-    @property
-    def sentence(self) -> str:
-        return str(self)
-
-
-#: Wizard step -> (its stages, skip what is already done), the skip as the
-#: steps had it before they ran on the stage entry points.
-_WIZARD_STAGES = {
-    1: ((PrepStage.VERIFY_DB,), False),
-    2: ((PrepStage.BUILD_INDEX, PrepStage.GENERATE_MAPPINGS), True),
-    3: ((PrepStage.DOWNLOAD_GENOMES,), True),
-    4: ((PrepStage.BUILD_BLAST_DBS,), True),
-    5: ((PrepStage.CACHE_TAXONOMY,), False),
-    6: ((PrepStage.READINESS_CHECK,), False),
-}
-
-
-def _execute_wizard_step(step_idx, config, export_opts=None,
-                         watchlist_entries=None):
-    """Execute a wizard step and return result component.
-
-    ``export_opts`` (used only by step 7) carries the operator's Export-card
-    selections -- ``directory``, ``filename``, ``pre_warm``,
-    ``containerization`` -- so the guided wizard exports with the same engine
-    and pre-warm choice as the manual Export button instead of silently
-    defaulting to conda + ~/Downloads.
-
-    ``watchlist_entries`` is the ``watchlist-entries-snapshot`` payload;
-    background workers pass it because their WatchlistManager singleton is
-    empty (step 0 would otherwise report "no watchlist enabled" for a fully
-    configured deployment).
-    """
-    # Step 0: Watchlist selection (informational)
-    if step_idx == 0:
-        try:
-            if watchlist_entries is not None:
-                count = len([
-                    e for e in watchlist_entries if e.get("enabled", True)
-                ])
-            else:
-                from nanometa_live.core.watchlist.watchlist_manager import (
-                    get_watchlist_manager,
-                )
-                wm = get_watchlist_manager()
-                active = wm.get_active_entries()
-                count = len(active) if active else 0
-            if count == 0:
-                return dbc.Alert(
-                    [html.I(className="bi bi-exclamation-triangle me-2"),
-                     "No watchlist entries enabled. Enable pathogens in the Watchlist & Preparation tab first."],
-                    color="warning", className="mt-2 py-2",
-                )
-            return dbc.Alert(
-                [html.I(className="bi bi-check-circle me-2"),
-                 f"{count} watchlist entries active and ready for deployment."],
-                color="success", className="mt-2 py-2",
-            )
-        except Exception as e:
-            return dbc.Alert(
-                [html.I(className="bi bi-info-circle me-2"),
-                 f"Could not load watchlist manager: {e}"],
-                color="info", className="mt-2 py-2",
-            )
-
-    # Steps 1 to 6 are preparation stages: they run through the stage entry
-    # points under the installation's lock, write their records and are
-    # shown by the records' levels and sentences (F7).
-    if step_idx in _WIZARD_STAGES:
-        stages, skip_existing = _WIZARD_STAGES[step_idx]
-        run = run_stages(config, stages, what=WIZARD_WHAT,
-                         watchlist_entries=watchlist_entries,
-                         skip_existing=skip_existing)
-        if run.busy:
-            # The step did not run: its state must not change.
-            raise WizardStepBusy(run.busy)
-        return stage_alert(run)
-
-    # Step 7: Export bundle, honoring the Export-card selections when the
-    # caller wired them (falls back to conda + ~/Downloads + pre-warm off).
-    if step_idx == 7:
-        opts = export_opts or {}
-        return _run_export(
-            config,
-            filename=opts.get("filename"),
-            directory=opts.get("directory"),
-            pre_warm=bool(opts.get("pre_warm", False)),
-            containerization=opts.get("containerization") or "conda",
-        )
-
-    raise ValueError(f"Unknown wizard step: {step_idx}")

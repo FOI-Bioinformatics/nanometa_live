@@ -130,26 +130,6 @@ def _cancelable_action_row(main_button: dbc.Button, cancel_id: str):
     ])
 
 
-def build_wizard_stores():
-    """Wizard-step stores driving the offline-deployment wizard (Deployment tab)."""
-    return [
-        dcc.Store(id="wizard-step-state", data={
-            "current_step": 0,
-            "steps": {
-                "0": "pending", "1": "pending", "2": "pending", "3": "pending",
-                "4": "pending", "5": "pending", "6": "pending", "7": "pending",
-            },
-        }),
-        # Relays wizard-step-state updates from MATCH callbacks to the plain
-        # wizard-step-state store (MATCH and plain IDs cannot be mixed in a
-        # single callback's outputs).
-        dcc.Store(id="wizard-step-state-relay", data=None),
-        # Written by the Cancel's main-process gate only for a page on this
-        # machine; the wizard's workers take it as their cancel (F11).
-        dcc.Store(id="wizard-cancel-request"),
-    ]
-
-
 def build_genome_import_store():
     """Store holding genome-import filenames not recognised by the mapper."""
     return dcc.Store(id="genome-import-unrecognized", data=[])
@@ -592,10 +572,8 @@ def build_import_bundle_card():
 
 
 def build_offline_deployment_content():
-    """Offline-deployment content (wizard + export/import), surfaced directly."""
+    """Offline-deployment content (export/import), surfaced directly."""
     return html.Div([
-        # Deploy Offline Wizard
-        _create_deploy_wizard_card(),
         # Export / Import side by side
         dbc.Row([
             dbc.Col(build_export_bundle_card(), md=6),
@@ -983,7 +961,7 @@ def _create_import_genomes_card() -> dbc.Card:
                 "genome-import-archive-request", "genome-import-mapped-request",
                 "taxmap-rescan-request", "genome-download-all-request",
                 "genome-download-single-request", "blast-build-request",
-                "test-genome-download-request", "wizard-run-all-request",
+                "test-genome-download-request",
                 "bundle-export-browse-request", "import-bundle-browse-request",
                 "import-kraken-db-browse-request",
                 # The cancel Stores of the preparation actions: a Cancel
@@ -1204,170 +1182,3 @@ def _create_remove_all_confirm_modal() -> dbc.Modal:
             ),
         ]),
     ], id="genome-remove-all-modal", centered=True, is_open=False)
-
-
-# =============================================================================
-# DEPLOY OFFLINE WIZARD
-# =============================================================================
-
-_WIZARD_STEPS = [
-    {
-        "index": 0,
-        "icon": "bi-list-check",
-        "title": "Select Watchlists",
-        "desc": "Choose which organism watchlists to include in the field deployment.",
-    },
-    {
-        "index": 1,
-        "icon": "bi-database-check",
-        "title": "Verify Species Database",
-        "desc": "Confirm the species identification database is valid and accessible.",
-    },
-    {
-        "index": 2,
-        "icon": "bi-diagram-3",
-        "title": "Build Organism Index",
-        "desc": "Build the organism lookup index so watchlist species can be matched.",
-    },
-    {
-        "index": 3,
-        "icon": "bi-cloud-download",
-        "title": "Download Reference Genomes",
-        "desc": "Download reference genomes for confirmation testing of detected organisms.",
-    },
-    {
-        "index": 4,
-        "icon": "bi-database-fill-gear",
-        "title": "Build Search Indexes",
-        "desc": "Build search indexes from reference genomes for confirmation testing.",
-    },
-    {
-        "index": 5,
-        "icon": "bi-archive",
-        "title": "Cache Organism Names",
-        "desc": "Save organism name lookup data so names resolve without internet access.",
-    },
-    {
-        "index": 6,
-        "icon": "bi-clipboard2-check",
-        "title": "Readiness Check",
-        "desc": "Verify that everything is in place for offline operation.",
-    },
-    {
-        "index": 7,
-        "icon": "bi-box-seam",
-        "title": "Export Bundle",
-        "desc": "Package all prepared data into a portable archive for field deployment.",
-    },
-]
-
-
-def _wizard_step_item(step):
-    """Create a single wizard step accordion item."""
-    idx = step["index"]
-    return dbc.AccordionItem(
-        [
-            html.P(step["desc"], className="text-muted small mb-3"),
-            # Step-specific content placeholder
-            html.Div(id=f"wizard-step-{idx}-content"),
-            # Run button and status
-            dbc.Row([
-                dbc.Col([
-                    dbc.Button(
-                        [html.I(className=f"bi bi-play-circle me-2"), "Run"],
-                        id={"type": "wizard-step-run", "index": idx},
-                        color="primary",
-                        size="sm",
-                        n_clicks=0,
-                    ),
-                    # Written by the step's main-process gate; the step's
-                    # worker starts from it.
-                    dcc.Store(id={"type": "wizard-step-request", "index": idx}),
-                ], width="auto"),
-                dbc.Col([
-                    html.Div(
-                        id={"type": "wizard-step-status", "index": idx},
-                        className="d-flex align-items-center",
-                    ),
-                ]),
-            ], align="center", className="mt-2"),
-            # Progress area
-            html.Div(
-                id={"type": "wizard-step-progress", "index": idx},
-                className="mt-2",
-            ),
-        ],
-        title=html.Span([
-            html.I(className=f"bi {step['icon']} me-2"),
-            f"Step {idx + 1}: {step['title']}",
-        ]),
-        item_id=f"wizard-step-{idx}",
-    )
-
-
-def _create_deploy_wizard_card() -> dbc.Card:
-    """Create the Deploy Offline wizard card with stepper UI."""
-    return dbc.Card([
-        dbc.CardHeader([
-            html.Div([
-                html.I(className="bi bi-rocket-takeoff me-2",
-                       style={"fontSize": "1.1rem"}),
-                html.H5("Deploy Offline", className="mb-0 d-inline"),
-            ], className="d-inline-flex align-items-center"),
-        ]),
-        dbc.CardBody([
-            html.P(
-                "Step-by-step wizard to prepare a complete offline deployment. "
-                "Each step can be run individually or use 'Run All' to execute "
-                "the full pipeline sequentially.",
-                className="text-muted small mb-3",
-            ),
-            # Overall progress
-            html.Div([
-                html.Div([
-                    html.Small("Overall progress", className="text-muted"),
-                    html.Span(
-                        id="wizard-overall-label",
-                        children="0/8 steps",
-                        className="text-muted small float-end",
-                    ),
-                ]),
-                dbc.Progress(
-                    id="wizard-overall-progress",
-                    value=0,
-                    className="mb-3",
-                    style={"height": "8px"},
-                ),
-            ]),
-            # Run All / Cancel controls
-            dbc.Row([
-                dbc.Col([
-                    dbc.Button(
-                        [html.I(className="bi bi-fast-forward me-2"), "Run All Steps"],
-                        id="wizard-run-all-btn",
-                        color="success",
-                        size="sm",
-                        className="me-2",
-                        n_clicks=0,
-                    ),
-                    dbc.Button(
-                        [html.I(className="bi bi-x-circle me-2"), "Cancel"],
-                        id="wizard-cancel-btn",
-                        color="outline-danger",
-                        size="sm",
-                        style={"display": "none"},
-                        n_clicks=0,
-                    ),
-                ]),
-            ], className="mb-3"),
-            # Result area for Run All
-            html.Div(id="wizard-run-all-result", className="mb-3"),
-            # Step accordion
-            dbc.Accordion(
-                [_wizard_step_item(step) for step in _WIZARD_STEPS],
-                id="wizard-steps-accordion",
-                start_collapsed=True,
-                always_open=True,
-            ),
-        ]),
-    ], className="mb-4")

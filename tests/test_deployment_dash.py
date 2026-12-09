@@ -188,6 +188,29 @@ def test_the_layout_offers_the_replace_checkbox():
     assert "Replace the existing file" in text
 
 
+def test_the_wizard_is_gone():
+    """The Deploy Offline wizard was removed (owner, 2026-12-09)."""
+    from nanometa_live.app.layouts.deployment_layout import (
+        create_deployment_layout)
+
+    text = str(create_deployment_layout())
+    assert "deployment-tab-content" in text
+    assert "wizard" not in text.lower()
+
+    app = _app()
+    for spec in app.callback_map.values():
+        assert "wizard-" not in str(spec["output"]), spec["output"]
+        assert "wizard-" not in str(spec["inputs"]), spec["inputs"]
+
+    import nanometa_live.app.tabs.preparation_helpers as helpers
+    import nanometa_live.app.tabs.preparation_tab as tab
+    assert not hasattr(helpers, "_execute_wizard_step")
+    assert not hasattr(tab, "_execute_wizard_step")
+    with pytest.raises(ImportError):
+        from nanometa_live.app.tabs.preparation_helpers import (  # noqa: F401
+            _execute_wizard_step)
+
+
 # -- the command line ----------------------------------------------------------
 
 class _Args(SimpleNamespace):

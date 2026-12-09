@@ -466,7 +466,6 @@ PREPARATION_GATES = [
     ("genome-download-all-btn", "genome-download-all-request"),
     ("genome-build-blast-btn", "blast-build-request"),
     ("test-genome-download-btn", "test-genome-download-request"),
-    ("wizard-run-all-btn", "wizard-run-all-request"),
     # M1 of the round-3 review: the native pickers put a dialog on this
     # machine's screen and send the chosen path to the page.
     ("bundle-export-browse-btn", "bundle-export-browse-request"),
@@ -603,27 +602,6 @@ def test_genome_deletes_and_the_profile_override_refuse_a_page_from_another_mach
             with _ctx(prep, trigger), _request_from(LOOPBACK):
                 _assert_not_refused(name, call)
             assert changed(), name
-
-
-def test_every_wizard_step_is_refused_for_a_page_from_another_machine():
-    """Round 4, N1: the check steps (0, 1, 6) as well: their job would be
-    refused at its start (run_wizard_step is not read-only), so the gate
-    states the refusal instead of the step doing nothing in silence. A page
-    on this machine runs every step, and a second click is not asked."""
-    from nanometa_live.app.tabs import preparation_tab as prep
-
-    app = _prep_app()
-    gate = get_callback_fn(app, "wizard-step-request", input_contains="wizard-step-run")
-    for step in range(8):
-        trigger = {"type": "wizard-step-run", "index": step}
-        with _ctx(prep, trigger), _request_from(LAN_PEER):
-            out = gate(1, False)
-        _assert_refused(f"step {step}", out)
-        assert out[1:] == (no_update, no_update), step
-        with _ctx(prep, trigger), _request_from(LOOPBACK):
-            assert gate(1, False) == (no_update, 1, True)
-            with pytest.raises(PreventUpdate):
-                gate(2, True)
 
 
 def test_a_remote_check_everything_is_refused_and_starts_no_readiness_job(tmp_path):
@@ -1097,7 +1075,7 @@ def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
             "import_genomes_from_dir_worker", "import_genomes_from_archive_worker",
             "import_mapped_genomes_worker", "run_rescan", "download_missing_genomes",
             "download_single_genome", "build_missing_blast_dbs",
-            "test_genome_download", "run_wizard_step", "run_all_wizard_steps",
+            "test_genome_download",
             "export_qc_plots"} <= gated
 
 

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, List, Optional, Sequence
 
@@ -44,31 +43,15 @@ class StageRun:
     busy: Optional[str] = None
 
 
-_held = threading.local()
-
-
 @contextlib.contextmanager
 def holding(config, holder: str, what: str) -> Iterator[None]:
     """Hold the installation's preparation lock as ``holder`` for the block.
 
-    Re-entrant within one thread: Dash's wizard Run All holds it for the
-    whole run, and each step it runs asks for it again (a second ``flock`` on
-    a new descriptor would refuse this very process). Raises
-    ``PreparationBusy`` at once when another holder has it."""
-    if getattr(_held, "depth", 0):
-        _held.depth += 1
-        try:
-            yield
-        finally:
-            _held.depth -= 1
-        return
+    Not re-entrant: no caller nests it. Raises ``PreparationBusy`` at once
+    when another holder has it."""
     data_dir = NanometaPaths.from_config(dict(config or {})).data_dir
     with preparation_lock(data_dir, holder, what):
-        _held.depth = 1
-        try:
-            yield
-        finally:
-            _held.depth = 0
+        yield
 
 
 def record_writer(config) -> Callable[[StageRecord], None]:

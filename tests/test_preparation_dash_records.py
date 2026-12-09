@@ -1,7 +1,7 @@
 """Dash's preparation actions run on the stage entry points (plan 4e, Task 6).
 
 Run Preparation, Scan Database, Download Missing, Build Search Index,
-Regenerate mappings and the Deploy Offline wizard's steps 1 to 6 call
+Regenerate mappings call
 ``MobileLabPreparer.run_stage`` / ``run_all``, take the installation's
 preparation lock as ``dash`` and write each stage record as it is produced.
 What Dash shows follows the record's level and sentence (F7); the Run
@@ -220,92 +220,8 @@ def test_the_run_preparation_card_names_all_eight_stages():
 
 
 # --------------------------------------------------------------------------- #
-# Wizard and Regenerate mappings
+# Regenerate mappings
 # --------------------------------------------------------------------------- #
-
-WIZARD_STAGES = {
-    1: [("verify_db", False)],
-    2: [("build_index", True), ("generate_mappings", True)],
-    3: [("download_genomes", True)],
-    4: [("build_blast_dbs", True)],
-    5: [("cache_taxonomy", False)],
-    6: [("readiness_check", False)],
-}
-
-
-def test_the_wizard_steps_use_the_records(tmp_path, fake):
-    from nanometa_live.app.tabs import preparation_helpers as helpers
-    from nanometa_live.app.tabs import preparation_tab as tab
-
-    config = _config(tmp_path)
-    for step, expected in WIZARD_STAGES.items():
-        fake.calls = []
-        fake.holders = []
-        alert = helpers._execute_wizard_step(step, config)
-        assert fake.calls == expected, step
-        assert set(fake.holders) == {("dash", "Deploy Offline wizard")}, step
-        assert alert.color == "success", step
-    assert set(read_records(_paths(config).project_state)) == {
-        "verify_db", "build_index", "generate_mappings", "download_genomes",
-        "build_blast_dbs", "cache_taxonomy", "readiness_check"}
-
-    # A download with failures is not green.
-    fake.outcomes = {PrepStage.DOWNLOAD_GENOMES: (
-        "warnings", records.GENOMES_FAILED_SENTENCE.format(failed=1),
-        ("Yersinia pestis",))}
-    alert = helpers._execute_wizard_step(3, config)
-    assert alert.color == "warning"
-    assert "Yersinia pestis" in _text(alert)
-
-    # Run All: its summary does not claim readiness after a warnings record.
-    app = _prep_app()
-    run_all = get_callback_fn(app, "wizard-step-state",
-                              input_contains="wizard-run-all-request")
-    manager = MagicMock()
-    manager.get_active_entries.return_value = {263: MagicMock()}
-    import dash_bootstrap_components as dbc
-    seen = []
-    with patch("nanometa_live.core.watchlist.watchlist_manager."
-               "get_watchlist_manager", return_value=manager), \
-            patch.object(helpers, "_run_export",
-                         return_value=dbc.Alert("exported", color="success")), \
-            patch.object(tab, "ensure_manager_loaded"):
-        state = run_all(lambda v: seen.append(v), 1, None, config,
-                        "/tmp", "b.tar.gz", False, "conda")
-    summary = _text(seen[-1][0])
-    assert "All 8 steps completed" not in summary
-    assert state["steps"]["3"] == "warning"
-    assert state["steps"]["0"] == "done" and state["steps"]["7"] == "done"
-
-    # A failed database check is a failed step and stops Run All.
-    fake.outcomes = {PrepStage.VERIFY_DB: (
-        "failed", "Verifying Kraken2 database failed: no database.", ())}
-    fake.calls = []
-    seen = []
-    with patch("nanometa_live.core.watchlist.watchlist_manager."
-               "get_watchlist_manager", return_value=manager), \
-            patch.object(helpers, "_run_export") as export, \
-            patch.object(tab, "ensure_manager_loaded"):
-        state = run_all(lambda v: seen.append(v), 1, None, config,
-                        "/tmp", "b.tar.gz", False, "conda")
-    assert state["steps"]["1"] == "failed"
-    assert state["steps"]["2"] == "pending"
-    assert not export.called
-    assert fake.calls == [("verify_db", False)]
-
-
-def test_run_all_of_the_wizard_states_a_busy_lock(tmp_path, fake):
-    config = _config(tmp_path)
-    run_all = get_callback_fn(_prep_app(), "wizard-step-state",
-                              input_contains="wizard-run-all-request")
-    seen = []
-    with preparation_lock(_paths(config).data_dir, "cli", "deploy"):
-        state = run_all(lambda v: seen.append(v), 1, None, config,
-                        "/tmp", "b.tar.gz", False, "conda")
-    assert busy_sentence("cli", "deploy") in _text(seen[-1][0])
-    assert set(state["steps"].values()) == {"pending"}
-    assert fake.calls == []
-
 
 def test_regenerate_mappings_uses_the_stage_entry_points(tmp_path, fake):
     from nanometa_live.app.tabs.preparation_helpers import _regenerate_mappings
@@ -397,8 +313,7 @@ def test_scan_database_is_the_index_and_mappings_stages(tmp_path, fake):
 # --------------------------------------------------------------------------- #
 
 CANCELLABLE = ("run_preparation", "run_rescan", "download_missing_genomes",
-               "build_missing_blast_dbs", "run_all_wizard_steps",
-               "run_wizard_step")
+               "build_missing_blast_dbs")
 
 
 def _spec_of(app, name):
@@ -594,66 +509,16 @@ def test_no_module_calls_a_private_stage_method():
 
 
 # --------------------------------------------------------------------------- #
-# Fix round 1: one set_props per worker job, and a busy step changes no state
+# Fix round 1: one set_props per worker job
 # --------------------------------------------------------------------------- #
 
-def _wizard_job(tmp_path, step):
-    """``run_wizard_step`` run as Dash runs a background job
-    (``_make_job_fn``): its set_props go through the diskcache manager,
-    which keeps only the last call of a job. Returns (result, set_props)."""
-    import json
-
-    import diskcache
-    from dash.background_callback.managers.diskcache_manager import (
-        _make_job_fn)
-
-    fn = _spec_of(_prep_app(), "run_wizard_step")["callback"].__wrapped__
-    cache = diskcache.Cache(str(tmp_path / "jobcache"))
-    trigger = json.dumps({"index": step, "type": "wizard-step-run"},
-                         separators=(",", ":"), sort_keys=True)
-    context = {"triggered_inputs": [{"prop_id": f"{trigger}.n_clicks",
-                                     "value": 1}],
-               "inputs_list": [], "states_list": [], "outputs_list": [],
-               "args_grouping": [], "using_args_grouping": False,
-               "using_outputs_grouping": False}
-    job = _make_job_fn(fn, cache, False)
-    config = _config(tmp_path)
-    with patch("nanometa_live.app.tabs.preparation_tab.ensure_manager_loaded"):
-        job("result", "progress",
-            [1, None, config, "/tmp", "b.tar.gz", False, "conda", []],
-            context)
-    return cache.get("result"), cache.get("result-set_props")
-
-
-def test_a_wizard_stage_step_relays_its_state_to_the_page(tmp_path, fake):
-    """Review of Task 6, item 1: a second set_props in the same job (the
-    preparation-finished announcement) overwrote the relay, so a single
-    step's badge never changed."""
-    result, props = _wizard_job(tmp_path, 2)
-    assert fake.calls == [("build_index", True), ("generate_mappings", True)]
-    assert props is not None and "wizard-step-state-relay" in props, props
-    relayed = props["wizard-step-state-relay"]["data"]
-    assert relayed["steps"]["2"] == "done"
-
-
-def test_a_wizard_step_refused_by_the_lock_changes_no_state(tmp_path, fake):
-    """Item 4: a step that never ran keeps its state; the busy sentence is
-    shown only."""
-    config = _config(tmp_path)
-    with preparation_lock(_paths(config).data_dir, "v2", "Run All"):
-        result, props = _wizard_job(tmp_path, 3)
-    assert fake.calls == []
-    assert not props or "wizard-step-state-relay" not in props, props
-    assert busy_sentence("v2", "Run All") in str(result)
-
-
-def test_the_wizard_follower_runs_after_a_relayed_step():
-    """The main-process follower of a finished preparation also follows the
-    wizard's relay, so a single step needs no second set_props."""
+def test_the_follower_of_a_finished_preparation_takes_one_input():
+    """The main-process follower reads only ``preparation-finished``; no
+    relay Store feeds it."""
     app = _prep_app()
     spec = _spec_of(app, "follow_finished_preparation")
     ids = {i["id"] for i in spec["inputs"]}
-    assert {"preparation-finished", "wizard-step-state-relay"} <= ids
+    assert ids == {"preparation-finished"}
 
 
 def test_no_preparation_worker_calls_set_props_twice():

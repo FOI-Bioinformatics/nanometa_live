@@ -1,9 +1,8 @@
 """Dash's preparation actions on the stage entry points (plan 4e, Task 6).
 
 Run Preparation, Scan Database, Download Missing, Build Search Index,
-Regenerate mappings and the Deploy Offline wizard's steps 1 to 6 are stage
-runs: a background worker takes the installation's preparation lock as
-``dash`` (a second start is refused at once with the holder's sentence,
+Regenerate mappings are stage runs: a background worker takes the
+installation's preparation lock as ``dash`` (a second start is refused at once with the holder's sentence,
 never queued), calls ``MobileLabPreparer.run_stage`` or ``run_all`` and
 writes each record to the project's records file as it is produced. The
 one-row genome download, the deletes, the Test Download and the genome
@@ -57,13 +56,6 @@ class StageRun(runs.StageRun):
 
 
 # -- the lock and the records (core/workflow/preparation_runs.py) -----------
-
-def dash_preparation(config, what: str):
-    """Hold the installation's preparation lock as ``dash`` for the block
-    (re-entrant within one thread; ``PreparationBusy`` at once when another
-    process holds it)."""
-    return runs.holding(config, HOLDER, what)
-
 
 record_writer = runs.record_writer
 
