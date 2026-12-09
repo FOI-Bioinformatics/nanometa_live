@@ -31,6 +31,10 @@ from nanometa_live.core.workflow.bundle_children import (
     BundleExists,
     run_child,
 )
+from nanometa_live.core.workflow.bundle_import_marker import (
+    clear_marker,
+    write_marker,
+)
 
 
 @dataclass
@@ -67,6 +71,15 @@ def _never_cancelled() -> bool:
 #: with --config, never last-session.yaml.
 IMPORT_RESTART_NOTE = ("After a restart, Nanometa Live uses this configuration "
                        "only when it is started with --config {path}.")
+
+#: The steps ``import_bundle`` reports through ``progress_cb``, in order. A
+#: cancel is accepted during the first two; from the copy on it is ignored
+#: and the import runs to its end (plan 4f, decision 4).
+IMPORT_EXTRACTING = "Extracting the bundle..."
+IMPORT_CHECKING = "Checking the bundle's contents..."
+COPY_NOT_CANCELLABLE = (
+    "Copying into this installation; this step cannot be cancelled.")
+IMPORT_REVERIFYING = "Checking the copied files against the bundle..."
 
 # Supported offline-deployment engines. The choice is made at bundle
 # build time; the field machine consumes whatever artefacts the
@@ -1720,6 +1733,9 @@ class BundleManager:
         kraken_db_path: str,
         nanometa_home: Optional[str] = None,
         force: bool = False,
+        progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
+        holder: str = "cli",
     ) -> Dict[str, Any]:
         """
         Import a bundle and set up for offline operation.
@@ -1733,10 +1749,44 @@ class BundleManager:
             kraken_db_path: Path to the Kraken2 database on this machine.
             nanometa_home: Target ~/.nanometa directory.
             force: If True, continue import despite checksum mismatches.
+            progress_cb: ``str -> None`` sink for the steps
+                (``IMPORT_EXTRACTING``, ``IMPORT_CHECKING``,
+                ``COPY_NOT_CANCELLABLE``, ``IMPORT_REVERIFYING``); its own
+                exceptions are logged and ignored.
+            cancelled: Asked per extracted member, after the checks and
+                before the first write into the installation; a true answer
+                there raises ``BundleCancelled`` and nothing has been
+                written. From the first write on it is not asked: the
+                import runs to its end.
+            holder: Who runs the import (``v2``, ``dash``, ``cli``),
+                recorded in the import marker.
+
+        Before its first write the import writes the marker
+        ``<home>/.bundle-import-in-progress.json`` and removes it when the
+        copy finished and the post-copy checksum pass found no mismatch; a
+        copy that raised or a mismatch leaves it, and the readiness
+        checklist then states an import that stopped partway.
 
         Returns:
             Dict with import results (success, warnings, manifest).
         """
+
+        def _check() -> None:
+            if cancelled():
+                raise BundleCancelled()
+
+        def _progress(message: str) -> None:
+            if progress_cb is None:
+                return
+            try:
+                progress_cb(message)
+            except Exception:
+                logger.debug("progress_cb failed", exc_info=True)
+
+        def _extract_member(member, dest_path):
+            _check()
+            return tarfile.data_filter(member, dest_path)
+
         if nanometa_home is None:
             # import_bundle has no config in scope (it runs before
             # the bundle's own config.yaml is rebased onto the field
@@ -1766,9 +1816,10 @@ class BundleManager:
             # symlinks so a compliant bundle never trips it, but a
             # hand-built or pre-fix bundle can -- turn that into an
             # actionable refusal instead of an uncaught traceback.
+            _progress(IMPORT_EXTRACTING)
             try:
                 with tarfile.open(bundle_path, "r:gz") as tar:
-                    tar.extractall(path=tmpdir, filter='data')
+                    tar.extractall(path=tmpdir, filter=_extract_member)
             except tarfile.FilterError as exc:
                 result["success"] = False
                 result["warnings"].append(
@@ -1792,6 +1843,8 @@ class BundleManager:
 
             # Read-only verification, shared with verify_bundle so the
             # dry run and the real import cannot drift apart.
+            _check()
+            _progress(IMPORT_CHECKING)
             verify = self._verify_extracted_bundle(
                 tmp, kraken_db_path=kraken_db_path, stop_on_blocker=not force
             )
@@ -1827,6 +1880,12 @@ class BundleManager:
                 "data_dir": str(home),
                 "project_dir": str(home) if config_src.exists() else "",
             })
+            # The last moment a cancel is taken: from here the import writes
+            # into the installation and runs to its end, leaving the marker
+            # behind if it stops partway.
+            _check()
+            write_marker(home, bundle.name, holder)
+            _progress(COPY_NOT_CANCELLABLE)
             mappings_src = tmp / "mappings"
             if mappings_src.exists():
                 self._restore_mappings(mappings_src, field_paths.mappings, result)
@@ -1896,6 +1955,7 @@ class BundleManager:
                 f"{_BUNDLED_PIPELINE_CONTAINERS_DIRNAME}/",
             )
             _mutated = {"genome_metadata.json", "config.yaml"}
+            _progress(IMPORT_REVERIFYING)
             post_copy_mismatches = []
             for rel_path, expected_md5 in manifest.get("checksums", {}).items():
                 if rel_path in _mutated:
@@ -2333,6 +2393,10 @@ class BundleManager:
         # resolve nf-schema.
         self._check_bundled_plugins(home, result)
 
+        # The last write is done. A copy that the checksum pass found
+        # incomplete keeps its marker, also when ``force`` carried on past it.
+        if not post_copy_mismatches:
+            clear_marker(home)
         logger.info(f"Bundle imported to {home}")
         return result
 

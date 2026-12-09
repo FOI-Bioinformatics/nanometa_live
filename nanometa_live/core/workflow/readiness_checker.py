@@ -266,6 +266,11 @@ class ReadinessChecker:
 
         report = ReadinessReport()
 
+        # === Installation (critical, listed only when it fails) ===
+        bundle_import = self._check_bundle_import(home)
+        if bundle_import is not None:
+            report.checks.append(bundle_import)
+
         # === Data checks (critical) ===
         report.checks.append(self._check_kraken_db(config))
         report.checks.append(self._check_kraken_db_location(config))
@@ -346,6 +351,26 @@ class ReadinessChecker:
             report.checks.append(self._check_pipeline_version(config))
 
         return report
+
+    # -- Installation --
+
+    def _check_bundle_import(self, home: Path) -> Optional[CheckResult]:
+        """An import that stopped partway (plan 4f, decision 15): its marker
+        is present and no import holds the preparation lock. The
+        installation then holds part of a bundle and part of what was there
+        before. Not listed when no import was interrupted."""
+        from nanometa_live.core.workflow.bundle_import_marker import (
+            interrupted_import,
+            interrupted_sentence,
+        )
+
+        marker = interrupted_import(home)
+        if marker is None:
+            return None
+        return CheckResult(
+            "Bundle Import", False, Severity.CRITICAL,
+            interrupted_sentence(marker),
+        )
 
     # -- Data checks --
 
