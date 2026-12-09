@@ -212,6 +212,21 @@ def test_the_estimate_is_memoised_and_follows_a_new_genome(config):
         assert vd.estimate(config, "conda", True).bytes > grown.bytes
 
 
+def test_a_new_plugin_folder_entry_changes_the_estimate(config, tmp_path,
+                                                        monkeypatch):
+    """The Nextflow plugin cache is summed by the estimate and stamped in
+    its key: a plugin added there is counted at the next request."""
+    plugins = tmp_path / "nxf_plugins"
+    plugins.mkdir()
+    monkeypatch.setenv("NXF_PLUGINS_DIR", str(plugins))
+    first = vd.estimate(config, "conda", False)
+    (plugins / "nf-schema-3.0.0").mkdir()
+    (plugins / "nf-schema-3.0.0" / "plugin.jar").write_bytes(b"J" * 5000)
+    os.utime(plugins, ns=(1, 1))   # a new mtime whatever the clock
+    grown = vd.estimate(config, "conda", False)
+    assert grown.bytes == first.bytes + 5000
+
+
 def test_the_estimate_normalises_its_engine(config):
     assert vd.estimate(config, "sideways", False) == \
         vd.estimate(config, "conda", False)
@@ -263,3 +278,69 @@ def test_bundle_mode_lists_only_tar_gz_and_tgz(tmp_path):
     assert [f.name for f in archive.files] == [
         "a.tar.gz", "b.tgz", "c.tar", "d.zip", "e.TAR.GZ"]
     assert list_folders(str(tmp_path)).files == ()
+
+
+# -- the shared rules of Task 7 -------------------------------------------------
+
+def test_analysis_active_is_one_definition():
+    from nanometa_live.viewmodels.preparation_texts import analysis_active
+    assert analysis_active({"running": True})
+    assert analysis_active({"starting": True})
+    assert analysis_active({"pipeline_status": "starting"})
+    assert not analysis_active({"pipeline_status": "stopped"})
+    assert not analysis_active(None)
+    assert texts.export_during_run({"running": True}) == texts.EXPORT_DURING_RUN
+    assert texts.export_during_run({}) is None
+
+
+def test_the_container_prerequisites_are_one_definition(tmp_path):
+    """Dash's preflight and the /v2 route ask the same rules (ruling R2)."""
+    from nanometa_live.app.tabs import preparation_tab as prep
+
+    remote = {"pipeline_source": "remote:dev"}
+    assert texts.container_prerequisite("conda", remote, False) is None
+    with patch.object(bm.BundleManager, "_resolve_pipeline_checkout",
+                      return_value=None):
+        sentence = texts.container_prerequisite("docker", remote, False)
+        assert sentence == texts.CHECKOUT_REQUIRED.format(
+            what=texts.PULL_IMAGES, source="remote:dev")
+        assert texts.container_prerequisite("conda", remote, True) == \
+            texts.CHECKOUT_REQUIRED.format(what=texts.PRE_WARM_ENVS,
+                                           source="remote:dev")
+        alert = prep._container_export_preflight("docker", remote)
+        assert _flat(alert.children[1:]) == f"Cannot export: {sentence}"
+    with patch.object(bm.BundleManager, "_resolve_pipeline_checkout",
+                      return_value=tmp_path), \
+            patch.object(bm, "_docker_daemon_ok", return_value=False):
+        assert texts.container_prerequisite("docker", remote) == \
+            texts.DOCKER_DAEMON_DOWN
+        assert texts.container_prerequisite("singularity", remote) is None
+    assert texts.pipeline_checkout_hint({"pipeline_source": "local:/x/nf"}) == "/x/nf"
+    assert texts.pipeline_checkout_hint(remote) is None
+
+
+def test_a_bundle_name_is_a_plain_tar_gz_name():
+    ok = texts.bundle_name_accepted
+    assert ok("field.tar.gz") and ok("a b.tar.gz")
+    for name in ("field.tgz", ".tar.gz", ".hidden.tar.gz", "a/b.tar.gz",
+                 "a\\b.tar.gz", "x\x00.tar.gz", None, 5):
+        assert not ok(name), name
+
+
+def test_the_verify_and_import_outcomes():
+    assert texts.verify_outcome({"success": True, "warnings": []}) == \
+        "Safe to import."
+    assert texts.verify_outcome({"success": True, "warnings": ["w", "v"]}) == \
+        "Importable, with 2 warnings."
+    assert texts.verify_outcome({"success": False,
+                                 "warnings": ["Bundle file not found."]}) == \
+        "Would not import: 1 problem."
+    assert texts.import_outcome(False, 3) == "Not imported."
+    assert texts.import_outcome(True, 0) == "Imported."
+    assert texts.import_outcome(True, 2) == "Imported with 2 items to act on."
+    assert texts.export_not_started(1, 4) == \
+        "Export not started: 1 critical problem."
+    items = texts.import_action_items({"db_hash_mismatch": True},
+                                      texts.REGENERATE_IN_V2)
+    assert "Preparation page" in items[0] and "below" not in items[0]
+    assert "below" in texts.import_action_items({"db_hash_mismatch": True})[0]

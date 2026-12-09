@@ -53,9 +53,31 @@
   "deployment_defaults": [
     "default"
   ],
+  "deployment_detail": [
+    "export_critical",
+    "export_to_confirm",
+    "export_written",
+    "import_running",
+    "import_to_act_on",
+    "verify_blocked"
+  ],
   "deployment_estimate": [
     "default",
     "failed"
+  ],
+  "deployment_job_started": [
+    "bundle_export",
+    "bundle_import",
+    "bundle_verify"
+  ],
+  "deployment_refusal": [
+    "busy",
+    "exists",
+    "invalid",
+    "not_saved",
+    "prerequisite",
+    "running",
+    "space"
   ],
   "exports": [
     "defaults",
@@ -79,6 +101,22 @@
     "status_running"
   ],
   "jobs": [
+    "bundle_export_cancelled",
+    "bundle_export_checking",
+    "bundle_export_critical",
+    "bundle_export_to_confirm",
+    "bundle_export_with_warnings",
+    "bundle_export_written",
+    "bundle_import_cancelled",
+    "bundle_import_copying",
+    "bundle_import_done",
+    "bundle_import_during_run",
+    "bundle_import_failed",
+    "bundle_import_to_act_on",
+    "bundle_verify_blocked",
+    "bundle_verify_safe",
+    "bundle_verify_warnings",
+    "cancel_refused_copying",
     "cancel_refused_ended",
     "cancel_refused_not_cancellable",
     "done",

@@ -135,14 +135,14 @@ describe('PreparationPage', () => {
 
     const skip = within(main()).getByRole('checkbox', { name: WORDS.skipExisting })
     expect(skip).toBeChecked()
-    fireEvent.click(within(main()).getByRole('button', { name: WORDS.runAll }))
+    fireEvent.click(within(main()).getByRole('button', { name: OWN_WORDS.runAll }))
     await waitFor(() => expect(requests(fetch, 'POST /preparation/run')).toHaveLength(2))
     expect(requests(fetch, 'POST /preparation/run')[1].body).toEqual({ stage: 'all', skip_existing: true })
-    await waitFor(() => expect(within(main()).getByRole('button', { name: WORDS.runAll })).not.toBeDisabled())
+    await waitFor(() => expect(within(main()).getByRole('button', { name: OWN_WORDS.runAll })).not.toBeDisabled())
 
     fireEvent.click(skip)
     expect(skip).not.toBeChecked()
-    fireEvent.click(within(main()).getByRole('button', { name: WORDS.runAll }))
+    fireEvent.click(within(main()).getByRole('button', { name: OWN_WORDS.runAll }))
     await waitFor(() => expect(requests(fetch, 'POST /preparation/run')).toHaveLength(3))
     expect(requests(fetch, 'POST /preparation/run')[2].body).toEqual({ stage: 'all', skip_existing: false })
   })
@@ -157,10 +157,10 @@ describe('PreparationPage', () => {
       'GET /jobs/p1': () => Response.json(current),
       'POST /jobs/p1/cancel': () => Response.json(current, { status: 202 }),
     })
-    fireEvent.click(within(main()).getByRole('button', { name: WORDS.runAll }))
+    fireEvent.click(within(main()).getByRole('button', { name: OWN_WORDS.runAll }))
     await within(runPolite()).findByText(current.progress_text as string)
     // While it runs, no second run can be asked for.
-    expect(within(main()).getByRole('button', { name: WORDS.runAll })).toBeDisabled()
+    expect(within(main()).getByRole('button', { name: OWN_WORDS.runAll })).toBeDisabled()
     expect(within(stageOf('verify_db')).getByRole('button', { name: OWN_WORDS.runStage('Verifying Kraken2 database') })).toBeDisabled()
 
     fireEvent.click(within(runPolite()).getByRole('button', { name: WORDS.cancel }))
@@ -171,7 +171,7 @@ describe('PreparationPage', () => {
     expect(within(runPolite()).queryByRole('button', { name: WORDS.cancel })).toBeNull()
 
     busy = true
-    fireEvent.click(within(main()).getByRole('button', { name: WORDS.runAll }))
+    fireEvent.click(within(main()).getByRole('button', { name: OWN_WORDS.runAll }))
     const refusal = fixture('preparation_refusal', 'busy')
     await within(runAssertive()).findByText(refusal.detail)
     expect(within(runAssertive()).getByText(refusal.title)).toBeInTheDocument()
@@ -198,7 +198,7 @@ describe('PreparationPage', () => {
     })
     await within(main()).findByText('SENTINEL fetching')
     expect(within(main()).queryByText('SENTINEL running from /v2')).toBeNull()
-    expect(within(main()).getByRole('button', { name: WORDS.runAll })).toBeDisabled()
+    expect(within(main()).getByRole('button', { name: OWN_WORDS.runAll })).toBeDisabled()
     expect(within(stageOf('verify_db')).getByRole('button', { name: OWN_WORDS.runStage('Verifying Kraken2 database') })).toBeDisabled()
     expect(sectionOf(WORDS.genomesTitle).getByRole('button', { name: WORDS.removeAll })).toBeDisabled()
     const imports = sectionOf(WORDS.importTitle)
@@ -352,13 +352,13 @@ describe('PreparationPage', () => {
       'POST /preparation/run': (url, init) => (answers.shift() as typeof answers[0])(url, init),
     })
     const reload = vi.spyOn(page, 'reload').mockImplementation(() => {})
-    fireEvent.click(within(main()).getByRole('button', { name: WORDS.runAll }))
+    fireEvent.click(within(main()).getByRole('button', { name: OWN_WORDS.runAll }))
     await within(runAssertive()).findByText('SENTINEL restart')
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
       .click(within(runAssertive()).getByRole('button', { name: RUN_WORDS.reload }))
     expect(reload).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(within(main()).getByRole('button', { name: WORDS.runAll }))
+    fireEvent.click(within(main()).getByRole('button', { name: OWN_WORDS.runAll }))
     await within(runAssertive()).findByText('SENTINEL loopback')
     expect(within(runAssertive()).queryByRole('button', { name: RUN_WORDS.reload })).toBeNull()
   })

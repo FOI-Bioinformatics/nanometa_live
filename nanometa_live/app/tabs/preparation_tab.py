@@ -220,63 +220,26 @@ def _progress_alert_cb(set_progress):
 
 
 def _container_export_preflight(containerization, config, pre_warm=False):
-    """Refuse an export that would silently produce an unusable bundle.
-
-    A docker/singularity export with no resolvable local pipeline checkout
-    skips the image pull entirely -- the CLI hard-fails this case, the GUI
-    used to render green over a bundle with zero images (2026-08-27 audit,
-    GUI finding 1). Same for conda pre-warm, which cannot run without the
-    modules/ tree, and for a docker export with the daemon down.
+    """Refuse an export that would silently produce an unusable bundle: the
+    rules are ``deployment_texts.container_prerequisite`` (one definition
+    for Dash and the ``/v2`` route; plan 4f, ruling R2).
 
     Returns an Alert to display (and abort), or None when safe.
     """
-    from nanometa_live.core.workflow import bundle_manager as _bm
+    from nanometa_live.viewmodels.deployment_texts import (
+        CANNOT_EXPORT, container_prerequisite)
 
-    engine = containerization or "conda"
-    needs_checkout = engine in ("docker", "singularity") or (
-        engine == "conda" and bool(pre_warm)
-    )
-    if not needs_checkout:
+    sentence = container_prerequisite(containerization, config, pre_warm)
+    if sentence is None:
         return None
-
-    from nanometa_live.app.tabs.preparation_helpers import (
-        _pipeline_path_from_config,
+    return dbc.Alert(
+        [
+            html.I(className="bi bi-x-octagon me-2"),
+            html.Strong(f"{CANNOT_EXPORT}: "),
+            sentence,
+        ],
+        color="danger",
     )
-
-    resolved = _bm.BundleManager._resolve_pipeline_checkout(
-        config or {}, override=_pipeline_path_from_config(config or {})
-    )
-    if resolved is None:
-        what = (
-            "pull the pipeline's container images"
-            if engine in ("docker", "singularity")
-            else "pre-warm the conda environments"
-        )
-        return dbc.Alert(
-            [
-                html.I(className="bi bi-x-octagon me-2"),
-                html.Strong("Cannot export: "),
-                f"a local nanometanf checkout is required to {what}, but "
-                "pipeline_source is "
-                f"'{(config or {}).get('pipeline_source', '')}' and no local "
-                "checkout was found. Set pipeline_source to a local checkout "
-                "path on the Configuration tab (or clone nanometanf once "
-                "with network access), then retry.",
-            ],
-            color="danger",
-        )
-    if engine == "docker" and not _bm._docker_daemon_ok():
-        return dbc.Alert(
-            [
-                html.I(className="bi bi-x-octagon me-2"),
-                html.Strong("Cannot export: "),
-                "Docker is installed but its daemon is not responding, so "
-                "no image can be pulled. Start Docker (Desktop/engine) and "
-                "retry.",
-            ],
-            color="danger",
-        )
-    return None
 
 
 #: The Preparation tab's prerequisite alert when the Kraken2 database check

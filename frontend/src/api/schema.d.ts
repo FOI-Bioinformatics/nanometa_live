@@ -356,6 +356,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deployment/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deployment Export
+         * @description Export a bundle as a cancellable job of kind ``bundle_export``.
+         *     Its first phase is the readiness check for the selected engine:
+         *     critical problems, or warnings not all named in
+         *     ``accept_warnings``, end it with nothing written; otherwise it
+         *     exports under the installation's preparation lock.
+         */
+        post: operations["deployment_export_api_v1_deployment_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deployment Import
+         * @description Import a bundle into this installation as a job of kind
+         *     ``bundle_import``, under the installation's preparation lock, and
+         *     adopt it in this server (offline mode, the watchlist, the taxid
+         *     mappings, the configuration). Cancellable until its copy starts;
+         *     refused during an analysis or an on-demand validation.
+         */
+        post: operations["deployment_import_api_v1_deployment_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deployment Job
+         * @description A deployment job's details (paths of this machine): this machine
+         *     only.
+         */
+        get: operations["deployment_job_api_v1_deployment_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deployment/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deployment Verify
+         * @description Check a bundle as an import would, writing nothing, as a
+         *     cancellable job of kind ``bundle_verify``.
+         */
+        post: operations["deployment_verify_api_v1_deployment_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -2564,6 +2654,17 @@ export interface components {
             taxid: number | null;
         };
         /**
+         * DeploymentConfirmItem
+         * @description A readiness warning an export waits for: confirm it by ``name`` in
+         *     ``accept_warnings``.
+         */
+        DeploymentConfirmItem: {
+            /** Message */
+            message: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * DeploymentDefaultsResponse
          * @description Where an export starts: ``~/Downloads`` when it exists, else the home
          *     folder; the default file name; the configuration's Kraken2 database
@@ -2576,6 +2677,47 @@ export interface components {
             folder: string;
             /** Kraken Db */
             kraken_db: string;
+        };
+        /**
+         * DeploymentDetail
+         * @description A deployment job's details, on this machine only (paths of this
+         *     machine). ``path``: the bundle written (export) or read (verify,
+         *     import); ``size_text``: the written bundle's size; ``warnings``: the
+         *     export's, the verify's (without its blockers) or the import's;
+         *     ``blockers``: the export's critical readiness problems ("name:
+         *     message") or what would stop an import; ``action_items``: the setup an
+         *     import left to do; ``needs_confirmation``: every readiness warning of
+         *     an export that waits for a confirmation; ``notes``: the adoption's
+         *     sentences; ``restart_note``: how to start on the imported
+         *     configuration after a restart.
+         */
+        DeploymentDetail: {
+            /** Action Items */
+            action_items: string[];
+            /** Blockers */
+            blockers: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bundle_export" | "bundle_verify" | "bundle_import";
+            /** Needs Confirmation */
+            needs_confirmation: components["schemas"]["DeploymentConfirmItem"][];
+            /** Notes */
+            notes: components["schemas"]["DeploymentNote"][];
+            /** Path */
+            path: string | null;
+            /** Restart Note */
+            restart_note: string | null;
+            /** Size Text */
+            size_text: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed" | "cancelled";
+            /** Warnings */
+            warnings: string[];
         };
         /**
          * DeploymentEngineView
@@ -2630,6 +2772,58 @@ export interface components {
             sentence: string;
             /** Started At */
             started_at: string;
+        };
+        /**
+         * DeploymentJobStarted
+         * @description 202 from ``POST /deployment/export``, ``/deployment/verify`` or
+         *     ``/deployment/import``: the job was started; ``GET /jobs/{id}`` follows
+         *     its progress and outcome sentence (no path), ``GET
+         *     /deployment/jobs/{id}`` its details on this machine, and ``POST
+         *     /jobs/{id}/cancel`` cancels it (an import only until its copy starts).
+         */
+        DeploymentJobStarted: {
+            job: components["schemas"]["JobView"];
+        };
+        /**
+         * DeploymentNote
+         * @description One sentence of the adoption of an imported bundle in this process,
+         *     with its level.
+         */
+        DeploymentNote: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "info" | "warning" | "danger";
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * DeploymentRefusal
+         * @description 409 from a Deployment write route: nothing was started.
+         *
+         *     ``busy``: a deployment job of this server runs, or another preparation
+         *     holds the installation's lock (``detail`` names where it was started
+         *     and what runs); ``running``: an import while an analysis starts or runs
+         *     or an on-demand validation runs; ``invalid``: a request that cannot be
+         *     read, or a folder, file name, bundle or database that cannot be used;
+         *     ``exists``: a file of the export's name is in the folder and
+         *     ``replace`` was false; ``space``: not enough free space at the
+         *     destination, in the staging area or (an import) in the data folder;
+         *     ``prerequisite``: the engine needs a local pipeline checkout or a
+         *     responding Docker daemon; ``not_saved``: the request could not be
+         *     completed (an exception, by its type only).
+         */
+        DeploymentRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "busy" | "running" | "invalid" | "exists" | "space" | "prerequisite" | "not_saved";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
         };
         /**
          * DeploymentResponse
@@ -6416,6 +6610,209 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deployment_export_api_v1_deployment_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {folder, filename, engine, pre_warm, target_platform, replace, accept_warnings} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The names of the readiness warnings the operator confirmed */
+                    accept_warnings?: string[] | null;
+                    /** @enum {string} */
+                    engine?: "conda" | "docker" | "singularity";
+                    /** @description A plain name ending in .tar.gz */
+                    filename: string;
+                    /** @description An existing folder, by its full path */
+                    folder: string;
+                    /** @description Build the conda environments (conda only) */
+                    pre_warm?: boolean;
+                    /** @description Replace a file of that name */
+                    replace?: boolean;
+                    /** @enum {string|null} */
+                    target_platform?: "linux/amd64" | "linux/arm64" | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRefusal"];
+                };
+            };
+        };
+    };
+    deployment_import_api_v1_deployment_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {bundle, kraken_db, force} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description A .tar.gz or .tgz file, by its full path */
+                    bundle: string;
+                    /** @description Import past problems that are not fatal */
+                    force?: boolean;
+                    /** @description The Kraken2 database folder of this machine */
+                    kraken_db: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRefusal"];
+                };
+            };
+        };
+    };
+    deployment_job_api_v1_deployment_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentDetail"];
+                };
+            };
+            /** @description Refused: this machine only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description No deployment job with this id is held */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deployment_verify_api_v1_deployment_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description {bundle, kraken_db} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description A .tar.gz or .tgz file, by its full path */
+                    bundle: string;
+                    /** @description A Kraken2 database folder to compare the bundle's database hash with */
+                    kraken_db?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentRefusal"];
                 };
             };
         };

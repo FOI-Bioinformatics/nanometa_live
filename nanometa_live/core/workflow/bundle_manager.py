@@ -1281,6 +1281,7 @@ class BundleManager:
         self,
         bundle_path: str,
         kraken_db_path: Optional[str] = None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Dict[str, Any]:
         """Verify a bundle without writing anything to this machine.
 
@@ -1295,6 +1296,10 @@ class BundleManager:
             bundle_path: Path to the bundle tar.gz.
             kraken_db_path: Optional Kraken2 DB to check the manifest hash
                 against.
+            cancelled: Asked per extracted member and before the checks;
+                when it answers True, ``BundleCancelled`` is raised (only
+                the temporary extraction directory was written, and it is
+                removed).
 
         Returns:
             Dict with ``success``, ``warnings``, ``blockers``, ``manifest``
@@ -1319,15 +1324,22 @@ class BundleManager:
             result["warnings"].append("File is not a valid tar archive")
             return result
 
+        def _extract_member(member, dest_path):
+            if cancelled():
+                raise BundleCancelled()
+            return tarfile.data_filter(member, dest_path)
+
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
                 with tarfile.open(bundle_path, "r:gz") as tar:
-                    tar.extractall(path=tmpdir, filter="data")
+                    tar.extractall(path=tmpdir, filter=_extract_member)
             except (tarfile.TarError, OSError) as e:
                 result["success"] = False
                 result["warnings"].append(f"Could not extract bundle: {e}")
                 return result
 
+            if cancelled():
+                raise BundleCancelled()
             report = self._verify_extracted_bundle(
                 Path(tmpdir), kraken_db_path=kraken_db_path
             )

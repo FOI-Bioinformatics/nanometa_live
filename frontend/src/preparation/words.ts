@@ -31,8 +31,6 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/preparation_layout.py
   skipExisting: 'Skip already-completed steps',
   // dash: nanometa_live/app/layouts/preparation_layout.py
-  runAll: 'Run All Steps',
-  // dash: nanometa_live/app/layouts/preparation_layout.py
   run: 'Run',
   // dash: nanometa_live/app/layouts/preparation_layout.py
   cancel: 'Cancel',
@@ -152,6 +150,8 @@ export const OWN_WORDS = {
   runNotices: 'Preparation task',
   // Accessible name of the list of stages; Dash's numbered list has none.
   stages: 'Preparation stages',
+  // Runs every stage; Dash's wizard, which named it so, was removed (plan 4f), and Dash's Run Preparation card reads "Start Preparation".
+  runAll: 'Run All Steps',
   // Accessible name of a stage's Run; Dash's wizard reads "Run" in every step.
   runStage: (label: string) => `Run ${label}`,
   // When a stage's last record was written; Dash shows no time per stage.

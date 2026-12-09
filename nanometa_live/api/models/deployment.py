@@ -6,11 +6,17 @@ Every word and state is decided in ``viewmodels/deployment.py`` and
 ``viewmodels/deployment_texts.py``; these models carry it.
 ``DeploymentResponse`` is readable from another computer and holds no
 server path; the defaults and the estimate are this machine's only.
+
+The write routes (Task 7) answer ``DeploymentJobStarted`` or
+``DeploymentRefusal``; ``DeploymentDetail`` is a job's details on this
+machine.
 """
 
 from typing import List, Literal, Optional
 
 from pydantic import BaseModel
+
+from nanometa_live.api.jobs import JobState, JobView
 
 from nanometa_live.viewmodels.deployment import (
     DeploymentDefaults, DeploymentView, EstimateView, view_dict)
@@ -104,3 +110,75 @@ class DeploymentEstimateResponse(BaseModel):
     def from_estimate(cls, estimate: EstimateView
                       ) -> "DeploymentEstimateResponse":
         return cls.model_validate(view_dict(estimate))
+
+
+# -- the write routes (Task 7) ------------------------------------------------
+
+DeploymentRefusalCode = Literal["busy", "running", "invalid", "exists",
+                                "space", "prerequisite", "not_saved"]
+DeploymentJobKind = Literal["bundle_export", "bundle_verify", "bundle_import"]
+
+
+class DeploymentRefusal(BaseModel):
+    """409 from a Deployment write route: nothing was started.
+
+    ``busy``: a deployment job of this server runs, or another preparation
+    holds the installation's lock (``detail`` names where it was started
+    and what runs); ``running``: an import while an analysis starts or runs
+    or an on-demand validation runs; ``invalid``: a request that cannot be
+    read, or a folder, file name, bundle or database that cannot be used;
+    ``exists``: a file of the export's name is in the folder and
+    ``replace`` was false; ``space``: not enough free space at the
+    destination, in the staging area or (an import) in the data folder;
+    ``prerequisite``: the engine needs a local pipeline checkout or a
+    responding Docker daemon; ``not_saved``: the request could not be
+    completed (an exception, by its type only)."""
+    code: DeploymentRefusalCode
+    title: str
+    detail: str
+
+
+class DeploymentJobStarted(BaseModel):
+    """202 from ``POST /deployment/export``, ``/deployment/verify`` or
+    ``/deployment/import``: the job was started; ``GET /jobs/{id}`` follows
+    its progress and outcome sentence (no path), ``GET
+    /deployment/jobs/{id}`` its details on this machine, and ``POST
+    /jobs/{id}/cancel`` cancels it (an import only until its copy starts)."""
+    job: JobView
+
+
+class DeploymentConfirmItem(BaseModel):
+    """A readiness warning an export waits for: confirm it by ``name`` in
+    ``accept_warnings``."""
+    name: str
+    message: str
+
+
+class DeploymentNote(BaseModel):
+    """One sentence of the adoption of an imported bundle in this process,
+    with its level."""
+    sentence: str
+    level: Literal["info", "warning", "danger"]
+
+
+class DeploymentDetail(BaseModel):
+    """A deployment job's details, on this machine only (paths of this
+    machine). ``path``: the bundle written (export) or read (verify,
+    import); ``size_text``: the written bundle's size; ``warnings``: the
+    export's, the verify's (without its blockers) or the import's;
+    ``blockers``: the export's critical readiness problems ("name:
+    message") or what would stop an import; ``action_items``: the setup an
+    import left to do; ``needs_confirmation``: every readiness warning of
+    an export that waits for a confirmation; ``notes``: the adoption's
+    sentences; ``restart_note``: how to start on the imported
+    configuration after a restart."""
+    kind: DeploymentJobKind
+    state: JobState
+    path: Optional[str]
+    size_text: Optional[str]
+    warnings: List[str]
+    blockers: List[str]
+    action_items: List[str]
+    needs_confirmation: List[DeploymentConfirmItem]
+    notes: List[DeploymentNote]
+    restart_note: Optional[str]

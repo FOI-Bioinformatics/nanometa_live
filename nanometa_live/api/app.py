@@ -16,7 +16,8 @@ import nanometa_live
 from nanometa_live.api.configuration import add_configuration_routes
 from nanometa_live.api.dashboard import (
     add_dashboard_routes, add_report_routes)
-from nanometa_live.api.deployment import add_deployment_routes
+from nanometa_live.api.deployment import (
+    add_deployment_routes, add_deployment_write_routes)
 from nanometa_live.api.events import event_stream
 from nanometa_live.api.frontend import add_frontend_routes
 from nanometa_live.api.hub import StateHub
@@ -344,7 +345,9 @@ def _add_job_routes(router: APIRouter, jobs: JobManager) -> None:
         view = jobs.get(job_id) or view
         if not view.cancellable:
             refusal = JobCancelRefusal(
-                code="not_cancellable", detail=NOT_CANCELLABLE.format(kind=view.kind))
+                code="not_cancellable",
+                detail=(jobs.cancel_refusal(job_id)
+                        or NOT_CANCELLABLE.format(kind=view.kind)))
         else:
             refusal = JobCancelRefusal(
                 code="ended", detail=ALREADY_ENDED.format(kind=view.kind))
@@ -407,6 +410,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     add_export_job_routes(router, hub, config_service, jobs)
     add_watchlist_job_routes(router, config_service, jobs)
     add_preparation_write_routes(router, hub, config_service, jobs, readiness)
+    add_deployment_write_routes(router, hub, config_service, jobs, readiness,
+                                backend_manager)
     for add_page_routes in (
             add_organism_routes, add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,

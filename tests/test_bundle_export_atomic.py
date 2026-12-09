@@ -398,3 +398,23 @@ def test_the_command_line_states_an_existing_bundle(tmp_path, capsys,
             "Choose another name or use --replace to replace it."
             ) in capsys.readouterr().err
     assert out.read_bytes() == b"an older bundle"
+
+
+def test_a_verify_can_be_cancelled_and_leaves_nothing(tmp_path):
+    """verify_bundle asks ``cancelled`` per extracted member and before its
+    checks (plan 4f, Task 7): a cancel raises BundleCancelled and only the
+    temporary extraction folder, which is removed, was written."""
+    out = tmp_path / "bundle.tar.gz"
+    _export(tmp_path, out)
+    before = sorted(p.name for p in tmp_path.iterdir())
+    asked = []
+
+    def cancelled():
+        asked.append(1)
+        return len(asked) > 2
+
+    with pytest.raises(BundleCancelled):
+        BundleManager().verify_bundle(str(out), cancelled=cancelled)
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    report = BundleManager().verify_bundle(str(out))
+    assert "manifest" in report

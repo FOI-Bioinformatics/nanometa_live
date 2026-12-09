@@ -1,0 +1,12 @@
+{
+  "action_items": [],
+  "blockers": [],
+  "kind": "bundle_import",
+  "needs_confirmation": [],
+  "notes": [],
+  "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
+  "restart_note": null,
+  "size_text": null,
+  "state": "running",
+  "warnings": []
+}

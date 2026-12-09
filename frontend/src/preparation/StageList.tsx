@@ -86,7 +86,7 @@ export function StageList({ view, busy, skipExisting, onSkipExisting, onRun }: {
       <div className="nm-prep-actions">
         <Checkbox label={WORDS.skipExisting} checked={skipExisting}
           onChange={(e) => onSkipExisting(e.currentTarget.checked)} />
-        <Button size="sm" disabled={busy} onClick={() => onRun('all')}>{WORDS.runAll}</Button>
+        <Button size="sm" disabled={busy} onClick={() => onRun('all')}>{OWN_WORDS.runAll}</Button>
       </div>
     </section>
   )

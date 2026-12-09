@@ -538,7 +538,8 @@ def _record_import(result):
     if not (result.get("success") and imported and mappings):
         return
     try:
-        if import_records_due(result, imported, Path(mappings)):
+        if import_records_due(result, imported, Path(mappings),
+                              result.get("mappings_kept") or ()):
             record_imported_index(
                 NanometaPaths.from_config(imported).project_state,
                 result.get("manifest") or {})

@@ -37,8 +37,8 @@ from nanometa_live.api.models import (  # noqa: E402
 from nanometa_live.api.models.configuration import (  # noqa: E402
     ConfigPresetsResponse, ConfigurationResponse)
 from nanometa_live.api.models.deployment import (  # noqa: E402
-    DeploymentDefaultsResponse, DeploymentEstimateResponse,
-    DeploymentResponse)
+    DeploymentDefaultsResponse, DeploymentDetail, DeploymentEstimateResponse,
+    DeploymentJobStarted, DeploymentRefusal, DeploymentResponse)
 from nanometa_live.api.models.preparation import (  # noqa: E402
     PreparationResponse)
 from nanometa_live.api.models.watchlist import (  # noqa: E402
@@ -77,7 +77,10 @@ MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
           "preparation": PreparationResponse,
           "deployment": DeploymentResponse,
           "deployment_defaults": DeploymentDefaultsResponse,
-          "deployment_estimate": DeploymentEstimateResponse}
+          "deployment_estimate": DeploymentEstimateResponse,
+          "deployment_refusal": DeploymentRefusal,
+          "deployment_job_started": DeploymentJobStarted,
+          "deployment_detail": DeploymentDetail}
 
 VERDICT_NAMES = {
     "standby", "screening", "all_clear", "all_clear_stopped_run",
@@ -216,6 +219,10 @@ _PREPARATION_WRITE_GROUPS = ("preparation_refusal", "preparation_job_started",
 #: and the hub's held status, not a results epoch, so no epoch.
 _DEPLOYMENT_GROUPS = ("deployment", "deployment_defaults",
                       "deployment_estimate")
+#: The Deployment write routes' answers and a job's details (plan 4f,
+#: Task 7): no epoch.
+_DEPLOYMENT_WRITE_GROUPS = ("deployment_refusal", "deployment_job_started",
+                            "deployment_detail")
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
@@ -226,7 +233,8 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
                                   _EXPORTS_GROUP, *_WATCHLIST_GROUPS,
                                   _PREPARATION_GROUP,
                                   *_PREPARATION_WRITE_GROUPS,
-                                  *_DEPLOYMENT_GROUPS):
+                                  *_DEPLOYMENT_GROUPS,
+                                  *_DEPLOYMENT_WRITE_GROUPS):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name

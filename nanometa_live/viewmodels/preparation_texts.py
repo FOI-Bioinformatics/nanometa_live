@@ -210,6 +210,19 @@ def _on_demand_running() -> bool:
     return on_demand_validation_running()
 
 
+def analysis_starting(status: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the backend status says an analysis is starting."""
+    st = status or {}
+    return bool(st.get("starting") or st.get("pipeline_status") == "starting")
+
+
+def analysis_active(status: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the backend status says an analysis is starting or running
+    (the one definition the import refusal, the export note and the delete
+    refusal share)."""
+    return analysis_starting(status) or bool((status or {}).get("running"))
+
+
 def activity_refusal(status: Optional[Mapping[str, Any]],
                      sentences: Mapping[str, str]) -> Optional[str]:
     """Why an action that changes the reference data may not run now, or
@@ -220,7 +233,7 @@ def activity_refusal(status: Optional[Mapping[str, Any]],
     this process's on-demand validation job. Shared by the delete refusal
     (D13) and the import refusal (plan 4f, decision 14)."""
     st = status or {}
-    if st.get("starting") or st.get("pipeline_status") == "starting":
+    if analysis_starting(st):
         return sentences["starting"]
     if st.get("running"):
         return sentences["running"]

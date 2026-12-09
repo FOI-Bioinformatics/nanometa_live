@@ -267,10 +267,19 @@ def _stamp(folder: Path) -> Tuple[str, Optional[int], Optional[int]]:
 
 def _estimate_key(config: Mapping[str, Any], home: Path, engine: str,
                   pre_warm: bool) -> Tuple[Any, ...]:
+    """Every input of ``estimate_bundle_size``: the options, the pipeline
+    source named, and the (mtime_ns, size) stamp of each folder it sums
+    (the five data folders, the mappings folder, the conda cache and the
+    Nextflow plugin cache). A folder's stamp moves when an entry is added
+    or removed directly in it, not when a file deeper down grows; a local
+    pipeline checkout's contents are not stamped at all (only the source
+    named), so a checkout that changes in place keeps its earlier size
+    until another input moves."""
     from nanometa_live.core.workflow import bundle_manager as bm
-    folders = (home / "genomes", home / "blast",
-               bm._mappings_dir_for(dict(config), home),
-               home / bm._BUNDLED_CONDA_CACHE_DIRNAME)
+    folders = tuple(home / d for d in bm._BUNDLE_SOURCE_DIRS) + (
+        bm._mappings_dir_for(dict(config), home),
+        home / bm._BUNDLED_CONDA_CACHE_DIRNAME,
+        bm._nextflow_plugins_home())
     return (os.path.realpath(home), engine, pre_warm,
             str(config.get("pipeline_source") or ""),
             tuple(_stamp(f) for f in folders))

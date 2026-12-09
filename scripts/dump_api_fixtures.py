@@ -60,7 +60,8 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "watchlist_job_refusal", "watchlist_lookup", "preparation",
           "preparation_refusal", "preparation_job_started",
           "preparation_changed", "preparation_unrecognised", "deployment",
-          "deployment_defaults", "deployment_estimate")
+          "deployment_defaults", "deployment_estimate", "deployment_refusal",
+          "deployment_job_started", "deployment_detail")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2799,6 +2800,7 @@ def job_fixtures() -> Dict[str, dict]:
     from nanometa_live.api.jobs import type_failure_text
     from nanometa_live.api.models import JobCancelRefusal, JobsResponse
     from nanometa_live.api.run_control import START_PROGRESS, STOP_PROGRESS
+    from nanometa_live.core.workflow.bundle_manager import COPY_NOT_CANCELLABLE
     views = {
         "queued": _job("start", "queued"),
         "running": _job("stop", "running", progress=STOP_PROGRESS),
@@ -2809,6 +2811,7 @@ def job_fixtures() -> Dict[str, dict]:
         **_export_views(),
         **_watchlist_job_views(),
         **_preparation_job_views(),
+        **_deployment_job_views(),
     }
     out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
     out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
@@ -2816,6 +2819,9 @@ def job_fixtures() -> Dict[str, dict]:
     out["jobs.cancel_refused_not_cancellable"] = JobCancelRefusal(
         code="not_cancellable",
         detail=NOT_CANCELLABLE.format(kind="start")).model_dump(mode="json")
+    out["jobs.cancel_refused_copying"] = JobCancelRefusal(
+        code="not_cancellable", detail=COPY_NOT_CANCELLABLE).model_dump(
+            mode="json")
     out["jobs.cancel_refused_ended"] = JobCancelRefusal(
         code="ended", detail=ALREADY_ENDED.format(kind="export")).model_dump(
             mode="json")
@@ -3639,6 +3645,137 @@ def deployment_fixtures(root: Path) -> Dict[str, dict]:
     return out
 
 
+#: The paths of this machine the deployment details name.
+DEPLOY_BUNDLE = "/home/operator/Downloads/mobile_lab_bundle.tar.gz"
+DEPLOY_HOME = "/home/operator/.nanometa/data"
+
+
+def _deployment_job_views() -> Dict[str, Any]:
+    """The deployment jobs of ``GET /jobs`` (no path in any outcome): an
+    export checking readiness, waiting for a confirmation, stopped by a
+    critical problem, written, written with warnings and cancelled; a verify
+    of each outcome; an import copying, done, with items to act on, not
+    imported, cancelled and stopped by an analysis."""
+    from nanometa_live.core.workflow.bundle_manager import COPY_NOT_CANCELLABLE
+    from nanometa_live.viewmodels import deployment_texts as dt
+
+    export, verify, imported = "bundle_export", "bundle_verify", "bundle_import"
+    return {
+        "bundle_export_checking": _job(
+            export, "running", cancellable=True,
+            progress=dt.CHECKING_READINESS.format(engine="docker")),
+        "bundle_export_to_confirm": _job(
+            export, "done", cancellable=True,
+            outcome=dt.export_not_started(0, 2)),
+        "bundle_export_critical": _job(
+            export, "done", cancellable=True,
+            outcome=dt.export_not_started(1, 0)),
+        "bundle_export_written": _job(
+            export, "done", cancellable=True,
+            outcome=dt.export_written(3412.6, "docker", 0)),
+        "bundle_export_with_warnings": _job(
+            export, "done", cancellable=True,
+            outcome=dt.export_written(3412.6, "conda", 2)),
+        "bundle_export_cancelled": _job(
+            export, "cancelled", cancellable=True,
+            outcome=dt.EXPORT_CANCELLED),
+        "bundle_verify_safe": _job(
+            verify, "done", cancellable=True,
+            outcome=dt.verify_outcome({"success": True, "warnings": []})),
+        "bundle_verify_warnings": _job(
+            verify, "done", cancellable=True,
+            outcome=dt.verify_outcome({"success": True, "warnings": ["w"]})),
+        "bundle_verify_blocked": _job(
+            verify, "done", cancellable=True,
+            outcome=dt.verify_outcome({"success": False,
+                                       "blockers": ["a", "b"]})),
+        "bundle_import_copying": _job(
+            imported, "running", progress=COPY_NOT_CANCELLABLE),
+        "bundle_import_done": _job(imported, "done",
+                                   outcome=dt.import_outcome(True, 0)),
+        "bundle_import_to_act_on": _job(imported, "done",
+                                        outcome=dt.import_outcome(True, 2)),
+        "bundle_import_failed": _job(imported, "done",
+                                     outcome=dt.import_outcome(False, 0)),
+        "bundle_import_cancelled": _job(
+            imported, "cancelled", cancellable=True,
+            outcome=dt.IMPORT_CANCELLED),
+        "bundle_import_during_run": _job(
+            imported, "failed", cancellable=True,
+            outcome=dt.IMPORT_DURING_RUN),
+    }
+
+
+def deployment_write_fixtures() -> Dict[str, dict]:
+    """The Deployment write routes' answers: one refusal per code, a job
+    started of each kind, and the details of an export waiting for a
+    confirmation, a written export, a verify that would not import and an
+    import with items to act on."""
+    from nanometa_live.api import deployment_jobs as dj
+    from nanometa_live.api.models.deployment import (
+        DeploymentDetail, DeploymentJobStarted)
+    from nanometa_live.core.workflow.bundle_adoption import IMPORTED_RECORD
+    from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+    from nanometa_live.core.workflow.preparation_state import busy_sentence
+    from nanometa_live.viewmodels import deployment_texts as dt
+
+    out: Dict[str, dict] = {}
+    for kind in dj.KINDS:
+        out[f"deployment_job_started.{kind}"] = DeploymentJobStarted(
+            job=_job(kind, "queued", cancellable=True)).model_dump(mode="json")
+    details = {
+        "busy": busy_sentence("dash", "Run All"),
+        "running": dt.IMPORT_DURING_RUN,
+        "invalid": dt.NAME_NOT_ACCEPTED,
+        "exists": dt.FILE_EXISTS.format(name=dt.DEFAULT_BUNDLE_NAME),
+        "space": dt.NO_SPACE_IN_STAGING.format(need="3.4 GB", free="1.1 GB"),
+        "prerequisite": dt.DOCKER_DAEMON_DOWN,
+        "not_saved": dt.UNEXPECTED.format(kind="PermissionError"),
+    }
+    for code, detail in details.items():
+        out[f"deployment_refusal.{code}"] = dj.refused(code, detail)[1] \
+            .model_dump(mode="json")
+    empty = {"path": None, "size_text": None, "warnings": [], "blockers": [],
+             "action_items": [], "needs_confirmation": [], "notes": [],
+             "restart_note": None}
+    cases = {
+        "export_to_confirm": dict(empty, kind="bundle_export", state="done",
+                                  needs_confirmation=[
+            {"name": "Conda Cache",
+             "message": "No pre-warmed conda environments were found."},
+            {"name": "Disk Space", "message": "Less than 20 GB free."}]),
+        "export_critical": dict(empty, kind="bundle_export", state="done",
+                                blockers=["Kraken2 Database: Not found."]),
+        "export_written": dict(empty, kind="bundle_export", state="done",
+                               path=DEPLOY_BUNDLE, size_text="3.3 GB",
+                               warnings=["[conda pre-warm] Pre-warm did not "
+                                         "produce a usable env cache."]),
+        "verify_blocked": dict(empty, kind="bundle_verify", state="done",
+                               path=DEPLOY_BUNDLE,
+                               warnings=["Nextflow is older on this machine."],
+                               blockers=["2 files differ from the checksums "
+                                         "the bundle recorded."]),
+        "import_running": dict(empty, kind="bundle_import", state="running",
+                               path=DEPLOY_BUNDLE),
+        "import_to_act_on": dict(
+            empty, kind="bundle_import", state="done", path=DEPLOY_BUNDLE,
+            warnings=[dt.IMPORT_FORCED],
+            action_items=dt.import_action_items(
+                {"kraken_db_unset": True, "db_hash_mismatch": True},
+                dt.REGENERATE_IN_V2),
+            notes=[{"sentence": "The watchlist of the bundle is used.",
+                    "level": "info"},
+                   {"sentence": IMPORTED_RECORD.format(
+                       date="2026-12-01 10:15"), "level": "info"}],
+            restart_note=IMPORT_RESTART_NOTE.format(
+                path=f"{DEPLOY_HOME}/config.yaml")),
+    }
+    for name, body in cases.items():
+        out[f"deployment_detail.{name}"] = DeploymentDetail.model_validate(
+            body).model_dump(mode="json")
+    return out
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3672,6 +3809,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(preparation_fixtures(root))
         fixtures.update(preparation_write_fixtures())
         fixtures.update(deployment_fixtures(root))
+        fixtures.update(deployment_write_fixtures())
         fixtures.update(rule_fixtures())
     return fixtures
 

@@ -677,6 +677,41 @@ def test_a_job_that_is_not_cancellable_refuses_a_cancel():
         jobs.shutdown()
 
 
+def test_a_job_can_stop_being_cancellable_and_says_why():
+    """refuse_cancel (plan 4f, an import's copy): from then on a cancel is
+    refused with the job's sentence, and a cancel asked for but not yet
+    taken is dropped and reported, so the job can say it ran to its end."""
+    jobs, hub = _manager()
+    asked, go_on = threading.Event(), threading.Event()
+    seen = []
+
+    def work(report):
+        report("Checking the bundle's contents...")
+        asked.set()
+        go_on.wait(5)
+        seen.append(jobs.refuse_cancel(view.id, "This step cannot be cancelled."))
+        report("Copying into this installation.")   # does not raise
+        return "Imported."
+
+    try:
+        view = jobs.submit("bundle_import", work, cancellable=True)
+        assert asked.wait(5)
+        assert jobs.cancel(view.id) is True          # taken, not yet seen
+        go_on.set()
+        assert _wait(lambda: _state(jobs, view.id) == "done")
+        ended = jobs.get(view.id)
+        assert seen == [True]
+        assert ended.cancellable is False
+        assert ended.outcome_text == "Imported."
+        assert jobs.cancel(view.id) is False
+        assert jobs.cancel_refusal(view.id) == "This step cannot be cancelled."
+        assert jobs.cancel_refusal("not-a-job") is None
+        assert jobs.refuse_cancel("not-a-job", "x") is False
+    finally:
+        go_on.set()
+        jobs.shutdown()
+
+
 def test_cancel_is_a_guarded_route(tmp_path):
     """POST /jobs/{id}/cancel takes the write guard: 202 with the job, 409
     naming why not, 404 for an unknown job, 403 without the page's token."""

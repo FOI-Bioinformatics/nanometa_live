@@ -151,6 +151,9 @@ class _Job:
     trailing: Optional[threading.Timer] = None
     #: Set by ``cancel`` while the job runs; its next ``report()`` raises.
     cancel_requested: bool = False
+    #: Why a cancel is refused, once ``refuse_cancel`` made the job no
+    #: longer cancellable; None otherwise.
+    cancel_refusal: Optional[str] = None
 
 
 class JobManager:
@@ -257,6 +260,28 @@ class JobManager:
         with self._lock:
             job = self._jobs.get(job_id)
             return bool(job is not None and job.cancel_requested)
+
+    def refuse_cancel(self, job_id: str, sentence: str) -> bool:
+        """Make a running job no longer cancellable, from a step on that
+        cannot be undone (an import's copy, plan 4f decision 4): a later
+        cancel is refused with ``sentence``. A cancel requested and not yet
+        taken is dropped; returns True when there was one, so that the job
+        can state that it ran to its end."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None or job.view.state != "running":
+                return False
+            requested = job.cancel_requested
+            job.cancel_requested = False
+            job.cancel_refusal = str(sentence)
+            job.view = replace(job.view, cancellable=False)
+            return requested
+
+    def cancel_refusal(self, job_id: str) -> Optional[str]:
+        """The sentence ``refuse_cancel`` gave for ``job_id``, or None."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            return None if job is None else job.cancel_refusal
 
     def list(self) -> Tuple[JobView, ...]:
         """The jobs held, newest first, at most ``keep_max``."""

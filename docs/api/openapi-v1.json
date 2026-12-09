@@ -1725,6 +1725,25 @@
         "title": "DeclinedTargetView",
         "type": "object"
       },
+      "DeploymentConfirmItem": {
+        "description": "A readiness warning an export waits for: confirm it by ``name`` in\n``accept_warnings``.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "message"
+        ],
+        "title": "DeploymentConfirmItem",
+        "type": "object"
+      },
       "DeploymentDefaultsResponse": {
         "description": "Where an export starts: ``~/Downloads`` when it exists, else the home\nfolder; the default file name; the configuration's Kraken2 database\n(empty when none). Paths of this machine.",
         "properties": {
@@ -1747,6 +1766,113 @@
           "kraken_db"
         ],
         "title": "DeploymentDefaultsResponse",
+        "type": "object"
+      },
+      "DeploymentDetail": {
+        "description": "A deployment job's details, on this machine only (paths of this\nmachine). ``path``: the bundle written (export) or read (verify,\nimport); ``size_text``: the written bundle's size; ``warnings``: the\nexport's, the verify's (without its blockers) or the import's;\n``blockers``: the export's critical readiness problems (\"name:\nmessage\") or what would stop an import; ``action_items``: the setup an\nimport left to do; ``needs_confirmation``: every readiness warning of\nan export that waits for a confirmation; ``notes``: the adoption's\nsentences; ``restart_note``: how to start on the imported\nconfiguration after a restart.",
+        "properties": {
+          "action_items": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Action Items",
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "bundle_export",
+              "bundle_verify",
+              "bundle_import"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "needs_confirmation": {
+            "items": {
+              "$ref": "#/components/schemas/DeploymentConfirmItem"
+            },
+            "title": "Needs Confirmation",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/DeploymentNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "restart_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restart Note"
+          },
+          "size_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Text"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "state",
+          "path",
+          "size_text",
+          "warnings",
+          "blockers",
+          "action_items",
+          "needs_confirmation",
+          "notes",
+          "restart_note"
+        ],
+        "title": "DeploymentDetail",
         "type": "object"
       },
       "DeploymentEngineView": {
@@ -1851,6 +1977,76 @@
           "sentence"
         ],
         "title": "DeploymentInterruptedView",
+        "type": "object"
+      },
+      "DeploymentJobStarted": {
+        "description": "202 from ``POST /deployment/export``, ``/deployment/verify`` or\n``/deployment/import``: the job was started; ``GET /jobs/{id}`` follows\nits progress and outcome sentence (no path), ``GET\n/deployment/jobs/{id}`` its details on this machine, and ``POST\n/jobs/{id}/cancel`` cancels it (an import only until its copy starts).",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "DeploymentJobStarted",
+        "type": "object"
+      },
+      "DeploymentNote": {
+        "description": "One sentence of the adoption of an imported bundle in this process,\nwith its level.",
+        "properties": {
+          "level": {
+            "enum": [
+              "info",
+              "warning",
+              "danger"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence",
+          "level"
+        ],
+        "title": "DeploymentNote",
+        "type": "object"
+      },
+      "DeploymentRefusal": {
+        "description": "409 from a Deployment write route: nothing was started.\n\n``busy``: a deployment job of this server runs, or another preparation\nholds the installation's lock (``detail`` names where it was started\nand what runs); ``running``: an import while an analysis starts or runs\nor an on-demand validation runs; ``invalid``: a request that cannot be\nread, or a folder, file name, bundle or database that cannot be used;\n``exists``: a file of the export's name is in the folder and\n``replace`` was false; ``space``: not enough free space at the\ndestination, in the staging area or (an import) in the data folder;\n``prerequisite``: the engine needs a local pipeline checkout or a\nresponding Docker daemon; ``not_saved``: the request could not be\ncompleted (an exception, by its type only).",
+        "properties": {
+          "code": {
+            "enum": [
+              "busy",
+              "running",
+              "invalid",
+              "exists",
+              "space",
+              "prerequisite",
+              "not_saved"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "detail"
+        ],
+        "title": "DeploymentRefusal",
         "type": "object"
       },
       "DeploymentResponse": {
@@ -10827,6 +11023,287 @@
           }
         },
         "summary": "Deployment Estimate"
+      }
+    },
+    "/api/v1/deployment/export": {
+      "post": {
+        "description": "Export a bundle as a cancellable job of kind ``bundle_export``.\nIts first phase is the readiness check for the selected engine:\ncritical problems, or warnings not all named in\n``accept_warnings``, end it with nothing written; otherwise it\nexports under the installation's preparation lock.",
+        "operationId": "deployment_export_api_v1_deployment_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "accept_warnings": {
+                    "description": "The names of the readiness warnings the operator confirmed",
+                    "items": {
+                      "type": "string"
+                    },
+                    "nullable": true,
+                    "type": "array"
+                  },
+                  "engine": {
+                    "enum": [
+                      "conda",
+                      "docker",
+                      "singularity"
+                    ],
+                    "type": "string"
+                  },
+                  "filename": {
+                    "description": "A plain name ending in .tar.gz",
+                    "type": "string"
+                  },
+                  "folder": {
+                    "description": "An existing folder, by its full path",
+                    "type": "string"
+                  },
+                  "pre_warm": {
+                    "description": "Build the conda environments (conda only)",
+                    "type": "boolean"
+                  },
+                  "replace": {
+                    "description": "Replace a file of that name",
+                    "type": "boolean"
+                  },
+                  "target_platform": {
+                    "enum": [
+                      "linux/amd64",
+                      "linux/arm64"
+                    ],
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "folder",
+                  "filename"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{folder, filename, engine, pre_warm, target_platform, replace, accept_warnings}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started"
+          }
+        },
+        "summary": "Deployment Export"
+      }
+    },
+    "/api/v1/deployment/import": {
+      "post": {
+        "description": "Import a bundle into this installation as a job of kind\n``bundle_import``, under the installation's preparation lock, and\nadopt it in this server (offline mode, the watchlist, the taxid\nmappings, the configuration). Cancellable until its copy starts;\nrefused during an analysis or an on-demand validation.",
+        "operationId": "deployment_import_api_v1_deployment_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "bundle": {
+                    "description": "A .tar.gz or .tgz file, by its full path",
+                    "type": "string"
+                  },
+                  "force": {
+                    "description": "Import past problems that are not fatal",
+                    "type": "boolean"
+                  },
+                  "kraken_db": {
+                    "description": "The Kraken2 database folder of this machine",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bundle",
+                  "kraken_db"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{bundle, kraken_db, force}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started"
+          }
+        },
+        "summary": "Deployment Import"
+      }
+    },
+    "/api/v1/deployment/jobs/{job_id}": {
+      "get": {
+        "description": "A deployment job's details (paths of this machine): this machine\nonly.",
+        "operationId": "deployment_job_api_v1_deployment_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused: this machine only"
+          },
+          "404": {
+            "description": "No deployment job with this id is held"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deployment Job"
+      }
+    },
+    "/api/v1/deployment/verify": {
+      "post": {
+        "description": "Check a bundle as an import would, writing nothing, as a\ncancellable job of kind ``bundle_verify``.",
+        "operationId": "deployment_verify_api_v1_deployment_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "bundle": {
+                    "description": "A .tar.gz or .tgz file, by its full path",
+                    "type": "string"
+                  },
+                  "kraken_db": {
+                    "description": "A Kraken2 database folder to compare the bundle's database hash with",
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bundle"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{bundle, kraken_db}",
+          "required": false
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeploymentRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started"
+          }
+        },
+        "summary": "Deployment Verify"
       }
     },
     "/api/v1/events": {

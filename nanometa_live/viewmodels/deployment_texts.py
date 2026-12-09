@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Tuple
 
-from nanometa_live.viewmodels.preparation_texts import activity_refusal
+from nanometa_live.viewmodels.preparation_texts import (
+    activity_refusal, analysis_active)
 
 # -- no import during an analysis (decision 14) --------------------------
 
@@ -119,14 +120,232 @@ def platform_sentence(engine: str, system: str, machine: str) -> str:
 def export_during_run(status: Optional[Mapping[str, Any]]) -> Optional[str]:
     """``EXPORT_DURING_RUN`` while an analysis is starting or running, else
     None (decision 14)."""
-    st = status or {}
-    if st.get("starting") or st.get("pipeline_status") == "starting" \
-            or st.get("running"):
-        return EXPORT_DURING_RUN
-    return None
+    return EXPORT_DURING_RUN if analysis_active(status) else None
 
 
 #: The size estimate of a bundle (decision 11): the data a bundle stages,
 #: before gzip.
 ESTIMATE_TEXT = "Estimated size before compression: about {size}."
 ESTIMATE_FAILED = "The size could not be estimated ({kind})."
+
+
+# -- the container prerequisites of an export (one definition for Dash and
+#    the ``/v2`` route; plan 4f, ruling R2) -----------------------------------
+
+#: Dash's bold lead before a prerequisite sentence; the ``/v2`` refusal's
+#: title.
+CANNOT_EXPORT = "Cannot export"
+CHECKOUT_REQUIRED = (
+    "a local nanometanf checkout is required to {what}, but pipeline_source "
+    "is '{source}' and no local checkout was found. Set pipeline_source to a "
+    "local checkout path on the Configuration tab (or clone nanometanf once "
+    "with network access), then retry.")
+PULL_IMAGES = "pull the pipeline's container images"
+PRE_WARM_ENVS = "pre-warm the conda environments"
+DOCKER_DAEMON_DOWN = (
+    "Docker is installed but its daemon is not responding, so no image can "
+    "be pulled. Start Docker (Desktop/engine) and retry.")
+
+
+def pipeline_checkout_hint(config: Optional[Mapping[str, Any]]) -> Optional[str]:
+    """The local pipeline checkout the configuration names, or None.
+
+    Strips the ``local:`` prefix; a ``remote:`` source names no local
+    checkout to hand to the exporter."""
+    source = (config or {}).get("pipeline_source")
+    if not isinstance(source, str) or not source or source.startswith("remote:"):
+        return None
+    if source.startswith("local:"):
+        source = source.split(":", 1)[1]
+    return source
+
+
+def container_prerequisite(engine: Optional[str],
+                           config: Optional[Mapping[str, Any]],
+                           pre_warm: bool = False) -> Optional[str]:
+    """Why an export would produce an unusable bundle, or None.
+
+    A docker or singularity export, or a conda pre-warm, needs a local
+    pipeline checkout (its ``modules/`` tree names the images and the
+    environments): without one the export skips the pull and writes a
+    bundle with no images (2026-08-27 audit, GUI finding 1). A docker
+    export also needs a responding daemon. Probes the disk and, for docker,
+    the daemon; the sentence follows ``CANNOT_EXPORT``."""
+    from nanometa_live.core.workflow import bundle_manager as bm
+
+    engine = engine or "conda"
+    if engine not in CONTAINER_ENGINES and not (engine == "conda" and pre_warm):
+        return None
+    config = dict(config or {})
+    if bm.BundleManager._resolve_pipeline_checkout(
+            config, override=pipeline_checkout_hint(config)) is None:
+        what = PULL_IMAGES if engine in CONTAINER_ENGINES else PRE_WARM_ENVS
+        return CHECKOUT_REQUIRED.format(
+            what=what, source=config.get("pipeline_source", ""))
+    if engine == "docker" and not bm._docker_daemon_ok():
+        return DOCKER_DAEMON_DOWN
+    return None
+
+
+# -- the write routes' refusals (Task 7) ------------------------------------
+
+#: The title of each refusal code of the Deployment write routes.
+REFUSAL_TITLES = {
+    "busy": "Preparation running",
+    "running": IMPORT_REFUSED_TITLE,
+    "invalid": "Request refused",
+    "exists": "File exists",
+    "space": "Not enough free space",
+    "prerequisite": CANNOT_EXPORT,
+    "not_saved": "Not done",
+}
+
+BODY_NOT_UNDERSTOOD = ("The request could not be read: its body must be a "
+                       "JSON object.")
+EXPORT_NOT_UNDERSTOOD = (
+    'The request could not be read: "folder" and "filename" must be texts, '
+    '"engine" conda, docker or singularity, "target_platform" one of the '
+    'image platforms or null, "pre_warm" and "replace" true or false, and '
+    '"accept_warnings" a list of check names or null.')
+VERIFY_NOT_UNDERSTOOD = ('The request could not be read: "bundle" must be a '
+                         'path, and "kraken_db" a path or null.')
+IMPORT_NOT_UNDERSTOOD = ('The request could not be read: "bundle" and '
+                         '"kraken_db" must be paths, and "force" true or '
+                         'false.')
+FOLDER_NOT_ABSOLUTE = ("The export folder must be named by its full path, as "
+                       "the folder browser gives it.")
+FOLDER_NOT_FOUND = "The export folder was not found, or is not a folder."
+FOLDER_NOT_WRITABLE = "The export folder cannot be written to."
+NAME_NOT_ACCEPTED = ("The file name must be a plain name ending in .tar.gz, "
+                     "with no folder in it and not starting with a dot.")
+FILE_EXISTS = ("A file named {name} already exists in the export folder. "
+               "Choose another name or replace it.")
+NO_SPACE_IN_FOLDER = (
+    "Not enough free space: the bundle needs about {need} but only {free} is "
+    "free in the export folder. Free up space or choose another folder.")
+NO_SPACE_IN_STAGING = (
+    "Not enough free space in the staging area (the temporary folder): "
+    "assembling the bundle needs about {need} but only {free} is free there. "
+    "Set TMPDIR to a larger volume and relaunch, or free up space.")
+BUNDLE_NOT_ACCEPTED = ("The bundle must be named by its full path and be a "
+                       ".tar.gz or .tgz file.")
+KRAKEN_DB_NOT_FOLDER = ("The Kraken2 database must be named by its full path "
+                        "and be a folder.")
+NO_SPACE_TO_IMPORT = (
+    "Not enough free space to import: the bundle is {size} and unpacking "
+    "needs roughly {need}, but only {free} is free in this installation's "
+    "data folder. Free up space and try again.")
+UNEXPECTED = "The request could not be completed ({kind})."
+#: ``GET /deployment/jobs/{id}`` for a job the server does not hold.
+UNKNOWN_DEPLOYMENT_JOB = (
+    "This deployment task is not known to the server. A task's details are "
+    "kept while its job is (10 minutes after it ends), and a restart of the "
+    "server forgets them.")
+
+
+def bundle_name_accepted(name: Any) -> bool:
+    """A plain file name ending in ``.tar.gz``: no folder separator, no
+    leading dot, not only the suffix."""
+    return (isinstance(name, str) and name.endswith(".tar.gz")
+            and len(name) > len(".tar.gz") and not name.startswith(".")
+            and "/" not in name and "\\" not in name and "\x00" not in name)
+
+
+# -- the jobs' progress and outcomes (no path; ``GET /jobs`` is readable
+#    from another computer) ---------------------------------------------------
+
+#: What holds the lock while a verify runs (it takes no lock, but one
+#: deployment job runs at a time).
+VERIFY_WHAT = "Verify bundle"
+CHECKING_READINESS = "Checking readiness for the {engine} engine..."
+VERIFYING = "Verifying the bundle..."
+IMPORT_WAITING = "Starting the import..."
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def export_written(size_mb: float, engine: str, warnings: int) -> str:
+    """The outcome of a written bundle."""
+    if warnings:
+        return (f"Bundle written with {_plural(warnings, 'warning')}; it may "
+                "be incomplete.")
+    return f"Bundle written ({size_mb:.1f} MB, engine {engine})."
+
+
+def export_not_started(critical: int, warnings: int) -> str:
+    """The outcome of an export stopped by its readiness check: critical
+    problems, else warnings not all confirmed."""
+    if critical:
+        return f"Export not started: {_plural(critical, 'critical problem')}."
+    return (f"Export not started: {_plural(warnings, 'readiness warning')} "
+            "to confirm.")
+
+
+EXPORT_CANCELLED = "Export cancelled; no bundle was written."
+EXPORT_FILE_APPEARED = ("Export not started: a file of that name appeared in "
+                        "the export folder.")
+READINESS_CHECK_FAILED = "Export not started: the readiness check failed ({kind})."
+VERIFY_CANCELLED = "Verify cancelled."
+
+
+def verify_outcome(result: Mapping[str, Any]) -> str:
+    """Safe to import, importable with warnings, or would not import."""
+    blockers = list(result.get("blockers") or [])
+    warnings = [w for w in result.get("warnings") or [] if w not in blockers]
+    if blockers or not result.get("success"):
+        problems = len(blockers) or len(warnings) or 1
+        return f"Would not import: {_plural(problems, 'problem')}."
+    if warnings:
+        return f"Importable, with {_plural(len(warnings), 'warning')}."
+    return "Safe to import."
+
+
+IMPORT_CANCELLED = "Import cancelled before anything was written."
+IMPORT_CANCEL_CAME_LATE = (" The cancel came after the copy had begun; the "
+                           "import ran to its end.")
+#: Added to the warnings of a forced import.
+IMPORT_FORCED = ("Import was FORCED past non-fatal problems; review the "
+                 "warnings above before trusting this installation.")
+
+
+def import_outcome(success: bool, to_act_on: int) -> str:
+    """Imported, imported with items to act on, or not imported."""
+    if not success:
+        return "Not imported."
+    if to_act_on:
+        return f"Imported with {_plural(to_act_on, 'item')} to act on."
+    return "Imported."
+
+
+#: How the mappings are rebuilt after a hash mismatch: Dash's button below
+#: the result, and the ``/v2`` Preparation page's stage.
+REGENERATE_IN_DASH = ("click 'Regenerate mappings for this database' below to "
+                      "rebuild them here")
+REGENERATE_IN_V2 = ("run the taxid mappings stage on the Preparation page to "
+                    "rebuild them here")
+
+
+def import_action_items(result: Mapping[str, Any],
+                        regenerate: str = REGENERATE_IN_DASH) -> list:
+    """The setup an import left incomplete, which the operator must act on
+    before a run (Dash's "Action required" list); ``regenerate`` says how
+    the mappings are rebuilt in the interface that states it."""
+    items = []
+    if result.get("kraken_db_unset"):
+        items.append(
+            "Set the Kraken2 database path before starting analysis "
+            "(it is transferred separately from the bundle).")
+    if result.get("plugins_empty"):
+        items.append(
+            "Bundled Nextflow plugins are missing; re-export from a machine "
+            "with the plugins cached, or the offline run will fail when "
+            "Nextflow probes the online plugin registry.")
+    if result.get("db_hash_mismatch"):
+        items.append(
+            "The bundled taxid mappings were built for a different Kraken2 "
+            "database; point the Kraken2 database path at the one the bundle "
+            f"was built for, or {regenerate}. Otherwise the readiness check "
+            "and the run will not find the mappings.")
+    return items

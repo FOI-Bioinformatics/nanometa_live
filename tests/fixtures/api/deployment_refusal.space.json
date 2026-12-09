@@ -1,0 +1,5 @@
+{
+  "code": "space",
+  "detail": "Not enough free space in the staging area (the temporary folder): assembling the bundle needs about 3.4 GB but only 1.1 GB is free there. Set TMPDIR to a larger volume and relaunch, or free up space.",
+  "title": "Not enough free space"
+}

@@ -73,7 +73,7 @@ def test_adoption_runs_in_order_and_states_each_step():
                          side_effect=lambda r: calls.append(("watchlist",))
                          or ("The watchlist was adopted.", "info")), \
             patch.object(bundle_adoption, "_adopt_bundle_mappings",
-                         side_effect=lambda r: calls.append(("mappings",))
+                         side_effect=lambda r, **_: calls.append(("mappings",))
                          or ("2 mapping files were copied.", "warning")), \
             patch.object(live_mappings, "after_preparation",
                          side_effect=lambda c: calls.append(("follow",))):
@@ -212,6 +212,64 @@ def test_the_import_records_move_the_records_file(installation):
     _adopt(installation)
     after = follow_stamps(installation.config)["records"]
     assert before is None and after is not None
+
+
+def test_a_refused_configuration_writes_no_import_record(installation):
+    """The records say the index came from the bundle: when the session's
+    configuration was not replaced (its database may be another), they
+    would be false."""
+    service = _Service([], installation.config, answer=_Refused())
+    result = _result(imported_config=dict(installation.config))
+    with patch("nanometa_live.app.app._init_offline_mode"), \
+            patch.object(bundle_adoption, "_adopt_bundle_watchlist",
+                         return_value=None), \
+            patch.object(bundle_adoption, "_adopt_bundle_mappings",
+                         return_value=None), \
+            patch.object(live_mappings, "after_preparation"):
+        notes = adopt_imported_bundle(result, service, holder="dash")
+    assert [n.level for n in notes] == ["danger"]
+    assert read_records(installation.state) == {}
+
+
+def test_a_mappings_file_the_session_kept_writes_no_import_record(
+        installation, tmp_path):
+    """The session held the configured database's mappings file with other
+    content and kept it: the file in use is this machine's, not the
+    bundle's, so no record says it was imported."""
+    name = f"{get_database_hash(str(installation.db))}_mappings.json"
+    bundle = tmp_path / "field" / ".nanometa" / "mappings"
+    bundle.mkdir(parents=True)
+    (bundle / name).write_text('{"from": "bundle"}')
+    service = _Service([], installation.config)
+    result = _result(imported_config=dict(installation.config),
+                     mappings_path=str(bundle))
+    with patch("nanometa_live.app.app._init_offline_mode"), \
+            patch.object(bundle_adoption, "_adopt_bundle_watchlist",
+                         return_value=None), \
+            patch.object(live_mappings, "after_preparation"):
+        notes = adopt_imported_bundle(result, service, holder="dash")
+    assert [n.level for n in notes] == ["warning"]
+    assert name in notes[0].sentence
+    assert (installation.mappings / name).read_text() == "{}"
+    assert read_records(installation.state) == {}
+
+
+def test_the_command_line_writes_no_record_for_a_kept_mappings_file(
+        installation):
+    """``nanometa-prepare import`` restores into the imported home; a
+    mappings file that home already held with other content is kept
+    (``mappings_kept``) and no import record is written."""
+    from nanometa_live.cli.prepare import _record_import
+
+    name = f"{get_database_hash(str(installation.db))}_mappings.json"
+    result = _result(imported_config=dict(installation.config),
+                     mappings_path=str(installation.mappings),
+                     mappings_kept=[name])
+    _record_import(result)
+    assert read_records(installation.state) == {}
+    _record_import(dict(result, mappings_kept=[]))
+    assert sorted(read_records(installation.state)) == [
+        "build_index", "generate_mappings"]
 
 
 def test_record_imported_index_writes_two_done_records(tmp_path):

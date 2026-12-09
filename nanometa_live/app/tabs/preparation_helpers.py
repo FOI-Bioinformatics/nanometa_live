@@ -174,9 +174,8 @@ def _run_import(bundle_path, kraken_db_path, force, config, on_start=None):
             bundle_path, kraken_db_path, nanometa_home=home,
             force=bool(force), holder=stage_runs.HOLDER)
         if force:
-            result.setdefault("warnings", []).append(
-                "Import was FORCED past non-fatal problems; review the "
-                "warnings above before trusting this installation.")
+            from nanometa_live.viewmodels.deployment_texts import IMPORT_FORCED
+            result.setdefault("warnings", []).append(IMPORT_FORCED)
         return result
 
     def _busy(sentence):
@@ -190,19 +189,11 @@ def _run_import(bundle_path, kraken_db_path, force, config, on_start=None):
 
 
 def _pipeline_path_from_config(config):
-    """The local pipeline checkout hinted by the config, or None.
+    """The local pipeline checkout hinted by the config, or None (one
+    definition: ``deployment_texts.pipeline_checkout_hint``)."""
+    from nanometa_live.viewmodels.deployment_texts import pipeline_checkout_hint
+    return pipeline_checkout_hint(config)
 
-    Strips the ``local:`` prefix; ``remote:`` sources carry no local
-    checkout to hand to the exporter.
-    """
-    source = config.get("pipeline_source")
-    if not isinstance(source, str) or not source:
-        return None
-    if source.startswith("remote:"):
-        return None
-    if source.startswith("local:"):
-        source = source.split(":", 1)[1]
-    return source
 
 def _render_import_result(result):
     """Render the import outcome from the worker's result dict into an Alert.
@@ -247,26 +238,8 @@ def _import_success_children(result):
     ]
     # Setup that is not yet complete (action required) -- surface prominently so
     # the operator does not read "activated" as "ready to run".
-    action_needed = []
-    if result.get("kraken_db_unset"):
-        action_needed.append(
-            "Set the Kraken2 database path before starting analysis "
-            "(it is transferred separately from the bundle)."
-        )
-    if result.get("plugins_empty"):
-        action_needed.append(
-            "Bundled Nextflow plugins are missing; re-export from a machine "
-            "with the plugins cached, or the offline run will fail when "
-            "Nextflow probes the online plugin registry."
-        )
-    if result.get("db_hash_mismatch"):
-        action_needed.append(
-            "The bundled taxid mappings were built for a different Kraken2 "
-            "database; point the Kraken2 database path at the one the bundle "
-            "was built for, or click 'Regenerate mappings for this database' "
-            "below to rebuild them here. Otherwise the readiness check and the "
-            "run will not find the mappings."
-        )
+    from nanometa_live.viewmodels.deployment_texts import import_action_items
+    action_needed = import_action_items(result)
     if action_needed:
         children.append(
             dbc.Alert(

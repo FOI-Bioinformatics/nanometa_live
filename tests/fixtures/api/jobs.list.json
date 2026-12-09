@@ -259,6 +259,156 @@
       "progress_text": null,
       "started_at": "2026-12-01T08:00:00+00:00",
       "state": "cancelled"
+    },
+    {
+      "cancellable": true,
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_export",
+      "outcome_text": null,
+      "progress_text": "Checking readiness for the docker engine...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_export",
+      "outcome_text": "Export not started: 2 readiness warnings to confirm.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_export",
+      "outcome_text": "Export not started: 1 critical problem.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_export",
+      "outcome_text": "Bundle written (3412.6 MB, engine docker).",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_export",
+      "outcome_text": "Bundle written with 2 warnings; it may be incomplete.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_export",
+      "outcome_text": "Export cancelled; no bundle was written.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "cancelled"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_verify",
+      "outcome_text": "Safe to import.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_verify",
+      "outcome_text": "Importable, with 1 warning.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_verify",
+      "outcome_text": "Would not import: 2 problems.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": false,
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_import",
+      "outcome_text": null,
+      "progress_text": "Copying into this installation; this step cannot be cancelled.",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "cancellable": false,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_import",
+      "outcome_text": "Imported.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": false,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_import",
+      "outcome_text": "Imported with 2 items to act on.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": false,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_import",
+      "outcome_text": "Not imported.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_import",
+      "outcome_text": "Import cancelled before anything was written.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "cancelled"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "bundle_import",
+      "outcome_text": "A bundle cannot be imported while an analysis is running: the import replaces the reference genomes, BLAST databases, conda environments, pipeline source and container images the run reads. Stop the run or wait for it to finish.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
     }
   ]
 }

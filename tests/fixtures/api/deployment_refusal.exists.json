@@ -1,0 +1,5 @@
+{
+  "code": "exists",
+  "detail": "A file named mobile_lab_bundle.tar.gz already exists in the export folder. Choose another name or replace it.",
+  "title": "File exists"
+}
