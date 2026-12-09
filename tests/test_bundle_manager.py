@@ -851,6 +851,36 @@ class TestMappingsTravelWithTheProject:
         assert result["mappings_path"] == str(field / "mappings")
 
 
+class TestTheCallbackCacheStaysBehind:
+    """The running app keeps its background-callback cache in
+    ``<data_dir>/cache/run-<pid>-<unix time>/`` (``app.py``,
+    ``_per_run_cache_dir``): SQLite databases its workers write while the
+    app runs. The export copied them with the rest of ``cache/``. They are
+    of no use on another machine, and a copy made in the app's own process
+    (the ``/v2`` export job) opens and closes the database files beside
+    SQLite's connections, which releases the process's POSIX locks on them
+    (SQLite's documented hazard): the browser test of plan 4f Task 10 then
+    read "database disk image is malformed" in later Dash callbacks."""
+
+    def test_the_export_skips_the_apps_callback_caches(self, tmp_path):
+        home = tmp_path / "home"
+        run_cache = home / "cache" / "run-4242-1796859515" / "000"
+        run_cache.mkdir(parents=True)
+        (run_cache / "cache.db").write_bytes(b"SQLite format 3\x00")
+        (home / "cache" / "ncbi").mkdir()
+        (home / "cache" / "ncbi" / "562.json").write_text("{}")
+        (home / "cache" / "run-notes").mkdir()       # not a callback cache
+        (home / "cache" / "run-notes" / "a.txt").write_text("kept")
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(
+            str(bundle), config={"kraken_db": ""}, nanometa_home=str(home))
+        with tarfile.open(str(bundle), "r:gz") as tar:
+            names = tar.getnames()
+        assert "cache/ncbi/562.json" in names
+        assert "cache/run-notes/a.txt" in names
+        assert not [n for n in names if n.startswith("cache/run-4242-")], names
+
+
 class TestReadmeFieldGuidance:
     """GAP-5/GAP-7: README must surface conda-unpack and NXF_CONDA_CACHEDIR.
 

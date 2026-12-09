@@ -258,6 +258,24 @@ _SUPPORTED_MANIFEST_VERSIONS = {"1.0", "1.1"}
 _BUNDLE_SOURCE_DIRS = ("genomes", "blast", "cache",
                        "watchlists", "containers")
 
+# The running app's background-callback cache: ``<data_dir>/cache/
+# run-<pid>-<unix time>/`` (``app.py``, ``_per_run_cache_dir``), SQLite
+# databases its workers write while it runs. Not part of a bundle: of no use
+# on another machine, and copying them in the app's process opens and closes
+# the database files beside SQLite's connections, which releases that
+# process's POSIX locks on them (plan 4f Task 10).
+_CALLBACK_CACHE_RE = re.compile(r"^run-\d+-\d+$")
+
+
+def _without_callback_caches(top: Path) -> Callable[[str, List[str]], List[str]]:
+    """A ``shutil.copytree`` ignore that leaves out the app's
+    background-callback caches directly under ``top``."""
+    def ignore(folder: str, names: List[str]) -> List[str]:
+        if os.fspath(folder) != os.fspath(top):
+            return []
+        return [n for n in names if _CALLBACK_CACHE_RE.match(n)]
+    return ignore
+
 
 def human_size(num_bytes: int) -> str:
     """Format a byte count as a short human string (e.g. '4.2 GB')."""
@@ -971,7 +989,9 @@ class BundleManager:
                 _check()
                 if src.exists():
                     dst = staging / dirname
-                    shutil.copytree(src, dst)
+                    shutil.copytree(src, dst, ignore=(
+                        _without_callback_caches(src)
+                        if dirname == "cache" else None))
             _check()
 
             # Copy watchlists (include actual YAML files, not just references).
