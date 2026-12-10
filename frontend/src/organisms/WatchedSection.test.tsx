@@ -86,7 +86,7 @@ describe('WatchedSection', () => {
     renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
     expect(screen.getByRole('heading', { name: 'Watched Organisms' })).toBeInTheDocument()
     expect(screen.getByText('No Watched Organisms')).toBeInTheDocument()
-    expect(screen.getByText('Add species to the watchlist in the Watchlist tab of the current interface.')).toBeInTheDocument()
+    expect(screen.getByText('Add species on the Watchlist page, or with the star of an organism.')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Preparation/)
     expect(screen.queryByText('0/0')).toBeNull()
   })

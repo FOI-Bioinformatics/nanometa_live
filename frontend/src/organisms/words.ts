@@ -250,10 +250,9 @@ export const OWN_WORDS = {
   // Dash has the freshness pills in an unlabelled status region; a group
   // needs a name for assistive technology.
   freshnessGroup: 'Age of the last data of each sample',
-  // Dash's sentence points to its "Watchlist & Preparation" tab, which this
-  // interface does not have; the entry that exists here is the disabled
-  // "Watchlist" item of the navigation, marked as in the current interface.
-  noWatchedMessage: 'Add species to the watchlist in the Watchlist tab of the current interface.',
+  // Dash's sentence points to its "Watchlist & Preparation" tab; this
+  // interface has a Watchlist page, and the star of a card adds a species.
+  noWatchedMessage: 'Add species on the Watchlist page, or with the star of an organism.',
   // The three bands of the freshness row have no word in Dash (its colours
   // carry them); a screen reader needs one for each.
   bandFresh: 'recent',
