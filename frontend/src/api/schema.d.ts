@@ -1955,7 +1955,8 @@ export interface paths {
         /**
          * Watchlist Entries Set
          * @description Switch the named entries, or every entry, on or off in one
-         *     write.
+         *     write. Switching off a single entry whose alert is raised says that
+         *     the alert ends with it.
          */
         put: operations["watchlist_entries_set_api_v1_watchlist_entries_enabled_put"];
         post?: never;

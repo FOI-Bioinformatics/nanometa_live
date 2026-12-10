@@ -16132,7 +16132,7 @@
     },
     "/api/v1/watchlist/entries/enabled": {
       "put": {
-        "description": "Switch the named entries, or every entry, on or off in one\nwrite.",
+        "description": "Switch the named entries, or every entry, on or off in one\nwrite. Switching off a single entry whose alert is raised says that\nthe alert ends with it.",
         "operationId": "watchlist_entries_set_api_v1_watchlist_entries_enabled_put",
         "requestBody": {
           "content": {

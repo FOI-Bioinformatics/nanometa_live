@@ -68,7 +68,9 @@ from nanometa_live.app.callbacks.samples import _dataless_samples
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
 from nanometa_live.viewmodels.organism_watch import (  # noqa: E402
-    CHANGED_TITLE, set_row_watched)
+    CHANGED_TITLE, alert_gone, set_row_watched)
+from nanometa_live.app.tabs.dashboard_acknowledge import (  # noqa: E402
+    alerting_entries)
 from nanometa_live.app.tabs.on_demand_dialog import (  # noqa: E402
     register_on_demand_dialog)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
@@ -566,8 +568,9 @@ def register_main_callbacks(app: Dash):
         ensure_manager_loaded(config)
         # Which entry the row is, and whether it is one, is decided there.
         name, rank = _report_row(config, selected_sample, taxid)
-        outcome = set_row_watched(taxid=taxid, name=name, rank=rank,
-                                  watched=wanted)
+        outcome = set_row_watched(
+            taxid=taxid, name=name, rank=rank, watched=wanted,
+            alerting=() if wanted else alerting_entries(config))
         if not outcome.ok:
             return no_update, _not_changed(outcome.sentence), no_update
         logging.info(f"Watch star of taxid {taxid}: {outcome.sentence}")
@@ -626,12 +629,16 @@ def register_main_callbacks(app: Dash):
         new_state = _wanted_state(button_ids, values, triggered_id)
         if new_state is None:
             return no_update, no_update, no_update
+        gone = None if new_state else alert_gone(entry, alerting_entries(config))
         outcome = service.set_entries_enabled([entry_id], new_state)
         if not outcome.ok:
             return no_update, _not_changed(outcome.sentence), no_update
         logging.info(f"Watchlist entry {entry.name} (key: {key}) "
                      f"set to enabled={new_state}")
-        return (_watchlist_store_data(manager), no_update,
+        # The star shows its own state, not that an alert ended with it.
+        said = (toast_message(CHANGED_TITLE, gone, "info")
+                if gone and outcome.changed else no_update)
+        return (_watchlist_store_data(manager), said,
                 tab_state(f"star-entry-{key}"))
 
     # Toggle collapse for "Not Detected" watchlist section. The cards are

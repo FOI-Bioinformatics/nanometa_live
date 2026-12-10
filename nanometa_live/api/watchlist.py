@@ -59,6 +59,7 @@ from nanometa_live.api.write_guard import require_write
 from nanometa_live.core.watchlist import service as ws
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.viewmodels import watchlist as vw
+from nanometa_live.viewmodels.organism_watch import switch_entry_off
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +92,7 @@ def _failed(exc: BaseException) -> str:
 def add_watchlist_routes(router: APIRouter, hub,
                          config_service: ConfigService) -> None:
     """Register the watchlist read and write routes on ``router``."""
-    add_watchlist_write_routes(router)
+    add_watchlist_write_routes(router, hub)
     _add_page_route(router, config_service)
     _add_list_entries_route(router)
     _add_download_route(router)
@@ -296,7 +297,7 @@ def _set_list(list_id: str, body) -> Answer:
     return _answer(lambda s: s.set_list_enabled(list_id, _enabled(_body(body))))
 
 
-def _set_entries(body) -> Answer:
+def _set_entries(hub, body) -> Answer:
     def operation(service):
         held = _body(body)
         on = _enabled(held)
@@ -309,6 +310,9 @@ def _set_entries(body) -> Answer:
         if has_all or not isinstance(ids, list) or not ids or not all(
                 isinstance(i, str) for i in ids):
             raise _NotUnderstood(ENTRIES_NOT_UNDERSTOOD)
+        if len(ids) == 1 and not on:
+            return switch_entry_off(
+                service, ids[0], hub.snapshot().alerts.above_threshold)
         return service.set_entries_enabled(ids, on)
     return _answer(operation)
 
@@ -398,11 +402,11 @@ def _body_doc(properties: Dict[str, Any], description: str,
                             "content": {"application/json": {"schema": schema}}}}
 
 
-def add_watchlist_write_routes(router: APIRouter) -> None:
+def add_watchlist_write_routes(router: APIRouter, hub) -> None:
     """The seven watchlist write routes, each behind the write guard."""
     write = [Depends(require_write)]
     _add_list_write_routes(router, write)
-    _add_entry_write_routes(router, write)
+    _add_entry_write_routes(router, hub, write)
     _add_custom_write_routes(router, write)
 
 
@@ -425,7 +429,7 @@ def _add_list_write_routes(router: APIRouter, write) -> None:
         return _json(_delete_list(list_id))
 
 
-def _add_entry_write_routes(router: APIRouter, write) -> None:
+def _add_entry_write_routes(router: APIRouter, hub, write) -> None:
     """``PUT /watchlist/entries/enabled`` and
     ``PUT /watchlist/entries/{entry_id}``."""
 
@@ -442,8 +446,9 @@ def _add_entry_write_routes(router: APIRouter, write) -> None:
                     "{entry_ids, enabled} or {all: true, enabled}", ["enabled"]))
     async def watchlist_entries_set(request: Request) -> JSONResponse:
         """Switch the named entries, or every entry, on or off in one
-        write."""
-        return await _with_body(request, _set_entries)
+        write. Switching off a single entry whose alert is raised says that
+        the alert ends with it."""
+        return await _with_body(request, _set_entries, hub)
 
     @router.put("/watchlist/entries/{entry_id}", response_model=WatchlistChanged,
                 dependencies=write, responses=_ANSWERS,

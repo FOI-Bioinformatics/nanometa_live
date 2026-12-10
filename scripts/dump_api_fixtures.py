@@ -3267,6 +3267,8 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
     """The answers of the watchlist write routes, made by the routes' own
     handlers over a real service: ``watchlist_changed.*`` (200) and one
     ``watchlist_refusal.*`` (409) per refusal code."""
+    from types import SimpleNamespace
+
     from nanometa_live.api import watchlist as aw
     from nanometa_live.core.taxonomy import taxid_mapping
     from nanometa_live.core.watchlist import service as wsvc
@@ -3280,6 +3282,15 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         assert status == code, (status, model)
         return model.model_dump(mode="json")
 
+    class hub:
+        """A hub whose raised alerts are those of the entries ``alerting``."""
+        alerting: set = set()
+
+        @classmethod
+        def snapshot(cls):
+            return SimpleNamespace(
+                alerts=SimpleNamespace(above_threshold=cls.alerting))
+
     out: Dict[str, dict] = {}
     with _watchlist_project(root) as service:
         taxid_mapping._mapping_collection = _wl_mappings()
@@ -3287,7 +3298,13 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         out["watchlist_changed.list_on"] = body(
             aw._set_list("foodborne", {"enabled": True}), 200)
         out["watchlist_changed.entries_off"] = body(
-            aw._set_entries({"entry_ids": [tularensis], "enabled": False}), 200)
+            aw._set_entries(hub, {"entry_ids": [tularensis],
+                                  "enabled": False}), 200)
+        aw._set_entries(hub, {"entry_ids": [tularensis], "enabled": True})
+        hub.alerting = {(263, None)}
+        out["watchlist_changed.alert_gone"] = body(
+            aw._set_entries(hub, {"entry_ids": [tularensis],
+                                  "enabled": False}), 200)
         opened = wsvc.entry_values(
             service.manager.get_all_entries()[service.key_of(tularensis)])
         out["watchlist_changed.edit_saved"] = body(

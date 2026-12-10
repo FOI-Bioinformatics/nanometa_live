@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 from dash import (
     ALL, ClientsideFunction, Input, Output, State, no_update)
@@ -43,7 +43,7 @@ from nanometa_live.app.utils.outdir_resolution import (
 from nanometa_live.core.workflow.acknowledgements import log_stamp, read_log
 from nanometa_live.viewmodels import acknowledgements as va
 from nanometa_live.viewmodels.alerts import (
-    ActionHit, AlertPanel, EntryIdentity, gather_alert_panel)
+    ActionHit, AlertPanel, EntryIdentity, entry_identity, gather_alert_panel)
 from nanometa_live.viewmodels.verdict import gather_verdict
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,24 @@ def _session(tab_config: Optional[Mapping[str, Any]]
         return dict(tab_config or {}), {}
     status = service.backend_status()
     return service.effective_config(status), status
+
+
+def alerting_entries(tab_config: Optional[Mapping[str, Any]]
+                     ) -> FrozenSet[EntryIdentity]:
+    """The watched entries whose alerts are raised by the session's results
+    now, for a star that switches one off. None is named when the results
+    cannot be read. Never raises."""
+    try:
+        config, status = _session(tab_config)
+        result = gather_verdict(
+            config=config, status=status, dir_seen=False,
+            validation_has_results=False, available_samples=None)
+        return frozenset(entry_identity(hit.get("taxid"), hit.get("db_taxid"))
+                         for hit in result.dangerous)
+    except Exception as exc:  # noqa: BLE001 - the change is not stopped by it
+        logger.warning("The raised alerts could not be read for a watch "
+                       "star: %s", type(exc).__name__)
+        return frozenset()
 
 
 def _decide(backend_manager: Any, tab_config: Any, fingerprint: Any,

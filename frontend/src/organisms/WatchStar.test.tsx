@@ -140,6 +140,15 @@ describe('WatchStar', () => {
     await waitFor(() => expect(star(WATCHED.name)).toHaveFocus())
   })
 
+  it('says that an alert ends with the entry switched off', async () => {
+    const gone = fixture('watchlist_changed', 'alert_gone')
+    expect(gone.sentence).toMatch(/Its alert is no longer raised/)
+    server({ [ENTRIES]: json(gone) })
+    await organisms()
+    await userEvent.click(star(WATCHED.name)!)
+    await waitFor(() => expect(polite()).toHaveTextContent(gone.sentence))
+  })
+
   it('when the card goes, the focus goes to the answer, never to another organism', async () => {
     // Two entries counted under one number: the one left on is another organism.
     const pair = structuredClone(one)

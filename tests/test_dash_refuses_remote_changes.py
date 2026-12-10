@@ -254,7 +254,8 @@ MUTATORS = SERVICE_OPERATIONS + (
 def _entry(**extra):
     fields = dict(name="Bacillus anthracis", common_name="", threat_level=None,
                   bsl_level=None, alert_threshold=10, enabled=True, notes="",
-                  organism_type=None, annotation="", taxid=1392)
+                  organism_type=None, annotation="", taxid=1392,
+                  db_taxid=None)
     fields.update(extra)
     return SimpleNamespace(**fields)
 

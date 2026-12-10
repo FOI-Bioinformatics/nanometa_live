@@ -67,7 +67,8 @@ def _set_watched(hub, config_service: ConfigService, taxid: str,
         return set_row_watched(taxid=number,
                                name=row.name if row else cards[0],
                                rank=row.rank if row else None,
-                               watched=watched, counted_by=cards)
+                               watched=watched, counted_by=cards,
+                               alerting=snap.alerts.above_threshold)
     return _answer(operation)
 
 

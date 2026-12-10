@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import sys
 from dataclasses import replace
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, List, Optional, Sequence, Tuple
 
 from nanometa_live.core.taxonomy import database_profile, taxid_mapping
 from nanometa_live.core.taxonomy.ranks import is_species_rank, rank_plain_label
@@ -25,6 +25,7 @@ from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.service_outcomes import (
     INVALID, NO_SERVICE_SENTENCE, NOT_SAVED, OK, WatchlistOutcome)
 from nanometa_live.core.watchlist.taxonomy_matcher import get_taxonomy_matcher
+from nanometa_live.viewmodels.alerts import EntryIdentity, entry_identity
 
 #: What a species added by its star is recorded with when no entry is
 #: related to it.
@@ -52,6 +53,8 @@ ALARMS_LESS = (
     "switched on on the Watchlist page.")
 ON_FOR_THE_ROW = "{name} is on; the reads of this row are counted there."
 ADDED_WITH_LEVEL = "Added: {name}, with the threat level of {related}."
+#: Switched off while its alert is shown (ruling R30).
+ALERT_GONE = "{name} is off. Its alert is no longer raised."
 ABOVE_SPECIES = (
     "{name} is {rank}; alerts are raised for species only, so it cannot be "
     "watched here.")
@@ -140,20 +143,41 @@ def _joined(names: Sequence[str]) -> str:
     return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
+def alert_gone(entry, alerting: Collection[EntryIdentity]) -> Optional[str]:
+    """What switching ``entry`` off ends, or None when it has no alert.
+    ``alerting`` are the entries of the alerts raised before the press
+    (``AlertPanel.above_threshold``)."""
+    if entry_identity(entry.taxid, entry.db_taxid) not in alerting:
+        return None
+    return ALERT_GONE.format(name=entry.name)
+
+
+def switch_entry_off(service, entry_id: str,
+                     alerting: Collection[EntryIdentity]) -> WatchlistOutcome:
+    """Switch one entry off, and say so when an alert ends with it."""
+    _key, entry = service.manager.entries_by_id().get(entry_id, (None, None))
+    gone = entry is not None and alert_gone(entry, alerting)
+    outcome = service.set_entries_enabled([entry_id], False)
+    if outcome.ok and outcome.changed and gone:
+        return replace(outcome, sentence=gone)
+    return outcome
+
+
 def _unchanged(service, sentence: str, code: str = OK) -> WatchlistOutcome:
     return WatchlistOutcome(code == OK, code, sentence, service.version,
                             changed=False)
 
 
 def _switch_off(service, scored: Sequence[Scored], name: str,
-                counted_by: Sequence[str]) -> WatchlistOutcome:
+                counted_by: Sequence[str],
+                alerting: Collection[EntryIdentity]) -> WatchlistOutcome:
     """Switch off the one entry that is certainly the row, by its number."""
     on = [(score, pair) for score, pair in scored if pair[1].enabled]
     own = [pair for score, pair in on if score >= OWN]
     if len(own) > 1:
         return _unchanged(service, SHARED_NODE.format(names=_names(own)), INVALID)
     if own:
-        return service.set_entries_enabled([own[0][0]], False)
+        return switch_entry_off(service, own[0][0], alerting)
     by_name = list(counted_by) or [
         entry.name for _i, entry in _best(
             [item for item in on if item[0] >= NAME_SCORE])]
@@ -201,7 +225,9 @@ def _add(service, taxid: int, name: str, related: Sequence[Held],
 
 
 def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
-                    watched: bool, counted_by: Sequence[str] = ()) -> WatchlistOutcome:
+                    watched: bool, counted_by: Sequence[str] = (),
+                    alerting: Collection[EntryIdentity] = ()
+                    ) -> WatchlistOutcome:
     """Put the report row ``taxid`` (``name`` in the report) on the watchlist
     or take it off: the state asked for, never a flip.
 
@@ -222,7 +248,8 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     because the verdict reads no such row.
 
     Off: only the entry that is certainly the row is switched off, not one of
-    several and not one that counts it by name alone.
+    several and not one that counts it by name alone. With ``alerting``, the
+    entries whose alerts are raised now, it says that its alert ends.
     """
     service = get_watchlist_service()
     if service is None:
@@ -232,7 +259,7 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     scored = _scored([(entry_id, entry) for entry_id, (_key, entry)
                       in service.manager.entries_by_id().items()], taxid, known)
     if not watched:
-        return _switch_off(service, scored, name, counted_by)
+        return _switch_off(service, scored, name, counted_by, alerting)
 
     least = COUNTED_SCORE if rank == "S" else NAME_SCORE
     top = max((score for score, _pair in scored), default=0)

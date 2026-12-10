@@ -18,6 +18,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from nanometa_live.api.config_service import set_config_service
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.viewmodels import on_demand as words
 from tests.test_api_on_demand import (  # noqa: F401 -- rig and its factory
@@ -145,8 +146,71 @@ def test_a_switched_off_entry_of_the_rows_name_is_switched_on(rig, profile):
 def test_a_rows_own_entry_is_switched_off(rig, profile):
     profile("ncbi")
     body = _changed(_star(rig, 263, False))
-    assert body["sentence"] == "Francisella tularensis is off."
+    assert body["sentence"].startswith("Francisella tularensis is off.")
     assert not _entries()["Francisella tularensis"].enabled
+
+
+# -- an entry behind a present alert (ruling R30) ------------------------------
+
+GONE = "Francisella tularensis is off. Its alert is no longer raised."
+
+
+def _in_dash(rig, kind, ident, wanted, config=None):
+    """The toast of a star pressed in Dash, or no_update."""
+    from nanometa_live.app.tabs import main_tab
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    set_config_service(rig.config_service)
+    fn = get_callback_fn(make_callback_app(main_tab.register_main_callbacks),
+                         "main-watchlist-store.data", input_contains=kind)
+    star = {"type": kind, **ident}
+    with patch.object(main_tab, "ctx", MagicMock(
+            triggered_id=star, triggered=[{"value": 1}])):
+        return fn([1], [star], [wanted], [], {
+            "results_output_directory": str(rig.results)}, None)[1]
+
+
+@pytest.mark.parametrize("way", ["row", "card", "dash row", "dash card"])
+def test_switching_off_the_organism_behind_an_alert_says_so(rig, profile, way):
+    """The alert leaves the Dashboard with it; a present alarm must not end
+    without a word."""
+    profile("ncbi")
+    rig.hub.tick()
+    entry = _entries()["Francisella tularensis"]
+    assert (entry.taxid, entry.db_taxid) in rig.hub.snapshot(
+        ).alerts.above_threshold
+    [card] = rig.cards(263)
+    if way == "row":
+        said = _changed(_star(rig, 263, False))["sentence"]
+    elif way == "card":
+        said = _changed(rig.write("PUT", "/watchlist/entries/enabled", {
+            "entry_ids": [card["entry_id"]], "enabled": False}))["sentence"]
+    else:
+        kind, ident = (("toggle-watch", {"taxid": 263}) if way == "dash row"
+                       else ("toggle-watch-entry", {"key": card["entry_key"]}))
+        toast = _in_dash(rig, kind, ident, "off")
+        assert (toast["title"], toast["type"]) == ("Watchlist changed", "info")
+        said = toast["message"]
+    assert said == GONE
+    assert not _entries()["Francisella tularensis"].enabled
+
+
+def test_switching_off_an_organism_without_an_alert_says_only_that(rig, profile):
+    from dash import no_update
+    profile("ncbi")
+    _add(name=COLI, taxid=562, threat_level="high", alert_threshold=10 ** 6)
+    rig.hub.tick()
+    assert _changed(_star(rig, 562, False))["sentence"] == f"{COLI} is off."
+    _switch(COLI, True)
+    [card] = rig.cards(562)
+    assert _in_dash(rig, "toggle-watch-entry", {"key": card["entry_key"]},
+                    "off") is no_update
+    # An alert that could not be asked for does not stop the change.
+    _switch(COLI, True)
+    with patch("nanometa_live.app.tabs.dashboard_acknowledge.gather_verdict",
+               side_effect=OSError("/secret")):
+        assert _in_dash(rig, "toggle-watch-entry", {"key": card["entry_key"]},
+                        "off") is no_update
+    assert not _entries()[COLI].enabled
 
 
 # -- an entry that is not certainly the row ------------------------------------

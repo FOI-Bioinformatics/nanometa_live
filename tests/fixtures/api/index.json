@@ -473,6 +473,7 @@
     "switched_off"
   ],
   "watchlist_changed": [
+    "alert_gone",
     "custom_removed",
     "edit_saved",
     "entries_off",
