@@ -83,6 +83,35 @@ def test_a_running_run_with_results_on_disk_is_not_screening(test_datasets):
     assert result.descriptor.state != "SCREENING"
 
 
+@pytest.mark.parametrize("labels, said", [
+    (["BLASTN_VALIDATION (barcode01)"], None),
+    (["CHOPPER (a.fastq.gz)", "BLASTN_VALIDATION (barcode01)"],
+     "1 pipeline task failed and were skipped"),
+    (["CHOPPER (a.fastq.gz)", "CHOPPER (b.fastq.gz)"],
+     "2 pipeline tasks failed and were skipped"),
+    ([], "2 pipeline tasks failed and were skipped")])
+def test_a_failed_confirmation_check_loses_no_reads(test_datasets, labels, said):
+    """Its reads are counted: confirmation testing reads what was
+    classified already."""
+    from nanometa_live.viewmodels import verdict
+    cfg = {"main_dir": str(test_datasets["pathogen_detected"])}
+    hit = {"name": "Bacillus anthracis", "taxid": 1392, "detected_taxid": 1392,
+           "reads": 900, "threat_level": "critical", "alert_threshold": 10}
+    with patch.object(verdict, "_get_active_watchlist_entries",
+                      return_value=[hit]), \
+         patch.object(verdict, "_check_pathogens_both",
+                      return_value=([hit], [])):
+        descriptor = _gather(config=cfg, status={
+            "running": True, "processes_failed": 2, "failed_tasks": labels,
+        }).descriptor
+    assert descriptor.state == "ACTION_REQUIRED"
+    subtitle = descriptor.subtitle
+    if said is None:
+        assert "not in these counts" not in subtitle
+    else:
+        assert said in subtitle and "not in these counts" in subtitle
+
+
 def test_old_names_still_import_from_the_tab():
     from nanometa_live.app.tabs import dashboard_tab
     from nanometa_live.viewmodels import verdict

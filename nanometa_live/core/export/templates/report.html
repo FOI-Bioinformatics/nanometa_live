@@ -272,8 +272,12 @@
     nor aggregation_stats.json can see it; the trace-derived labels recorded
     at run end are the one place it is named.
   #}
-  {% if data.processes_failed %}
-    {% set run_clause = run_clause ~ " (" ~ data.processes_failed ~ " pipeline task" ~ ("s" if data.processes_failed != 1 else "") ~ " failed and " ~ ("were" if data.processes_failed != 1 else "was") ~ " skipped" ~ (": " ~ (data.failed_tasks | join(", ")) if data.failed_tasks else "") ~ " - reads from " ~ ("them" if data.processes_failed != 1 else "it") ~ " are absent from every count in this report)" %}
+  {% if data.failures.losing_reads %}
+    {% set run_clause = run_clause ~ " (" ~ data.failures.losing_reads ~ " pipeline task" ~ ("s" if data.failures.losing_reads != 1 else "") ~ " failed and " ~ ("were" if data.failures.losing_reads != 1 else "was") ~ " skipped" ~ (": " ~ (data.failures.losing | join(", ")) if data.failures.losing else "") ~ " - reads from " ~ ("them" if data.failures.losing_reads != 1 else "it") ~ " are absent from every count in this report)" %}
+  {% endif %}
+  {# Confirmation testing reads what was classified already. #}
+  {% if data.failures.checks %}
+    {% set run_clause = run_clause ~ " (" ~ (data.failures.checks | length) ~ " confirmation testing task" ~ ("s" if (data.failures.checks | length) != 1 else "") ~ " failed: " ~ (data.failures.checks | join(", ")) ~ " - the counts in this report are not affected)" %}
   {% endif %}
   {#
     nanometanf's own record of the same losses, by input file: the
