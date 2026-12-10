@@ -57,6 +57,8 @@ WATCHED_MODULES = [
     "viewmodels/validation_consensus.py",
     "viewmodels/configuration.py",
     "viewmodels/deployment.py",
+    "core/workflow/acknowledgements.py",
+    "viewmodels/acknowledgements.py",
     # The /v2 exports' registry (plan 4c): its records live in an
     # ExportRegistry instance. Deliberately NOT cleared at a run boundary
     # (clear_all_loader_caches): an export's download lives as long as the
@@ -123,6 +125,7 @@ COVERED_OR_EXEMPT = {
     "_detail_memo",      # viewmodels/validation_coverage_detail (clear_coverage_detail_memo, both paths)
     "_input_scan_memo",  # viewmodels/configuration (clear_configuration_memo, both paths)
     "_estimate_memo",    # viewmodels/deployment (clear_estimate_memo, both paths)
+    "_log_memo",         # core/workflow/acknowledgements (clear_ack_log_memo, both paths)
     "_payload_memo",     # viewmodels/validation (clear_validation_memo, both
                          # paths; an entry lives only while its view is memoised)
     # exempt: not caches

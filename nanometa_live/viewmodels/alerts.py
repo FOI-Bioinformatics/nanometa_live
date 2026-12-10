@@ -80,6 +80,17 @@ class AlertCard:
 
 
 @dataclass(frozen=True)
+class ActionHit:
+    """One hit that puts the verdict in ACTION REQUIRED, shown on a card or
+    hidden by the cap: what an acknowledgement is made of
+    (``viewmodels/acknowledgements.py``)."""
+    name: str
+    identity: EntryIdentity
+    threat_level: str
+    reads: int
+
+
+@dataclass(frozen=True)
 class AlertPanel:
     """The cards shown and the counts of every hit, shown or not.
 
@@ -93,7 +104,8 @@ class AlertPanel:
     high hits, the split ``select_verdict`` makes), ``above_threshold`` those
     of every hit; both cover the hits the cap hides. The Pathogen Report's
     tone reads them (``viewmodels/pathogen_report.py``); the API's panel
-    does not carry them.
+    does not carry them. ``action_hits`` holds one ``ActionHit`` per identity
+    in ``action_required``, in threat order.
     """
     cards: Tuple[AlertCard, ...]
     critical_count: int
@@ -104,6 +116,7 @@ class AlertPanel:
     error: Optional[str] = None
     action_required: FrozenSet[EntryIdentity] = frozenset()
     above_threshold: FrozenSet[EntryIdentity] = frozenset()
+    action_hits: Tuple[ActionHit, ...] = ()
 
     @property
     def total(self) -> int:
@@ -201,6 +214,21 @@ def entry_identity(taxid: Any, db_taxid: Any) -> EntryIdentity:
 
 def _hit_identity(detection: Mapping[str, Any]) -> EntryIdentity:
     return entry_identity(detection.get("taxid"), detection.get("db_taxid"))
+
+
+def _action_hits(detections: Sequence[Mapping[str, Any]]
+                 ) -> Tuple[ActionHit, ...]:
+    """The ACTION REQUIRED hits, the first one of each identity, in the order
+    given."""
+    hits: Dict[EntryIdentity, ActionHit] = {}
+    for detection in detections:
+        identity = _hit_identity(detection)
+        hits.setdefault(identity, ActionHit(
+            name=detection.get("name") or "Unknown organism",
+            identity=identity,
+            threat_level=str(detection.get("threat_level") or ""),
+            reads=_int_or_none(detection.get("reads")) or 0))
+    return tuple(hits.values())
 
 
 EMPTY_ALERT_PANEL = AlertPanel(
@@ -418,6 +446,7 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         action_required=frozenset(_hit_identity(d)
                                   for d in critical + high_risk),
         above_threshold=frozenset(_hit_identity(d) for d in dangerous),
+        action_hits=_action_hits(critical + high_risk),
     )
 
 
@@ -439,7 +468,8 @@ def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
                        error: str) -> AlertPanel:
     """The panel of a build that failed: no cards, ``error``, and the entry
     identities of the verdict's hits (``action_required``,
-    ``above_threshold``), which the Pathogen Report's tone reads.
+    ``above_threshold``), which the Pathogen Report's tone reads, with the
+    ``action_hits`` an acknowledgement names.
 
     Without the identities the dialog of an entry the verdict calls ACTION
     REQUIRED read amber or grey while the panel could not be built. They
@@ -455,7 +485,8 @@ def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
             EMPTY_ALERT_PANEL, error=error,
             action_required=frozenset(_hit_identity(d)
                                       for d in critical + high_risk),
-            above_threshold=frozenset(_hit_identity(d) for d in hits))
+            above_threshold=frozenset(_hit_identity(d) for d in hits),
+            action_hits=_action_hits(critical + high_risk))
     except Exception:  # noqa: BLE001 - the error is what the panel says
         logger.debug("Alert panel identities unavailable", exc_info=True)
         return replace(EMPTY_ALERT_PANEL, error=error)

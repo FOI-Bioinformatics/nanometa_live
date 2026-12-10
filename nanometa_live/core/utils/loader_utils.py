@@ -369,24 +369,20 @@ def _clear_run_memos():
     # output directory replaces both. Imported here (app from core) because
     # the memo lives beside its only consumers, the three per-tick callbacks.
     from nanometa_live.app.utils.batch_progress import clear_batch_progress_memo
-
     clear_batch_progress_memo()
     # Same reason: the freshness map is keyed on the results fingerprint,
     # which a new run into the same directory can repeat while empty.
     from nanometa_live.app.utils.freshness import clear_freshness_memo
-
     clear_freshness_memo()
     # Per-sample organism rows are keyed on frame identity and would not be
     # served for a new run's frames, but they belong to the run that wrote
     # them and are dropped here with the frames themselves.
     from nanometa_live.app.utils.organisms_memo import clear_sample_organisms
-
     clear_sample_organisms()
     # The general alerts are computed once per (results folder, epoch); the
     # list belongs to the run whose tree it was computed from, and the alert
     # history it advanced is cleared by clear_all_loader_caches before this.
     from nanometa_live.viewmodels.notices import clear_notices_memo
-
     clear_notices_memo()
     # So does the sample table, built once per (results folder, epoch).
     from nanometa_live.viewmodels.dashboard import clear_sample_table_memo
@@ -423,6 +419,9 @@ def _clear_run_memos():
     # And the Deployment page's bundle size estimates.
     from nanometa_live.viewmodels.deployment import clear_estimate_memo
     clear_estimate_memo()
+    # And the parsed acknowledgement log of the run's logs/ folder.
+    from nanometa_live.core.workflow.acknowledgements import clear_ack_log_memo
+    clear_ack_log_memo()
     # The parsed on-demand validation results belong to the run whose
     # on_demand_validation/ folder they were read from.
     from nanometa_live.app.utils.on_demand_results import (
