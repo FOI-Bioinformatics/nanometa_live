@@ -144,6 +144,7 @@ function DialogBody({ target, tasks, elsewhere }: { target: ValidateTarget; task
           ) : starting ? <p>{WORDS.validateStarting}</p> : (
             <>
               {shown?.urgent === false ? <OutcomeBox outcome={shown} /> : null}
+              {possible && offer.data?.note != null ? <p>{offer.data.note}</p> : null}
               {possible && shown === null && job.notice === null ? <p>{WORDS.validateReady}</p> : null}
               {!reading && offer.data !== undefined ? <Reason offer={offer.data} elsewhere={elsewhere} refused={refusedWith(job.notice)} /> : null}
             </>

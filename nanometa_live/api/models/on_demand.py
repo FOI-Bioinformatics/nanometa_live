@@ -40,12 +40,15 @@ class OnDemandView(BaseModel):
     asked for. ``running`` is the validation that runs, else null.
     ``recheck``: the reason ends without an event (a validation, a bundle
     import or an analysis of another process), so the page has to ask
-    again."""
+    again. ``note``, beside an available validation: it uses the
+    confirmation settings the run was made with, and these are not the
+    present ones; else null."""
     available: bool
     reason: Optional[str]
     methods: List[OnDemandMethodView]
     running: Optional[OnDemandRunningView]
     recheck: bool
+    note: Optional[str]
 
     @classmethod
     def from_offer(cls, offer: OnDemandOffer) -> "OnDemandView":
@@ -56,7 +59,7 @@ class OnDemandView(BaseModel):
                      for m in offer.methods],
             running=(OnDemandRunningView(organism=offer.running)
                      if offer.running else None),
-            recheck=offer.recheck)
+            recheck=offer.recheck, note=offer.note)
 
 
 class OnDemandJobStarted(BaseModel):

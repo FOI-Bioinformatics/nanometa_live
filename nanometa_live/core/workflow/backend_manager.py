@@ -21,6 +21,8 @@ from typing import Dict, Any, Optional, Tuple, IO
 
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.workflow import run_lock
+from nanometa_live.core.workflow.confirmation_settings import (
+    CONFIRMATION_SETTING_KEYS)
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
 from nanometa_live.core.workflow.transition_outcomes import BackendTransitions
 
@@ -613,9 +615,7 @@ class BackendManager(BackendTransitions):
         ("chopper_maxlength", "Maximum read length"),
         ("chopper_quality", "Minimum read quality"),
         ("filtlong_min_length", "Filtlong minimum length"),
-        ("validation_identity_threshold", "Validation identity"),
-        ("e_val_cutoff", "BLAST e-value"),
-        ("minimap2_min_mapq", "Alignment confidence (MAPQ)"),
+        *CONFIRMATION_SETTING_KEYS,
         ("validation_method", "Validation method"),
     )
 

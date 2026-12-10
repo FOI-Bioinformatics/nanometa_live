@@ -17,6 +17,7 @@
       "value": "both"
     }
   ],
+  "note": null,
   "reason": "An on-demand validation of Yersinia pestis is running; wait for it to end, or cancel it on the Organisms page it was started from.",
   "recheck": true,
   "running": {

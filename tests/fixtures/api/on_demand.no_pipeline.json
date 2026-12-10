@@ -17,6 +17,7 @@
       "value": "both"
     }
   ],
+  "note": null,
   "reason": "Validation runs the nanometanf pipeline, and no pipeline source is set. Set it on the Configuration page and try again.",
   "recheck": false,
   "running": null

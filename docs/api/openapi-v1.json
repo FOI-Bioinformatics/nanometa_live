@@ -3142,7 +3142,7 @@
         "type": "object"
       },
       "OnDemandView": {
-        "description": "Whether an organism can be validated now; ``reason`` says why not.\nFor which organisms it is offered is ``can_validate`` of the Organisms\nrows, and a reason about one organism (its genome) is given when it is\nasked for. ``running`` is the validation that runs, else null.\n``recheck``: the reason ends without an event (a validation, a bundle\nimport or an analysis of another process), so the page has to ask\nagain.",
+        "description": "Whether an organism can be validated now; ``reason`` says why not.\nFor which organisms it is offered is ``can_validate`` of the Organisms\nrows, and a reason about one organism (its genome) is given when it is\nasked for. ``running`` is the validation that runs, else null.\n``recheck``: the reason ends without an event (a validation, a bundle\nimport or an analysis of another process), so the page has to ask\nagain. ``note``, beside an available validation: it uses the\nconfirmation settings the run was made with, and these are not the\npresent ones; else null.",
         "properties": {
           "available": {
             "title": "Available",
@@ -3154,6 +3154,17 @@
             },
             "title": "Methods",
             "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
           },
           "reason": {
             "anyOf": [
@@ -3186,7 +3197,8 @@
           "reason",
           "methods",
           "running",
-          "recheck"
+          "recheck",
+          "note"
         ],
         "title": "OnDemandView",
         "type": "object"

@@ -31,6 +31,8 @@ from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.watchlist_manager import (
     get_watchlist_manager)
 from nanometa_live.core.workflow.bundle_import_marker import import_running
+from nanometa_live.core.workflow.confirmation_settings import (
+    changed_settings)
 from nanometa_live.core.workflow.on_demand_genomes import (
     genome_of, offline_sentence)
 from nanometa_live.core.workflow.on_demand_helpers import validation_minimum
@@ -120,6 +122,11 @@ VIEW_UNREAD = "The organisms of these results could not be read; try again."
 UNEXPECTED_TITLE = "Not started"
 UNEXPECTED = "The validation could not be started ({kind})."
 READ_FAILED = "Whether a validation is possible could not be read ({kind})."
+
+#: Beside a validation that can start (``settings_note``).
+SETTINGS_OF_THE_RUN = (
+    "This validation uses the settings the run was made with, not the present "
+    "ones: {changes}.")
 
 #: The outcome of a cancelled validation; named, because it is also stated
 #: in the dialog of another organism and outside the dialog.
@@ -351,12 +358,32 @@ METHODS: Tuple[MethodChoice, ...] = (
 class OnDemandOffer:
     """Whether a validation is possible now, with the reason when not;
     ``running`` is the organism of the one that runs. ``recheck``: the reason
-    ends without an event, so whoever shows it has to ask again."""
+    ends without an event, so whoever shows it has to ask again. ``note`` is
+    about a validation that is possible: the settings it uses, when they are
+    not the present ones."""
     available: bool
     reason: Optional[str]
     methods: Tuple[MethodChoice, ...]
     running: Optional[str]
     recheck: bool
+    note: Optional[str] = None
+
+
+def _setting_text(value: Any) -> str:
+    return ("on" if value else "off") if isinstance(value, bool) else (
+        f"{value:g}" if isinstance(value, float) else str(value))
+
+
+def settings_note(config: Mapping[str, Any]) -> Optional[str]:
+    """That a validation uses the confirmation settings of the run, when the
+    configuration now holds others; None when they agree or the run recorded
+    none."""
+    changed = changed_settings(resolve_outdir_for_fingerprint(config), config)
+    if not changed:
+        return None
+    return SETTINGS_OF_THE_RUN.format(changes=", ".join(
+        f"{label} {_setting_text(then)} (now {_setting_text(now)})"
+        for label, then, now in changed))
 
 
 def _ends_unannounced(refused: Optional[RunRefusal],
@@ -384,7 +411,8 @@ def gather_on_demand(config: Optional[Mapping[str, Any]],
     return OnDemandOffer(
         available=refused is None,
         reason=refused.sentence if refused else None, methods=METHODS,
-        running=running, recheck=_ends_unannounced(refused, status, own))
+        running=running, recheck=_ends_unannounced(refused, status, own),
+        note=settings_note(config) if refused is None else None)
 
 
 def unread_offer(exc: BaseException) -> OnDemandOffer:

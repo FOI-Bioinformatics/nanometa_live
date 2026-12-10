@@ -172,10 +172,12 @@ def _identity(running: Optional[RunningValidation]) -> Optional[Dict[str, Any]]:
 @dataclass(frozen=True)
 class Asked:
     """The answer to "may this organism be validated now": the target, or
-    why not, with the reads its row shows when they were read."""
+    why not, with the reads its row shows when they were read. ``note`` is
+    ``words.settings_note`` of a validation that may run."""
     target: Optional[ValidationTarget] = None
     refusal: Optional[words.RunRefusal] = None
     reads: Optional[int] = None
+    note: Optional[str] = None
 
 
 def _ask(config: Mapping[str, Any], status: Optional[Mapping[str, Any]],
@@ -193,7 +195,8 @@ def _ask(config: Mapping[str, Any], status: Optional[Mapping[str, Any]],
     if isinstance(target, words.RunRefusal):
         return Asked(refusal=target, reads=reads)
     refused = words.refusal(config, status, target=target, own=own)
-    return Asked(target=target, refusal=refused, reads=reads)
+    return Asked(target=target, refusal=refused, reads=reads,
+                 note=words.settings_note(config) if refused is None else None)
 
 
 def _as_asked(chosen: Mapping[str, Any], asked: Asked) -> Dict[str, Any]:
@@ -318,6 +321,8 @@ def _shown_for(app, config, status, chosen, before: str = "") -> tuple:
     that; Start asks with the one chosen."""
     asked = ask(app, config, status, chosen, words.METHODS[0].value)
     said = [html.P(before)] if before else []
+    if asked.note:
+        said.append(html.P(asked.note))
     said.append(_refused(asked.refusal) if asked.refusal else READY)
     return _shown(_organism_card(_as_asked(chosen, asked)),
                   said if len(said) > 1 else said[0],

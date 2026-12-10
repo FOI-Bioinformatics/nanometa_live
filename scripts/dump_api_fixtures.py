@@ -4044,9 +4044,9 @@ def _on_demand_refusals(config: Dict[str, Any], genomes: Path
 
 
 def on_demand_fixtures(root: Path) -> Dict[str, dict]:
-    """``GET /validation/on-demand`` (possible, refused during an analysis
-    and for want of a pipeline source, another validation running, and
-    unreadable), and the answers of ``POST /organisms/{taxid}/validate`` and
+    """``GET /validation/on-demand`` (possible, possible with settings changed
+    since the run, refused during an analysis and for want of a pipeline
+    source, another validation running, and unreadable), and the answers of ``POST /organisms/{taxid}/validate`` and
     ``GET /validation/on-demand/jobs/{id}``."""
     from nanometa_live.api.models.on_demand import (
         OnDemandJobStarted, OnDemandRefusal, OnDemandResult, OnDemandView)
@@ -4070,6 +4070,10 @@ def on_demand_fixtures(root: Path) -> Dict[str, dict]:
     }
     with validation_lock(folder, holder="dash", organism="Yersinia pestis"):
         offers["running"] = od.gather_on_demand(config, {})
+    (folder / "results" / ".nanometa.run.json").write_text(json.dumps(
+        {"analysis_settings": {"validation_identity_threshold": 80,
+                               "minimap2_min_mapq": 10}}), encoding="utf-8")
+    offers["settings_changed"] = od.gather_on_demand(config, {})
     out = {f"on_demand.{name}": OnDemandView.from_offer(offer)
            for name, offer in offers.items()}
     for code, refusal in _on_demand_refusals(config, folder).items():

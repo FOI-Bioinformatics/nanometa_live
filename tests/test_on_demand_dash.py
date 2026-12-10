@@ -31,7 +31,9 @@ import requests
 from dash import no_update
 from dash.exceptions import PreventUpdate
 
+from nanometa_live.app.tabs.on_demand_dialog import READY
 from nanometa_live.core.workflow import on_demand_validator as engine
+from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
 from nanometa_live.core.workflow.preparation_state import preparation_lock
 from nanometa_live.core.workflow.run_lock import open_locked
@@ -390,6 +392,27 @@ def test_the_dialog_states_each_refusal(dialog, rig, tmp_path, case):  # noqa: F
     finally:
         release()
     assert rig.engine.launch() is None
+
+
+def test_the_dialog_says_when_the_settings_have_changed_since_the_run(
+        dialog, rig):  # noqa: F811
+    """Beside Start, in the words of the API's offer; not beside a reason
+    why none can start."""
+    rig.configure(minimap2_min_mapq=20)
+    BackendManager.write_run_metadata(
+        str(rig.results), rig.config_service.config())
+    dialog.open()
+    assert words.SETTINGS_OF_THE_RUN[:20] not in dialog.status()
+    rig.configure(minimap2_min_mapq=30)
+    dialog.open()
+    note = words.settings_note(dict(rig.config_service.config(),
+                                    results_output_directory=str(rig.results)))
+    assert "(MAPQ) 20 (now 30)" in note
+    assert f"{note} {READY}" in dialog.status()
+    assert dialog.offers(START)
+    rig.configure(pipeline_source="")
+    dialog.open()
+    assert note not in dialog.status() and not dialog.offers(START)
 
 
 def test_a_question_that_fails_names_its_type_only(dialog):

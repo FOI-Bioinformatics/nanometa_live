@@ -6,7 +6,8 @@ nanometanf's ``--validation_only`` entry over the run's own results folder:
 1. the organism's genome is looked up, and fetched when it is missing
    (``on_demand_genomes``; the preparation lock is held for the fetch only);
 2. the launch is handed the genome list of the earlier validations with this
-   organism added (``pathogen_genomes_store``);
+   organism added (``pathogen_genomes_store``), and the confirmation settings
+   the run was made with (``confirmation_settings``);
 3. Nextflow runs with ``-resume`` in the main run's launch and work folder,
    as a child process that a cancel ends with everything it started;
 4. the results the pipeline published into ``<results>/validation/`` are read
@@ -34,6 +35,8 @@ from nanometa_live.core.utils.loader_utils import _is_file_settled
 from nanometa_live.core.workflow import pathogen_genomes_store
 from nanometa_live.core.workflow.bundle_children import (
     BundleCancelled, run_child)
+from nanometa_live.core.workflow.confirmation_settings import (
+    write_params_file)
 from nanometa_live.core.workflow.nextflow_manager import (
     NextflowManager,
     parse_pipeline_source,
@@ -204,14 +207,17 @@ class OnDemandValidator:
         try:
             list_path, genomes = pathogen_genomes_store.write_launch_list(
                 self.validation_dir, target.taxid, genome)
+            params_file = write_params_file(
+                self.validation_dir, str(self.results_dir), config)
         except OSError as exc:
-            logger.error("The genome list of the validation could not be "
-                         "written: %s", exc)
+            logger.error("The genome list or the settings of the validation "
+                         "could not be written: %s", exc)
             raise ValidationFailed(NOT_WRITTEN) from None
         launch_dir, work_dir = context
         cmd = self._command(source, config, target.method, work_dir=work_dir,
                             reads_dir=reads_dir, genome_list=list_path,
-                            taxids=sorted(genomes, key=int))
+                            taxids=sorted(genomes, key=int),
+                            params_file=params_file)
         before = marker_stamps(self.results_dir)
         say(RUNNING)
         self._run(cmd, launch_dir, target, config, held, cancelled)
@@ -286,12 +292,17 @@ class OnDemandValidator:
 
     def _command(self, source: str, config: Dict[str, Any], method: str, *,
                  work_dir: Path, reads_dir: Path, genome_list: Path,
-                 taxids: List[str]) -> List[str]:
+                 taxids: List[str], params_file: Path) -> List[str]:
         """The Nextflow command.
 
         Every listed organism is named, not only the new one: the pipeline
-        rebuilds its aggregate over the organisms it is handed, and
-        ``-resume`` serves the earlier ones from the work folder.
+        rebuilds its aggregate over the organisms it is handed. ``-resume``
+        serves the ones an earlier validation checked from the work folder,
+        because ``params_file`` gives the validation tasks the settings of the
+        run, whatever the configuration says now. The main run's own tasks are
+        served only where they were given the same read files; a real-time
+        run's carry a batch number and never are. Those organisms are checked
+        again, over all their reads and by the same settings.
         """
         # "remote:dev" is a configuration value, not a project name.
         project, revision = parse_pipeline_source(source)
@@ -301,6 +312,7 @@ class OnDemandValidator:
         cmd += [
             "-resume",
             "-work-dir", str(work_dir),
+            "-params-file", str(params_file),
             "--validation_only",
             "--kraken2_output_dir", str(self.results_dir / "kraken2"),
             "--reads_dir", str(reads_dir),

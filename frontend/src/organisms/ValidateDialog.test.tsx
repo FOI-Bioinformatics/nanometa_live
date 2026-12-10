@@ -107,6 +107,19 @@ describe('On-demand validation', () => {
     vi.unstubAllGlobals()
   })
 
+  it('says when the settings have changed since the run, beside a validation that can start', async () => {
+    const { now } = server()
+    now.offer = fixture('on_demand', 'settings_changed')
+    expect(now.offer.note).toContain('80 (now 90)')
+    await organisms()
+    const opened = await open()
+    expect(within(opened).getByText(now.offer.note!)).toBeVisible()
+    expect(within(opened).getByText(WORDS.validateReady)).toBeVisible()
+    expect(inDialog(WORDS.validateStart)).toBeEnabled()
+    await start()
+    expect(within(opened).queryByText(now.offer.note!)).toBeNull()
+  })
+
   it('Validate is drawn where the row says it can be', async () => {
     server()
     await organisms()

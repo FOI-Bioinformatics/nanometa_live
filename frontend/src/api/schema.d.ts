@@ -3439,13 +3439,17 @@ export interface components {
          *     asked for. ``running`` is the validation that runs, else null.
          *     ``recheck``: the reason ends without an event (a validation, a bundle
          *     import or an analysis of another process), so the page has to ask
-         *     again.
+         *     again. ``note``, beside an available validation: it uses the
+         *     confirmation settings the run was made with, and these are not the
+         *     present ones; else null.
          */
         OnDemandView: {
             /** Available */
             available: boolean;
             /** Methods */
             methods: components["schemas"]["OnDemandMethodView"][];
+            /** Note */
+            note: string | null;
             /** Reason */
             reason: string | null;
             /** Recheck */

@@ -186,6 +186,7 @@
     "no_pipeline",
     "refused",
     "running",
+    "settings_changed",
     "unreadable"
   ],
   "on_demand_job_started": [
