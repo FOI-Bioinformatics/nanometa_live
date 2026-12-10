@@ -138,7 +138,7 @@ docs/parity/` finds only the list of statuses in `README.md`.
   too. Each setting is an input of the validation tasks, so every organism of the
   run was checked again with other settings and its result replaced, unsaid. The
   launch now hands over the settings the run recorded, with the types of the main
-  launch, and a run records those it did not (hit rate, preset, consensus). Where
+  launch, and a run now records those it did not (hit rate, preset, consensus). Where
   the configuration has changed since, the dialog names the settings. Checked with
   nanometanf (a local checkout, 1.12.1dev) in `-stub` mode with the engine's own
   command: first organism 6 tasks run; second organism, with a changed
@@ -222,6 +222,15 @@ both methods (Task 8 report; budget 140,000).
 | `python scripts/check_code_size.py` | no new violation, 144 baselined |
 | `NANOMETA_E2E=1`, `tests/e2e/test_v2_acknowledge.py` and `test_v2_on_demand.py`, `-n 0 -s` | 16 passed (200.5 s, load 3.9 to 5.5). The whole browser suite was not run again here; Task 14 reported 189 passed |
 | The tests that read the checklists, the decision records or the API contract (`test_parity_checklists`, `test_decision_records`, `test_compatibility_matrix`, `test_api_openapi_snapshot`, `test_frontend_contract`, `test_frontend_words_match_dash`) | 118 passed |
+
+After the corrections of the whole-branch review (code at `1cc0e2f4`, 2026-12-10):
+whole Python suite 9732 passed, 0 failed, 306 skipped, 5 xfailed (165 s, load 8 to
+10); the time budget that failed above now takes the best of three calls. Frontend:
+1032 tests passed in two runs; a run beside the Python suite had one failure whose name
+was not kept. Typecheck, lint, build, `check:api` and `size` clean (initial JavaScript
+204.4 kB). Code size: no new violation. Browser tests `test_v2_acknowledge`,
+`test_v2_on_demand`, `test_v2_watch_star`, `test_dash_page_load` and
+`test_v2_run_control`, `-n 0`: 30 passed (345 s, load 4.5 to 9.9).
 
 ## Open questions for the project owner
 
