@@ -58,13 +58,25 @@ def test_a_threat_level_that_changed_is_a_change_of_the_list(project, main_app):
     assert _sync(main_app, held, SNAPSHOT) != held
 
 
+def test_an_edited_annotation_is_a_change_of_the_list(project, main_app):
+    """A watched card shows it too; the build reads it from the snapshot."""
+    held = _sync(main_app, [])
+    service = get_watchlist_service()
+    _key, entry = service.manager.entries_by_id()[TULARENSIS]
+    assert service.update_entry(TULARENSIS, {"annotation": "call the lab"},
+                                {"annotation": entry.annotation}).ok
+    assert _sync(main_app, held, SNAPSHOT) != held
+
+
 def test_a_snapshot_of_the_same_list_asks_for_no_build(project, main_app):
     """The snapshot is also written when a list is opened in the Watchlist
     tab; each write of the list starts a process."""
     held = _sync(main_app, [])
     with pytest.raises(PreventUpdate):
         _sync(main_app, held, SNAPSHOT)
-    # The page load writes it whatever the session held.
+    # Called with no changed property, or with the configuration among them,
+    # it writes the list as it is. (At a page load the browser names the
+    # snapshot alone, so a list equal to the session's is not written.)
     assert _sync(main_app, held) == held
     assert _sync(main_app, held, "app-config", SNAPSHOT) == held
 

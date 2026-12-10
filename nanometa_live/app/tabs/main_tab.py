@@ -106,11 +106,12 @@ def _not_changed(sentence):
 
 def _watchlist_store_data(manager):
     """The active entries in ``main-watchlist-store``'s format: what names an
-    entry, and the threat level a watched card shows. A change of these asks
-    for a build of the Organisms tab."""
+    entry, and what a watched card shows of it: the threat level and the
+    annotation. A change of these asks for a build of the Organisms tab."""
     return [{"name": entry.name, "taxid": entry.taxid,
              "db_taxid": entry.db_taxid, "enabled": entry.enabled,
-             "threat_level": entry.threat_level.value}
+             "threat_level": entry.threat_level.value,
+             "annotation": entry.annotation}
             for entry in manager.get_active_entries().values()]
 
 
