@@ -376,6 +376,18 @@ class TestLostInputMarkersAreRead:
         assert rs["run_state"] == "completed"
         assert len(rs["lost_inputs"]) == 2
 
+    def test_a_failed_confirmation_check_lost_no_input(self, tmp_path):
+        """BLAST and minimap2 of the validation read what was classified
+        already: no read is missing from a count when one fails, and a later
+        check can have succeeded."""
+        for stage in ("BLASTN_VALIDATION", "MINIMAP2_VALIDATION"):
+            self._marker(tmp_path, f"{stage}.barcode06.ab12cd.json",
+                         stage=stage,
+                         input_files=["barcode06_taxid263.fastq.gz"])
+        self._marker(tmp_path, "CHOPPER.barcode06.ab12cd.json")
+        lost = read_final_run_status(str(tmp_path))["lost_inputs"]
+        assert [m["stage"] for m in lost] == ["CHOPPER"]
+
     def test_no_marker_dir_is_an_empty_list(self, tmp_path):
         assert read_final_run_status(str(tmp_path))["lost_inputs"] == []
 

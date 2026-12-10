@@ -18,6 +18,9 @@ RUN_METADATA_FILENAME = ".nanometa.run.json"
 LOCK_FILENAME = ".nanometa.lock"
 
 
+#: Stages that read what was classified already: a failure loses no input.
+CONFIRMATION_STAGES = frozenset({"BLASTN_VALIDATION", "MINIMAP2_VALIDATION"})
+
 LOST_INPUTS_SUBDIR = os.path.join("pipeline_info", "lost_inputs")
 
 
@@ -32,7 +35,9 @@ def read_lost_inputs(results_dir: str) -> List[Dict[str, Any]]:
     can see it (round-4 audit, H20); these markers are the record of which
     input files are absent from every count. Each entry carries ``stage``,
     ``sample``, ``exit_status`` and ``input_files``; unreadable markers are
-    skipped, and a tree without the directory yields an empty list.
+    skipped, and a tree without the directory yields an empty list. The marker
+    of a failed confirmation check (``CONFIRMATION_STAGES``) is left out: no
+    read is missing from a count.
     """
     out: List[Dict[str, Any]] = []
     marker_dir = os.path.join(results_dir, LOST_INPUTS_SUBDIR)
@@ -48,9 +53,12 @@ def read_lost_inputs(results_dir: str) -> List[Dict[str, Any]]:
             continue
         if not isinstance(data, dict):
             continue
+        stage = str(data.get("stage") or data.get("process") or "unknown")
+        if stage.rsplit(":", 1)[-1] in CONFIRMATION_STAGES:
+            continue
         files = data.get("input_files")
         out.append({
-            "stage": str(data.get("stage") or data.get("process") or "unknown"),
+            "stage": stage,
             "sample": str(data.get("sample") or "unknown"),
             "exit_status": data.get("exit_status"),
             "input_files": [str(x) for x in files] if isinstance(files, list) else [],
