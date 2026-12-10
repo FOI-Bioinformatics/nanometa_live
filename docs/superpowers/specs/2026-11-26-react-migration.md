@@ -132,6 +132,39 @@ a per-launch token and an origin check.
 
 From Gate B onward no new interface work is done in Dash.
 
+### State on 2026-12-10
+
+Phases 0 to 4 are built. Gate A passed on 2026-11-26; Gate B passed with
+conditions on 2026-11-28, which are carried to Gate C. Phase 3 was six plans (3a
+to 3f, finished 2026-12-01) and Phase 4 seven (4a run control, 4b
+configuration, 4c export, 4d watchlist, 4e preparation, 4f deployment, 4g
+on-demand validation, Acknowledge and the star; finished 2026-12-10). Each has
+a note in `docs/audit/` and a checklist in `docs/parity/`; no row of a checklist
+is left out for a later plan. The Phase 4 exit, a run configured, started,
+stopped, continued and exported from `/v2` alone, is covered by the browser
+tests with a fake Nextflow. It has not been shown with a real pipeline run, and
+the work is on a local branch that no CI run has seen.
+
+Phase 5 takes over:
+
+- a real run from `/v2` end to end, with an on-demand validation and a Cancel
+  against real nanometanf, a real database and a real genome fetch;
+- the conditions of Gate B, the first CI run of the branch, and measurements on
+  a field laptop, on Linux, and in Firefox and Safari;
+- a bundle of real size with containers on the air-gapped rig;
+- the owner questions of the Phase 4 notes, first among them that watched
+  families never reach the verdict (plan 4g's note, question 1);
+- the flaky browser test
+  `test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`.
+
+Phase 6 removes with Dash: its background workers and their request Stores (the
+`data=None` rule, requests without a value of their own), the worker that an
+application has to end at its exit (`app/utils/validation_worker.py`), the
+per-tab follows, the render memo that can leave a tab stale for up to 120 s, and
+the Dash POST routes' weaker check. It has to keep, outside the Dash package,
+the functions that `viewmodels/`, `core/` and `api/` still import from `app/`
+(`tabs/dashboard_helpers.py` and `utils/outdir_resolution.py` among them).
+
 ## Packaging and offline
 
 Source in `frontend/`; build output in `nanometa_live/web/dist/`, not

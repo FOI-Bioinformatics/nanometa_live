@@ -349,9 +349,9 @@ The API is served only by the default server. With `--debug` or
 |-------|---------|------------|
 | `GET /api/v1/health` | `{status: "ok", version, api: "v1"}` | (a liveness probe) |
 | `GET /api/v1/run/status` | `{epoch, run, header, status, throughput, server_time}` | `run.status` |
-| `GET /api/v1/verdict` | `{epoch, results_dir, verdict}` | `verdict.changed`, `results.changed` |
+| `GET /api/v1/verdict` | `{epoch, results_dir, verdict, acknowledgements}` | `verdict.changed`, `results.changed`, `alerts.acknowledged` |
 | `GET /api/v1/samples` | `{epoch, samples}` | `samples.changed` (the browser interface also on `results.changed`) |
-| `GET /api/v1/alerts` | `{epoch, results_dir, panel}` | `verdict.changed`, `results.changed` |
+| `GET /api/v1/alerts` | `{epoch, results_dir, panel}` | `verdict.changed`, `results.changed`, `alerts.acknowledged` |
 | `GET /api/v1/alerts/{taxid}/samples` | `{epoch, taxid, samples}`; HTTP 404 when no shown card has that `attribution_taxid`, 422 when `taxid` is not an integer | `verdict.changed`, `results.changed` |
 | `GET /api/v1/run/readiness` | `{epoch, checked, ready, summary, checks, computed_at, error, blocks_start, badge}` | `readiness.changed` |
 | `GET /api/v1/organisms` | `{epoch, results_dir, filters, view}` for all samples together (below) | `results.changed`, `config.changed`, `samples.changed`, `verdict.changed` |
@@ -362,7 +362,7 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/samples/{sample}/dashboard` | The same for one sample; HTTP 404 when `sample` is not in the hub's list | as `/dashboard` |
 | `GET /api/v1/dashboard/samples` | `{epoch, results_dir, rows, error}`: the sample table | `results.changed`, `config.changed`, `samples.changed` |
 | `GET /api/v1/run/notices` | `{epoch, results_dir, computed_at, count, level, groups}`: the general alerts | `run.status`, `results.changed`, `config.changed`, `samples.changed` |
-| `GET /api/v1/alerts/{taxid}/report` | `{epoch, results_dir, opened_from, sample, report}`: the Pathogen Report from an alert card (below); `sample` optional | `results.changed`, `config.changed`, `samples.changed`, `verdict.changed` |
+| `GET /api/v1/alerts/{taxid}/report` | `{epoch, results_dir, opened_from, sample, report}`: the Pathogen Report from an alert card (below); `sample` optional | `results.changed`, `config.changed`, `samples.changed`, `verdict.changed`, `alerts.acknowledged` |
 | `GET /api/v1/organisms/{taxid}/report` | The same from an Organisms row | as above |
 | `GET /api/v1/watched/{entry_key}/report` | The same from a watched card | as above |
 | `GET /api/v1/reports` | `{epoch, results_dir, view, error}`: the Reports page (below) | `run.status`, `results.changed`, `config.changed` |
@@ -434,6 +434,11 @@ The API is served only by the default server. With `--debug` or
 | `POST /api/v1/deployment/export` | `{folder, filename, engine?, pre_warm?, target_platform?, replace?, accept_warnings?}`: 202 `{job}` (kind `bundle_export`, cancellable), 409 `{code, title, detail}` | (a write) |
 | `POST /api/v1/deployment/verify` | `{bundle, kraken_db?}`: 202 `{job}` (kind `bundle_verify`, cancellable), 409 as above | (a write) |
 | `POST /api/v1/deployment/import` | `{bundle, kraken_db, force?}`: 202 `{job}` (kind `bundle_import`, cancellable until its first write), 409 as above | (a write) |
+| `POST /api/v1/alerts/acknowledge` | `{results_dir, entry: {taxid, db_taxid}, reads}`: 200 `{sentence}`, 409 `{code, title, detail}`, 403 from the write guard (section "Acknowledgements") | (a write) |
+| `GET /api/v1/validation/on-demand` | `{available, reason, methods, running, recheck}`: whether an organism can be validated now (section "On-demand validation"); readable from another computer | `run.status`, `job.done` |
+| `POST /api/v1/organisms/{taxid}/validate` | `{sample, method, entry_id?}`: 202 `{job}` (kind `on_demand_validation`, cancellable), 409 `{code, title, detail}`, 403 from the write guard | (a write) |
+| `GET /api/v1/validation/on-demand/jobs/{job_id}` | What a finished validation said: `{sentence, level, taxid, sample, method, result_key}`; HTTP 404 with a sentence until there is an outcome | `job.done` |
+| `PUT /api/v1/organisms/{taxid}/watched` | `{sample, watched}`: the star of an organism row; 200 `{version, sentence, changed}`, 409 as the watchlist routes, 403 from the write guard | (a write) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -462,8 +467,11 @@ once per process. The header is built from the fields that could be read
 status never makes this route answer HTTP 500.
 
 `controls` (plan 4a) says whether Start and Stop are available:
-`{start: {available, label, reason}, stop: {available, label}}`. `reason`
-is the sentence a Start would be refused with (no configuration,
+`{start: {available, label, reason, recheck}, stop: {available, label}}`.
+`recheck` (plan 4g) is true when the reason is another process's (a bundle
+import or an on-demand validation that holds its lock): its end sends no
+event, so a client asks again after a while (the browser interface after
+10 s). `reason` is the sentence a Start would be refused with (no configuration,
 visualization-only mode, a start or stop in progress, a run active, a
 failing readiness check, or a readiness check pending for this
 configuration), null when Start is available; it is decided by
@@ -569,6 +577,14 @@ shows no badge: validation never ran, or the summary's status has no badge
 (`no_data`). A validation status that has run for other taxids only is sent
 as `pending`.
 
+`entry` (plan 4g) names the watchlist entry a card is of, `{taxid,
+db_taxid}`, for `POST /alerts/acknowledge`, and `acknowledgement` what is
+stated of it (section "Acknowledgements"), null on a card that is not behind
+ACTION REQUIRED.
+
+A card's validation status is the Validation page's (plan 4g; see
+"Organisms").
+
 A panel that could not be built in full is answered with HTTP 200 and
 `panel.error` set. When the verdict is `RESULTS_UNREADABLE` (whether the
 loader's failure was returned or raised), the panel has no cards and
@@ -578,6 +594,69 @@ under `NOT_SCREENED`, `INSUFFICIENT_READS`, `PIPELINE_ERROR`,
 `RESULTS_UNAVAILABLE`, `STANDBY` and `SCREENING`, where nothing was
 measured. A client takes the reason from the verdict and makes no "nothing
 above threshold" statement from the panel alone.
+
+### Acknowledgements
+
+Plan 4g (2026-12-10). An operator states having seen an alert at the reads it
+showed. The record is one line of `<results>/logs/alert_acknowledgements.tsv`
+(time with zone, organism, NCBI taxid, database taxid, threat level, reads,
+the interface), appended under a lock and flushed to disk before the answer.
+It names no person: the application has no user accounts. An acknowledgement
+changes no verdict, tone, count, order or card.
+
+`POST /alerts/acknowledge` returns what the page showed: the response's
+`results_dir`, the `entry` of the card or the report as received, and its
+reads. It answers 200 `{sentence}` when the line is on disk, by this request
+or an earlier one at the same or more reads, and 409 `{code, title, detail}`
+otherwise: `folder_changed` (the server shows another results folder now),
+`not_an_alert` (the entry has no hit behind ACTION REQUIRED), `results_unread`
+(it has none because the results could not be read), `starting` (an analysis is
+starting), `not_recorded` (the line could not be written; the exception's type
+only), `invalid` (the body could not be read; never 422).
+
+`acknowledgement` on an alert card and on a Pathogen Report is `{can, text,
+button}`: whether a button is offered, with which label ("Acknowledge",
+"Acknowledge again" once more reads have come), and what is stated
+("Acknowledged 14:02 at 120 reads; now 300"). A log that cannot be read is
+stated in `text` with no button. `/verdict` carries the line shown beside the
+verdict in `acknowledgements` ("2 of 3 alerts acknowledged; 1 has more reads
+since"), null when there is nothing to acknowledge. These are joined from the
+log when a response is made and are readable from another computer.
+
+### On-demand validation
+
+Plan 4g (2026-12-10). Validates one organism of a finished run against its
+reference genome, by the pipeline's `--validation_only` entry
+(`core/workflow/on_demand_validator.py`). The results are published into the
+run's `validation/` folder and are read by the Validation and Organisms routes
+like any other result.
+
+`GET /validation/on-demand` says whether that is possible now. `reason` is the
+first sentence that applies, in this order of codes: `starting`, `running` (an
+analysis), `orphan` (the pipeline of an earlier session), `import_running`,
+`busy` (another validation; one runs at a time per data folder),
+`visualization_only`, `no_pipeline`, `no_reads` (the run kept no classified
+reads). `running` names the organism of the validation that runs, whichever
+interface started it. `recheck` is as in `controls`. The route names no path.
+
+`POST /organisms/{taxid}/validate` takes the taxid the organism's reads are
+counted under in the `sample` in view (null: all samples together), `method`
+(`blast`, `minimap2` or `both`) and, for a watched card, its `entry_id`, which
+is required where several watched organisms are counted under the number. Only
+an organism the Organisms view of that sample offers (`can_validate`) is
+accepted. Further codes: `invalid` and `offline_genome` (its genome is not on
+this machine and offline mode fetches none), and `unexpected` naming the
+exception's type. The job takes the installation's validation lock and then
+asks again whether an analysis runs; Start is refused with
+`validation_running` while the lock is held.
+
+A cancel ends the pipeline's process group (SIGTERM, then SIGKILL after 10 s);
+nothing of a cancelled validation is stated as a result. The outcome of a job
+that ended `done` is read from `GET /validation/on-demand/jobs/{job_id}` (at
+most 50 kept, in memory). `level` is `info` only when every check stated
+confirmed the organism, else `warning`; `sample` and `result_key` name the
+row on the Validation page, in its Genome Coverage section when `method` is
+`minimap2`.
 
 ### Organisms
 
@@ -647,6 +726,26 @@ sentences for unreadable reports, a declared negative control and a
 watchlist that could not be loaded (then `watchlist_failed` is true).
 `rank_labels`, `read_support_labels` and `read_support_tooltip` are the
 words for those fields.
+
+Plan 4g added to a row and to a watched card `can_validate` (Validate is
+offered: confirmation testing is on, the organism has at least
+`min_reads_for_validation` reads, and it is a species or a watched organism);
+to a row `validation`, its badges as on a watched card; to a card `entry_id`,
+the watchlist's id of its entry, for its star; and to the view `watch_ranks`,
+the ranks whose rows can be watched. A badge's `level` states the status of
+the Validation page (`validated` for confirmed: at least 80% of the reads
+validated, 90% mean identity and 10 validated reads). Until plan 4g it asked
+for the share of reads alone, so some results that read `validated` are now
+`partial`.
+
+`PUT /organisms/{taxid}/watched` puts a row on the watchlist or takes it off.
+`watched` is the state asked for, never a flip. The server finds the entry the
+row belongs to, on or off; switched off it is switched on, and without one the
+species is added. A request that changes nothing answers 200 with `changed:
+false` and a sentence, or 409 when it is refused (a row above species rank,
+an entry that would alarm less than the one counting the row now, several
+entries that could be meant). A watched card uses
+`PUT /watchlist/entries/enabled` with its `entry_id`.
 
 `filters` states the page's filter defaults and limits as Python holds
 them: `ranks_offered` (`{code, label}`), `default_ranks` (`S`, `G`),
@@ -762,6 +861,12 @@ threat level. `references` are only links to records that exist (NCBI for
 an NCBI taxid, GTDB when resolved, the Federal Select Agent Program).
 `generated_at` and `generated_at_text` are when the report was built,
 labelled "Report generated".
+
+Plan 4g added `entry`, `acknowledgement`, `alert_reads` and
+`alert_reads_text` to the response (set when the organism is behind ACTION
+REQUIRED; the reads are the alert's, which an acknowledgement records) and
+`result` `{sample, method, result_key}` to the report: the result its way to
+the Validation page opens, null without one.
 
 ### Reports
 
@@ -1150,7 +1255,8 @@ The detail (`ValidationCoverageDetailResponse`: `epoch`, `results_dir`,
 sample's coverage-class results in the view the query selects (HTTP 404
 otherwise, and no file opened). The PAF is the one the file rule names:
 `validation/minimap2/<sample>_taxid<tid>.paf`, then
-`on_demand_validation/<sample>_<tid>_ondemand.paf`; in the single-batch view
+`on_demand_validation/<sample>_<tid>_ondemand.paf` (written by versions before
+plan 4g); in the single-batch view
 `validation/minimap2/batch/<sample>_taxid<tid>_<batch>.paf`.
 
 - `state`: `ok`, `filtered` (no alignment passes the MAPQ filter), `no_paf`
@@ -1306,7 +1412,7 @@ network address passes this check, and every Dash action that changes
 something refuses it in the callback itself ("Change refused" with the
 sentence "Changes can be made only on the machine running Nanometa Live."):
 Start, Stop, the configuration controls, the bundle
-import, export and verify, on-demand validation, Export Results, the QC plot export,
+import, export and verify, on-demand validation and its Cancel, Acknowledge, Export Results, the QC plot export,
 watchlist edits and every changing action of the Preparation tab. A page
 from another computer can look but not change anything.
 dash-renderer shows nothing for a
@@ -1372,6 +1478,7 @@ client sends nothing.
 | `in_progress` | info (first press), warning (decision) | Please wait / Already in progress | "A start or stop is already in progress." |
 | `in_progress` | info | Analysis running | "An analysis is already running." |
 | `import_running` | warning | Bundle import running | "A bundle import is running; start the analysis after it ends." (plan 4f) |
+| `validation_running` | warning | On-demand validation running | Names the organism; for a validation whose application has ended, also its Nextflow process id (plan 4g) |
 | `orphan` | danger | A pipeline from an earlier session is still running | `BackendManager._orphan_message`: names the folder, the Nextflow PID and its start, and "kill <pid>" |
 | `no_folder` | danger | Results folder unknown | "Could not determine the results folder for this run. Set the Run name or the Results folder in the Configuration tab and try again." |
 | `resume_without_record` | danger | Resume not allowed | "This folder has no Nanometa Live run record, so resuming could clobber unrelated data. Choose 'Move existing & start fresh' or cancel." |
@@ -1489,11 +1596,12 @@ progress_text, outcome_text, started_at, ended_at, cancellable}`: `kind` is
 `start`, `stop`, `export`, (plan 4d) `watchlist_import`,
 `watchlist_verify` or `watchlist_lookup`, or (plan 4e) `preparation`,
 `genome_download` or `genome_import`, or (plan 4f) `bundle_export`,
-`bundle_verify` or `bundle_import`; `state` is `queued`, `running`, `done`,
+`bundle_verify` or `bundle_import`, or (plan 4g) `on_demand_validation`;
+`state` is `queued`, `running`, `done`,
 `failed` or `cancelled` (plan 4c); `cancellable` is true for a job that
 `POST /jobs/{job_id}/cancel` can ask to stop (an export, a watchlist
-verification, the three preparation kinds, a bundle export and a bundle
-verify are, and a bundle import until it starts to copy: from then on
+verification, the three preparation kinds, an on-demand validation, a bundle
+export and a bundle verify are, and a bundle import until it starts to copy: from then on
 `cancellable` is false and the cancel route answers 409 `not_cancellable`
 with the job's own sentence, "Copying into this installation; this step
 cannot be cancelled.");
@@ -1633,7 +1741,8 @@ another computer, as the data pages; a file's problem is stated without its
 path. Each read first takes on a change another instance wrote to the state
 file (one `stat` when there is none).
 
-Writes take the write guard. They answer 200 `{version, sentence}` or 409
+Writes take the write guard. They answer 200 `{version, sentence, changed}`
+(`changed` false when the watchlist was already as asked; plan 4g) or 409
 `{code, title, detail, current}` with `title` "Watchlist not changed" and
 `code` one of `invalid` (a body or field that cannot be read, a number that
 is not a finite whole number included), `unknown_entry`, `unknown_list`,
@@ -1871,6 +1980,7 @@ change events, and a `heartbeat` when nothing else was sent for 15 s:
 | `readiness.changed` | `{}` | The readiness result changed (apart from `computed_at`), or it now describes another configuration; refetch `/run/readiness` and `/run/status` (its `controls`) |
 | `job.progress` | `{job_id}` | A job started or its progress text changed (at most one event per 250 ms per job, the last text of a burst included); refetch `/jobs/{job_id}` |
 | `job.done` | `{job_id}` | A job ended; the record already holds its outcome. Refetch `/jobs/{job_id}` and `/run/status` |
+| `alerts.acknowledged` | `{}` | An alert was acknowledged, in either interface (plan 4g); refetch `/alerts`, `/verdict` and an open report |
 | `heartbeat` | `{hub_age_s}` | Nothing else to send; seconds since the hub's last tick |
 | `resync` | `{}` | This client's queue overflowed and events were dropped; refetch what is shown |
 
@@ -1880,6 +1990,8 @@ are published through the hub's ordered publish path
 (`StateHub.publish_job_event`, under the tick lock), so they reach a client
 in id order with the hub's own events; the Dash page relays them to other
 tabs and does not refresh Dash for them (no `sse-tick` change).
+`alerts.acknowledged` takes the same path from a thread of its own, so the
+request that recorded the acknowledgement does not wait for a tick.
 
 A client follows this contract:
 
@@ -1953,6 +2065,8 @@ Data stores available in callbacks:
 | `validation-data-store` | dict | Validation results (BLAST/minimap2) |
 | `taxmap-collection` | dict | Kraken2 taxid mapping data |
 | `watchlist-tab-state` | dict | `{last_update, version}`: the Watchlist tab's render trigger, written by every watchlist change with the watchlist service's version the change produced |
+| `acknowledge-request` | dict | The entry, folder and reads of a pressed Acknowledge, written in the browser; the server callback's only Input |
+| `on-demand-validation-request` | dict | The validation asked for, with an `id` of its own; the validation worker's only Input. It holds no `data` in the layout, because a `dcc.Store` with `data=None` starts the workers that read it when the page loads |
 | `watchlist-version-seen` | str | The watchlist service version this tab last rendered; `follow_watchlist_service` compares it with the service |
 
 ### Accessing in Callbacks
