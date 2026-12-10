@@ -1886,8 +1886,9 @@ Three concerns:
      Cancel still ends its worker process, which leaves no file under the
      bundle's name but can leave a child running (a known limit). A server
      that stops cancels every running cancellable job first
-     (`JobManager.shutdown`, final review I1): an export or a verify ends
-     its child and removes its partial file and staging folder, a
+     (`JobManager.shutdown`, final review I1): an export ends
+     its child and removes its partial file and staging folder, a verify
+     removes its temporary folder, a
      preparation writes its `cancelled` record, a report export removes its
      subfolder, a watchlist verification applies nothing. A cancelled job is
      waited for at most `SHUTDOWN_CANCEL_WAIT_S` (15 s: the 10 s SIGTERM
@@ -6137,7 +6138,7 @@ Known limits of Phase 4f (2026-12-10, Deployment; note
 - The export's space checks are advisory: a free-space reading that
   fails lets the export through, and with no estimate there is no export
   space check. They and the prerequisites run in the job, so a shortfall
-  is stated as the job's outcome (a few seconds after the click with a
+  is stated as the job's outcome (up to about 30 s after the click with a
   slow Docker daemon), not as the request's refusal.
 - Job details are held in the server's memory (at most 50): after a
   restart an ended job's details are gone, and an import interrupted by
