@@ -611,7 +611,8 @@ or an earlier one at the same or more reads, and 409 `{code, title, detail}`
 otherwise: `folder_changed` (the server shows another results folder now),
 `not_an_alert` (the entry has no hit behind ACTION REQUIRED), `results_unread`
 (it has none because the results could not be read), `starting` (an analysis is
-starting), `not_recorded` (the line could not be written; the exception's type
+starting), `alert_changed` (the page showed more reads than the alert has now,
+so it was drawn from earlier results), `not_recorded` (the line could not be written; the exception's type
 only), `invalid` (the body could not be read; never 422).
 
 `acknowledgement` on an alert card and on a Pathogen Report is `{can, text,
@@ -633,11 +634,21 @@ like any other result.
 
 `GET /validation/on-demand` says whether that is possible now. `reason` is the
 first sentence that applies, in this order of codes: `starting`, `running` (an
-analysis), `orphan` (the pipeline of an earlier session), `import_running`,
+analysis), `orphan` (the pipeline of an earlier session), `lock_unread` (the
+run lock of the results folder could not be opened), `import_running`,
 `busy` (another validation; one runs at a time per data folder),
 `visualization_only`, `no_pipeline`, `no_reads` (the run kept no classified
 reads). `running` names the organism of the validation that runs, whichever
-interface started it. `recheck` is as in `controls`. The route names no path.
+interface started it. `recheck` is as in `controls`. `note` is null, or the
+sentence that the validation uses the settings the run recorded and not the
+present configuration, naming each that differs. The route names no path.
+
+The launch hands the pipeline the confirmation settings the analysis was given
+(identity, hit rate, E-value, mapping quality, preset and the consensus
+settings; `core/workflow/confirmation_settings.py`), as a typed params file.
+Nextflow then takes the checks of the run's other organisms from its cache. A
+real-time run's checks carry a batch number, so there they are computed again,
+with the same settings.
 
 `POST /organisms/{taxid}/validate` takes the taxid the organism's reads are
 counted under in the `sample` in view (null: all samples together), `method`
@@ -1742,7 +1753,9 @@ path. Each read first takes on a change another instance wrote to the state
 file (one `stat` when there is none).
 
 Writes take the write guard. They answer 200 `{version, sentence, changed}`
-(`changed` false when the watchlist was already as asked; plan 4g) or 409
+(`changed` false when the watchlist was already as asked; plan 4g; `sentence`
+says when the entry switched off had a present alert, which is then no longer
+raised) or 409
 `{code, title, detail, current}` with `title` "Watchlist not changed" and
 `code` one of `invalid` (a body or field that cannot be read, a number that
 is not a finite whole number included), `unknown_entry`, `unknown_list`,

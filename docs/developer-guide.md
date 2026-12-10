@@ -727,7 +727,12 @@ in `docs/api-reference.md`). To change them:
 1. **One engine**: `OnDemandValidator.validate(target, config, *, held,
    cancelled, say)` (`core/workflow/on_demand_validator.py`). Dash's worker and
    the `/v2` job call it with a held validation lock. It reads results through
-   `ValidationParser` and writes no figures of its own.
+   `ValidationParser` and writes no figures of its own. The launch is given
+   the confirmation settings the run recorded (`confirmation_settings.py`). A
+   new setting that a validation task of nanometanf takes goes into
+   `parameter_mapping.confirmation_params` and `CONFIRMATION_SETTING_KEYS`;
+   without it the other organisms of the run are checked again with the
+   pipeline's default.
 2. **Take the lock, then check.** Whatever must not run beside an analysis
    takes its own lock first and asks for the other one afterwards
    (`viewmodels/on_demand.conflict_refusal`,

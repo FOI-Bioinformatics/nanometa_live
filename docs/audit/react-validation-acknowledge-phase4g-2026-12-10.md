@@ -9,9 +9,13 @@ reports are kept in the plan workspace
 outside the tracked files). "Ledger" is `progress.md` there; "Task N report" is
 `task-N-report.md`. Design:
 `docs/superpowers/specs/2026-12-10-react-migration-phase4g-validation-acknowledge-design.md`.
-This note states what was built, measured and not measured; it does not declare
-a review passed. No whole-branch review has been made yet, and the project owner
-has not reviewed the branch.
+This note states what was built, measured and not measured. The branch was then
+reviewed as a whole in two parts, the server side and the interfaces
+(`final-review-a.md` and `final-review-b.md` there; both "ready to merge with
+fixes", no critical finding), and the findings were corrected or recorded as
+limits ("Corrections after the whole-branch review" below). Those corrections
+have had no review of their own when this is written, and the project owner has
+not reviewed the branch.
 
 ## Outcome
 
@@ -59,7 +63,7 @@ Built:
    and the Validation page, with one status rule (`f7a5e4e0`, `29e062d8`,
    `3915f749`).
 7. **The validation as a job** (`17888cdd`, `359c2902`), Dash's dialog and its
-   worker (`43d32aa8`, `38a07bc4`, `e2b22393`, `473ccf6f`, `73b8ac4e`) and React's
+   worker (`38a07bc4`, `e2b22393`, `473ccf6f`, `73b8ac4e`) and React's
    (`5c3d05d8`, `77a1f70c`).
 8. **The star**, Open Deployment and View in Validation (`39a044f3`, `abd73d0a`,
    `5520b51e`, `eeecb1a2`).
@@ -107,9 +111,14 @@ R1 to R4 and R8 order the tasks. The others decide behaviour:
 - R22: on the Dashboard the acknowledgement line is under the banner only.
 - R23, R24: one payload budget for the Organisms page (140,000 bytes); under All
   Samples the outcome's link opens the one result the server names.
-- R25 to R27: a row above species rank has no star; a press never lowers an
-  alarm; a subspecies is added as itself, with its species' level.
+- R25 to R27: a row above species rank has no star; switching a species on never
+  lowers an alarm; a subspecies is added as itself, with its species' level.
 - R28: no Store starts a worker when the page loads.
+- R29: an on-demand validation uses the confirmation settings its run recorded,
+  not the present configuration's.
+- R30: a star that switches off an organism with a present alert says that the
+  alert is no longer raised. Whether it should ask first is question 3 below.
+- R31: Dash's header claims nothing before the first readiness answer.
 
 ## Parity checklists
 
@@ -120,6 +129,39 @@ longer exists in either interface) and DASH-33 (`replaced by Acknowledge (owner,
 2026-12-10)`). ORG-48 names its source anew. `grep -rn "left out: Phase 4"
 docs/parity/` finds only the list of statuses in `README.md`.
 `tests/test_parity_checklists.py`: 26 passed.
+
+## Corrections after the whole-branch review
+
+- **An on-demand validation ran with the pipeline's default settings**
+  (`55905883`; the fault is older than this plan). With the shipped defaults the
+  run uses a mapping quality of 30 and the check used 10, and the e-values differed
+  too. Each setting is an input of the validation tasks, so every organism of the
+  run was checked again with other settings and its result replaced, unsaid. The
+  launch now hands over the settings the run recorded, with the types of the main
+  launch, and a run records those it did not (hit rate, preset, consensus). Where
+  the configuration has changed since, the dialog names the settings. Checked with
+  nanometanf (a local checkout, 1.12.1dev) in `-stub` mode with the engine's own
+  command: first organism 6 tasks run; second organism, with a changed
+  configuration, the 5 tasks of the first taken from the cache; the same again, 11
+  from the cache and none run.
+- **An acknowledgement above the alert's present reads is refused** (`f5ff9bd5`):
+  the page was drawn from earlier results in the same folder.
+- **A failed confirmation check is not lost input in the report** (`c55de595`).
+- **The run lock** (`e73670c8`): a file another user's application left behind no
+  longer refuses every Start; the lock records when its pipeline was created, so a
+  number given to another program after a restart is not taken for it; a validation
+  refused because the lock could not be read says so.
+- **The star** (`ab0f04b7`): the documents said that it never lowers an alarm. That
+  holds for switching on only; the text is corrected, and the notice says when an
+  alert ends. The report says why an acknowledged organism has no reads in it
+  (`3de18a6e`).
+- **Dash's banner said "pending confirmatory validation" above a validated alert**
+  (`2a9759ec`; older than this plan): it read a Store that is filled later and
+  follows the selected sample. It now asks the results, as the API does.
+- **Dash's header said "Ready" beside an enabled Start** before anything was checked
+  (`1cc0e2f4`; older than this plan). It was the layout's text only.
+- An edited annotation reaches an open Dash Organisms tab (`b94ff24d`); the hint of
+  an empty watchlist on `/v2` names its own Watchlist page (`a879efa0`).
 
 ## Measurements
 
@@ -205,7 +247,16 @@ None of these was changed by this plan, except where stated.
    | Enterovirus | who_drinking_water | Enterovirus C; Enterovirus coxsackiepol | ACTION REQUIRED |
    | Rotavirus | who_drinking_water | Rotavirus A; Rotavirus alphagastroenteritidis | ACTION REQUIRED |
    | Rotavirus | wastewater_surveillance | the same | MONITORING |
+   | **Poliovirus (critical)** | wastewater_surveillance | Enterovirus coxsackiepol | no alert |
+   | Sapovirus | who_drinking_water | Sapporo virus | no alert |
+   | Sapovirus | who_drinking_water | Sapovirus sapporoense | alert |
+   | Parechovirus, Acanthamoeba | who_drinking_water | species with the genus name | alert |
 
+   The species names were chosen by hand from a short list, not taken from a
+   database, so other names may fail too. Poliovirus is here although it is no
+   genus: the entry carries the older name of its species (*Enterovirus C*) and not
+   the present one (*Enterovirus coxsackiepol*), so a database that uses the present
+   name raises no alert for this critical entry.
    Where a genus entry does alarm, it counts its largest species, not the genus.
    Proposed: let an entry above species rank match its own row in the report, with
    that row's cumulative reads, in the verdict's matcher as the card does. Cost:
@@ -213,8 +264,12 @@ None of these was changed by this plan, except where stated.
    attribution read the same matching, and a detection that is green today would
    become red. A smaller step, half a day: replace the family entries of
    who_drinking_water by their species, and state on the card of such an entry that
-   it raises no alert. Until one is done, an ALL CLEAR with who_drinking_water on does
-   not cover adenoviruses and astroviruses.
+   it raises no alert. That step alone leaves the genera whose species carry another
+   name, and Poliovirus; these need the species' names as alternative names of the
+   entries. Until then, an ALL CLEAR with who_drinking_water on does not cover
+   adenoviruses or astroviruses, nor noroviruses and sapoviruses that the database
+   lists under a name without the genus; with wastewater_surveillance on it does not
+   cover poliovirus where the database lists it as *Enterovirus coxsackiepol*.
 2. **An alert for a watched subspecies shows the species' reads.** With
    *F. tularensis* subsp. *holarctica* watched, and 350 of its reads among 600 of the
    species in each of two samples, the alert names the subspecies at 1,200 reads while
@@ -225,11 +280,14 @@ None of these was changed by this plan, except where stated.
    one alert per entry have to be read again, and a subspecies whose own reads are
    below its threshold would no longer alarm through its species, which is a decision
    and not only a correction.
-3. **Every Dash page shows "Ready" and an enabled Start for 1 to 5 s before anything
-   was checked** (Task 14 review, timed in Chromium, also on an installation with five
-   blocking problems). The badge's text in the layout is "Ready"
-   (`app/components/header.py:160`). The server refuses such a Start. Proposed: the
-   layout text "Checking..." and a disabled Start. Cost: under an hour.
+3. **Should the star ask before it ends a present alert?** One press on the star of
+   *F. tularensis* at 240 reads turns ACTION REQUIRED into a green ALL CLEAR when no
+   other alert stands, in both interfaces. The notice now says "<name> is off. Its
+   alert is no longer raised."; nothing is asked first. Switching an entry off is the
+   operator's right, and the star of the same row switches it on again. Proposed: ask,
+   as Disable All does in `/v2`, but only when the organism has a present alert. Cost:
+   small, half a day for both interfaces with tests. (The earlier question 3, Dash's
+   "Ready" before anything was checked, is settled: see the corrections above.)
 4. **The preparation takes the first row GTDB returns for a name without comparing
    it** (`GenomeDownloadManager.fetch_gtdb_accession`; pinned as it is by
    `tests/test_on_demand_genome_lookup.py::test_the_preparations_search_takes_the_first_row_as_before`).
@@ -267,4 +325,37 @@ request Stores and the rule on `data=None`, and the per-tab follows. The list is
   another computer is simulated by the address given to the server.
 - A field laptop, Linux, Firefox or Safari.
 
-Known limits are in CLAUDE.md, "Known limits of Phase 4g".
+## Known limits
+
+The full list is meant for CLAUDE.md, "Known limits of Phase 4g". That text waits
+for the project owner's approval as a patch
+(`task-15-claude-md.patch` in the plan workspace); until it is applied, the
+references to CLAUDE.md in this note and in `docs/developer-guide.md` describe
+sections that are not there yet. From the whole-branch review:
+
+- **Real-time runs**: their checks carry a batch number, so an on-demand validation
+  cannot take the earlier organisms from the cache and checks them again, from the
+  pooled reads, with the run's settings.
+- A run started before these corrections recorded no hit rate, preset or consensus
+  settings; for those the present configuration is used.
+- **Two data folders on one shared results folder** (two accounts): a Start from the
+  one does not see a validation from the other, may archive the folder under it, and
+  that validation can then publish the earlier run's result into the new run's
+  `validation/`. The other direction is refused by the run lock.
+- With the Bioshield and the shipped lists on together, *Influenza A virus* (on a
+  GTDB database also `Salmonella enterica_B`) stays at moderate after its star was
+  switched off and on. A species starred beside *E. coli_E* is alerted under that
+  name.
+- Under All Samples an organism's card states the result of its deepest sample and
+  the alert card that of its best one, so the two badges can disagree (seen: "Low
+  Match" and "Validated (in 1 of 2 samples)"). The Organisms card does not name its
+  sample.
+- Dash can show an alert card without its new validation or acknowledgement for up
+  to 120 s, when a polling tick overtakes the answer (seen in two of three traced
+  runs). It is the lost-render limit of plan 3c.
+- The notices of `/v2` stack in the fixed top of the page until they are closed:
+  with three of them 325 of 800 px at 1400 px wide, 528 of 844 px at 390 px.
+- The exported report still says of any failed task of the run that its reads are
+  absent from every count; for a failed confirmation check during the run that is
+  not so.
+

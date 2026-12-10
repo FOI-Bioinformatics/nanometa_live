@@ -204,7 +204,9 @@ files in nanometanf's layout. Not shown by them:
 
 - that a real `--validation_only` run of nanometanf finds the classified reads
   of a finished GUI run and publishes the files the engine then reads. The
-  contract was read in nanometanf's source (v1.12.0), not run;
+  contract was read in nanometanf's source (v1.12.0). It was run in `-stub`
+  mode only (2026-12-10): the launch was accepted, and a second organism left
+  the first one's checks in the cache;
 - how a real pipeline ends on Cancel. A real Nextflow running a one-process
   `sleep` workflow ended 0.45 s after it; nanometanf with containers was not
   tried;

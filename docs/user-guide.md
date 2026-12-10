@@ -162,9 +162,12 @@ Detected organisms and classification results:
 - **Star**: add a species to the watchlist, or switch its entry on or off. An
   added species that belongs to an organism already on the watchlist takes that
   organism's threat level and alert threshold; otherwise it is added as
-  moderate with a threshold of 10 reads. The star never lowers an alarm: where
-  it would, nothing is changed and a message says why. Genera and families have
-  no star, because alerts are raised for species.
+  moderate with a threshold of 10 reads. Switching a
+  species **on** never lowers an alarm: where it would, nothing is changed and a
+  message says why. Switching it **off** stops its alerts, also one that is
+  shown now; the message then says that the alert is no longer raised, and the
+  verdict no longer counts the organism. A genus or family has a star only when
+  it is on the watchlist itself, because alerts are raised for species.
 - **Rank filter**: Species, Subspecies, Genus, Family. Subspecies is off by
   default -- see [Subspecies and strains](#subspecies-and-strains)
 
@@ -186,8 +189,13 @@ working folder as an analysis.
    downloaded, and the dialog says when a genome is missing.
 3. The dialog shows the progress. Closing it does not stop the validation; open
    the dialog again to see it or to cancel it.
-4. The outcome is stated in the dialog, with a link to the result on the
-   Validation page, and on the organism's card.
+4. The outcome is stated in the dialog and on the organism's card. The dialog
+   of the new interface (`/v2`) links to the result on its Validation page; the
+   current interface names the Validation tab to open.
+
+A validation uses the settings the run was made with (identity, hit rate,
+E-value, mapping quality), not the present ones of the Configuration tab. Where
+the two differ, the dialog names them before you start.
 
 **Cancel validation** stops the check and the pipeline it started; nothing of it
 is kept as a result. Only one validation runs at a time on a computer, and Start

@@ -48,6 +48,22 @@ and on-demand validation).
   the organism on instead of adding a second one, gives an added species the
   threat level of the watched organism it belongs to (it was always moderate),
   and is not offered for a genus or family that no watchlist entry names.
+  Switching off an organism with a present alert now says that the alert is no
+  longer raised; Dash said nothing.
+- **An on-demand validation uses the settings of its run (plan 4g).** It ran
+  with the pipeline's defaults (for example mapping quality 10 where the run
+  used 30), and every other organism of the run was checked again with them and
+  its result replaced. The run's own settings are used, and the dialog says so
+  when the configuration has changed since.
+- **A failed confirmation check is no longer listed as lost input in the
+  report** (plan 4g): no read is missing from any count because of it.
+- **A run lock left behind no longer blocks a results folder** when it belongs
+  to another user's application that is gone, or when the number of its
+  pipeline has been given to another program since (plan 4g).
+- **Dash's verdict banner no longer says "pending confirmatory validation"
+  above a validated alert** (plan 4g).
+- **Dash's header says "Checking..." with Start disabled until the first
+  readiness answer** (plan 4g). It said "Ready".
 - **Opening a Dash page starts no background work that changes something (plan
   4g).** The "Validating Entries" dialog could open by itself.
 - **A watchlist change made elsewhere reaches an open Dash Organisms tab**
