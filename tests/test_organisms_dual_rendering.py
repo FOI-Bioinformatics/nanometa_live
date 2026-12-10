@@ -144,8 +144,8 @@ def _api(config, sample):
 
 def _store(manager):
     """``main-watchlist-store`` as ``sync_watchlist`` writes it."""
-    return [{"name": e.name, "taxid": e.taxid}
-            for e in manager.get_active_entries().values()]
+    from nanometa_live.app.tabs.main_tab import _watchlist_store_data
+    return _watchlist_store_data(manager)
 
 
 def _dash(app, config, sample, ranks, min_ab, top, *, store=(),

@@ -103,9 +103,12 @@ def _not_changed(sentence):
 
 
 def _watchlist_store_data(manager):
-    """The active entries in ``main-watchlist-store``'s format."""
+    """The active entries in ``main-watchlist-store``'s format: what names an
+    entry, and the threat level a watched card shows. A change of these asks
+    for a build of the Organisms tab."""
     return [{"name": entry.name, "taxid": entry.taxid,
-             "enabled": entry.enabled}
+             "db_taxid": entry.db_taxid, "enabled": entry.enabled,
+             "threat_level": entry.threat_level.value}
             for entry in manager.get_active_entries().values()]
 
 
@@ -326,6 +329,13 @@ def register_main_callbacks(app: Dash):
             Output("notification-trigger", "data", allow_duplicate=True),
         ],
         Input("app-config", "data"),
+        # Written on every change of the watchlist, wherever it was made.
+        # The change writes no configuration (plan 4d), so on app-config
+        # alone the tab kept the list it was opened with. The snapshot and not
+        # watchlist-tab-state: the build reads the snapshot, which is then in
+        # the page before the build is asked for.
+        Input("watchlist-entries-snapshot", "data"),
+        State("main-watchlist-store", "data"),
         # "initial_duplicate", not True: the store MUST be hydrated on page load.
         # With prevent_initial_call=True this only ran once something wrote
         # app-config, and on the documented visualization launch
@@ -339,7 +349,7 @@ def register_main_callbacks(app: Dash):
         # has an allow_duplicate output.
         prevent_initial_call="initial_duplicate",
     )
-    def sync_watchlist(config):
+    def sync_watchlist(config, _snapshot, held):
         """Sync watchlist entries from WatchlistManager to main tab store.
 
         On the failure path the store is set to the empty list (so
@@ -348,17 +358,17 @@ def register_main_callbacks(app: Dash):
         Without the toast, the Organisms tab and the watched-species
         alert silently look like the watchlist is empty -- exactly the
         symptom the 2026-05-02 audit followup F1 flagged.
+
+        A snapshot that leaves the list as it is (it is also written when a
+        list is opened in the Watchlist tab) writes nothing: each write
+        starts a background worker.
         """
         if not config:
             return [], no_update
         try:
             manager = get_watchlist_manager()
             ensure_manager_loaded(config)
-            entries = manager.get_active_entries()
-            return (
-                [{"name": e.name, "taxid": e.taxid} for e in entries.values()],
-                no_update,
-            )
+            rows = _watchlist_store_data(manager)
         except Exception as e:
             logging.exception(
                 "sync_watchlist failed; main-watchlist-store will be empty"
@@ -373,6 +383,10 @@ def register_main_callbacks(app: Dash):
                 ),
                 "color": "danger",
             }
+        fired = set((ctx.triggered_prop_ids or {}).values())
+        if fired == {"watchlist-entries-snapshot"} and rows == held:
+            raise PreventUpdate
+        return rows, no_update
 
     # Show more organisms toggle. The overflow cards are BUILT here on
     # open from the paired data store and cleared on close -- a collapsed
