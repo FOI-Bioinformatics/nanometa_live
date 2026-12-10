@@ -139,23 +139,13 @@ def _identity(entry: Any) -> Optional[tuple]:
     return entry["taxid"], entry["db_taxid"]
 
 
-def _transition_in_flight(backend_manager) -> Optional[str]:
-    """The start or stop in progress now; None when it cannot be read (the
-    status of the last tick is asked as well)."""
-    try:
-        return backend_manager.transition_kind_in_flight()
-    except Exception:  # noqa: BLE001 - an unknown transition refuses nothing
-        logger.debug("No transition for an acknowledgement", exc_info=True)
-        return None
-
-
 def _record(hub: StateHub, backend_manager,
             body: Optional[Dict[str, Any]]) -> va.AckOutcome:
     if body is None:
         return va.AckOutcome(False, "invalid", va.NOT_UNDERSTOOD)
     snap = hub.snapshot()
     refusal = va.starting_refusal(snap.status,
-                                  _transition_in_flight(backend_manager))
+                                  va.transition_in_flight(backend_manager))
     if refusal is not None:
         return refusal
     return va.acknowledge(

@@ -274,6 +274,16 @@ def not_recorded(exc: BaseException) -> AckOutcome:
         f"({type(exc).__name__}). Nothing was changed.")
 
 
+def transition_in_flight(backend_manager: Any) -> Optional[str]:
+    """The start or stop in progress now, for ``starting_refusal``; None when
+    it cannot be read (the status is asked as well)."""
+    try:
+        return backend_manager.transition_kind_in_flight()
+    except Exception:  # noqa: BLE001 - an unknown transition refuses nothing
+        logger.debug("No transition for an acknowledgement", exc_info=True)
+        return None
+
+
 def starting_refusal(status: Optional[Mapping[str, Any]],
                      transition: Optional[str]) -> Optional[AckOutcome]:
     """The refusal while an analysis starts, or None.

@@ -2,10 +2,14 @@
 
 The reports, the watchlist, the run's log and the configuration service are
 real. A ``Tab`` holds the Stores one browser tab holds and calls the
-registered callbacks as dash-renderer does.
+registered callbacks as dash-renderer does, the browser's part of a click
+(``assets/acknowledge_client.js``) included, which runs in node.
 """
 
+import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -41,7 +45,6 @@ FINGERPRINT = "results-fingerprint"
 
 def _ctx(*fired):
     """The callback context of ``fired``, (id, value) pairs."""
-    import json
     props = {}
     triggered = []
     for ident, value in fired:
@@ -53,6 +56,39 @@ def _ctx(*fired):
     return SimpleNamespace(
         triggered_id=fired[0][0] if fired else None, triggered=triggered,
         triggered_prop_ids=props)
+
+
+ASSET = (Path(ack_mod.__file__).parents[1] / "assets"
+         / "acknowledge_client.js")
+_NODE = r"""
+const fs = require("fs"), vm = require("vm");
+const [src, args, now] = [fs.readFileSync(process.argv[1], "utf8"),
+    ...JSON.parse(process.argv[2])];
+const none = {no_update: true};
+const ctx = {Date: {now: () => now === null ? Date.now() : now}, JSON, Math,
+    dash_clientside: {no_update: none,
+        callback_context: {triggered: args.triggered}}};
+ctx.window = ctx;
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+const out = ctx.dash_clientside.acknowledge.request(...args.values);
+console.log(JSON.stringify(out === none ? "no update" : out));
+"""
+
+
+def browser_request(triggered, states, now=None):
+    """What the page writes to ``acknowledge-request`` with these States;
+    None for no update."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    args = {"triggered": triggered, "values": [[], None, *states]}
+    out = subprocess.run([node, "-e", _NODE, str(ASSET),
+                          json.dumps([args, now])],
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    request = json.loads(out.stdout)
+    return None if request == "no update" else request
 
 
 @pytest.fixture(scope="module")
@@ -83,6 +119,11 @@ def _config(folder):
             "min_reads_for_validation": 10}
 
 
+def _answer_fn(app):
+    return get_callback_fn(app, "notification-trigger",
+                           input_contains="acknowledge-request")
+
+
 class Tab:
     """One browser tab on ``folder``."""
 
@@ -93,6 +134,7 @@ class Tab:
         self.fingerprint = {"fp": "1", "dir_seen": True}
         self.seen = None
         self.report_data = {}
+        self.panel_dir = self.request = self.answered = None
 
     def _call(self, module, fn, context, *args):
         with patch.object(module, "ctx", context), _request_from(self.peer):
@@ -103,7 +145,7 @@ class Tab:
         them."""
         fn = get_callback_fn(self.app, "dashboard-pathogen-alert-container",
                              input_contains=FINGERPRINT)
-        children, style, line = self._call(
+        children, style, line, self.panel_dir = self._call(
             dash_mod, fn, _ctx(*(fired or ((FINGERPRINT, self.fingerprint),))),
             self.fingerprint, None, 1, self.seen, self.config, {}, None)
         self.panel, self.line = children, line
@@ -114,18 +156,35 @@ class Tab:
                 if isinstance(getattr(n, "id", None), dict)
                 and n.id.get("type") == CARD}
 
-    def _click_fn(self):
-        return get_callback_fn(self.app, "notification-trigger",
-                               input_contains=CARD)
+    def send(self, *fired):
+        """The browser's part of a click: the request the tab then holds."""
+        stores = {"alert-panel-dir": self.panel_dir,
+                  "results-dir-path": self.shown_dir,
+                  "pathogen-report-data": self.report_data,
+                  "acknowledge-request": self.request,
+                  "acknowledge-answered": self.answered}
+        # The States the app registers, in their order.
+        states = self.app.callback_map["acknowledge-request.data"]["state"]
+        request = browser_request(_ctx(*fired).triggered,
+                                  [stores[state["id"]] for state in states])
+        if request is None:
+            raise PreventUpdate
+        self.request = request
+        return request
 
-    def click(self, *fired):
-        toast, seen = self._call(
-            ack_mod, self._click_fn(), _ctx(*fired),
-            [], None, self.shown_dir, self.report_data, self.config,
-            self.fingerprint)
+    def answer(self, request):
+        """The server's answer, (toast, stamp, answered), not applied."""
+        with _request_from(self.peer):
+            return _answer_fn(self.app)(request, self.config, self.fingerprint)
+
+    def apply(self, answer):
+        toast, seen, self.answered = answer
         if seen is not no_update:
             self.seen = seen
         return toast
+
+    def click(self, *fired):
+        return self.apply(self.answer(self.send(*fired)))
 
     def press(self, button, value=1):
         ident = getattr(button, "id", button)
@@ -196,8 +255,11 @@ def test_the_app_registers_the_buttons_the_follow_and_their_stores(tab, tmp_path
            if isinstance(getattr(n, "id", None), str)}
     assert {"acknowledgements-seen", "acknowledgements-announced",
             "dashboard-acknowledgement-line", DIALOG,
-            "pathogen-modal-acknowledgement"} <= ids
-    get_callback_fn(full, "notification-trigger", input_contains=CARD)
+            "pathogen-modal-acknowledgement", "alert-panel-dir",
+            "acknowledge-request", "acknowledge-answered"} <= ids
+    _answer_fn(full)
+    assert [key for key, spec in full.callback_map.items()
+            if CARD in str(spec["inputs"])] == ["acknowledge-request.data"]
     get_callback_fn(full, "acknowledgements-seen",
                     input_contains="acknowledgements-announced")
 
@@ -349,9 +411,34 @@ def test_the_dialog_names_the_folder_its_report_was_read_from(
     other = tmp_path / "other"
     _write_reports(other, ROWS)
     hold_config(_config(other))
-    tab.shown_dir = str(other)
+    tab.shown_dir = tab.panel_dir = str(other)
     assert tab.press(DIALOG)["message"] == va.FOLDER_CHANGED
     assert not _records(results) and not _records(other)
+
+
+def test_a_card_of_run_a_is_never_recorded_in_run_b(tab, results, tmp_path):
+    """The session and the tab's results-dir-path have moved to run B, which
+    holds the same organism at fewer reads; the cards of run A still stand."""
+    button = _button(tab, 263)
+    run_b = tmp_path / "run_b"
+    _write_reports(run_b, [(263, "Francisella tularensis", 60)])
+    hold_config(_config(run_b))
+    tab.shown_dir, tab.config = str(run_b), _config(run_b)
+    toast = tab.press(button)
+    assert (toast["message"], toast["color"]) == (va.FOLDER_CHANGED, "warning")
+    assert not _records(results) and not _records(run_b)
+    # Once the panel is drawn from run B, its own card is.
+    tab.press(_button(tab, 263))
+    assert [r.reads for r in _records(run_b)] == [120]
+    assert not _records(results)
+
+
+def test_a_panel_without_cards_names_no_folder(tab, results):
+    tab.render()
+    assert tab.panel_dir == str(results)
+    tab.config = {}
+    tab.render()
+    assert tab.panel_dir is None
 
 
 def test_an_organism_that_left_the_alerts_is_refused(tab, results):
@@ -421,18 +508,123 @@ def test_a_click_reads_the_results_once(tab):
     assert loads.count("All Samples") == 1
 
 
-def test_a_page_from_another_machine_cannot_acknowledge(app, tab, results):
-    button = _button(tab, 263)
+def _by_hand(results, *clicks):
+    return [{"entry": entry, "reads": reads, "results_dir": str(results),
+             "at": at} for at, (entry, reads) in enumerate(clicks, 1)]
+
+
+def test_a_page_from_another_machine_cannot_acknowledge(app, results):
     far = Tab(app, results, peer=LAN_PEER)
-    far.open_report(263)
-    for control in (button, DIALOG):
-        toast = far.press(control)
-        assert toast == {"title": "Change refused", "color": "warning",
-                         "message": LOOPBACK_SENTENCE}
-    # A button added by a render is no click, and is refused nothing.
-    with pytest.raises(PreventUpdate):
-        far.press(button, None)
+    toast = far.apply(far.answer(_by_hand(results, ("263:none", 1000))))
+    assert toast == {"title": "Change refused", "color": "warning",
+                     "message": LOOPBACK_SENTENCE}
+    assert (far.seen, far.answered) == (None, 1)
     assert not (results / ACK_FILE).exists()
+
+
+# --------------------------------------------------------------------------- #
+# The request between the click and the answer
+# --------------------------------------------------------------------------- #
+
+def test_the_request_store_is_the_servers_only_input(app):
+    """With the buttons as an Input, a render of the panel (it adds buttons)
+    requested the callback again and dash-renderer discarded the answer of
+    the click in flight."""
+    (spec,) = [s for key, s in app.callback_map.items()
+               if "notification-trigger" in key
+               and "acknowledge-request" in str(s["inputs"])]
+    assert [i["id"] for i in spec["inputs"]] == ["acknowledge-request"]
+    for key, other in app.callback_map.items():
+        if CARD in str(other["inputs"]) or DIALOG in str(other["inputs"]):
+            assert key == "acknowledge-request.data"
+
+
+def test_a_click_carries_what_its_control_showed(tab, results):
+    card, = tab.send((_button(tab, 263).id, 1))
+    assert {k: card[k] for k in ("entry", "reads", "results_dir")} == {
+        "entry": "263:none", "reads": 1000, "results_dir": str(results)}
+    tab.open_report(13373)
+    tab.panel_dir = "/another"
+    dialog = tab.send((DIALOG, 1))[-1]
+    assert (dialog["entry"], dialog["reads"], dialog["results_dir"]) == (
+        "13373:none", 120, str(results))
+
+
+def test_two_quick_clicks_are_both_recorded_and_both_stated(tab, results):
+    """The second click replaces the callback of the first, whose answer is
+    then never applied: the second request carries both."""
+    buttons = tab.buttons()
+    first = tab.send((buttons["263:none"].id, 1))
+    second = tab.send((buttons["13373:none"].id, 1))
+    assert [c["entry"] for c in second] == ["263:none", "13373:none"]
+    tab.answer(first)                                  # discarded
+    toast = tab.apply(tab.answer(second))
+    assert toast == {
+        "title": "Alert acknowledged", "color": "info",
+        "message": "Francisella tularensis was already acknowledged at "
+                   "1,000 reads. Acknowledged Burkholderia mallei at 120 "
+                   "reads."}
+    assert [r.name for r in _records(results)] == [
+        "Francisella tularensis", "Burkholderia mallei"]
+    assert tab.seen == list(log_stamp(str(results)))
+
+
+def test_a_discarded_failure_is_stated_by_the_next_answer(tab, results):
+    """Neither outcome is lost when one of two quick clicks is refused."""
+    buttons = tab.buttons()
+    _watch(MALLEI)                         # F. tularensis left the watchlist
+    tab.send((buttons["263:none"].id, 1))
+    toast = tab.click((buttons["13373:none"].id, 1))
+    assert toast["title"] == "Not every alert was recorded"
+    assert toast["color"] == "warning"
+    assert "this organism no longer needs action" in toast["message"]
+    assert "Acknowledged Burkholderia mallei at 120 reads." in toast["message"]
+
+
+def test_several_failed_writes_name_their_organisms(tab, results):
+    buttons = tab.buttons()
+    tab.send((buttons["263:none"].id, 1))
+    with patch("nanometa_live.core.workflow.acknowledgements.os.fsync",
+               side_effect=OSError(28, "full")):
+        toast = tab.click((buttons["13373:none"].id, 1))
+    assert (toast["title"], toast["color"]) == ("Not recorded", "danger")
+    for name in ("Francisella tularensis: Not recorded",
+                 "Burkholderia mallei: Not recorded"):
+        assert name in toast["message"]
+    assert tab.seen is None
+
+
+def test_an_answered_click_is_not_sent_again(tab):
+    buttons = tab.buttons()
+    tab.click((buttons["263:none"].id, 1))
+    assert [c["entry"] for c in tab.send((buttons["13373:none"].id, 1))] == [
+        "13373:none"]
+
+
+def test_a_click_without_an_answer_is_sent_again_for_a_minute_only():
+    old = {"entry": "263:none", "reads": 5, "results_dir": "/r", "at": 1000}
+    fired = [{"prop_id": json.dumps(ack_button_id((13373, None), 7))
+              + ".n_clicks", "value": 1}]
+    for now, entries in ((60_000, ["263:none", "13373:none"]),
+                         (61_001, ["13373:none"])):
+        request = browser_request(fired, ["/r", {}, [old], None], now)
+        assert [c["entry"] for c in request] == entries
+    # Two clicks in one millisecond are told apart, and a repeated one is
+    # sent once, as the later of the two.
+    again = browser_request(fired, ["/r", {}, request, None],
+                            request[0]["at"])
+    assert len(again) == 1 and again[0]["at"] == request[0]["at"] + 1
+
+
+def test_a_crafted_request_is_answered_not_raised(tab, results):
+    for request in ("x", {"a": 1}, [None], [{"entry": "263:none"}],
+                    [{"entry": ["a"], "reads": 5, "results_dir": 3}]):
+        toast, seen, _at = tab.answer(request)
+        assert toast["message"] == va.NOT_UNDERSTOOD, request
+        assert seen is no_update
+    for request in (None, []):
+        with pytest.raises(PreventUpdate):
+            tab.answer(request)
 
 
 # --------------------------------------------------------------------------- #

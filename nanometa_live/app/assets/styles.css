@@ -3888,3 +3888,8 @@ body {
   color: #7A4D00;
   border-color: #B98900;
 }
+
+/* No alert, no line: no space below the verdict banner either. */
+#dashboard-acknowledgement-line:empty {
+  margin: 0 !important;
+}

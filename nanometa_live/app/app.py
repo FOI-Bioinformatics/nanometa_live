@@ -443,6 +443,15 @@ def create_app(
         # (dashboard_acknowledge); the alert panel and the report dialog
         # take it as an Input.
         dcc.Store(id='acknowledgements-seen', data=None),
+        # The results folder the alert cards on the page were drawn from,
+        # written in the same answer as the cards. An acknowledgement
+        # carries it: results-dir-path can have moved to another run already.
+        dcc.Store(id='alert-panel-dir', data=None),
+        # The Acknowledge clicks without an answer, written in the browser
+        # (assets/acknowledge_client.js), and the time stamp of the last one
+        # the server answered.
+        dcc.Store(id='acknowledge-request', data=None),
+        dcc.Store(id='acknowledge-answered', data=None),
         # Written by sse_client.js when an alert was acknowledged; the
         # follow compares the stamp at once instead of at the next tick.
         dcc.Store(id='acknowledgements-announced', data=None),

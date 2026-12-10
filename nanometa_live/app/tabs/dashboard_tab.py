@@ -649,6 +649,7 @@ def register_dashboard_callbacks(app: Dash):
             Output("dashboard-pathogen-alert-container", "children"),
             Output("dashboard-pathogen-alert-container", "style"),
             Output("dashboard-acknowledgement-line", "children"),
+            Output("alert-panel-dir", "data"),
         ],
         [
             # Mirrors the verdict banner's trigger set. With only the
@@ -679,7 +680,7 @@ def register_dashboard_callbacks(app: Dash):
         config: Dict[str, Any],
         status: Dict[str, Any],
         available_samples: Optional[List[str]]
-    ) -> Tuple[html.Div, Dict[str, str], Optional[str]]:
+    ) -> Tuple[html.Div, Dict[str, str], Optional[str], Optional[str]]:
         """
         Update the pathogen alert panel with detected dangerous organisms.
 
@@ -688,7 +689,8 @@ def register_dashboard_callbacks(app: Dash):
         each pathogen) comes from the shared per-tick organisms memo, and
         only when something is hit. The line on the acknowledgements is of
         the same hits, the ones that put the verdict in ACTION REQUIRED, and
-        stands in an element of its own below the banner.
+        stands in an element of its own below the banner. The last output is
+        the folder these cards are of, which an Acknowledge carries.
         """
         # Interval ticks re-render only when the fingerprint moved; direct
         # triggers (fingerprint change, watchlist toggle) always render.
@@ -704,7 +706,7 @@ def register_dashboard_callbacks(app: Dash):
         mark_rendered("dashboard_pathogen_alert", _fingerprint)
 
         if not config:
-            return html.Div(), {"display": "none"}, None
+            return html.Div(), {"display": "none"}, None, None
 
         visualization_mode = config.get("visualization_only", False)
         pipeline_running = status.get("running", False) if status else False
@@ -714,18 +716,19 @@ def register_dashboard_callbacks(app: Dash):
         # Only check when we have data
         if not (visualization_mode or pipeline_running or pipeline_completed):
             if not (main_dir and os.path.isdir(main_dir)):
-                return html.Div(), {"display": "none"}, None
+                return html.Div(), {"display": "none"}, None, None
 
         try:
             panel = _dash_alert_panel(main_dir, available_samples, config)
             if panel is None:
-                return html.Div(), {"display": "none"}, None
+                return html.Div(), {"display": "none"}, None, None
             log = read_log(main_dir)
-            return (*render_alert_panel(panel, log), summary_line(panel, log))
+            return (*render_alert_panel(panel, log),
+                    summary_line(panel, log), main_dir)
 
         except Exception as e:
             logger.error(f"Error updating pathogen alert panel: {e}")
-            return html.Div(), {"display": "none"}, None
+            return html.Div(), {"display": "none"}, None, None
 
     @app.callback(
         Output({"type": "attr-popover-body", "taxid": MATCH}, "children"),

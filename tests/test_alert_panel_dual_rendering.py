@@ -373,7 +373,7 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
             patch.object(dashboard_tab, "interval_tick_debounced",
                          lambda *a, **k: False), \
             patch.object(dashboard_tab, "render_alert_panel", capture):
-        dash_component, dash_style, _line = fn(
+        dash_component, dash_style, _line, _dir = fn(
             {"fp": 1}, {}, 1, None, config, status,
             get_available_samples(str(parity_tree)))
 

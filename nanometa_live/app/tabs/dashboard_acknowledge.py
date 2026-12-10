@@ -1,12 +1,16 @@
 """Acknowledging an alert in the Dash interface.
 
-Three callbacks, all in the main process:
+One callback in the browser and three in the main process:
 
-- ``acknowledge_alert`` answers the buttons of the alert cards and of the
-  Pathogen Report dialog. It decides with the same functions as the API
-  (``viewmodels/acknowledgements.py``): the session's configuration and
-  status, the verdict and the panel of that verdict's hits, all read in the
-  request. A page from another computer is refused (C14).
+- ``assets/acknowledge_client.js`` takes the buttons of the alert cards and
+  of the Pathogen Report dialog and writes the click, with what the control
+  showed, to the Store ``acknowledge-request``.
+- ``acknowledge_alert`` answers that Store, its only Input, so a render of
+  the panel (which adds buttons) cannot discard an answer. It decides with
+  the same functions as the API (``viewmodels/acknowledgements.py``): the
+  session's configuration and status, the verdict and the panel of that
+  verdict's hits, all read in the request. A page from another computer is
+  refused (C14).
 - ``follow_acknowledgements`` makes an open tab follow an acknowledgement
   made elsewhere. It compares the log's stamp with the one in the tab's
   ``acknowledgements-seen`` Store: one ``os.stat`` per polling tick, and at
@@ -25,7 +29,8 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from dash import ALL, Input, Output, State, ctx, no_update
+from dash import (
+    ALL, ClientsideFunction, Input, Output, State, no_update)
 from dash.exceptions import PreventUpdate
 
 from nanometa_live.app.components.acknowledge import (
@@ -43,36 +48,17 @@ from nanometa_live.viewmodels.verdict import gather_verdict
 
 logger = logging.getLogger(__name__)
 
-#: The dialog's button.
+#: The dialog's button (named in ``assets/acknowledge_client.js`` too).
 DIALOG_BUTTON = "pathogen-modal-acknowledge"
 #: The title of an answer that left a line on disk, now or earlier.
 ACKNOWLEDGED = "Alert acknowledged"
+#: The title of one answer to several clicks of which some left a line.
+NOT_ALL_RECORDED = "Not every alert was recorded"
 _HIDDEN = {"display": "none"}
 
-
-# --------------------------------------------------------------------------- #
-# What was clicked
-# --------------------------------------------------------------------------- #
-
-def _clicked() -> Any:
-    """The id of the button that was clicked. None when none was: Dash fires
-    the callback for every button a render adds, with no clicks."""
-    for trigger in ctx.triggered:
-        if trigger.get("value"):
-            return ctx.triggered_prop_ids.get(trigger["prop_id"])
-    return None
-
-
-def _shown(button: Any, report_data: Any, shown_dir: Any
-           ) -> Tuple[Optional[EntryIdentity], Any, Any]:
-    """(entry, reads, results folder) as the clicked button's card or dialog
-    showed them. The dialog keeps the folder its report was read from: it
-    can stay open while the tab follows the session to another one."""
-    if button == DIALOG_BUTTON:
-        hit, folder = _dialog_hit(report_data)
-        return ((None, None, shown_dir) if hit is None
-                else (hit.identity, hit.reads, folder))
-    return identity_from_text(button.get("entry")), button.get("reads"), shown_dir
+#: The organism a click was about (None when it is no alert now), and the
+#: answer.
+Decision = Tuple[Optional[str], va.AckOutcome]
 
 
 # --------------------------------------------------------------------------- #
@@ -92,22 +78,11 @@ def _session(tab_config: Optional[Mapping[str, Any]]
     return service.effective_config(status), status
 
 
-def _transition_in_flight(backend_manager: Any) -> Optional[str]:
-    """The start or stop in progress now; None when it cannot be read (the
-    status is asked as well)."""
-    try:
-        return backend_manager.transition_kind_in_flight()
-    except Exception:  # noqa: BLE001 - an unknown transition refuses nothing
-        logger.debug("No transition for an acknowledgement", exc_info=True)
-        return None
-
-
 def _decide(backend_manager: Any, tab_config: Any, fingerprint: Any,
-            identity: Optional[EntryIdentity], reads: Any,
-            shown_dir: Any) -> va.AckOutcome:
+            clicks: List[Mapping[str, Any]]) -> List[Decision]:
     """The verdict of the session's results now, the panel of that verdict's
-    hits, and the shared decision on them. One load of the aggregate
-    report."""
+    hits, and the shared decision on them for each click. One load of the
+    aggregate report."""
     config, status = _session(tab_config)
     result = gather_verdict(
         config=config, status=status,
@@ -115,21 +90,48 @@ def _decide(backend_manager: Any, tab_config: Any, fingerprint: Any,
         validation_has_results=False, available_samples=None)
     panel = gather_alert_panel(result, config)
     refusal = va.starting_refusal(status,
-                                  _transition_in_flight(backend_manager))
+                                  va.transition_in_flight(backend_manager))
     if refusal is not None:
-        return refusal
-    return va.acknowledge(
-        results_dir=resolve_outdir_for_fingerprint(config),
-        shown_dir=shown_dir, identity=identity, reads=reads, panel=panel,
-        made_in="dash", verdict_state=result.descriptor.state,
-        total_reads=result.total_reads)
+        return [(None, refusal)]
+    results_dir = resolve_outdir_for_fingerprint(config)
+    decisions: List[Decision] = []
+    for click in clicks:
+        identity = identity_from_text(click.get("entry"))
+        outcome = va.acknowledge(
+            results_dir=results_dir, shown_dir=click.get("results_dir"),
+            identity=identity, reads=click.get("reads"), panel=panel,
+            made_in="dash", verdict_state=result.descriptor.state,
+            total_reads=result.total_reads)
+        hit = va.hit_of(panel, identity)
+        decisions.append((None if hit is None else hit.name, outcome))
+    return decisions
 
 
-def _toast(outcome: va.AckOutcome) -> Dict[str, Any]:
-    if outcome.ok:
-        return notification(ACKNOWLEDGED, outcome.sentence, "info")
-    level = "danger" if outcome.code == "not_recorded" else "warning"
-    return notification(va.NOT_RECORDED, outcome.sentence, level)
+# --------------------------------------------------------------------------- #
+# The answer
+# --------------------------------------------------------------------------- #
+
+def _sentence(name: Optional[str], outcome: va.AckOutcome) -> str:
+    """The outcome's sentence among others: it names its organism."""
+    if name is None or name in outcome.sentence:
+        return outcome.sentence
+    return f"{name}: {outcome.sentence}"
+
+
+def _toast(decisions: List[Decision]) -> Dict[str, Any]:
+    """One toast for every click the request held, in their order, with the
+    level of the worst outcome."""
+    outcomes = [outcome for _name, outcome in decisions]
+    failed = [o for o in outcomes if not o.ok]
+    title = (ACKNOWLEDGED if not failed
+             else va.NOT_RECORDED if len(failed) == len(outcomes)
+             else NOT_ALL_RECORDED)
+    level = ("info" if not failed
+             else "danger" if any(o.code == "not_recorded" for o in failed)
+             else "warning")
+    sentences = ([outcomes[0].sentence] if len(outcomes) == 1
+                 else [_sentence(*decision) for decision in decisions])
+    return notification(title, " ".join(dict.fromkeys(sentences)), level)
 
 
 # --------------------------------------------------------------------------- #
@@ -184,38 +186,53 @@ def dialog_state(report_data: Any) -> Tuple[Optional[str], Optional[str],
 def register_acknowledge_callbacks(app, backend_manager) -> None:
     """The buttons, the follow and the dialog's line."""
 
+    app.clientside_callback(
+        ClientsideFunction("acknowledge", "request"),
+        Output("acknowledge-request", "data"),
+        Input({"type": ACK_BUTTON, "entry": ALL, "reads": ALL}, "n_clicks"),
+        Input(DIALOG_BUTTON, "n_clicks"),
+        # The folder each control was drawn from: the panel's Store is
+        # written with the cards, the dialog's with the report.
+        State("alert-panel-dir", "data"),
+        State("pathogen-report-data", "data"),
+        State("acknowledge-request", "data"),
+        State("acknowledge-answered", "data"),
+        prevent_initial_call=True,
+    )
+
     @app.callback(
         Output("notification-trigger", "data", allow_duplicate=True),
         Output("acknowledgements-seen", "data", allow_duplicate=True),
-        Input({"type": ACK_BUTTON, "entry": ALL, "reads": ALL}, "n_clicks"),
-        Input(DIALOG_BUTTON, "n_clicks"),
-        State("results-dir-path", "data"),
-        State("pathogen-report-data", "data"),
+        Output("acknowledge-answered", "data"),
+        Input("acknowledge-request", "data"),
         State("app-config", "data"),
         State("results-fingerprint", "data"),
         prevent_initial_call=True,
     )
-    def acknowledge_alert(_cards, _dialog, shown_dir, report_data, tab_config,
-                          fingerprint):
+    def acknowledge_alert(request, tab_config, fingerprint):
         """Record that the operator has seen an alert, and say what was
         recorded. The tab's own panel follows through
         ``acknowledgements-seen``; the click needs no event stream."""
-        button = _clicked()
-        if button is None:
+        if not request:
             raise PreventUpdate
+        clicks = [click if isinstance(click, dict) else {} for click in
+                  (request if isinstance(request, list) else [None])]
+        answered = clicks[-1].get("at")
         refused = remote_refusal()
         if refused:
-            return notification(*refused), no_update
+            return notification(*refused), no_update, answered
         try:
-            identity, reads, folder = _shown(button, report_data, shown_dir)
-            outcome = _decide(backend_manager, tab_config, fingerprint,
-                              identity, reads, folder)
+            decisions = _decide(backend_manager, tab_config, fingerprint,
+                                clicks)
         except Exception as exc:  # noqa: BLE001 - stated, with the type only
             logger.warning("An alert acknowledgement was not recorded",
                            exc_info=True)
-            outcome = va.not_recorded(exc)
-        return (_toast(outcome),
-                _stamp(folder) if outcome.ok else no_update)
+            decisions = [(None, va.not_recorded(exc))]
+        recorded = [click for click, (_name, outcome)
+                    in zip(clicks, decisions) if outcome.ok]
+        return (_toast(decisions),
+                _stamp(recorded[-1]["results_dir"]) if recorded else no_update,
+                answered)
 
     @app.callback(
         Output("acknowledgements-seen", "data"),
