@@ -479,7 +479,8 @@ def acknowledge_fixtures() -> Dict[str, dict]:
     from nanometa_live.api.models import AckChanged, AckRefusal
     from nanometa_live.core.workflow import acknowledgements as store
     from nanometa_live.viewmodels import acknowledgements as va
-    from nanometa_live.viewmodels.alerts import build_alert_panel
+    from nanometa_live.viewmodels.alerts import (
+        EMPTY_ALERT_PANEL, build_alert_panel)
 
     hits = _mixed_case().dangerous
     panel = build_alert_panel([dict(h) for h in hits], {}, None)
@@ -490,7 +491,8 @@ def acknowledge_fixtures() -> Dict[str, dict]:
     def answer(folder: str, **changed: Any):
         asked = dict(results_dir=folder, shown_dir=folder,
                      identity=hit.identity, reads=hit.reads, panel=panel,
-                     made_in="v2")
+                     made_in="v2", verdict_state="ACTION_REQUIRED",
+                     total_reads=34096)
         return va.acknowledge(**{**asked, **changed})
 
     def full(*args: Any, **kwargs: Any):
@@ -503,7 +505,9 @@ def acknowledge_fixtures() -> Dict[str, dict]:
             answer(folder, identity=None),
             answer(folder, shown_dir=RESULTS_DIR),
             answer(folder, identity=below.identity),
-            va.starting_refusal({"starting": True})]
+            answer(folder, panel=EMPTY_ALERT_PANEL, total_reads=None,
+                   verdict_state="RESULTS_UNAVAILABLE"),
+            va.starting_refusal(None, "start")]
         with patch.object(store, "_write", full):
             outcomes.append(answer(folder, reads=hit.reads + 1))
     return {

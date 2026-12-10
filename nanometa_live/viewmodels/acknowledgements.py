@@ -38,6 +38,12 @@ NOT_UNDERSTOOD = "Not recorded: the request could not be read."
 STARTING = ("Not recorded: an analysis is starting. Look at the alert again "
             "when it runs.")
 
+RESULTS_UNREAD = ("Not recorded: the results could not be read. Look at the "
+                  "alert again when they can be.")
+
+#: The verdicts that say the results were not read.
+_UNREAD_VERDICTS = ("RESULTS_UNAVAILABLE", "RESULTS_UNREADABLE")
+
 #: More reads than any run counts; a larger number is not a count a card
 #: showed, and would hide every later rise.
 MAX_READS = 10 ** 12
@@ -61,8 +67,8 @@ class AckOutcome:
     """The answer to one Acknowledge.
 
     ``code`` is ``recorded``, ``already`` (both ``ok``), ``folder_changed``,
-    ``not_an_alert``, ``not_recorded``, ``invalid`` or ``starting``
-    (``starting_refusal``). ``sentence`` names no path.
+    ``not_an_alert``, ``results_unread``, ``not_recorded``, ``invalid`` or
+    ``starting`` (``starting_refusal``). ``sentence`` names no path.
     """
     ok: bool
     code: str
@@ -190,8 +196,23 @@ def _same_folder(results_dir: Any, shown_dir: str) -> bool:
     return bool(results_dir) and shown == os.path.realpath(results_dir)
 
 
+def _results_unread(panel: AlertPanel, verdict_state: str,
+                    total_reads: Optional[int]) -> bool:
+    """Whether a panel without a hit says nothing about the organism.
+
+    The panel is empty, without an error, while the results folder is gone,
+    and a crashed run's verdict hides that its results could not be read: it
+    then counted no read. A panel whose build failed before any hit was
+    identified has an error and no identity.
+    """
+    return (verdict_state in _UNREAD_VERDICTS
+            or (verdict_state == "PIPELINE_ERROR" and total_reads is None)
+            or bool(panel.error and not panel.above_threshold))
+
+
 def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
-                 panel: AlertPanel, made_in: str) -> AckOutcome:
+                 panel: AlertPanel, made_in: str, verdict_state: str,
+                 total_reads: Optional[int]) -> AckOutcome:
     invalid = AckOutcome(False, "invalid", NOT_UNDERSTOOD)
     requested = _requested_identity(identity)
     if (requested is None or not _is_count(reads)
@@ -209,6 +230,8 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
     # carries no name to tell them apart; after a taxid was filled in, the
     # page reads the alert again.
     hit = hit_of(panel, requested)
+    if hit is None and _results_unread(panel, verdict_state, total_reads):
+        return AckOutcome(False, "results_unread", RESULTS_UNREAD)
     if hit is None:
         name = next((card.name for card in panel.cards
                      if card.identity == requested), None)
@@ -233,37 +256,43 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
                       f"Acknowledged {hit.name} at {reads:,} reads.")
 
 
-def starting_refusal(*statuses: Optional[Mapping[str, Any]]
-                     ) -> Optional[AckOutcome]:
+def starting_refusal(status: Optional[Mapping[str, Any]],
+                     transition: Optional[str]) -> Optional[AckOutcome]:
     """The refusal while an analysis starts, or None.
 
     A start can archive the folder's results, its log with them, so an
     acknowledgement made meanwhile could be moved away with the earlier run
     or begin the new run's log. Dash and the API ask this before
-    ``acknowledge``, each with the backend's status as it is now and with the
-    status read together with the panel: a start that ended since then still
-    refuses, because that panel is of the results before it. A stop in
-    progress refuses nothing.
+    ``acknowledge``. ``transition`` is what the backend has in flight now
+    (``BackendManager.transition_kind_in_flight``); a stop refuses nothing.
+    ``status`` is the backend status read together with the panel: a start
+    that ended since then still refuses, because that panel is of the results
+    before it.
     """
-    if any(analysis_starting(status) for status in statuses):
+    if transition == "start" or analysis_starting(status):
         return AckOutcome(False, "starting", STARTING)
     return None
 
 
 def acknowledge(*, results_dir: str, shown_dir: Any, identity: Any,
-                reads: Any, panel: AlertPanel, made_in: str) -> AckOutcome:
+                reads: Any, panel: AlertPanel, made_in: str,
+                verdict_state: str, total_reads: Optional[int]) -> AckOutcome:
     """Record that the operator has seen an alert.
 
     ``shown_dir``, ``identity`` ((NCBI taxid, database taxid), as the hit's
     ``ActionHit.identity``) and ``reads`` are what the page showed;
     ``results_dir`` and ``panel`` are the session's. Only a hit with exactly
     that identity is acknowledged. The reads recorded are the ones shown,
-    also when the panel held here is ahead of the page or behind it. Success
+    also when the panel held here is ahead of the page or behind it.
+    ``verdict_state`` and ``total_reads`` are those of the verdict the panel
+    was built from (``VerdictResult``): with no hit they tell results that
+    were not read (``results_unread``) from an organism that is no longer an
+    alert (``not_an_alert``). Success
     is answered only after the line is on disk. Never raises.
     """
     try:
         return _acknowledge(results_dir, shown_dir, identity, reads, panel,
-                            made_in)
+                            made_in, verdict_state, total_reads)
     except Exception as exc:  # noqa: BLE001 - stated, with the type only
         logger.warning("An alert acknowledgement was not recorded",
                        exc_info=True)

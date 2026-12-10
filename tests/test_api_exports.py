@@ -642,7 +642,8 @@ def test_a_deleted_report_is_404_with_a_sentence(make_rig, tmp_path):
 @pytest.mark.parametrize("raw", [
     b"not json", b"[]", b"null", b"", b'{"folder": 3}',
     b'{"include_raw": true}', b'{"folder": "/tmp/x", "include_raw": "yes"}',
-    b'{"folder": "/tmp/a\\u0000b"}'])
+    b'{"folder": "/tmp/a\\u0000b"}',
+    pytest.param(b"[" * 200_000, id="nested too deeply")])
 def test_a_malformed_body_is_a_refusal_never_422(make_rig, tmp_path, raw):
     rig = make_rig(_tree(tmp_path / "results"))
     _refusal(rig.post(EXPORTS, raw=raw), "not_understood")

@@ -272,6 +272,17 @@ class BackendTransitions:
             return (self._transition is not None
                     and not self._transition.get("done"))
 
+    def transition_kind_in_flight(self) -> Optional[str]:
+        """``"start"`` or ``"stop"`` while one is in progress, else None.
+
+        For a request that asks only this: ``get_status()`` answers it too,
+        but can list the input folder first.
+        """
+        with self._transition_lock:
+            if self._transition is None or self._transition.get("done"):
+                return None
+            return self._transition.get("kind")
+
     def consume_transition_result(self) -> Optional[Dict[str, Any]]:
         """The finished transition's result, exactly once, else None.
 

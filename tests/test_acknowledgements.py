@@ -10,6 +10,7 @@ import errno
 import fcntl
 import os
 import threading
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -82,7 +83,9 @@ def _acknowledge(results, panel, identity=(263, None), reads=1240, **kwargs):
     return va.acknowledge(results_dir=results,
                           shown_dir=kwargs.pop("shown_dir", results),
                           identity=identity, reads=reads, panel=panel,
-                          made_in=kwargs.pop("made_in", "v2"))
+                          made_in=kwargs.pop("made_in", "v2"),
+                          **{"verdict_state": "ACTION_REQUIRED",
+                             "total_reads": 10_000, **kwargs})
 
 
 def _state(panel, results, i=0, now=NOW):
@@ -649,3 +652,39 @@ def test_an_acknowledgement_changes_no_verdict(tree):
     assert after.descriptor == verdict_before.descriptor
     assert after.dangerous == verdict_before.dangerous
     assert _panel(tree) == panel_before
+
+
+# --------------------------------------------------------------------------- #
+# No hit: no longer an alert, or results that were not read
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("panel, verdict_state, total_reads, code", [
+    (EMPTY_ALERT_PANEL, "RESULTS_UNAVAILABLE", None, "results_unread"),
+    (EMPTY_ALERT_PANEL, "RESULTS_UNREADABLE", None, "results_unread"),
+    (EMPTY_ALERT_PANEL, "PIPELINE_ERROR", None, "results_unread"),
+    (replace(EMPTY_ALERT_PANEL, error="not built"), "ACTION_REQUIRED", 900,
+     "results_unread"),
+    (EMPTY_ALERT_PANEL, "PIPELINE_ERROR", 900, "not_an_alert"),
+    (EMPTY_ALERT_PANEL, "ALL_CLEAR", 900, "not_an_alert"),
+    (EMPTY_ALERT_PANEL, "SCREENING", None, "not_an_alert"),
+    (failed_alert_panel([_hit("Escherichia coli", 562)], "not built"),
+     "ACTION_REQUIRED", 900, "not_an_alert"),
+])
+def test_results_not_read_are_never_worded_as_an_alert_that_is_over(
+        results, panel, verdict_state, total_reads, code):
+    outcome = _acknowledge(results, panel, verdict_state=verdict_state,
+                           total_reads=total_reads)
+    assert (outcome.ok, outcome.code) == (False, code)
+    assert ("no longer" in outcome.sentence) == (code == "not_an_alert")
+    if code == "results_unread":
+        assert outcome.sentence == (
+            "Not recorded: the results could not be read. Look at the alert "
+            "again when they can be.")
+    assert not os.path.exists(os.path.join(results, ACK_FILE))
+
+
+def test_a_start_refuses_and_a_stop_does_not():
+    assert va.starting_refusal({}, "start").code == "starting"
+    assert va.starting_refusal({"starting": True}, None).code == "starting"
+    for status, kind in (({"running": True}, "stop"), (None, None)):
+        assert va.starting_refusal(status, kind) is None

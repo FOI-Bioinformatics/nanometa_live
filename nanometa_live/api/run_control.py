@@ -152,7 +152,7 @@ def read_start_body(raw: bytes) -> Optional[Tuple[Any, Any, Any]]:
         return None, None, None
     try:
         body = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):     # too deeply nested, the latter
         return None
     if body is None:
         return None, None, None

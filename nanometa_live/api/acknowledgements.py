@@ -142,13 +142,13 @@ def _identity(entry: Any) -> Optional[tuple]:
     return entry["taxid"], entry["db_taxid"]
 
 
-def _backend_status(backend_manager) -> Optional[Mapping[str, Any]]:
-    """The backend's status now; None when it cannot be read (the status of
-    the last tick is asked as well)."""
+def _transition_in_flight(backend_manager) -> Optional[str]:
+    """The start or stop in progress now; None when it cannot be read (the
+    status of the last tick is asked as well)."""
     try:
-        return backend_manager.get_status()
-    except Exception:  # noqa: BLE001 - a missing status refuses nothing
-        logger.debug("No backend status for an acknowledgement", exc_info=True)
+        return backend_manager.transition_kind_in_flight()
+    except Exception:  # noqa: BLE001 - an unknown transition refuses nothing
+        logger.debug("No transition for an acknowledgement", exc_info=True)
         return None
 
 
@@ -158,13 +158,14 @@ def _record(hub: StateHub, backend_manager,
         return va.AckOutcome(False, "invalid", va.NOT_UNDERSTOOD)
     snap = hub.snapshot()
     refusal = va.starting_refusal(snap.status,
-                                  _backend_status(backend_manager))
+                                  _transition_in_flight(backend_manager))
     if refusal is not None:
         return refusal
     return va.acknowledge(
         results_dir=snap.results_dir, shown_dir=body.get("results_dir"),
         identity=_identity(body.get("entry")), reads=body.get("reads"),
-        panel=snap.alerts, made_in="v2")
+        panel=snap.alerts, made_in="v2", verdict_state=snap.verdict.state,
+        total_reads=snap.verdict_total_reads)
 
 
 def add_acknowledge_routes(router: APIRouter, hub: StateHub,

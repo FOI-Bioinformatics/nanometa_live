@@ -47,13 +47,18 @@ ROWS = [(263, "Francisella tularensis", 500), (13373, "Burkholderia mallei", 60)
 class Backend:
     def __init__(self):
         self.status, self.config = {}, None
-        self.fail = False
         self.on_transition = None
+        self.transition = None      # the kind of the one in flight
+        self.status_reads = 0
 
     def get_status(self):
-        if self.fail:
-            raise RuntimeError("no status")
+        self.status_reads += 1
         return dict(self.status)
+
+    def transition_kind_in_flight(self):
+        if isinstance(self.transition, Exception):
+            raise self.transition
+        return self.transition
 
     def transition_in_progress(self):
         return False
@@ -260,6 +265,15 @@ def test_the_verdict_response_carries_the_line_only_under_action_required(
     assert rig.line() is None
 
 
+def test_no_other_verdict_carries_the_line_even_beside_a_hit(rig):
+    import dataclasses
+    from nanometa_live.api.acknowledgements import verdict_line
+    snap = rig.hub.snapshot()
+    assert snap.alerts.action_hits and verdict_line(snap)
+    other = snap.verdict.model_copy(update={"state": "MONITORING"})
+    assert verdict_line(dataclasses.replace(snap, verdict=other)) is None
+
+
 # --------------------------------------------------------------------------- #
 # The Pathogen Report
 # --------------------------------------------------------------------------- #
@@ -387,15 +401,54 @@ def test_refusals_state_their_cause_and_name_no_path(rig, tmp_path):
         assert str(tmp_path) not in response.text
 
 
-@pytest.mark.parametrize("status", [
-    {"running": True, "starting": True, "pipeline_status": "starting"},
-    {"starting": True}])
-def test_a_starting_analysis_refuses_an_acknowledgement(rig, status):
+def _lose(rig, monkeypatch):
+    rig.results.rename(rig.results.with_name("detached"))
+
+
+def _unreadable(rig, monkeypatch):
+    monkeypatch.setattr("nanometa_live.api.hub.server_verdict", _raise)
+    _write_reports(rig.results, ROWS, age=60)     # the tick computes again
+
+
+def _crashed_and_unreadable(rig, monkeypatch):
+    rig.backend.status = {"running": False, "pipeline_status": "error",
+                          "errors": ["KRAKEN2 failed"]}
+    for report in rig.results.glob("kraken2/*.txt"):
+        report.write_text("cut off\n")
+        os.utime(report, (time.time() - 60,) * 2)
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    clear_all_loader_caches()      # no earlier parse stands in
+
+
+def _raise(*args, **kwargs):
+    raise OSError("the results cannot be read")
+
+
+@pytest.mark.parametrize("state, happen", [
+    ("RESULTS_UNAVAILABLE", _lose), ("RESULTS_UNREADABLE", _unreadable),
+    ("PIPELINE_ERROR", _crashed_and_unreadable)])
+def test_results_not_read_are_never_worded_as_an_alert_that_is_over(
+        rig, monkeypatch, state, happen):
+    card = rig.card("Francisella tularensis")
+    folder = rig.get("/alerts")["results_dir"]
+    happen(rig, monkeypatch)
+    rig.hub.tick()
+    assert rig.get("/verdict")["verdict"]["state"] == state
+    refused = rig.post({"results_dir": folder, "entry": card["entry"],
+                        "reads": 1000})
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "code": "results_unread", "title": "Not recorded",
+        "detail": "Not recorded: the results could not be read. Look at the "
+                  "alert again when they can be."}
+
+
+def test_a_starting_analysis_refuses_an_acknowledgement(rig):
     """An archive of the folder can be running: the line would go with the
     earlier run's log, or make a log in the new one."""
     card = rig.card("Francisella tularensis")
     folder = rig.get("/alerts")["results_dir"]
-    rig.backend.status = status
+    rig.backend.transition = "start"
     refused = rig.post({"results_dir": folder, "entry": card["entry"],
                         "reads": 1000})
     assert refused.status_code == 409
@@ -420,14 +473,22 @@ def test_a_start_that_ended_after_the_last_tick_still_refuses(rig):
 def test_a_running_or_stopping_analysis_takes_an_acknowledgement(rig):
     card = rig.card("Francisella tularensis")
     rig.backend.status = {"running": True, "pipeline_status": "running"}
-    rig.backend.transition_in_progress = lambda: True      # a stop
+    rig.backend.transition = "stop"
     assert rig.acknowledge(card).status_code == 200
 
 
-def test_a_backend_without_a_status_is_not_an_error(rig):
+def test_a_transition_that_cannot_be_read_is_not_an_error(rig):
     card = rig.card("Francisella tularensis")
-    rig.backend.fail = True
+    rig.backend.transition = RuntimeError("no record")
     assert rig.acknowledge(card).status_code == 200
+
+
+def test_the_request_reads_no_backend_status(rig):
+    """``get_status`` can list the input folder, on a drive of any speed."""
+    card = rig.card("Francisella tularensis")
+    before = rig.backend.status_reads
+    assert rig.acknowledge(card).status_code == 200
+    assert rig.backend.status_reads == before
 
 
 def test_the_route_answers_within_200_ms(rig, capsys):
@@ -522,7 +583,9 @@ def _dash_acknowledge(hub):
     hit = snap.alerts.action_hits[0]
     return va.acknowledge(results_dir=snap.results_dir,
                           shown_dir=snap.results_dir, identity=hit.identity,
-                          reads=hit.reads, panel=snap.alerts, made_in="dash")
+                          reads=hit.reads, panel=snap.alerts, made_in="dash",
+                          verdict_state=snap.verdict.state,
+                          total_reads=snap.verdict_total_reads)
 
 
 def test_dash_and_the_api_announce_the_same_way(composed, rig):

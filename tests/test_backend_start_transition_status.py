@@ -213,6 +213,23 @@ def test_a_start_transition_calls_the_hook_at_begin_and_end(blocked):
     assert calls == [True, False]
 
 
+def test_the_kind_of_the_transition_in_flight(blocked):
+    bm, gate, _ = blocked
+    assert bm.transition_kind_in_flight() is None
+    assert bm.start_async()[0]
+    assert bm.transition_kind_in_flight() == "start"
+    gate.set()
+    _wait_done(bm)
+    assert bm.transition_kind_in_flight() is None     # ended, not announced
+
+    stopping = threading.Event()
+    bm.stop = lambda: (stopping.wait(5), (True, "stopped"))[1]
+    assert bm.stop_async()[0]
+    assert bm.transition_kind_in_flight() == "stop"
+    stopping.set()
+    _wait_done(bm)
+
+
 def test_a_failing_hook_does_not_break_the_transition(blocked):
     bm, gate, _ = blocked
 

@@ -644,6 +644,7 @@ def test_a_folder_another_instance_holds_is_a_failed_job_with_the_lock_sentence(
 
 @pytest.mark.parametrize("raw", [
     b"not json", b"{", b"[]", b'"archive"', b"7",
+    pytest.param(b"[" * 200_000, id="nested too deeply"),
     json.dumps({"decision": "maybe"}).encode(),
     json.dumps({"decision": ["archive"]}).encode(),
     json.dumps({"decision": "archive", "outdir": 5}).encode(),

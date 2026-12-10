@@ -63,7 +63,7 @@ class AckChanged(BaseModel):
 #: Why an acknowledgement was not recorded
 #: (``viewmodels/acknowledgements.AckOutcome``).
 AckRefusalCode = Literal["invalid", "folder_changed", "not_an_alert",
-                         "not_recorded", "starting"]
+                         "results_unread", "not_recorded", "starting"]
 
 
 class AckRefusal(BaseModel):
@@ -71,9 +71,10 @@ class AckRefusal(BaseModel):
 
     ``invalid``: the request could not be read. ``folder_changed``: the page
     showed another results folder. ``not_an_alert``: the entry has no ACTION
-    REQUIRED hit in the current results. ``starting``: an analysis is
-    starting. ``not_recorded``: the line could not be written; ``detail``
-    names the exception's type only.
+    REQUIRED hit in the current results. ``results_unread``: it has none
+    because the results could not be read, which says nothing about the
+    organism. ``starting``: an analysis is starting. ``not_recorded``: the
+    line could not be written; ``detail`` names the exception's type only.
     """
     code: AckRefusalCode
     title: str

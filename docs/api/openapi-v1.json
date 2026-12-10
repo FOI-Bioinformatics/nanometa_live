@@ -16,13 +16,14 @@
         "type": "object"
       },
       "AckRefusal": {
-        "description": "409 from ``POST /alerts/acknowledge``: nothing was recorded.\n\n``invalid``: the request could not be read. ``folder_changed``: the page\nshowed another results folder. ``not_an_alert``: the entry has no ACTION\nREQUIRED hit in the current results. ``starting``: an analysis is\nstarting. ``not_recorded``: the line could not be written; ``detail``\nnames the exception's type only.",
+        "description": "409 from ``POST /alerts/acknowledge``: nothing was recorded.\n\n``invalid``: the request could not be read. ``folder_changed``: the page\nshowed another results folder. ``not_an_alert``: the entry has no ACTION\nREQUIRED hit in the current results. ``results_unread``: it has none\nbecause the results could not be read, which says nothing about the\norganism. ``starting``: an analysis is starting. ``not_recorded``: the\nline could not be written; ``detail`` names the exception's type only.",
         "properties": {
           "code": {
             "enum": [
               "invalid",
               "folder_changed",
               "not_an_alert",
+              "results_unread",
               "not_recorded",
               "starting"
             ],
