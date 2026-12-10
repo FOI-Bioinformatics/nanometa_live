@@ -31,6 +31,7 @@ from nanometa_live.core.workflow.bundle_children import (
     BundleExists,
     run_child,
 )
+from nanometa_live.core.utils.paths import CALLBACK_CACHE_RE
 from nanometa_live.core.workflow.bundle_import_marker import (
     clear_marker,
     write_marker,
@@ -259,12 +260,20 @@ _BUNDLE_SOURCE_DIRS = ("genomes", "blast", "cache",
                        "watchlists", "containers")
 
 # The running app's background-callback cache: ``<data_dir>/cache/
-# run-<pid>-<unix time>/`` (``app.py``, ``_per_run_cache_dir``), SQLite
-# databases its workers write while it runs. Not part of a bundle: of no use
-# on another machine, and copying them in the app's process opens and closes
-# the database files beside SQLite's connections, which releases that
-# process's POSIX locks on them (plan 4f Task 10).
-_CALLBACK_CACHE_RE = re.compile(r"^run-\d+-\d+$")
+# run-<pid>-<unix time>/`` (``paths.CALLBACK_CACHE_RE``, the one definition
+# the app's naming and sweep use too), SQLite databases its workers write
+# while it runs. Not part of a bundle: of no use on another machine, and
+# copying them in the app's process opens and closes the database files
+# beside SQLite's connections, which releases that process's POSIX locks on
+# them (plan 4f Task 10).
+
+
+#: Why a bundle could not be read, for the import and the dry run alike
+#: (a ``tarfile`` error, an ``OSError`` or a gzip cut off in transfer,
+#: ``EOFError``).
+EXTRACT_FAILED = ("Could not extract the bundle: {exc}. The archive is likely "
+                  "truncated or corrupted in transfer; re-transfer it and "
+                  "retry.")
 
 
 def _without_callback_caches(top: Path) -> Callable[[str, List[str]], List[str]]:
@@ -273,7 +282,7 @@ def _without_callback_caches(top: Path) -> Callable[[str, List[str]], List[str]]
     def ignore(folder: str, names: List[str]) -> List[str]:
         if os.fspath(folder) != os.fspath(top):
             return []
-        return [n for n in names if _CALLBACK_CACHE_RE.match(n)]
+        return [n for n in names if CALLBACK_CACHE_RE.match(n)]
     return ignore
 
 
@@ -1353,9 +1362,9 @@ class BundleManager:
             try:
                 with tarfile.open(bundle_path, "r:gz") as tar:
                     tar.extractall(path=tmpdir, filter=_extract_member)
-            except (tarfile.TarError, OSError) as e:
+            except (tarfile.TarError, OSError, EOFError) as exc:
                 result["success"] = False
-                result["warnings"].append(f"Could not extract bundle: {e}")
+                result["warnings"].append(EXTRACT_FAILED.format(exc=exc))
                 return result
 
             if cancelled():
@@ -1864,11 +1873,7 @@ class BundleManager:
                 return result
             except (tarfile.TarError, OSError, EOFError) as exc:
                 result["success"] = False
-                result["warnings"].append(
-                    f"Could not extract the bundle: {exc}. The archive is "
-                    "likely truncated or corrupted in transfer; re-transfer "
-                    "it and retry."
-                )
+                result["warnings"].append(EXTRACT_FAILED.format(exc=exc))
                 return result
 
             tmp = Path(tmpdir)

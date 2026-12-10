@@ -3266,6 +3266,18 @@ class TestVerifyBundleDryRun:
         assert result["success"] is False
         assert any("tar archive" in w for w in result["warnings"])
 
+    def test_a_truncated_bundle_asks_for_a_re_transfer(self, tmp_path):
+        """A gzip cut off in transfer raises EOFError inside tarfile; the
+        dry run states it with the import's re-transfer sentence instead of
+        failing (plan 4f final review, M4)."""
+        bundle = _make_config_bundle(tmp_path)
+        data = bundle.read_bytes()
+        bundle.write_bytes(data[: len(data) // 2])
+        result = BundleManager().verify_bundle(str(bundle))
+        assert result["success"] is False
+        assert any("re-transfer it and retry" in w
+                   for w in result["warnings"]), result["warnings"]
+
     def test_export_warnings_surfaced_in_dry_run(self, tmp_path):
         bundle = _make_config_bundle(
             tmp_path, export_warnings=["something was not portable"])

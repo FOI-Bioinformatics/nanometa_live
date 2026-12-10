@@ -38,6 +38,8 @@ from pathlib import Path
 
 import pytest
 
+from nanometa_live.core.utils.paths import CALLBACK_CACHE_RE
+
 from .conftest import (
     _clear_process_state, _forget_watchlist_files, dialog_opened, new_context,
     outside_requests, serious_violations)
@@ -865,7 +867,14 @@ def test_a_lan_peer_changes_nothing(live_server, context, deploy, tmp_path):
                         _fired_by("export-bundle-request.data"))
 
     def installation():
-        return (sorted(str(p.relative_to(rig.data)) for p in rig.data.rglob("*")),
+        # The app's own background-callback caches (``cache/run-<pid>-<ts>/``)
+        # change with every Dash request and are not the installation's data.
+        def kept(p):
+            parts = p.relative_to(rig.data).parts
+            return not (len(parts) >= 2 and parts[0] == "cache"
+                        and CALLBACK_CACHE_RE.match(parts[1]))
+        return (sorted(str(p.relative_to(rig.data)) for p in rig.data.rglob("*")
+                       if kept(p)),
                 sorted(p.name for p in out.iterdir()))
     before = installation()
     jobs_before = server.get_json(f"{API}/jobs")["jobs"]

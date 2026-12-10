@@ -93,3 +93,19 @@ def test_sweep_ignores_non_matching_dirnames(tmp_path):
 
     assert looks_similar.exists()
     assert extension.exists()
+
+
+def test_the_app_and_the_bundle_export_share_one_pattern(tmp_path):
+    """The folder the app names for its callback cache is the folder the
+    bundle export leaves out and the sweep recognises: one definition,
+    ``paths.CALLBACK_CACHE_RE`` (plan 4f final review, M7)."""
+    from nanometa_live.core.utils import paths
+    from nanometa_live.core.workflow import bundle_manager as bm
+
+    name = os.path.basename(_per_run_cache_dir(str(tmp_path)))
+    match = paths.CALLBACK_CACHE_RE.match(name)
+    assert match is not None and int(match.group(1)) == os.getpid()
+    assert bm.CALLBACK_CACHE_RE is paths.CALLBACK_CACHE_RE
+    ignore = bm._without_callback_caches(tmp_path)
+    assert ignore(str(tmp_path), [name, "run-notes"]) == [name]
+    assert paths.callback_cache_name(12, 34) == "run-12-34"

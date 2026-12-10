@@ -45,7 +45,9 @@ def _per_run_cache_dir(base_cache_dir: str) -> str:
     with no carry-over of stale callback results.
     """
     import time as _time
-    return os.path.join(base_cache_dir, f"run-{os.getpid()}-{int(_time.time())}")
+    from nanometa_live.core.utils.paths import callback_cache_name
+    return os.path.join(base_cache_dir,
+                        callback_cache_name(os.getpid(), int(_time.time())))
 
 
 def _sweep_dead_run_caches(base_cache_dir: str) -> None:
@@ -58,11 +60,10 @@ def _sweep_dead_run_caches(base_cache_dir: str) -> None:
     """
     if not os.path.isdir(base_cache_dir):
         return
-    import re as _re
     import shutil as _shutil
-    pattern = _re.compile(r"^run-(\d+)-\d+$")
+    from nanometa_live.core.utils.paths import CALLBACK_CACHE_RE
     for entry in os.listdir(base_cache_dir):
-        match = pattern.match(entry)
+        match = CALLBACK_CACHE_RE.match(entry)
         if not match:
             continue
         pid = int(match.group(1))

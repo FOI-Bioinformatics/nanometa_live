@@ -20,6 +20,7 @@ Usage::
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -29,6 +30,20 @@ from typing import Mapping
 # literals so a future relocation (e.g. XDG_DATA_HOME) is a one-line
 # change. Operators currently using ``~/.nanometa`` are unaffected.
 DEFAULT_DATA_DIR = "~/.nanometa"
+
+
+#: The folder name of a running app's background-callback cache under
+#: ``NanometaPaths.cache``: ``run-<pid>-<unix time>``, one per app process
+#: (``app.app._per_run_cache_dir``). The app sweeps the folders of
+#: processes that no longer run, and a bundle export leaves them out. Group
+#: 1 is the process id.
+CALLBACK_CACHE_RE = re.compile(r"^run-(\d+)-\d+$")
+
+
+def callback_cache_name(pid: int, started: int) -> str:
+    """The callback-cache folder name of the app process ``pid`` started at
+    ``started`` (unix seconds); it matches ``CALLBACK_CACHE_RE``."""
+    return f"run-{int(pid)}-{int(started)}"
 
 
 @dataclass(frozen=True)
@@ -154,6 +169,8 @@ class NanometaPaths:
     # ---- global (per-installation) subdirectories ----------------------
     @property
     def cache(self) -> Path:
+        """The installation's cache folder. Each running app keeps its
+        background-callback cache in it, ``callback_cache_name(pid, ts)``."""
         return self.data_dir / "cache"
 
     @property
