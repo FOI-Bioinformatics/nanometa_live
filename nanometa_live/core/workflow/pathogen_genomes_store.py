@@ -1,15 +1,13 @@
-"""
-Cumulative ``pathogen_genomes.json`` store for on-demand validation.
+"""The genome lists of on-demand validation (plan 4g, planning ruling P1).
 
-Split out of ``OnDemandValidator`` (core/workflow/on_demand_validator.py,
-2026-08-16 code-size remediation): the load/save/lock/merge sequence only
-needs a validation directory, not the rest of the validator's state, so it
-was the largest self-contained block left to extract. ``OnDemandValidator``
-keeps thin delegating instance methods (``_load_pathogen_genomes``,
-``_save_pathogen_genomes``, ``_locked_pathogen_genomes_file``,
-``_add_taxid_to_pathogen_genomes``) so its existing public surface -- and the
-``TestPathogenGenomesLock`` tests that call/monkeypatch them as methods -- are
-unaffected.
+``<results>/on_demand_validation/pathogen_genomes.json`` is the cumulative
+list: the organisms whose on-demand validation succeeded, and the main run's.
+A launch is handed a copy of it with the new organism added,
+``pathogen_genomes.launch.json``, because nanometanf rebuilds its aggregate
+over exactly the organisms it is handed. The organism joins the cumulative
+list only after its validation succeeded, so one that failed, was cancelled
+or was killed is not run again by every later validation, and nothing has to
+be taken back.
 """
 
 import json
@@ -32,6 +30,9 @@ logger = logging.getLogger(__name__)
 # writes; the same path is read back across calls so each on-demand request
 # appends its taxid to a stable file rather than starting fresh.
 PATHOGEN_GENOMES_FILENAME = "pathogen_genomes.json"
+
+#: What one launch is handed; written anew for each.
+LAUNCH_FILENAME = "pathogen_genomes.launch.json"
 
 
 def load_pathogen_genomes(validation_dir: Path) -> Dict[str, str]:
@@ -97,9 +98,10 @@ def _seed_from_pipeline_input(validation_dir: Path) -> Dict[str, str]:
         return {}
 
 
-def save_pathogen_genomes(validation_dir: Path, mapping: Dict[str, str]) -> Path:
-    """Atomically rewrite the cumulative pathogen_genomes mapping."""
-    path = validation_dir / PATHOGEN_GENOMES_FILENAME
+def save_pathogen_genomes(validation_dir: Path, mapping: Dict[str, str],
+                          filename: str = PATHOGEN_GENOMES_FILENAME) -> Path:
+    """Atomically rewrite a genome list (the cumulative one by default)."""
+    path = validation_dir / filename
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     with open(tmp, "w") as f:
@@ -113,16 +115,11 @@ def locked_pathogen_genomes_file(validation_dir: Path):
     """Hold an exclusive, blocking file lock across a pathogen_genomes.json
     read-modify-write.
 
-    Two on-demand validation requests in flight at once (e.g. two browser
-    tabs/operators -- the background callback's ``running=`` guard only
-    disables the button for the triggering session, not server-wide) both
-    call ``load_pathogen_genomes`` -> mutate -> ``save_pathogen_genomes``
-    with no serialization between them. That is a classic lost-update race:
-    B's save can land between A's load and A's save and silently drop A's
-    own taxid addition, even though A's already-launched Nextflow subprocess
-    still expects to find it. The lock is scoped to a small dedicated
-    ``.lock`` file (not the JSON itself) so a reader elsewhere that just
-    opens ``pathogen_genomes.json`` directly is unaffected.
+    Without it two writers could each load the list, add an organism and
+    save, and the second save would drop the first one's. One installation
+    runs one validation at a time (``validation_lock``); two installations
+    can have the same results folder open. The lock is a small ``.lock``
+    file of its own, so a reader that just opens the JSON is unaffected.
     """
     lock_path = validation_dir / (PATHOGEN_GENOMES_FILENAME + ".lock")
     validation_dir.mkdir(parents=True, exist_ok=True)
@@ -137,24 +134,49 @@ def locked_pathogen_genomes_file(validation_dir: Path):
         lock_fd.close()
 
 
+def _numbered(mapping: Dict[str, str]) -> Dict[str, str]:
+    """The mapping without keys that are no taxid (a damaged earlier file):
+    the taxid list is sorted by number and the pipeline filters by it."""
+    return {k: v for k, v in mapping.items() if _is_int_str(k)}
+
+
+def write_launch_list(
+    validation_dir: Path, taxid: int, genome_fasta: Path
+) -> Tuple[Path, Dict[str, str]]:
+    """Write the list one launch is handed: the cumulative list, which is not
+    changed, plus ``taxid``. Returns its path and the mapping.
+
+    A listed genome that has been deleted since is left out, as it is from
+    the seed: the pipeline stops on a path it cannot stage. Raises
+    ``OSError`` when the list cannot be written.
+    """
+    with locked_pathogen_genomes_file(validation_dir):
+        mapping = {}
+        for key, path in _numbered(load_pathogen_genomes(validation_dir)).items():
+            if Path(path).is_file():
+                mapping[key] = path
+            else:
+                logger.warning("Genome of taxid %s is missing at %s; it is "
+                               "left out of this validation", key, path)
+        mapping[str(taxid)] = str(genome_fasta)
+        return save_pathogen_genomes(
+            validation_dir, mapping, LAUNCH_FILENAME), mapping
+
+
 def add_taxid_to_pathogen_genomes(
     validation_dir: Path, taxid: int, genome_fasta: Path
 ) -> Tuple[Optional[Path], Dict[str, str]]:
-    """Merge one taxid into the cumulative pathogen_genomes.json under an
-    exclusive lock (see ``locked_pathogen_genomes_file``).
+    """Merge one taxid, whose validation succeeded, into the cumulative list
+    under an exclusive lock (see ``locked_pathogen_genomes_file``).
 
-    Returns ``(mapping_file_path, mapping)`` on success. On a write failure
-    returns ``(None, {})`` -- the caller must treat that as fatal for this
-    validation request rather than proceeding with a taxid list that was
-    never actually persisted.
+    Returns ``(mapping_file_path, mapping)``, or ``(None, {})`` with the
+    cause logged when the list could not be written: the validation's results
+    are published all the same, and the next one leaves this organism out of
+    the pipeline's aggregate.
     """
     try:
         with locked_pathogen_genomes_file(validation_dir):
-            mapping = load_pathogen_genomes(validation_dir)
-            # Drop any non-numeric keys a corrupted prior file may carry so
-            # sorted(key=int) downstream and Nextflow's taxid filter never
-            # choke; this also heals the on-disk file when re-saved.
-            mapping = {k: v for k, v in mapping.items() if _is_int_str(k)}
+            mapping = _numbered(load_pathogen_genomes(validation_dir))
             mapping[str(taxid)] = str(genome_fasta)
             path = save_pathogen_genomes(validation_dir, mapping)
             return path, mapping

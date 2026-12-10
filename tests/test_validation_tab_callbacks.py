@@ -452,21 +452,15 @@ class TestOnDemandRun:
         assert out[5] == {"display": "inline-block"}
 
     def test_validator_failure_surfaces_error(self, main_app, tmp_path):
-        # Pass the kraken gate, then make validate_organism return a failed
-        # ValidationResult (e.g. missing pipeline_source) and assert the failure
-        # is shown without raising.
+        # Pass the kraken gate, then let the real validator refuse: no
+        # pipeline source is configured. The reason is shown without raising.
         kraken = tmp_path / "kraken2"
         kraken.mkdir()
         (kraken / "barcode01.output").write_text("C\tread1\t562\n")
-
-        fake = MagicMock(success=False,
-                         error_message="pipeline_source not configured")
-        import nanometa_live.core.workflow.on_demand_validator as odv
-        with patch.object(odv, "OnDemandValidator") as Cls:
-            Cls.return_value.validate_organism.return_value = fake
-            fn = self._fn(main_app)
-            out = fn(MagicMock(), 1, {"taxid": 562, "name": "E. coli", "sample": "barcode01"},
-                     {"results_output_directory": str(tmp_path)}, {}, "blast")
+        fn = self._fn(main_app)
+        out = fn(MagicMock(), 1, {"taxid": 562, "name": "E. coli", "sample": "barcode01"},
+                 {"results_output_directory": str(tmp_path),
+                  "data_dir": str(tmp_path / "data")}, {}, "blast")
         assert "validation failed" in out[1].lower()
-        assert "pipeline_source" in out[1]
+        assert "pipeline source" in out[1]
         assert out[5] == {"display": "inline-block"}   # start button visible for retry

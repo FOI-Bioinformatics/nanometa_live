@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 from dash import Dash, no_update
 
-from nanometa_live.core.workflow.on_demand_validator import (
+from nanometa_live.core.workflow.on_demand_helpers import (
     _DEFAULT_VALIDATION_TIMEOUT_MINUTES,
     _genome_file_looks_valid,
     _is_int_str,
@@ -221,11 +221,11 @@ def test_minimap2_and_blast_coexist_for_same_taxid(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# R1: on-demand status determination delegates to the parser (no drift)
+# R1: the status word comes from the parser alone (no drift); an on-demand
+# validation's outcome carries it as read
+# (test_on_demand_run.py::test_the_outcome_holds_every_samples_published_result)
 # ---------------------------------------------------------------------------
 
-from nanometa_live.core.workflow.on_demand_validator import (
-    OnDemandValidator, ValidationJob, ValidationStatus as ODStatus)
 from nanometa_live.core.parsers.blast_validation_parser import (
     ValidationResult, ValidationStatus)
 
@@ -236,26 +236,12 @@ from nanometa_live.core.parsers.blast_validation_parser import (
     (10.0, 80.0, 20, 2, "low"),
     (0.0, 0.0, 0, 0, "no_data"),
 ])
-def test_on_demand_status_matches_parser(tmp_path, pct, identity, total, validated, expected):
-    """_save_results must label status identically to the parser's
-    ValidationResult.determine_status for the same metrics (R1: no drift)."""
-    v = OnDemandValidator(str(tmp_path))
-    job = ValidationJob(taxid=263, name="Francisella tularensis", sample="barcode14")
-    job.total_reads = total
-    job.validated_reads = validated
-    job.validation_rate = pct
-    job.avg_identity = identity
-    v._save_results(job)
-
-    written = json.loads(
-        (tmp_path / "on_demand_validation" / "barcode14_263_validation.json").read_text()
-    )
-    parser_status = ValidationResult(
-        sample_id="barcode14", taxid=263, total_reads=total, validated_reads=validated,
-        percent_validated=pct, percent_identity_mean=identity,
-    ).determine_status().value
-    assert written["validation_status"] == expected
-    assert written["validation_status"] == parser_status
+def test_the_status_follows_the_figures(pct, identity, total, validated, expected):
+    assert ValidationResult(
+        sample_id="barcode14", taxid=263, total_reads=total,
+        validated_reads=validated, percent_validated=pct,
+        percent_identity_mean=identity,
+    ).determine_status().value == expected
 
 
 # ---------------------------------------------------------------------------

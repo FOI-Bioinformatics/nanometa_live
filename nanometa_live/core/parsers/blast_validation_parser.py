@@ -314,6 +314,10 @@ class ValidationParser:
     PARTIAL_THRESHOLD = 50.0         # % reads for PARTIAL status
     MIN_IDENTITY_THRESHOLD = 90.0    # % identity for CONFIRMED status
 
+    #: Whether records written by earlier on-demand validations replace the
+    #: pipeline's results. The on-demand engine reads its run without them.
+    on_demand_records = True
+
     def __init__(self, results_dir: str):
         """
         Initialize the parser.
@@ -1050,7 +1054,7 @@ class ValidationParser:
         # On-demand results supersede the pipeline result for the same
         # (sample, taxid, method) in place (see CLAUDE.md); other methods kept.
         on_demand_dir = self.results_dir / "on_demand_validation"
-        if on_demand_dir.is_dir():
+        if self.on_demand_records and on_demand_dir.is_dir():
             def _supersede(od_r):
                 # Key on the method CLASS, not the raw string: a pipeline
                 # entry stored as "both" and an on-demand re-check defaulting

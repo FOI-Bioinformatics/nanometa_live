@@ -2,14 +2,10 @@
 
 Split out of ``on_demand_validator`` so that module carries the workflow
 and these carry no state -- the same split used for ``*_tab.py`` /
-``*_helpers.py`` elsewhere in the codebase. They are imported back under
-their original names, so call sites are unchanged.
+``*_helpers.py`` elsewhere in the codebase.
 """
 
 import logging
-import os
-import signal
-import subprocess
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -72,40 +68,6 @@ def resolve_launch_context(
     return launch_dir, work_dir
 
 
-def supervise_validation_process(
-    proc: "subprocess.Popen", timeout_seconds: int
-) -> Optional[Tuple[int, str, str]]:
-    """Wait for the validation subprocess; on timeout, kill its whole group.
-
-    Returns ``(returncode, stdout, stderr)``, or ``None`` after a timeout
-    (the process group is escalated SIGTERM -> SIGKILL, mirroring
-    ``NextflowManager.stop()`` -- without the group kill, Nextflow's
-    already-launched task processes survive as orphans).
-    """
-    try:
-        stdout, stderr = proc.communicate(timeout=timeout_seconds)
-        return proc.returncode, stdout, stderr
-    except subprocess.TimeoutExpired:
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            proc.terminate()
-        try:
-            proc.communicate(timeout=30)
-        except subprocess.TimeoutExpired:
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                proc.kill()
-            proc.communicate()
-        logger.error(
-            "nanometanf validation timed out after %d minute(s); raise "
-            "'validation_timeout_minutes' in config for large genomes",
-            timeout_seconds // 60,
-        )
-        return None
-
-
 def write_failure_log(
     results_dir: Path, cmd: List[str], launch_dir: Path, detail: str
 ) -> None:
@@ -166,7 +128,8 @@ def resource_ceiling_args(config: Optional[Dict[str, Any]]) -> List[str]:
 
 
 def _validation_timeout_seconds(config: Optional[Dict[str, Any]]) -> int:
-    """Resolve the subprocess timeout (seconds) from config, floored at 60s."""
+    """How long the pipeline may run, from ``validation_timeout_minutes``
+    (default 30 minutes, at least 60 s)."""
     minutes = (config or {}).get(
         "validation_timeout_minutes", _DEFAULT_VALIDATION_TIMEOUT_MINUTES
     )
@@ -175,28 +138,3 @@ def _validation_timeout_seconds(config: Optional[Dict[str, Any]]) -> int:
     except (TypeError, ValueError):
         minutes = _DEFAULT_VALIDATION_TIMEOUT_MINUTES
     return max(60, int(minutes * 60))
-
-
-def _pick_result_for_method(results: list, method: str):
-    """Return the parsed ValidationResult matching the requested method.
-
-    ``ValidationParser.get_validation_results`` filters by (sample, taxid) but
-    not by method, so for a pair that already carried a result of the other
-    method, ``results[0]`` may be the wrong one. Pick the result whose
-    ``validation_method`` matches the request; for ``"both"`` prefer the
-    read-centric BLAST summary. Falls back to ``results[0]``.
-    """
-    order = ["blast", "minimap2"] if method == "both" else [method]
-    # An aggregate-scope request can match one result per sample; prefer the
-    # deepest one so the summary card reflects the sample that carries the
-    # detection rather than filesystem enumeration order.
-    ranked = sorted(
-        results,
-        key=lambda r: getattr(r, "total_reads", 0) or 0,
-        reverse=True,
-    )
-    for m in order:
-        for r in ranked:
-            if getattr(r, "validation_method", None) == m:
-                return r
-    return ranked[0]

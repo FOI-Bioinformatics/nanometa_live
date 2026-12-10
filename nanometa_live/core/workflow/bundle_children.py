@@ -1,4 +1,5 @@
-"""Child processes of a bundle export or import that a cancel can end.
+"""Child processes that a cancel can end: those of a bundle export or import,
+and the Nextflow of an on-demand validation.
 
 A bundle export runs child processes for minutes to an hour (``docker
 pull``, ``docker save``, ``apptainer pull``, the Nextflow pre-warm).
@@ -22,7 +23,7 @@ import signal
 import subprocess
 import time
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 #: Seconds between SIGTERM and SIGKILL when a cancel ends a child process.
 CHILD_GRACE_S = 10
@@ -80,11 +81,31 @@ def _end(proc: subprocess.Popen, grace: float) -> None:
     proc.communicate()
 
 
+def _as_popen_takes_them(kwargs: dict) -> Any:
+    """Turn ``subprocess.run``'s keywords into ``Popen``'s, in place, with a
+    session of the child's own; returns what is to be written to its input."""
+    if kwargs.pop("capture_output", False):
+        kwargs["stdout"] = subprocess.PIPE
+        kwargs["stderr"] = subprocess.PIPE
+    if not kwargs.get("start_new_session", True):
+        raise ValueError(
+            "run_child starts the child in a session of its own; "
+            "start_new_session cannot be turned off.")
+    kwargs["start_new_session"] = True
+    pending_input = kwargs.pop("input", None)
+    if pending_input is not None:
+        if "stdin" in kwargs:
+            raise ValueError("stdin and input arguments may not both be used.")
+        kwargs["stdin"] = subprocess.PIPE
+    return pending_input
+
+
 def run_child(
     cmd: Sequence[str],
     *,
     timeout: float,
     cancelled: Callable[[], bool] = _never,
+    on_start: Optional[Callable[[int], None]] = None,
     **popen_kwargs,
 ) -> subprocess.CompletedProcess:
     """Run ``cmd`` as ``subprocess.run(cmd, timeout=timeout, **popen_kwargs)``
@@ -96,6 +117,9 @@ def run_child(
     because a cancel and a timeout signal its process group:
     ``start_new_session=False`` raises ``ValueError``.
 
+    ``on_start`` is given the child's process id once, as soon as it runs; a
+    child whose ``on_start`` raises is ended and the exception goes on.
+
     Returns a ``CompletedProcess``; raises ``CalledProcessError`` for a
     non-zero exit when ``check`` is true, ``TimeoutExpired`` after
     ``timeout`` seconds (the child's process group killed), and
@@ -103,19 +127,7 @@ def run_child(
     ``POLL_S`` seconds while the child runs.
     """
     check = popen_kwargs.pop("check", False)
-    if popen_kwargs.pop("capture_output", False):
-        popen_kwargs["stdout"] = subprocess.PIPE
-        popen_kwargs["stderr"] = subprocess.PIPE
-    if not popen_kwargs.get("start_new_session", True):
-        raise ValueError(
-            "run_child starts the child in a session of its own; "
-            "start_new_session cannot be turned off.")
-    popen_kwargs["start_new_session"] = True
-    pending_input = popen_kwargs.pop("input", None)
-    if pending_input is not None:
-        if "stdin" in popen_kwargs:
-            raise ValueError("stdin and input arguments may not both be used.")
-        popen_kwargs["stdin"] = subprocess.PIPE
+    pending_input = _as_popen_takes_them(popen_kwargs)
 
     if cancelled():
         raise BundleCancelled()
@@ -123,6 +135,8 @@ def run_child(
     deadline = time.monotonic() + timeout
     proc = subprocess.Popen(cmd, **popen_kwargs)
     try:
+        if on_start is not None:
+            on_start(proc.pid)
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:

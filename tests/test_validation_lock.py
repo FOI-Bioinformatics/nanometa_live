@@ -27,6 +27,7 @@ import pytest
 from nanometa_live.core.workflow import process_lock as pl
 from nanometa_live.core.workflow import validation_lock as vl
 from nanometa_live.core.workflow.backend_manager import BackendManager
+from nanometa_live.core.workflow.on_demand_validator import ValidationFailed
 from nanometa_live.core.workflow.run_lock import analysis_lock_held
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.deployment_texts import (
@@ -547,20 +548,19 @@ def test_dashs_worker_validates_nothing_while_an_analysis_holds_the_folder(
     (results / "kraken2").mkdir(parents=True)
     (results / "kraken2" / "barcode01.output").write_text("C\tr\t263\n")
     validator = MagicMock()
-    validator.validate_organism.return_value = MagicMock(
-        success=False, error_message="stopped here")
+    validator.validate.side_effect = ValidationFailed("stopped here")
     backend = BackendManager(str(data))
     assert backend._acquire_lock(str(results))[0]
     try:
         out = _dash_worker(app, data, results, validator)
     finally:
         backend._release_lock()
-    validator.validate_organism.assert_not_called()
+    validator.validate.assert_not_called()
     assert out[1] == VALIDATION_DURING_RUN
     assert out[5] == {"display": "inline-block"}
     assert vl.running_validation(data) is None
     _dash_worker(app, data, results, validator)
-    validator.validate_organism.assert_called_once()
+    validator.validate.assert_called_once()
 
 
 def test_a_start_and_a_validation_at_once_never_both_launch(
@@ -703,11 +703,11 @@ def test_dashs_worker_takes_the_lock_around_the_validation(tmp_path):
     seen = []
     validator = MagicMock()
 
-    def validate(**kwargs):
+    def validate(*_args, **_kwargs):
         seen.append(vl.running_validation(data))
-        return MagicMock(success=False, error_message="stopped here")
+        raise ValidationFailed("stopped here")
 
-    validator.validate_organism.side_effect = validate
+    validator.validate.side_effect = validate
     _dash_worker(app, data, results, validator)
     assert seen == [vl.RunningValidation(ORGANISM, "dash", None, False)]
     assert vl.running_validation(data) is None
@@ -715,7 +715,7 @@ def test_dashs_worker_takes_the_lock_around_the_validation(tmp_path):
     validator.reset_mock()
     with vl.validation_lock(data, holder="v2", organism="Brucella melitensis"):
         out = _dash_worker(app, data, results, validator)
-    validator.validate_organism.assert_not_called()
+    validator.validate.assert_not_called()
     # The refusal is the sentence itself, and Start stays offered.
     assert out[1] == vl.VALIDATION_RUNNING.format(
         organism="Brucella melitensis")

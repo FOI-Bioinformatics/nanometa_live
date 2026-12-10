@@ -34,6 +34,8 @@ from nanometa_live.core.watchlist.service import (
     NO_SERVICE_SENTENCE, NOT_CHANGED_TITLE, ensure_manager_loaded,
     get_watchlist_service)
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.on_demand_helpers import (
+    _normalise_sample_filter)
 from nanometa_live.core.workflow.run_lock import analysis_lock_held
 from nanometa_live.core.workflow.validation_lock import (
     ValidationBusy, validation_lock)
@@ -61,6 +63,8 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     filter_detected_species,  # noqa: F401  (re-exported)
     get_all_watchlist_with_detection,  # noqa: F401  (re-exported)
     build_organism_export,
+    line_figures,
+    outcome_line,
     render_validation_results_card,
     validation_store_entry,
 )
@@ -1065,8 +1069,9 @@ def register_main_callbacks(app: Dash):
 
             add_log(f"Starting validation for {name} (taxid: {taxid})", "info")
 
-            # Import the validator
-            from nanometa_live.core.workflow.on_demand_validator import OnDemandValidator
+            from nanometa_live.core.workflow.on_demand_validator import (
+                OnDemandValidator, ValidationCancelled, ValidationFailed,
+                ValidationTarget)
 
             # Create validator instance
             validator = OnDemandValidator(
@@ -1075,55 +1080,50 @@ def register_main_callbacks(app: Dash):
                 cache_dir=(config.get("genome_cache_dir") if config else None),
             )
 
-            add_log("Checking reference genome...", "info")
-            set_progress((f"Validating {name} (taxid {taxid})...",))
+            def say(text):
+                add_log(text)
+                set_progress((text,))
 
             method = validation_method if validation_method in ("blast", "minimap2", "both") else "blast"
-            # Passing ``config`` routes through the nanometanf
-            # validation_only entry point (with -resume) when a
-            # pipeline_source is configured. The legacy subprocess
-            # path is now a fallback for the no-Nextflow case.
+            sample = _normalise_sample_filter(sample)
             # One validation at a time per installation, whichever interface
             # started it; Start, the deletes and an import read this lock.
             # The run lock is read once this one is held: a Start that took it
             # first is seen here, and a later one sees this validation.
             with validation_lock(NanometaPaths.from_config(config or {}).data_dir,
-                                 holder="dash", organism=name or f"taxid {taxid}"):
+                                 holder="dash", organism=name or f"taxid {taxid}") as held:
                 if analysis_lock_held(main_dir):
                     return refused(VALIDATION_DURING_RUN)
-                result = validator.validate_organism(
-                    taxid=taxid,
-                    name=name,
-                    sample=sample or "all",
-                    method=method,
-                    config=config,
-                )
+                try:
+                    outcome = validator.validate(
+                        ValidationTarget(int(taxid), name or f"taxid {taxid}",
+                                         method, sample=sample),
+                        config or {}, held=held, cancelled=held.cancel_asked,
+                        say=say)
+                except ValidationCancelled:
+                    return refused("The validation was cancelled.")
+                except ValidationFailed as failed:
+                    return refused(f"Validation failed: {failed.sentence}")
 
-            if result.success:
-                add_log(f"Validation complete: {result.validated_reads}/{result.extracted_reads} reads validated", "success")
-
-                results_display = render_validation_results_card(result)
-
-                # Update stored results (a dcc.Store output -- crosses back to
-                # the main process via the callback response, so it is safe from
-                # the background worker).
-                updated_results = existing_results or {}
-                updated_results[str(taxid)] = validation_store_entry(result, taxid, name)
-
-                return (
-                    100, "Validation complete!",
-                    log_entries, results_display, {"display": "block"},
-                    {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
-                    updated_results
-                )
-            else:
-                add_log(f"Validation failed: {result.error_message}", "error")
-                return (
-                    0, f"Validation failed: {result.error_message}",
-                    log_entries, [], {"display": "none"},
-                    {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                    existing_results or {}
-                )
+            line = outcome_line(outcome, sample)
+            if line is None:
+                return refused("The validation finished and gave no result "
+                               f"for {outcome.name}.")
+            total = "--" if line.total is None else f"{line.total:,}"
+            summary = (f"Validation complete: {line.validated:,} of {total} "
+                       f"reads validated in {line.sample}")
+            add_log(summary, "success")
+            figures = line_figures(line)
+            updated_results = dict(existing_results or {})
+            if figures is not None:
+                updated_results[str(taxid)] = validation_store_entry(figures, taxid, name)
+            return (
+                100, "Validation complete!" if figures else summary, log_entries,
+                render_validation_results_card(figures) if figures else [],
+                {"display": "block" if figures else "none"},
+                {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
+                updated_results
+            )
 
         except ValidationBusy as busy:
             return refused(busy.sentence)

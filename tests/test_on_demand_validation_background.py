@@ -23,6 +23,17 @@ from nanometa_live.app.tabs.main_tab_helpers import (
     render_validation_results_card,
     validation_store_entry,
 )
+from nanometa_live.core.workflow.on_demand_validator import (
+    ResultLine, ValidationCancelled, ValidationFailed, ValidationOutcome,
+    ValidationTarget)
+
+
+def _outcome(*lines):
+    """A validation's outcome; a line is (sample, validated, total)."""
+    return ValidationOutcome(562, "E. coli", "blast", tuple(
+        ResultLine(sample, "blast", "confirmed", validated, total,
+                   98.5 if validated else None)
+        for sample, validated, total in lines))
 
 
 def _result(rate=92.0):
@@ -82,25 +93,74 @@ class TestOnDemandValidationCallback:
         assert _spec(app).get("background"), \
             "run_on_demand_validation must be a background callback"
 
-    def test_success_renders_card_and_writes_store(self, app, tmp_path):
+    def _run(self, app, tmp_path, sample="all", progress=None, **validate):
+        """The worker's answer when the engine answers ``validate`` (a
+        ``return_value`` or a ``side_effect``), and the engine's mock."""
         results = self._results_dir(tmp_path)
         validator = MagicMock()
-        validator.validate_organism.return_value = _result(rate=92.0)
-        set_progress = MagicMock()
+        validator.validate.configure_mock(**validate)
         with patch(
             "nanometa_live.core.workflow.on_demand_validator.OnDemandValidator",
             return_value=validator,
         ):
-            out = self._fn(app)(
-                set_progress, 1,
-                {"taxid": 562, "name": "E. coli", "sample": "all"},
-                {"results_output_directory": str(results)}, {}, "blast",
-            )
+            return self._fn(app)(
+                progress or MagicMock(), 1,
+                {"taxid": 562, "name": "E. coli", "sample": sample},
+                {"results_output_directory": str(results),
+                 "data_dir": str(tmp_path / "data")}, {}, "blast",
+            ), validator
+
+    def test_success_renders_card_and_writes_store(self, app, tmp_path):
+        out, validator = self._run(
+            app, tmp_path, return_value=_outcome(("barcode01", 92, 100)))
         # 9-tuple; [8]=results store, [3]=results card, [4]=section style
         assert out[8]["562"]["validation_rate"] == 92.0
         assert "Validation Results" in str(out[3])
         assert out[4] == {"display": "block"}
-        assert set_progress.called   # streamed a status line while running
+        # What the engine was asked: the row, all samples, no entry (the
+        # dialog names none yet), and the lock's own cancel request.
+        (target, _config), asked = validator.validate.call_args
+        assert target == ValidationTarget(562, "E. coli", "blast")
+        assert asked["held"].holder == "dash"
+        assert asked["cancelled"] == asked["held"].cancel_asked
+
+    def test_the_engines_steps_are_streamed(self, app, tmp_path):
+        progress = MagicMock()
+
+        def validate(_target, _config, *, say, **_kwargs):
+            say("Running the pipeline...")
+            return _outcome(("barcode01", 92, 100))
+
+        self._run(app, tmp_path, progress=progress, side_effect=validate)
+        progress.assert_called_once_with(("Running the pipeline...",))
+
+    @pytest.mark.parametrize("sample, rate", [
+        ("barcode01", 50.0),      # the sample in view
+        ("barcode09", 90.0),      # it has no result: the deepest
+        ("All Samples", 90.0),
+    ])
+    def test_the_result_shown_is_the_sample_in_view_else_the_deepest(
+            self, app, tmp_path, sample, rate):
+        out, _ = self._run(app, tmp_path, sample=sample, return_value=_outcome(
+            ("barcode01", 10, 20), ("barcode02", 180, 200)))
+        assert out[8]["562"]["validation_rate"] == rate
+
+    def test_a_result_without_a_total_is_stated_without_a_rate(
+            self, app, tmp_path):
+        out, _ = self._run(app, tmp_path,
+                           return_value=_outcome(("barcode01", 12, None)))
+        assert out[1] == ("Validation complete: 12 of -- reads validated in "
+                          "barcode01")
+        assert out[3] == [] and out[8] == {}
+
+    def test_a_validation_without_a_result_is_no_success(self, app, tmp_path):
+        out, _ = self._run(app, tmp_path, return_value=_outcome())
+        assert "gave no result for E. coli" in out[1]
+        assert out[0] == 0 and out[8] == {}
+
+    def test_a_cancelled_validation_is_stated(self, app, tmp_path):
+        out, _ = self._run(app, tmp_path, side_effect=ValidationCancelled())
+        assert "cancelled" in out[1] and out[5] == {"display": "inline-block"}
 
     def test_missing_kraken_output_reports_error(self, app, tmp_path):
         results = tmp_path / "results"
@@ -113,17 +173,6 @@ class TestOnDemandValidationCallback:
         assert "not found" in str(out[1]).lower()
 
     def test_validation_failure_reports_error(self, app, tmp_path):
-        results = self._results_dir(tmp_path)
-        validator = MagicMock()
-        validator.validate_organism.return_value = SimpleNamespace(
-            success=False, error_message="boom")
-        with patch(
-            "nanometa_live.core.workflow.on_demand_validator.OnDemandValidator",
-            return_value=validator,
-        ):
-            out = self._fn(app)(
-                MagicMock(), 1,
-                {"taxid": 562, "name": "x", "sample": "all"},
-                {"results_output_directory": str(results)}, {}, "blast",
-            )
-        assert "boom" in str(out[1])
+        out, _ = self._run(app, tmp_path, side_effect=ValidationFailed("boom"))
+        assert out[1] == "Validation failed: boom"
+        assert out[5] == {"display": "inline-block"}

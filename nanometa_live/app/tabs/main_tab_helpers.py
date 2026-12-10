@@ -10,6 +10,7 @@ main_tab.py re-exports these names for backward compatibility.
 """
 
 import logging
+from types import SimpleNamespace
 
 import pandas as pd
 
@@ -31,13 +32,31 @@ from nanometa_live.core.watchlist.watchlist_manager import (
 )
 
 
+def outcome_line(outcome, sample):
+    """The result the dialog shows: the sample in view when it has one, else
+    the sample with the most reads checked; None without a result."""
+    lines = [r for r in outcome.results if r.sample == sample] or outcome.results
+    return max(lines, key=lambda r: r.total or 0, default=None)
+
+
+def line_figures(line):
+    """A ``ResultLine`` as the figures the card and the Store hold, or None
+    when a figure they need was not recorded."""
+    if line.total is None or line.identity is None:
+        return None
+    return SimpleNamespace(
+        validation_rate=100.0 * line.validated / line.total,
+        validated_reads=line.validated, extracted_reads=line.total,
+        total_classified_reads=line.total, avg_identity=line.identity)
+
+
 def render_validation_results_card(result):
-    """Build the on-demand-validation results Card from a ValidationResult.
+    """Build the on-demand-validation results Card from ``line_figures``.
 
     Pure (no I/O) so the background validation callback can build its final
-    display from data and this stays unit-testable. ``result`` is a
-    ValidationResult (or any object exposing validation_rate, validated_reads,
-    avg_identity, extracted_reads, total_classified_reads).
+    display from data and this stays unit-testable. ``result`` is any object
+    exposing validation_rate, validated_reads, avg_identity, extracted_reads
+    and total_classified_reads.
     """
     rate = result.validation_rate
     level = validation_level(rate, True)

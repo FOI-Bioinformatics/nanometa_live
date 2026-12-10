@@ -105,7 +105,9 @@ class HeldValidation:
     """The validation lock while this process holds it."""
 
     def __init__(self, data_dir: Path, token: str,
-                 record: process_lock.LockRecord):
+                 record: process_lock.LockRecord, holder: str = ""):
+        #: The interface that started it, as the lock's record names it.
+        self.holder = holder
         self._request = Path(data_dir) / CANCEL_NAME
         self._token = token
         self._record = record
@@ -176,7 +178,7 @@ def validation_lock(data_dir: Path, *, holder: Literal["v2", "dash"],
                 data_dir / LOCK_NAME,
                 {"holder": holder, "what": organism, "token": token},
                 taken=taken) as record:
-            held = HeldValidation(data_dir, token, record)
+            held = HeldValidation(data_dir, token, record, holder)
             try:
                 yield held
             finally:
