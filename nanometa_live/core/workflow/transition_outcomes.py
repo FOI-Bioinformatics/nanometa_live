@@ -32,6 +32,10 @@ from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from nanometa_live.core.utils.paths import NanometaPaths
+from nanometa_live.core.workflow.validation_lock import (
+    running_sentence, running_validation)
+
 OUTCOMES_KEPT = 50
 
 #: Dash's terminal toast announces an outcome that ended at most this long
@@ -187,9 +191,19 @@ class BackendTransitions:
         moving a live run's folders aside splits its results. The refusals
         of ``setup_project`` and the pipeline launch come after the archive,
         and their message names where the results went.
+
+        Nothing is archived or launched either while an on-demand validation
+        runs: the start plan refuses then, and one may have begun between
+        the plan and this thread.
         """
         archive_path = None
-        if archive_outdir and self.config and not self.status.get("running"):
+        startable = bool(self.config) and not self.status.get("running")
+        if startable:
+            validation = running_validation(
+                NanometaPaths.from_config(self.config).data_dir)
+            if validation is not None:
+                return False, running_sentence(validation)
+        if archive_outdir and startable:
             busy = self._folder_in_use(archive_outdir)
             if busy:
                 return False, busy

@@ -24,6 +24,7 @@ from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.config_follow import (
     refusal_alert, remote_refusal, toast_message)
 from nanometa_live.app.utils.remote_gate import register_request_gate
+from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 from nanometa_live.core.workflow.preparation_records import PrepStage
@@ -133,7 +134,6 @@ def _export_preflight(directory, config, pre_warm, containerization=None):
     try:
         import shutil as _sh
         import tempfile as _tf
-        from nanometa_live.core.utils.paths import NanometaPaths
         from nanometa_live.core.workflow.bundle_manager import (
             estimate_bundle_size, human_size,
         )
@@ -379,7 +379,7 @@ def register_preparation_callbacks(app, backend_manager=None):
     genome is deleted (D13); without it the tab's ``backend-status`` copy
     is read."""
 
-    def _delete_refused(tab_status):
+    def _delete_refused(tab_status, config):
         """The delete refusal as a toast, or None (D13)."""
         status = tab_status
         if backend_manager is not None:
@@ -387,7 +387,8 @@ def register_preparation_callbacks(app, backend_manager=None):
                 status = backend_manager.get_status()
             except Exception as exc:  # noqa: BLE001 -- the tab's copy instead
                 logger.debug("Backend status not read: %s", exc)
-        sentence = delete_refusal(status or {})
+        sentence = delete_refusal(
+            status or {}, NanometaPaths.from_config(config or {}).data_dir)
         if sentence is None:
             return None
         return toast_message(DELETE_REFUSED_TITLE, sentence, "warning")
@@ -973,17 +974,21 @@ def register_preparation_callbacks(app, backend_manager=None):
     # the finalize callback re-fires.
     # Main-process gate in front of the import worker (C14 as extended on
     # 2026-12-03). It also refuses an import during an analysis (plan 4f,
-    # decision 14): the backend status and this process's on-demand
-    # validation job are read here, in the main process, because the worker
-    # runs in a process of its own that sees neither.
+    # decision 14) or an on-demand validation: the backend status is read
+    # here, in the main process, because the worker runs in a process of its
+    # own that does not see it; the validation lock is the installation's.
     def _import_refused():
+        from nanometa_live.api.config_service import get_config_service
+        service = get_config_service()
+        config = service.config() if service is not None else {}
         status = {}
         if backend_manager is not None:
             try:
                 status = backend_manager.get_status()
             except Exception as exc:  # noqa: BLE001 -- no run known then
                 logger.debug("Backend status not read: %s", exc)
-        sentence = import_refusal(status or {})
+        sentence = import_refusal(
+            status or {}, NanometaPaths.from_config(config).data_dir)
         if sentence is None:
             return None
         return IMPORT_REFUSED_TITLE, sentence, "warning"
@@ -1903,7 +1908,7 @@ def register_preparation_callbacks(app, backend_manager=None):
         refused = remote_refusal()
         if refused:
             return no_update, toast_message(*refused)
-        during_run = _delete_refused(backend_status)
+        during_run = _delete_refused(backend_status, config)
         if during_run:
             return no_update, during_run
 
@@ -1966,7 +1971,7 @@ def register_preparation_callbacks(app, backend_manager=None):
         refused = remote_refusal()
         if refused:
             return False, no_update, toast_message(*refused)
-        during_run = _delete_refused(backend_status)
+        during_run = _delete_refused(backend_status, config)
         if during_run:
             return False, no_update, during_run
 
@@ -2289,8 +2294,7 @@ def register_preparation_callbacks(app, backend_manager=None):
 
         cache_dir = None
         if config:
-            from nanometa_live.core.utils.paths import NanometaPaths
-            cache_dir = config.get("genome_cache_dir") or str(
+                cache_dir = config.get("genome_cache_dir") or str(
                 NanometaPaths.from_config(config).data_dir
             )
 

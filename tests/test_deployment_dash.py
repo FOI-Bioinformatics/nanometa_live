@@ -77,10 +77,11 @@ def test_dash_finalize_uses_the_shared_adoption():
     assert "The configuration could not be changed: X." in text
 
 
-def test_the_import_refusal_shares_the_delete_reading():
-    assert import_refusal({"running": True}) == IMPORT_DURING_RUN
-    assert import_refusal({"pipeline_status": "starting"}) == IMPORT_DURING_START
-    assert import_refusal({}) is None
+def test_the_import_refusal_shares_the_delete_reading(tmp_path):
+    assert import_refusal({"running": True}, tmp_path) == IMPORT_DURING_RUN
+    assert import_refusal(
+        {"pipeline_status": "starting"}, tmp_path) == IMPORT_DURING_START
+    assert import_refusal({}, tmp_path) is None
 
 
 # -- the preparation lock ------------------------------------------------------

@@ -29,10 +29,13 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 # Chart functionality moved to Taxonomy tab - no chart builders needed here
 from nanometa_live.core.taxonomy import database_profile
+from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.service import (
     NO_SERVICE_SENTENCE, NOT_CHANGED_TITLE, ensure_manager_loaded,
     get_watchlist_service)
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.validation_lock import (
+    ValidationBusy, validation_lock)
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.callback_helpers import (
     log_callback_error,
@@ -1065,13 +1068,17 @@ def register_main_callbacks(app: Dash):
             # validation_only entry point (with -resume) when a
             # pipeline_source is configured. The legacy subprocess
             # path is now a fallback for the no-Nextflow case.
-            result = validator.validate_organism(
-                taxid=taxid,
-                name=name,
-                sample=sample or "all",
-                method=method,
-                config=config,
-            )
+            # One validation at a time per installation, whichever interface
+            # started it; Start, the deletes and an import read this lock.
+            with validation_lock(NanometaPaths.from_config(config or {}).data_dir,
+                                 holder="dash", organism=name or f"taxid {taxid}"):
+                result = validator.validate_organism(
+                    taxid=taxid,
+                    name=name,
+                    sample=sample or "all",
+                    method=method,
+                    config=config,
+                )
 
             if result.success:
                 add_log(f"Validation complete: {result.validated_reads}/{result.extracted_reads} reads validated", "success")
@@ -1099,6 +1106,14 @@ def register_main_callbacks(app: Dash):
                     existing_results or {}
                 )
 
+        except ValidationBusy as busy:
+            add_log(busy.sentence, "warning")
+            return (
+                0, busy.sentence,
+                log_entries, [], {"display": "none"},
+                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
+                existing_results or {}
+            )
         except ImportError as e:
             add_log(f"Import error: {e}", "error")
             return (

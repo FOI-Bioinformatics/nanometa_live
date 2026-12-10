@@ -13,7 +13,10 @@ module).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, List, Mapping, Optional, Sequence
+
+from nanometa_live.core.workflow.validation_lock import running_validation
 
 #: Genome list page size (design decision 6).
 PAGE_SIZE = 25
@@ -196,20 +199,6 @@ def delete_all_sentence(count: int, outside: int) -> str:
     return sentence + "."
 
 
-def _on_demand_running() -> bool:
-    """Whether an on-demand validation job of this process is running.
-
-    Dash runs it as a background job; the app's job manager records each
-    job it started by name (``background_manager``). False when it cannot
-    say (the manager module is not importable here)."""
-    try:
-        from nanometa_live.app.utils.background_manager import (
-            on_demand_validation_running)
-    except ImportError:  # pragma: no cover - Dash is always installed
-        return False
-    return on_demand_validation_running()
-
-
 def analysis_starting(status: Optional[Mapping[str, Any]]) -> bool:
     """Whether the backend status says an analysis is starting."""
     st = status or {}
@@ -223,32 +212,34 @@ def analysis_active(status: Optional[Mapping[str, Any]]) -> bool:
     return analysis_starting(status) or bool((status or {}).get("running"))
 
 
-def activity_refusal(status: Optional[Mapping[str, Any]],
+def activity_refusal(status: Optional[Mapping[str, Any]], data_dir: Path,
                      sentences: Mapping[str, str]) -> Optional[str]:
     """Why an action that changes the reference data may not run now, or
     None: the sentence of ``sentences`` for what runs (``starting``,
     ``running`` or ``on_demand``).
 
     Read from the backend status (an analysis starting or running) and from
-    this process's on-demand validation job. Shared by the delete refusal
+    the validation lock of the installation ``data_dir``, whichever
+    interface or process holds it. Shared by the delete refusal
     (D13) and the import refusal (plan 4f, decision 14)."""
     st = status or {}
     if analysis_starting(st):
         return sentences["starting"]
     if analysis_active(st):
         return sentences["running"]
-    if _on_demand_running():
+    if running_validation(data_dir) is not None:
         return sentences["on_demand"]
     return None
 
 
-def delete_refusal(status: Optional[Mapping[str, Any]]) -> Optional[str]:
+def delete_refusal(status: Optional[Mapping[str, Any]],
+                   data_dir: Path) -> Optional[str]:
     """Why a genome may not be deleted now, or None (D13).
 
     Refused while the backend status says an analysis is running or
     starting, or while an on-demand validation runs: both read genomes and
     BLAST databases from the cache, and a delete would break them partway.
     """
-    return activity_refusal(status, {"starting": DELETE_DURING_START,
-                                     "running": DELETE_DURING_RUN,
-                                     "on_demand": DELETE_DURING_ON_DEMAND})
+    return activity_refusal(status, data_dir, {
+        "starting": DELETE_DURING_START, "running": DELETE_DURING_RUN,
+        "on_demand": DELETE_DURING_ON_DEMAND})

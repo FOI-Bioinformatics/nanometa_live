@@ -21,6 +21,7 @@ from nanometa_live.core.utils.genome_manager import GenomeMetadata
 from nanometa_live.core.workflow import preparation_records as records
 from nanometa_live.core.workflow.preparation_state import (
     preparation_lock, write_record)
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import preparation as vp
 from nanometa_live.viewmodels import preparation_texts as texts
 
@@ -168,44 +169,21 @@ def test_delete_all_states_what_it_deletes(config):
 def test_delete_is_refused_during_a_run(config):
     """D13: refused while an analysis runs or starts, or an on-demand
     validation runs; the refusal names what is running."""
-    assert texts.delete_refusal({}) is None
-    assert texts.delete_refusal(None) is None
-    assert texts.delete_refusal({"running": True}) == texts.DELETE_DURING_RUN
-    assert texts.delete_refusal({"running": True, "starting": True}) == \
+    data = Path(config["data_dir"])
+    assert texts.delete_refusal({}, data) is None
+    assert texts.delete_refusal(None, data) is None
+    assert texts.delete_refusal({"running": True}, data) == texts.DELETE_DURING_RUN
+    assert texts.delete_refusal({"running": True, "starting": True}, data) == \
         texts.DELETE_DURING_START
-    assert texts.delete_refusal({"pipeline_status": "starting"}) == \
+    assert texts.delete_refusal({"pipeline_status": "starting"}, data) == \
         texts.DELETE_DURING_START
-    assert texts.delete_refusal({"running": False, "completed": True}) is None
-    with patch.object(texts, "_on_demand_running", return_value=True):
-        assert texts.delete_refusal({}) == texts.DELETE_DURING_ON_DEMAND
+    assert texts.delete_refusal({"running": False, "completed": True}, data) is None
+    with validation_lock(data, holder="dash", organism="X"):
+        assert texts.delete_refusal({}, data) == texts.DELETE_DURING_ON_DEMAND
+        assert _gather(config).delete_refused == texts.DELETE_DURING_ON_DEMAND
     assert _gather(config).delete_refused is None
     assert _gather(config, status={"running": True}).delete_refused == \
         texts.DELETE_DURING_RUN
-
-
-def test_on_demand_validation_is_seen_through_the_jobs_of_this_process():
-    """The app's job manager records each job it starts by name; a running
-    on-demand validation job is one whose process is alive."""
-    from types import SimpleNamespace
-
-    from nanometa_live.app.utils import background_manager as bm
-
-    class Manager:
-        def __init__(self, names):
-            self.names = names
-
-        def _job_names(self):
-            return self.names
-
-    manager = Manager({4242: bm.ON_DEMAND_VALIDATION_JOB, 4343: "x.y"})
-    with patch.object(bm, "_started", [manager]), \
-            patch.object(bm.multiprocess, "active_children",
-                         return_value=[SimpleNamespace(pid=4242)]):
-        assert bm.on_demand_validation_running() is True
-    with patch.object(bm, "_started", [manager]), \
-            patch.object(bm.multiprocess, "active_children",
-                         return_value=[SimpleNamespace(pid=4343)]):
-        assert bm.on_demand_validation_running() is False
 
 
 def test_each_stage_states_its_last_record_or_not_run_beside_the_disk(config):

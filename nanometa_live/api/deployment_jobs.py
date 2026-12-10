@@ -499,7 +499,7 @@ class DeploymentWrites:
             raise _Refusal("space", texts.NO_SPACE_TO_IMPORT.format(
                 size=bm.human_size(size), need=bm.human_size(size * 3),
                 free=bm.human_size(free)))
-        refusal = texts.import_refusal(status)
+        refusal = texts.import_refusal(status, home)
         if refusal is not None:
             raise _Refusal("running", refusal)
 
@@ -542,7 +542,7 @@ class DeploymentWrites:
     def _import(self, home: Path, bundle: str, kraken_db: str, force: bool,
                 cancel: _Cancel, say: Callable[[str], None]):
         """Under the lock: the activity again, the import, the adoption."""
-        refusal = texts.import_refusal(self._status_now())
+        refusal = texts.import_refusal(self._status_now(), home)
         if refusal is not None:
             raise JobFailed(refusal)
         try:

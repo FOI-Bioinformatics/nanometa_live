@@ -1,10 +1,10 @@
 """One preparation at a time per installation, and the last stage records.
 
 The lock is an exclusive, non-blocking ``fcntl.flock`` on
-``<data_dir>/preparation.lock``. While it is held the file records who holds
-it (``v2``, ``dash`` or ``cli``) and what runs, so a second start is refused
-at once with a sentence naming the holder. It is never queued. Read routes
-do not take it.
+``<data_dir>/preparation.lock`` (``process_lock``). While it is held the file
+records who holds it (``v2``, ``dash`` or ``cli``) and what runs, so a second
+start is refused at once with a sentence naming the holder. It is never
+queued. Read routes do not take it.
 
 The records file ``<project state>/preparation_results.json`` keeps each
 stage's last record. A stage that never started because a cancel came first
@@ -18,16 +18,15 @@ POSIX only (``fcntl``).
 from __future__ import annotations
 
 import contextlib
-import fcntl
+import fcntl  # noqa: F401 - the lock's flock, reached here by the tests
 import json
 import logging
 import os
 import tempfile
-import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterator, Optional, Tuple
 
+from nanometa_live.core.workflow import process_lock
 from nanometa_live.core.workflow.preparation_records import StageRecord
 
 logger = logging.getLogger(__name__)
@@ -61,106 +60,24 @@ class PreparationBusy(Exception):
         super().__init__(self.sentence)
 
 
-def _read_record(path: Path) -> Tuple[str, str, Optional[int]]:
-    """(holder, what, pid) of the lock file's record; empty when unreadable."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        pid = data.get("pid")
-        return (str(data.get("holder", "")), str(data.get("what", "")),
-                pid if isinstance(pid, int) and pid > 0 else None)
-    except (OSError, ValueError, AttributeError):
-        return "", "", None
-
-
-def _read_holder(path: Path) -> Tuple[str, str]:
-    holder, what, _pid = _read_record(path)
-    return holder, what
-
-
-def _alive(pid: Optional[int]) -> bool:
-    if pid is None:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:  # PermissionError: the process exists
-        return True
-    return True
-
-
-#: Attempts, 10 ms apart, before a start is refused without a live holder.
-TAKE_ATTEMPTS = 6
-
-
-def _take(fd: int, path: Path) -> None:
-    """Take the flock or raise ``PreparationBusy``.
-
-    A start is refused at once when the record names a live process. Otherwise
-    the flock is retried briefly before the refusal: the holder writes its
-    record just after taking the lock (an empty record), and a holder that
-    was killed (a Dash Cancel ends its worker, a crash) leaves its record
-    behind, so a reader's momentary shared probe (``current_holder``) is
-    otherwise read as that dead holder still running."""
-    attempts = 0
-    while True:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
-        except OSError:
-            holder, what, pid = _read_record(path)
-            if (holder and _alive(pid)) or attempts >= TAKE_ATTEMPTS:
-                raise PreparationBusy(holder, what) from None
-            attempts += 1
-            time.sleep(0.01)
-
-
 @contextlib.contextmanager
 def preparation_lock(data_dir: Path, holder: str, what: str) -> Iterator[None]:
     """Hold the installation's preparation lock for the block, or raise
     ``PreparationBusy`` at once."""
-    data_dir = Path(data_dir)
-    data_dir.mkdir(parents=True, exist_ok=True)
-    path = data_dir / LOCK_NAME
-    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        _take(fd, path)
-        record = {"holder": holder, "what": what, "pid": os.getpid(),
-                  "started_at": datetime.now(timezone.utc).isoformat(
-                      timespec="seconds")}
-        os.ftruncate(fd, 0)
-        os.pwrite(fd, json.dumps(record).encode("utf-8"), 0)
-        os.fsync(fd)
-        try:
+        with process_lock.holding(Path(data_dir) / LOCK_NAME,
+                                  {"holder": holder, "what": what}):
             yield
-        finally:
-            with contextlib.suppress(OSError):
-                os.ftruncate(fd, 0)
-    finally:
-        os.close(fd)  # closing releases the flock
+    except process_lock.LockHeld as first:
+        raise PreparationBusy(first.holder, first.what) from None
 
 
 def current_holder(data_dir: Path) -> Optional[Tuple[str, str]]:
     """(holder, what) when a preparation runs, else None. Never blocks."""
-    path = Path(data_dir) / LOCK_NAME
-    holder, what = _read_holder(path)
-    if not holder:
+    record = process_lock.current(Path(data_dir) / LOCK_NAME)
+    if record is None:
         return None
-    # A record may outlive a crashed holder: rule that out with the flock,
-    # on a read-only descriptor.
-    try:
-        fd = os.open(path, os.O_RDONLY)
-    except OSError:
-        return None
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except OSError:
-            return holder, what
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return None
-    finally:
-        os.close(fd)
+    return str(record.get("holder", "")), str(record.get("what", ""))
 
 
 _warned: Dict[str, Tuple[int, int]] = {}

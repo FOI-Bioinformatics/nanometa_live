@@ -161,7 +161,7 @@ def _gather(config: Dict[str, Any], status: Mapping[str, Any], page: Any,
         database=database, genomes=genomes, tools=tools, offline=offline,
         running=_running(paths.data_dir),
         delete_all=delete_all_view(entries, metadata),
-        delete_refused=texts.delete_refusal(status))
+        delete_refused=texts.delete_refusal(status, paths.data_dir))
 
 
 def _genome_manager(config: Mapping[str, Any], paths: NanometaPaths):

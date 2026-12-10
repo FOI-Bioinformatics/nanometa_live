@@ -563,7 +563,8 @@ class PreparationWrites:
     def _deletable(self) -> Dict[str, Any]:
         from nanometa_live.viewmodels.preparation_texts import delete_refusal
         config, status = self._state()
-        refusal = delete_refusal(status)
+        refusal = delete_refusal(
+            status, NanometaPaths.from_config(dict(config)).data_dir)
         if refusal:
             raise _Refusal("running", refusal)
         with self._lock:

@@ -183,7 +183,7 @@ def _gather(config: Mapping[str, Any], status: Mapping[str, Any],
         target_platforms=[TargetPlatformView(value=value, label=label)
                           for value, label in texts.TARGET_PLATFORMS],
         running=_running(data_dir), interrupted=_interrupted(data_dir),
-        import_refused=texts.import_refusal(status),
+        import_refused=texts.import_refusal(status, data_dir),
         export_during_run=texts.export_during_run(status), offline=offline)
 
 

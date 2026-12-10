@@ -2662,6 +2662,16 @@ def _import_running_plan():
             return _plan(config=dict(RUN_CONTROL_CONFIG, data_dir=data_dir))
 
 
+def _validation_running_plan():
+    """The plan of a Start while an on-demand validation holds the
+    validation lock of a scratch installation."""
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    with tempfile.TemporaryDirectory() as data_dir:
+        with validation_lock(Path(data_dir), holder="dash",
+                             organism="Francisella tularensis"):
+            return _plan(config=dict(RUN_CONTROL_CONFIG, data_dir=data_dir))
+
+
 def _decided(backend, decision):
     """The plan of ``decision`` for the collision a first press showed."""
     shown = _plan(backend).collision
@@ -2748,6 +2758,7 @@ def run_control_fixtures() -> Dict[str, dict]:
         "start_refused_running": start(_plan(status={"running": True})),
         "start_refused_orphan": start(_plan(_PlanBackend(orphan=True))),
         "start_refused_import_running": start(_import_running_plan()),
+        "start_refused_validation_running": start(_validation_running_plan()),
         "start_refused_no_folder": start(no_folder),
         "start_refused_resume_without_record": start(
             _decided(_PlanBackend(**no_record), "continue")),

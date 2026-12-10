@@ -22,6 +22,7 @@ from nanometa_live.core.workflow.bundle_import_marker import (
     IMPORT_WHAT,
 )
 from nanometa_live.core.workflow.preparation_state import preparation_lock
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import (
     ReadinessService,
@@ -267,6 +268,9 @@ def test_each_refusal_is_its_own_code_and_sentence(tmp_path):
     data_dir = tmp_path / "data"
     with preparation_lock(data_dir, "v2", IMPORT_WHAT):
         refusals["import_running"] = plan(
+            config_for(clean, data_dir=str(data_dir)), FakeBackend())
+    with validation_lock(data_dir, holder="dash", organism="X"):
+        refusals["validation_running"] = plan(
             config_for(clean, data_dir=str(data_dir)), FakeBackend())
     with patch("nanometa_live.app.utils.outdir_resolution.resolve_run_outdir",
                return_value=""):

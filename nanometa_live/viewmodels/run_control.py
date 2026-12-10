@@ -26,7 +26,9 @@ order, on the first press and again on every decision:
    bundle import hold the preparation lock of the installation the
    configuration names (``import_running``, plan 4f): a run started during
    the copy would read genomes, the conda cache and a configuration being
-   replaced;
+   replaced. Nor does an on-demand validation run in that installation
+   (``running_validation``, plan 4g), or only its Nextflow: it uses the
+   launch folder and the work folder a run would;
 5. readiness: the readiness service's snapshot must describe this
    configuration (Correction R6) and have no failing critical check;
 6. the run's folder can be determined (``resolve_run_outdir``);
@@ -66,6 +68,10 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.snapshot import watchlist_entries_snapshot
 from nanometa_live.core.workflow.bundle_import_marker import import_running
+from nanometa_live.core.workflow.validation_lock import (
+    running_sentence,
+    running_validation,
+)
 from nanometa_live.viewmodels.readiness import (
     ReadinessSnapshot,
     readiness_fingerprint,
@@ -78,6 +84,7 @@ REFUSAL_CODES = (
     "no_config", "not_ready", "readiness_other_config", "visualization_only",
     "in_progress", "orphan", "no_folder", "resume_without_record",
     "input_differs", "not_running", "not_understood", "import_running",
+    "validation_running",
 )
 
 # The refusals after which the caller submits the configuration to the
@@ -110,6 +117,7 @@ RUNNING_TITLE = "Analysis running"
 RUNNING = "An analysis is already running."
 IMPORT_RUNNING_TITLE = "Bundle import running"
 IMPORT_RUNNING = "A bundle import is running; start the analysis after it ends."
+VALIDATION_RUNNING_TITLE = "On-demand validation running"
 ORPHAN_TITLE = "A pipeline from an earlier session is still running"
 NO_FOLDER_TITLE = "Results folder unknown"
 NO_FOLDER = (
@@ -436,6 +444,17 @@ def _import_refusal(config: Mapping[str, Any]) -> Optional[RefusalView]:
     return None
 
 
+def _validation_refusal(config: Mapping[str, Any]) -> Optional[RefusalView]:
+    """An on-demand validation runs in the installation the configuration
+    names, or the Nextflow of one whose application is gone: a run started
+    now would be a second Nextflow in the same launch and work folder."""
+    running = running_validation(NanometaPaths.from_config(config).data_dir)
+    if running is not None:
+        return RefusalView(VALIDATION_RUNNING_TITLE, running_sentence(running),
+                           "validation_running", "warning")
+    return None
+
+
 def _as_plan(refusal: RefusalView) -> StartPlan:
     return _refuse(refusal.title, refusal.message, refusal.code, refusal.level)
 
@@ -494,6 +513,7 @@ def plan_start(*, config: Optional[Mapping[str, Any]],
                        "visualization_only", "info")
     refusal = (_transition_refusal(status, backend, deciding)
                or _import_refusal(config)
+               or _validation_refusal(config)
                or readiness_refusal(config, readiness, entries))
     if refusal is not None:
         return _as_plan(refusal)
@@ -541,6 +561,7 @@ def _start_unavailable_reason(config, status, readiness, entries
     if status.get("running"):
         return RUNNING
     refusal = (_import_refusal(config)
+               or _validation_refusal(config)
                or readiness_refusal(config, readiness, entries))
     return refusal.message if refusal is not None else None
 

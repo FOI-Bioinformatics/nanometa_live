@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
 from nanometa_live.core.workflow.preparation_state import preparation_lock
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import run_control as rc
 from tests.run_control_scenarios import (
     FAILING,
@@ -327,6 +328,9 @@ def test_each_start_refusal_is_its_own_code(make_rig, tmp_path):
         seen["import_running"] = _refusal(rig.post(START), "import_running")
     assert seen["import_running"]["level"] == "warning"
     assert seen["import_running"]["message"] == rc.IMPORT_RUNNING
+    with validation_lock(data_dir, holder="dash", organism="X"):
+        seen["validation_running"] = _refusal(
+            rig.post(START), "validation_running")
     assert rig.starts == []
     assert set(seen) | {"not_running"} == set(rc.REFUSAL_CODES)
     for code, refusal in seen.items():

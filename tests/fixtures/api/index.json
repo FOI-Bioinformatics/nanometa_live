@@ -313,6 +313,7 @@
     "start_refused_resume_without_record",
     "start_refused_running",
     "start_refused_unexpected",
+    "start_refused_validation_running",
     "start_refused_visualization_only",
     "stop_job",
     "stop_refused_in_progress",
