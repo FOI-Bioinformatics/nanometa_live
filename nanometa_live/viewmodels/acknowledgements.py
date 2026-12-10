@@ -18,8 +18,8 @@ from datetime import datetime
 from typing import Any, Callable, List, Mapping, Optional
 
 from nanometa_live.core.workflow.acknowledgements import (
-    MADE_IN, Acknowledgement, AckLog, append_unless_recorded, latest,
-    single_line,
+    LOG_UNREADABLE, MADE_IN, Acknowledgement, AckLog, append_unless_recorded,
+    latest, single_line,
 )
 from nanometa_live.viewmodels.alerts import (
     ActionHit, AlertPanel, EntryIdentity,
@@ -33,7 +33,6 @@ NOT_RECORDED = "Not recorded"
 ACKNOWLEDGE = "Acknowledge"
 ACKNOWLEDGE_AGAIN = "Acknowledge again"
 NONE_YET = "No alerts acknowledged yet"
-LOG_UNREADABLE = "The acknowledgements could not be read"
 FOLDER_CHANGED = ("Not recorded: this page showed another results folder. "
                   "Reload it and look at the alert again.")
 NOT_UNDERSTOOD = "Not recorded: the request could not be read."

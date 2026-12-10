@@ -47,6 +47,9 @@ HEADER = "\t".join(COLUMNS)
 #: The interfaces an acknowledgement can be made in.
 MADE_IN = ("v2", "dash")
 
+#: What every reader states in place of a file that cannot be read.
+LOG_UNREADABLE = "The acknowledgements could not be read"
+
 #: Folders whose parsed log is kept.
 _MEMO_MAX = 8
 

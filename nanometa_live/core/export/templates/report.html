@@ -490,6 +490,49 @@
   </div>
   {% endif %}
 
+  <!-- ALERT ACKNOWLEDGEMENTS -->
+  {#
+    The lines of the run's acknowledgement log (plan 4g, decisions 8 and 9),
+    decided in core/export/acknowledgement_section.py. An acknowledgement
+    changes nothing above: the banner and the table are the same without it.
+  #}
+  {% set acks = data.acknowledgements %}
+  {% if acks %}
+  <h2>Alert acknowledgements (read {{ acks.read_at }})</h2>
+  <div class="card">
+    <div class="card-body">
+      {% if acks.rows %}
+      <table>
+        <thead>
+          <tr>
+            <th>Organism</th>
+            <th>Time</th>
+            <th>Reads then</th>
+            <th>Reads in this report</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in acks.rows %}
+          <tr>
+            <td><em>{{ a.name }}</em></td>
+            <td>{{ a.time.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td>{{ a.reads_then | format_number }}</td>
+            <td>{{ "--" if a.reads_now is none else a.reads_now | format_number }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      {% if acks.missing %}
+      <p><strong>Not acknowledged: {{ acks.missing | join(", ") }}</strong></p>
+      {% endif %}
+      {% if acks.note %}
+      <p>{{ acks.note }}</p>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
   <!-- QC METRICS -->
   <h2>Quality Control Metrics</h2>
   <div class="card">

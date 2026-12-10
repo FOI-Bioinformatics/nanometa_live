@@ -1,0 +1,359 @@
+"""The exported report lists the run's alert acknowledgements (plan 4g,
+decisions 8 and 9).
+
+The section reads ``<results>/logs/alert_acknowledgements.tsv``, the record
+the cards and the line beside the verdict read. Every test writes a real
+results tree and a real log and reads the report the generator wrote.
+"""
+
+import json
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+
+from nanometa_live.core.export.acknowledgement_section import (
+    acknowledgement_section,
+)
+from nanometa_live.core.export.report_generator import (
+    ReportGenerator, WatchlistInput,
+)
+from nanometa_live.core.workflow.acknowledgements import (
+    ACK_FILE, Acknowledgement, append, clear_ack_log_memo,
+)
+from nanometa_live.core.watchlist.watchlist_manager import (
+    ThreatLevel, WatchlistEntry,
+)
+
+pytestmark = pytest.mark.unit
+
+#: An earlier day, in the machine's zone, as the report states times.
+THEN = datetime(2026, 1, 15, 14, 32, 5).astimezone()
+NOW = datetime(2026, 1, 17, 16, 5, 0).astimezone()
+HEADING = "Alert acknowledgements"
+
+_KRAKEN = (
+    " 10.00\t1000\t1000\tU\t0\tunclassified\n"
+    " 90.00\t9000\t0\tR\t1\troot\n"
+    " 39.10\t3910\t3910\tS\t263\t  Francisella tularensis\n"
+    "  5.00\t500\t500\tS\t632\t  Yersinia pestis\n"
+    "  0.20\t20\t20\tS\t1392\t  Bacillus anthracis\n"
+    "  1.00\t100\t100\tS\t562\t  Escherichia coli\n"
+)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_memo():
+    clear_ack_log_memo()
+    yield
+    clear_ack_log_memo()
+
+
+@pytest.fixture()
+def results(tmp_path):
+    """A results tree past the loaders' stability window."""
+    base = tmp_path / "results"
+    (base / "kraken2").mkdir(parents=True)
+    report = base / "kraken2" / "barcode06.kraken2.report.txt"
+    report.write_text(_KRAKEN)
+    back = time.time() - 60
+    os.utime(report, (back, back))
+    return base
+
+
+def _entry(name, taxid, level=ThreatLevel.CRITICAL, threshold=100,
+           db_taxid=None):
+    return WatchlistEntry(taxid=taxid, name=name, threat_level=level,
+                          enabled=True, alert_threshold=threshold,
+                          db_taxid=db_taxid)
+
+
+def _watchlist():
+    """Two high-priority hits, one below its threshold, one moderate hit and
+    one organism that is not in the results."""
+    entries = (
+        _entry("Francisella tularensis", 263),
+        _entry("Yersinia pestis", 632, ThreatLevel.HIGH),
+        _entry("Bacillus anthracis", 1392),
+        _entry("Escherichia coli", 562, ThreatLevel.MODERATE),
+        _entry("Brucella melitensis", 29459),
+    )
+    return WatchlistInput({e.taxid: e for e in entries}, None)
+
+
+def _ack(name="Francisella tularensis", taxid=263, db_taxid=None, reads=1240,
+         when=THEN, made_in="v2"):
+    return Acknowledgement(time=when, name=name, taxid=taxid,
+                           db_taxid=db_taxid, threat_level="critical",
+                           reads=reads, made_in=made_in)
+
+
+def _export(results, out, watchlist=None):
+    """(html, summary) of one report over ``results``."""
+    report = ReportGenerator(str(results), {"analysis_name": "t"}).generate(
+        str(out), include_raw=False, watchlist=watchlist or _watchlist())
+    return (report.read_text(encoding="utf-8"),
+            json.loads((report.parent / "summary.json").read_text()))
+
+
+def _section(html):
+    """The section's text, one cell or line per item, or None."""
+    match = re.search(r"<!-- ALERT ACKNOWLEDGEMENTS -->(.*?)"
+                      r"<!-- QC METRICS -->", html, re.S)
+    if HEADING not in match.group(1):
+        return None
+    text = re.sub(r"<[^>]+>", "\n", match.group(1))
+    return [line.strip() for line in text.split("\n") if line.strip()]
+
+
+def _cells(section, name):
+    """The three cells after the organism's name."""
+    at = section.index(name)
+    return section[at + 1:at + 4]
+
+
+def _banner(html):
+    start = html.index("<!-- DECISION BANNER -->")
+    return html[start:html.index("<!-- SUMMARY METRICS -->")]
+
+
+# --------------------------------------------------------------------------- #
+# The list
+# --------------------------------------------------------------------------- #
+
+def test_the_report_lists_every_acknowledgement_with_both_read_counts(
+        results, tmp_path):
+    append(str(results), _ack(reads=1240))
+    append(str(results), _ack(reads=2600, when=THEN + timedelta(hours=1),
+                              made_in="dash"))
+    html, _ = _export(results, tmp_path / "out")
+    section = _section(html)
+    assert re.fullmatch(HEADING + r" \(read \d{4}-\d\d-\d\d \d\d:\d\d\)",
+                        section[0])
+    assert section.count("Francisella tularensis") == 2
+    assert _cells(section, "Francisella tularensis") == [
+        "2026-01-15 14:32", "1,240", "3,910"]
+    later = section[section.index("3,910") + 1:]  # in the order made
+    assert _cells(later, "Francisella tularensis") == [
+        "2026-01-15 15:32", "2,600", "3,910"]
+    # After the screening, before the quality control.
+    assert (html.index("<h2>Pathogen Screening</h2>") < html.index(HEADING)
+            < html.index("<h2>Quality Control Metrics</h2>"))
+
+
+def test_times_are_local_and_always_dated(results):
+    """An archived report is read on another day: the date is stated also for
+    an acknowledgement of the same day, and the section says when it was
+    read."""
+    made = NOW - timedelta(hours=2)
+    append(str(results), _ack(when=made.astimezone(
+        timezone(timedelta(hours=-7)))))
+    section = acknowledgement_section(str(results), [], now=NOW)
+    assert section.rows[0].time == made
+    assert section.rows[0].time.utcoffset() == made.utcoffset()
+    assert section.read_at == "2026-01-17 16:05"
+
+
+def test_unacknowledged_high_priority_organisms_are_named(results, tmp_path):
+    """The set the decision banner counts: critical and high, above the
+    entry's own threshold."""
+    html, summary = _export(results, tmp_path / "none")
+    assert "ACTION REQUIRED - 2 high-priority organisms" in _banner(html)
+    assert ("Not acknowledged: Francisella tularensis, Yersinia pestis"
+            in _section(html))
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Francisella tularensis", "Yersinia pestis"]
+
+    append(str(results), _ack())
+    html, _ = _export(results, tmp_path / "one")
+    assert "Not acknowledged: Yersinia pestis" in _section(html)
+
+    append(str(results), _ack("Yersinia pestis", 632, reads=500))
+    html, summary = _export(results, tmp_path / "both")
+    assert "Not acknowledged" not in html
+    assert summary["alert_acknowledgements"]["missing"] == []
+
+
+def test_a_fork_is_not_acknowledged_by_its_sibling(results):
+    """Two entries share an NCBI taxid; the log's line is about one."""
+    rows = [{"name": name, "taxid": 562, "db_taxid": db, "reads": reads,
+             "detected": True, "above_threshold": True,
+             "threat_level": "high"}
+            for name, db, reads in (("E. coli", 4001, 22),
+                                    ("E. coli_F", 4002, 11))]
+    append(str(results), _ack("E. coli_F", 562, 4002, reads=10))
+    section = acknowledgement_section(str(results), rows, now=NOW)
+    assert [(r.name, r.reads_now) for r in section.rows] == [("E. coli_F", 11)]
+    assert section.missing == ("E. coli",)
+
+
+def test_the_report_rows_carry_the_database_taxid(results, tmp_path):
+    """``belongs`` needs both taxids of the watched result."""
+    entries = {4005020: _entry("Francisella tularensis", 99999,
+                               db_taxid=263)}
+    append(str(results), _ack("An earlier name", 99999, 263))
+    html, summary = _export(results, tmp_path / "out",
+                            WatchlistInput(entries, None))
+    assert summary["watched_species_detected"][0]["db_taxid"] == 263
+    assert _cells(_section(html), "An earlier name")[2] == "3,910"
+    assert "Not acknowledged" not in html
+
+
+# --------------------------------------------------------------------------- #
+# When there is little to say
+# --------------------------------------------------------------------------- #
+
+def test_the_section_is_absent_without_a_detection_or_a_record(
+        results, tmp_path):
+    entry = _entry("Escherichia coli", 562, ThreatLevel.MODERATE)
+    html, summary = _export(results, tmp_path / "out",
+                            WatchlistInput({562: entry}, None))
+    assert _section(html) is None
+    assert summary["alert_acknowledgements"] == {
+        "rows": [], "missing": [], "note": None}
+
+
+def test_a_record_of_an_organism_no_longer_detected_is_still_listed(
+        results, tmp_path):
+    """0 reads when this report looked for it, "--" when it did not."""
+    append(str(results), _ack("Brucella melitensis", 29459, reads=150))
+    append(str(results), _ack("Vibrio cholerae", 666, reads=70))
+    html, summary = _export(results, tmp_path / "out")
+    section = _section(html)
+    assert _cells(section, "Brucella melitensis")[1:] == ["150", "0"]
+    assert _cells(section, "Vibrio cholerae")[1:] == ["70", "--"]
+    assert [r["reads_now"] for r in summary["alert_acknowledgements"]["rows"]
+            ] == [0, None]
+
+
+@pytest.mark.parametrize("watchlist", [
+    WatchlistInput(None, "OSError: no such file"), WatchlistInput({}, None)])
+def test_an_unscreened_report_lists_the_records_and_names_nobody(
+        results, tmp_path, watchlist):
+    append(str(results), _ack())
+    html, summary = _export(results, tmp_path / "out", watchlist)
+    assert "NOT SCREENED" in _banner(html)
+    assert _cells(_section(html), "Francisella tularensis")[1:] == [
+        "1,240", "--"]
+    assert "Not acknowledged" not in html
+    assert summary["alert_acknowledgements"]["missing"] == []
+
+
+# --------------------------------------------------------------------------- #
+# A log that cannot be read
+# --------------------------------------------------------------------------- #
+
+def test_an_unreadable_log_is_stated(results, tmp_path):
+    """Never shown as "not acknowledged" (decision 9)."""
+    (results / ACK_FILE).mkdir(parents=True)  # opens, and cannot be read
+    html, summary = _export(results, tmp_path / "out")
+    assert "The acknowledgements could not be read" in _section(html)
+    assert "Not acknowledged" not in html
+    assert summary["alert_acknowledgements"] == {
+        "rows": [], "missing": [],
+        "note": "The acknowledgements could not be read"}
+
+
+@pytest.mark.parametrize("damaged, note", [
+    (1, "1 line of the acknowledgement log could not be read."),
+    (2, "2 lines of the acknowledgement log could not be read.")])
+def test_a_damaged_line_is_counted_in_the_note(results, damaged, note):
+    append(str(results), _ack())
+    with open(results / ACK_FILE, "a", encoding="utf-8") as handle:
+        handle.write("2026-01-15T14:32\tcut off\n" * damaged)
+    section = acknowledgement_section(str(results), [], now=NOW)
+    assert section.note == note
+    assert len(section.rows) == 1
+
+
+def test_a_log_with_only_damaged_lines_is_stated(results):
+    (results / "logs").mkdir()
+    (results / ACK_FILE).write_text("2026-01-15T14:32\tcut off\n")
+    section = acknowledgement_section(str(results), [], now=NOW)
+    assert section.rows == ()
+    assert section.note.startswith("1 line of the acknowledgement log")
+
+
+# --------------------------------------------------------------------------- #
+# The rest of the report
+# --------------------------------------------------------------------------- #
+
+def test_the_decision_banner_is_unchanged(results, tmp_path):
+    before, before_summary = _export(results, tmp_path / "before")
+    append(str(results), _ack())
+    append(str(results), _ack("Yersinia pestis", 632, reads=500))
+    after, after_summary = _export(results, tmp_path / "after")
+    assert "ACTION REQUIRED" in _banner(before)
+    assert _banner(after) == _banner(before)
+    for summary in (before_summary, after_summary):
+        summary.pop("generated_at")
+        summary.pop("alert_acknowledgements")
+    assert after_summary == before_summary
+
+
+def test_summary_json_carries_the_list(results, tmp_path):
+    append(str(results), _ack())
+    _, summary = _export(results, tmp_path / "out")
+    assert summary["alert_acknowledgements"] == {
+        "rows": [{"name": "Francisella tularensis",
+                  "time": THEN.isoformat(),  # with the zone, as the log
+                  "reads_then": 1240, "reads_now": 3910, "made_in": "v2"}],
+        "missing": ["Yersinia pestis"],
+        "note": None,
+    }
+
+
+def test_names_are_escaped(results, tmp_path):
+    """A name comes from an imported watchlist."""
+    name = "<script>alert(1)</script>"
+    append(str(results), _ack(name, 77))
+    entries = {263: _entry("<b>tularensis</b>", 263)}
+    html, _ = _export(results, tmp_path / "out", WatchlistInput(entries, None))
+    part = html[html.index("<!-- ALERT ACKNOWLEDGEMENTS -->"):
+                html.index("<!-- QC METRICS -->")]
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in part
+    assert "Not acknowledged: &lt;b&gt;tularensis&lt;/b&gt;" in part
+    assert name not in part and "<b>" not in part
+
+
+def test_the_log_is_read_where_the_session_writes_it(tmp_path, results):
+    """A session on a folder that holds analysis_* folders shows the newest
+    one's reports and writes its log in the folder itself."""
+    base = tmp_path / "base"
+    base.mkdir()
+    os.rename(results, base / "analysis_20260115_143000")
+    append(str(base), _ack())
+    _, summary = _export(base, tmp_path / "out")
+    assert [r["reads_now"] for r in summary["alert_acknowledgements"]["rows"]
+            ] == [3910]
+    assert summary["alert_acknowledgements"]["missing"] == ["Yersinia pestis"]
+
+
+def test_the_cli_and_run_end_report_carry_the_section(results, tmp_path):
+    """Both write in place from the process's watchlist."""
+    from unittest.mock import MagicMock
+
+    from nanometa_live.cli import report as report_cli
+    from nanometa_live.core.workflow.backend_manager import BackendManager
+
+    append(str(results), _ack())
+    manager = MagicMock(_loaded=True)
+    manager.get_active_entries.return_value = dict(_watchlist().entries)
+    with patch("nanometa_live.core.watchlist.watchlist_manager"
+               ".get_watchlist_manager", return_value=manager):
+        backend = BackendManager(data_dir=str(tmp_path / "data"))
+        backend.config = {"results_output_directory": str(results)}
+        run_end = backend._auto_generate_report()
+        with patch("sys.argv", [
+                "nanometa-report", "--results", str(results), "--output",
+                str(tmp_path / "cli"), "--no-raw", "--watchlist", "none"]):
+            report_cli.main()
+    for path in (run_end, tmp_path / "cli" / "report.html"):
+        with open(path, encoding="utf-8") as handle:
+            section = _section(handle.read())
+        assert _cells(section, "Francisella tularensis") == [
+            "2026-01-15 14:32", "1,240", "3,910"]
+        assert "Not acknowledged: Yersinia pestis" in section

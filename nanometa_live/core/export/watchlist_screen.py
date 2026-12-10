@@ -238,3 +238,23 @@ def split_negative_controls(
         ),
         "control_only": bool(controls and not triggering),
     }
+
+
+def order_and_label_by_threat(watched_results: List[Dict[str, Any]]) -> None:
+    """Severity-sort the screen and attach the shared label + meaning.
+
+    From the single threat-level definition. The template previously sorted
+    alphabetically, which ranked "low" above "moderate" (2026-08-17 reaudit).
+    """
+    from nanometa_live.core.config.threat_levels import (
+        threat_level_info,
+        threat_severity,
+    )
+    watched_results.sort(
+        key=lambda w: (threat_severity(w.get("threat_level")),
+                       not w.get("detected"), w.get("name", ""))
+    )
+    for w in watched_results:
+        info = threat_level_info(w.get("threat_level"))
+        w["threat_label"] = info["label"]
+        w["threat_meaning"] = info["meaning"]
