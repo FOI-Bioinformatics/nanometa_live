@@ -13,7 +13,8 @@ type View = components['schemas']['OrganismsViewModel']
 type Filters = components['schemas']['OrganismFiltersView']
 type Watched = components['schemas']['WatchedRowView']
 
-const keyOf = (w: Watched) => `${w.taxid}:${w.ncbi_taxid}`
+// By its entry: two entries can share both numbers, or have none, and a star takes one of them away.
+const keyOf = (w: Watched) => `${w.entry_id}:${w.name}`
 
 /**
  * Every organism on the operator's watchlist: the detected ones as cards (the

@@ -1,5 +1,6 @@
 import { Button, Modal } from '@mantine/core'
-import { IconExclamationCircle, IconFileText, IconPrinter } from '@tabler/icons-react'
+import { IconExclamationCircle, IconFileText, IconPrinter, IconShieldCheck } from '@tabler/icons-react'
+import { Link } from '@tanstack/react-router'
 import { useId, useState } from 'react'
 
 import { ApiError, type PathogenReportResponse } from '../api/client'
@@ -9,6 +10,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { StateFrame } from '../components/StateFrame'
 import { AcknowledgeNotices, Acknowledgement } from '../dashboard/Acknowledgement'
 import { readSupportStyle, reportToneStyle } from '../theme/tone'
+import { toValidation } from '../validation/resultLink'
 import { DetectionMeta } from './DetectionMeta'
 import type { Opening } from './opening'
 import { ReferenceLinks } from './ReferenceLinks'
@@ -30,11 +32,13 @@ export interface PathogenReportDialogProps {
  * the detection metadata, and the references; for an organism of the
  * verdict's ACTION REQUIRED, the reads its alert counts (in all samples, also
  * when the report is one sample's), its acknowledgement and the button the
- * server offers; then Print Report and Close.
+ * server offers; then View in Validation, Print Report and Close.
  * Every text is the API's (report/words.ts holds the fixed labels). The
  * dialog is modal: focus stays inside it, Escape closes it, and focus returns
  * to the control that opened it. Printing prints the dialog alone
- * (report.css). Go to Validation is not here (parity row DASH-31).
+ * (report.css). View in Validation is a link: it leaves the dialog with the
+ * page, for the Validation page with the sample in view and the result the
+ * report names selected.
  */
 export function PathogenReportDialog({ opening, sample, onClose }: PathogenReportDialogProps) {
   // The opening shown: the current one, or after a close the last one until
@@ -56,12 +60,24 @@ export function PathogenReportDialog({ opening, sample, onClose }: PathogenRepor
       {shown !== null ? <PathogenReportBody opening={shown} sample={sample} /> : null}
       <AcknowledgeNotices place="report" />
       <div className="nm-report-actions">
+        {shown !== null ? <ValidationLink opening={shown} sample={sample} /> : null}
         <Button variant="default" leftSection={<IconPrinter size={16} aria-hidden="true" />} onClick={() => window.print()}>
           {WORDS.printReport}
         </Button>
         <Button variant="default" onClick={onClose}>{WORDS.close}</Button>
       </div>
     </Modal>
+  )
+}
+
+/** The way to the Validation page; before the report is in, or without a result there, to the page for the sample. */
+function ValidationLink({ opening, sample }: { opening: Opening; sample: string | undefined }) {
+  const result = usePathogenReport(opening, sample).data?.report.result ?? null
+  return (
+    <Link {...toValidation(sample, result)} className="nm-report-validation">
+      <IconShieldCheck size={16} aria-hidden="true" />
+      {WORDS.goToValidation}
+    </Link>
   )
 }
 

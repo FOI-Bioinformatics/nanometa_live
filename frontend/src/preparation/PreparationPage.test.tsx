@@ -303,6 +303,16 @@ describe('PreparationPage', () => {
     expect(row.getByRole('link', { name: WORDS.fix })).toHaveAttribute('href', '/v2/deployment?sample=barcode02')
   })
 
+  it('Open Deployment leads to the Deployment page', async () => {
+    const { router } = await show(view('default'), {
+      'GET /deployment': json(fixture('deployment', 'default')),
+    }, '/preparation?sample=barcode02')
+    const link = within(main()).getByRole('link', { name: WORDS.openDeployment })
+    expect(link).toHaveAttribute('href', '/v2/deployment?sample=barcode02')
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(link)
+    await waitFor(() => expect(router.state.location.pathname).toBe('/deployment'))
+  })
+
   it('Check Everything submits and the rows refetch', async () => {
     const before = fixture('readiness', 'not_checked')
     const after = fixture('readiness', 'critical_failure')

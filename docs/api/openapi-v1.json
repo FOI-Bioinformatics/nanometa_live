@@ -3680,7 +3680,7 @@
         "type": "object"
       },
       "PathogenReportView": {
-        "description": "The Pathogen Report of one organism; ``reads`` are of the selected\nsample (null: no row), ``read_support`` a band of them, not an interval,\nand ``read_support_tooltip`` the explanation of the bands (the title of\nthe dialog's Read support label); ``generated_at`` when it was built.\nFrom a watched card ``taxid`` is null and ``entry_key`` holds the card's\nkey.",
+        "description": "The Pathogen Report of one organism; ``reads`` are of the selected\nsample (null: no row), ``read_support`` a band of them, not an interval,\nand ``read_support_tooltip`` the explanation of the bands (the title of\nthe dialog's Read support label); ``generated_at`` when it was built.\nFrom a watched card ``taxid`` is null and ``entry_key`` holds the card's\nkey. ``result`` is the organism's result on the Validation page in the\nsample in view (all samples: the one ``validation`` states), null\nwithout one.",
         "properties": {
           "abundance": {
             "anyOf": [
@@ -3848,6 +3848,16 @@
             },
             "title": "References",
             "type": "array"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportResultView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "samples": {
             "items": {
@@ -6009,6 +6019,34 @@
           "level"
         ],
         "title": "RefusalView",
+        "type": "object"
+      },
+      "ReportResultView": {
+        "description": "The organism's result on the Validation page: its sample, its method\nand its row there (``result_key``), in the Genome Coverage section when\n``method`` is ``minimap2``.",
+        "properties": {
+          "method": {
+            "enum": [
+              "blast",
+              "minimap2"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "result_key": {
+            "title": "Result Key",
+            "type": "string"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sample",
+          "method",
+          "result_key"
+        ],
+        "title": "ReportResultView",
         "type": "object"
       },
       "ReportSampleView": {
@@ -12518,6 +12556,93 @@
           }
         },
         "summary": "Organism Validate"
+      }
+    },
+    "/api/v1/organisms/{taxid}/watched": {
+      "put": {
+        "description": "Put an organism row on the watchlist or take it off. ``taxid`` is\nthe one its reads are counted under in the Organisms view of\n``sample``. One that is on no watchlist becomes a custom species\n(threat level moderate, alert threshold 10); one whose entry is\nswitched off has it switched on. A taxid that several watched\norganisms share, or that is not recorded for the organism that\ncounts the row, switches nothing off (``invalid``): the watched card\nnames its entry.",
+        "operationId": "organism_watched_api_v1_organisms__taxid__watched_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "title": "Taxid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "sample": {
+                    "description": "The sample in view; null or \"All Samples\" for all samples together",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "watched": {
+                    "description": "The wanted state (never a flip)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "watched"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{sample, watched}",
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was changed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Organism Watched"
       }
     },
     "/api/v1/preparation": {

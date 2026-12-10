@@ -6,6 +6,8 @@ import { AcknowledgeProvider } from '../dashboard/AcknowledgeProvider'
 import { ExportFollowProvider } from '../dashboard/ExportFollowProvider'
 import { ValidationNotices } from '../organisms/ValidationNotices'
 import { ValidationTasksProvider } from '../organisms/ValidationTasksProvider'
+import { WatchProvider } from '../organisms/WatchProvider'
+import { WatchNotices } from '../organisms/WatchStar'
 import { ReportHost } from '../report/ReportHost'
 import { NoticeRegion } from '../run/NoticeRegion'
 import { OfflineProvider } from '../run/OfflineProvider'
@@ -43,7 +45,8 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * that page, and the Preparation page's (PreparationTasksProvider) and the
  * Deployment page's (DeploymentTasksProvider), and the Organisms page's
  * on-demand validation (ValidationTasksProvider), which the banner states
- * while its dialog does not. AcknowledgeProvider holds the
+ * while its dialog does not. WatchProvider holds the request of a star on
+ * that page and its answer, a notice of the banner. AcknowledgeProvider holds the
  * acknowledgement of an alert for the cards and the report dialog, around
  * both; its answer is a notice of the banner, or of the dialog while it is
  * open.
@@ -60,6 +63,7 @@ export function AppShell() {
         <PreparationTasksProvider>
         <DeploymentTasksProvider>
         <ValidationTasksProvider>
+        <WatchProvider>
         <div className="nm-shell">
           <header className="nm-banner">
             <div className="nm-topbar">
@@ -81,6 +85,7 @@ export function AppShell() {
             <OfflineNotices />
             <AcknowledgeNotices place="page" />
             <ValidationNotices />
+            <WatchNotices />
           </header>
           <div className="nm-body">
             <Navigation />
@@ -89,6 +94,7 @@ export function AppShell() {
             </main>
           </div>
         </div>
+        </WatchProvider>
         </ValidationTasksProvider>
         </DeploymentTasksProvider>
         </PreparationTasksProvider>

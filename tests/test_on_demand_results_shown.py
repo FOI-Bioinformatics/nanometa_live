@@ -643,3 +643,54 @@ def test_the_view_holds_badges_only_for_rows_with_a_result(grafted):
     assert all(r.validation == () for r in view.rows)
     assert view.watched[0].validation
     assert {f.name for f in dataclasses.fields(om.WatchedRow)} >= {"can_validate"}
+
+
+# --------------------------------------------------------------------------- #
+# The result the report's way to the Validation page leads to (Task 13)
+# --------------------------------------------------------------------------- #
+
+def _report_result(results, sample, *, panel=None, opened="organism",
+                   taxid=263):
+    from nanometa_live.viewmodels.pathogen_report import gather_pathogen_report
+    return gather_pathogen_report(
+        config=_config(results), main_dir=str(results), taxid=taxid,
+        sample=sample, snapshot_alerts=panel, opened_from=opened).result
+
+
+def test_a_report_names_its_result_on_the_validation_page(rig):
+    """The result of the sample in view, or for all samples the one its
+    validation badge states; a sample without one names none, although
+    another has."""
+    _aggregate(rig.results, {"barcode02": {263: (40, 39)},
+                             "barcode01": {562: (50, 49)}})
+    backdate(rig.results)
+    assert _report_result(rig.results, "barcode01") is None
+    found = _report_result(rig.results, "barcode02")
+    assert dataclasses.asdict(found) == {
+        "sample": "barcode02", "method": "blast",
+        "result_key": "barcode02|263|blast"}
+    assert _report_result(rig.results, None) == found
+    for sample in ("barcode02", None):
+        view = gather_validation(
+            config=_config(rig.results), backend_status={}, sample=sample,
+            main_dir=str(rig.results))
+        assert found.result_key in {row.key for row in view.rows}
+
+
+def test_a_report_of_an_unchecked_organism_names_no_result(rig):
+    assert _report_result(rig.results, "barcode01") is None
+    assert _report_result(rig.results, None) is None
+
+
+def test_an_alerts_report_names_the_result_of_its_node(grafted):
+    """A grafted agent's result stands under its node, not the row 1392."""
+    _aggregate(grafted, {"barcode01": {4005020: (100, 96), 1392: (50, 49)}})
+    backdate(grafted)
+    panel = build_alert_panel(
+        [_hit(100, 1392, 4005020, name="Bacillus anthracis", db_taxid=4005020)],
+        {4005020: _rows(barcode01=100)}, str(grafted))
+    for sample in ("barcode01", None):
+        assert _report_result(
+            grafted, sample, panel=panel, opened="alert",
+            taxid=panel.cards[0].report_key,
+        ).result_key == "barcode01|4005020|blast"

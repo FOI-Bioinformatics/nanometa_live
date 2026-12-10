@@ -230,6 +230,12 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/main_layout.py
   guideClose: 'Close',
 
+  /** A card's star: off, and on. */
+  // dash: nanometa_live/app/components/organism_components.py
+  watch: 'Watch',
+  // dash: nanometa_live/app/components/organism_components.py
+  watching: 'Watching',
+
   /** The freshness row's per-sample title. */
   // dash: nanometa_live/app/components/freshness_pill.py
   sinceLastData: (sample: string, label: string) => `${sample}: ${label} since last data`,
@@ -270,6 +276,10 @@ export const OWN_WORDS = {
   validateResult: 'Show the result on the Validation page',
   // The same where no one result is to be shown.
   validatePage: 'Open the Validation page',
+  // The live regions of a star's answer (the Watchlist page's are its own); Dash states it in a toast.
+  watchNotices: 'Watch notices',
+  // No answer to a star's request; Dash changes the watchlist in process.
+  watchFailed: 'The request could not be completed. The cards show what the server now holds.',
   // No answer, or an answer that is neither a job nor a refusal; Dash starts the validation in process.
   validateRequestFailed: 'The request could not be completed. If a validation was started, the Organisms page shows it.',
 }

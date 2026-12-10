@@ -25,7 +25,8 @@ describe('ReferenceLinks', () => {
     })
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByText(body.report.threat_label)
-    const links = within(dialog).getAllByRole('link')
+    // The one link of this interface, to its Validation page, stands beside them.
+    const links = within(dialog).getAllByRole('link').filter((a) => !a.getAttribute('href')!.startsWith('/v2/'))
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual(
       body.report.references.map((l) => [l.label, l.url]))
     for (const a of links) {

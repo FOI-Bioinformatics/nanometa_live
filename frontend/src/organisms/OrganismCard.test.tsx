@@ -122,6 +122,8 @@ describe('OrganismCard', () => {
     renderCard(undetected)
     expect(card().querySelector('[data-star="empty"]')).not.toBeNull()
     expect(card().querySelector('[data-star="filled"]')).toBeNull()
+    // Outside the shell (the catalogue) the star is a mark: nothing to press.
+    expect(within(card()).queryByRole('button')).toBeNull()
   })
 
   it('a subspecies row reads Subspecies', () => {

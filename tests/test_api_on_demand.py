@@ -246,7 +246,7 @@ def test_write_routes_answer_within_200_ms(rig, capsys):
 def test_an_unknown_sample_or_taxid_is_refused_before_any_file(rig):
     """No report is read for a sample the hub does not list, and no genome
     looked for an organism that is not in the sample's view."""
-    view = "nanometa_live.api.on_demand_jobs.gather_organisms"
+    view = "nanometa_live.api.organisms.gather_organisms"
     with patch(view) as gather:
         for sample in ("barcode99", "../barcode01", "all"):
             _refused(rig.validate(sample=sample), "invalid")
@@ -388,7 +388,7 @@ def test_a_failure_to_read_the_offer_is_stated(rig):
 
 
 def test_a_failed_decision_is_a_refusal_naming_the_type(rig):
-    with patch("nanometa_live.api.on_demand_jobs.gather_organisms",
+    with patch("nanometa_live.api.organisms.gather_organisms",
                side_effect=OSError("/secret/path")):
         body = _refused(rig.validate(), "unexpected")
     assert "OSError" in body["detail"] and "/secret" not in str(body)
@@ -399,7 +399,7 @@ def test_routes_add_nothing_to_the_tick(rig):
              "nanometa_live.viewmodels.on_demand.refusal",
              "nanometa_live.viewmodels.on_demand.running_validation",
              "nanometa_live.viewmodels.on_demand.analysis_lock_held",
-             "nanometa_live.api.on_demand_jobs.gather_organisms"]
+             "nanometa_live.api.organisms.gather_organisms"]
     patches = [patch(name) for name in names]
     mocks = [p.start() for p in patches]
     try:

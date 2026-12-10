@@ -26,6 +26,7 @@ from nanometa_live.api.hub import StateHub
 from nanometa_live.api.exports import add_export_job_routes
 from nanometa_live.api.jobs import UNKNOWN_JOB, JobManager, kind_words
 from nanometa_live.api.on_demand import add_on_demand_routes
+from nanometa_live.api.organism_watch import add_organism_watch_routes
 from nanometa_live.api.organisms import add_export_routes, add_organism_routes
 from nanometa_live.api.preparation import (
     add_preparation_routes, add_preparation_write_routes)
@@ -420,7 +421,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     add_on_demand_routes(router, hub, config_service, jobs, readiness,
                          backend_manager)
     for add_page_routes in (
-            add_organism_routes, add_export_routes, add_dashboard_routes,
+            add_organism_routes, add_organism_watch_routes,
+            add_export_routes, add_dashboard_routes,
             add_report_routes, add_reports_routes, add_qc_routes,
             add_taxonomy_routes, add_validation_routes,
             add_validation_coverage_routes, add_configuration_routes,

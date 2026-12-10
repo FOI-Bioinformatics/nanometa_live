@@ -67,6 +67,8 @@ from nanometa_live.app.callbacks.samples import _dataless_samples
 # components.
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
+from nanometa_live.viewmodels.organism_watch import (  # noqa: E402
+    set_row_watched)
 from nanometa_live.app.tabs.on_demand_dialog import (  # noqa: E402
     register_on_demand_dialog)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
@@ -84,26 +86,6 @@ def _has_output(sample, available_samples, file_mapping, config) -> bool:
     if sample not in samples:
         samples.append(sample)
     return sample not in _dataless_samples(samples, file_mapping, config)
-
-
-def _entry_key_of_row(manager, row_taxid):
-    """The manager key of the entry a report row is, or None: an entry
-    whose database taxid (its own, else the taxid mapping's) is the row's,
-    else, on a database whose profile says taxids are NCBI's, the entry
-    keyed by that taxid. Disabled entries count, so a star re-enables."""
-    from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
-    collection = get_mapping_collection()
-    for key, entry in manager._entries.items():
-        db_taxid = getattr(entry, "db_taxid", None)
-        if not db_taxid and collection is not None:
-            mapping = collection.mappings.get(entry.taxid)
-            db_taxid = getattr(mapping, "db_taxid", None)
-        if db_taxid and int(db_taxid) == row_taxid:
-            return key
-    if (database_profile.loaded_database_taxids_are_ncbi()
-            and row_taxid in manager._entries):
-        return row_taxid
-    return None
 
 
 def _wanted_state(button_ids, values, triggered_id):
@@ -127,41 +109,19 @@ def _watchlist_store_data(manager):
             for entry in manager.get_active_entries().values()]
 
 
-def _add_row_as_custom(service, config, selected_sample, taxid):
-    """Add the report row ``taxid`` as a custom species (the star of a row
-    no entry is, asking for on), named from the sample's report when it
-    holds the row; returns the service's outcome."""
-    # Add new custom entry to watchlist
-    main_dir = resolve_outdir_for_fingerprint(config)
-    species_name = f"Species (taxid: {taxid})"  # Default name
-
-    # Try to get name from Kraken data
+def _row_name(config, selected_sample, taxid):
+    """The report row's name in the sample in view, or one made of its taxid
+    when the report cannot be read or holds no such row."""
     try:
+        main_dir = resolve_outdir_for_fingerprint(config)
         kraken_df = load_kraken_data(main_dir, selected_sample)
         if not kraken_df.empty:
             match = kraken_df[kraken_df['taxid'] == taxid]
             if not match.empty:
-                species_name = match.iloc[0]['name'].strip()
+                return match.iloc[0]['name'].strip()
     except Exception as e:
         logging.warning(f"Could not load species name for taxid {taxid}: {e}")
-
-    # Add as custom entry to WatchlistManager. The row's taxid is a
-    # database taxid; it is the entry's NCBI taxid only on an NCBI
-    # database, and elsewhere the entry names the row by db_taxid.
-    entry_data = {
-        "name": species_name,
-        "threat_level": "moderate",  # Default for user-added species
-        "alert_threshold": 10,
-        "enabled": True,
-    }
-    if database_profile.loaded_database_taxids_are_ncbi():
-        entry_data["taxid"] = taxid
-    else:
-        entry_data["db_taxid"] = taxid
-    outcome = service.add_custom(entry_data)
-    if outcome.ok:
-        logging.info(f"Added custom watchlist entry: {species_name} (taxid: {taxid})")
-    return outcome
+    return f"Species (taxid: {taxid})"
 
 
 def register_main_callbacks(app: Dash):
@@ -588,38 +548,15 @@ def register_main_callbacks(app: Dash):
             return no_update, toast_message(*refused), no_update
 
         ensure_manager_loaded(config)
-        manager = get_watchlist_manager()
-        service = get_watchlist_service()
-        if service is None:
-            return no_update, _not_changed(NO_SERVICE_SENTENCE), no_update
+        # Which entry the row is, and whether it is one, is decided there.
+        outcome = set_row_watched(
+            taxid=taxid, name=_row_name(config, selected_sample, taxid),
+            watched=wanted)
+        if not outcome.ok:
+            return no_update, _not_changed(outcome.sentence), no_update
+        logging.info(f"Watch star of taxid {taxid}: {outcome.sentence}")
 
-        # The entry this row IS, if any: its own database node, or on an
-        # NCBI database the entry's NCBI taxid. Looked up among the keys
-        # whatever the database, the star of "Gtdbus otherus" (GTDB row
-        # 1392) toggled B. anthracis (NCBI 1392) off.
-        entry_key = _entry_key_of_row(manager, taxid)
-
-        if entry_key is not None:
-            # The entry this row is: switched to the state the star asks
-            # for (a disabled entry's row shows "Watch" and asks for on).
-            entry = manager._entries[entry_key]
-            entry_id = service.entry_id_of(entry_key)
-            if entry_id is None:
-                return no_update, no_update, no_update
-            outcome = service.set_entries_enabled([entry_id], wanted)
-            if not outcome.ok:
-                return no_update, _not_changed(outcome.sentence), no_update
-            logging.info(f"Watchlist entry {entry.name} (key: {entry_key}) "
-                         f"set to enabled={wanted}")
-        elif not wanted:
-            # A row no entry is cannot be switched off.
-            return no_update, no_update, no_update
-        else:
-            outcome = _add_row_as_custom(service, config, selected_sample, taxid)
-            if not outcome.ok:
-                return no_update, _not_changed(outcome.sentence), no_update
-
-        return (_watchlist_store_data(manager), no_update,
+        return (_watchlist_store_data(get_watchlist_manager()), no_update,
                 tab_state(f"star-{taxid}"))
 
     # The star of a WATCHED card: it names its entry by the manager's key

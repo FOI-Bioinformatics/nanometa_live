@@ -348,3 +348,10 @@
   border-bottom: 1px solid var(--nm-border);
   text-align: left;
 }
+
+/* The way on to the Deployment page, at the page's end. */
+.nm-prep-next {
+  margin: 0;
+  text-align: right;
+  font-size: 14px;
+}

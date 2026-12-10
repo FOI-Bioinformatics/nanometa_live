@@ -47,6 +47,11 @@
         "url": "https://www.selectagents.gov/sat/list.htm"
       }
     ],
+    "result": {
+      "method": "blast",
+      "result_key": "barcode01|263|blast",
+      "sample": "barcode01"
+    },
     "samples": [
       {
         "display_name": "barcode01",

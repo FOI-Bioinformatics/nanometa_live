@@ -32,6 +32,7 @@ import { AcknowledgeContext } from '../dashboard/acknowledge'
 import { ExportFollowContext } from '../dashboard/exportContext'
 import { DeploymentTasksContext } from '../deployment/tasksContext'
 import { ValidateOpener, ValidationTasksContext } from '../organisms/validationTasks'
+import { WatchContext } from '../organisms/watch'
 import { PreparationTasksContext } from '../preparation/tasksContext'
 import { ReportOpener } from '../report/opener'
 import { RunContext } from '../run/context'
@@ -48,7 +49,7 @@ import { WatchlistTasksContext } from '../watchlist/tasksContext'
  */
 const SHELL_CONTEXTS = [ReportOpener, AcknowledgeContext, ExportFollowContext, RunContext, OfflineContext,
   WatchlistTasksContext, PreparationTasksContext, DeploymentTasksContext,
-  ValidateOpener, ValidationTasksContext] as unknown as Context<null>[]
+  ValidateOpener, ValidationTasksContext, WatchContext] as unknown as Context<null>[]
 
 function WithoutShell({ children }: { children: ReactNode }) {
   return SHELL_CONTEXTS.reduce((inner, Shell) => <Shell.Provider value={null}>{inner}</Shell.Provider>, <>{children}</>)

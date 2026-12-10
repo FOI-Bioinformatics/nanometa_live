@@ -195,6 +195,15 @@
   margin-top: 16px;
 }
 
+/* The link stands apart from the dialog's two buttons. */
+.nm-report-validation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--mantine-color-text);
+}
+
 /* The alert's reads and acknowledgement, with its button beside them. */
 .nm-report-ack {
   display: flex;

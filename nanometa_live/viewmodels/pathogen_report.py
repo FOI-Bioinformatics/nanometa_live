@@ -120,6 +120,7 @@ from nanometa_live.viewmodels.pathogen_report_opening import (
     taxids_are_ncbi,
     with_counted_row,
 )
+from nanometa_live.viewmodels.report_result import ReportResult, result_of
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +212,9 @@ class PathogenReport:
     ``identity`` is the watchlist entry the report is of, which an
     acknowledgement names (``viewmodels/acknowledgements.hit_of`` finds its
     alert); None for an organism on no watchlist and in the ``error`` state.
+    ``result`` is the row of the Validation page that states the result in
+    the sample in view, or for all samples the one the badge states; None
+    without one.
     """
     state: str
     taxid: Optional[int]
@@ -247,6 +251,7 @@ class PathogenReport:
     entry_key: Optional[int] = None
     read_support_tooltip: str = READ_SUPPORT_TOOLTIP
     identity: Optional[EntryIdentity] = None
+    result: Optional[ReportResult] = None
 
 
 def reference_links(ncbi_taxid: Optional[int] = None,
@@ -374,26 +379,29 @@ def _sample_texts(samples: Sequence[ReportSample]
             f"{total:,} reads in {len(samples)} sample{plural}", total)
 
 
+def _result_taxids(opening: Opening, seen: Set[int]) -> Tuple[int, ...]:
+    """The taxids the organism's results can stand under; ``seen`` are the
+    report taxids of the samples."""
+    return validation_taxids(
+        counted=opening.reads_taxids[0] if opening.reads_taxids else None,
+        db_taxid=getattr(opening.entry, "db_taxid", None),
+        ncbi=opening.ncbi_taxid, taxids_are_ncbi=taxids_are_ncbi(),
+        others=watched_nodes() | seen)
+
+
 def _validation_badges(card: Optional[AlertCard],
                        rows: List[Dict[str, Any]], opening: Opening,
-                       row: Mapping[str, Any], seen: Set[int], main_dir: str,
-                       config: Mapping[str, Any]
+                       row: Mapping[str, Any], taxids: Tuple[int, ...],
+                       lookup: Mapping[Any, Any], config: Mapping[str, Any]
                        ) -> Tuple[ValidationBadgeText, ...]:
     """The card's validation badge, or the one its card would show. ``row``
     is the organism's report row in the sample in view, which decides
-    whether its card there offers Validate; ``seen`` the report taxids of
-    the samples."""
+    whether its card there offers Validate."""
     if card is not None:
         summary = card.validation
     else:
-        counted = opening.reads_taxids[0] if opening.reads_taxids else None
-        taxids = validation_taxids(
-            counted=counted,
-            db_taxid=getattr(opening.entry, "db_taxid", None),
-            ncbi=opening.ncbi_taxid, taxids_are_ncbi=taxids_are_ncbi(),
-            others=watched_nodes() | seen)
         summary = _validation(
-            rows, taxids, _load_validation_lookup(main_dir),
+            rows, taxids, lookup,
             validation_offered(
                 validation_minimum(config), row.get("reads") or 0,
                 rank=row.get("rank", ""), watched=opening.entry is not None))
@@ -580,13 +588,15 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     """The report of ``opening`` (may raise)."""
     row = _report_row(main_dir, sample, opening.reads_taxids)
     card = opening.card if opening.card_samples else None
-    unread, seen = None, set()
+    rows, unread, seen = _breakdown_rows(
+        main_dir, config, opening.reads_taxids)
     if card is not None:
-        rows = _card_rows(card)
-    else:
-        rows, unread, seen = _breakdown_rows(
-            main_dir, config, opening.reads_taxids)
+        rows, unread = _card_rows(card), None
+    taxids = _result_taxids(opening, seen)
+    lookup = _load_validation_lookup(main_dir)
     samples = _report_samples(rows)
+    in_view = ([s.name for s in samples] if sample in (None, "", "All Samples")
+               else [sample])
     detected_in, across, total = _sample_texts(samples)
     record = _record(opening, row)
     if unread is not None:
@@ -599,8 +609,9 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
         tone=_tone(opening, panel, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
-        validation=_validation_badges(card, rows, opening, row, seen,
-                                      main_dir, config),
+        validation=_validation_badges(card, rows, opening, row, taxids,
+                                      lookup, config),
+        result=result_of(taxids, in_view, lookup),
         generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
             GENERATED_AT_FORMAT),

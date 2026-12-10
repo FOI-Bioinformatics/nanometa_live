@@ -763,6 +763,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organisms/{taxid}/watched": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Organism Watched
+         * @description Put an organism row on the watchlist or take it off. ``taxid`` is
+         *     the one its reads are counted under in the Organisms view of
+         *     ``sample``. One that is on no watchlist becomes a custom species
+         *     (threat level moderate, alert threshold 10); one whose entry is
+         *     switched off has it switched on. A taxid that several watched
+         *     organisms share, or that is not recorded for the organism that
+         *     counts the row, switches nothing off (``invalid``): the watched card
+         *     names its entry.
+         */
+        put: operations["organism_watched_api_v1_organisms__taxid__watched_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preparation": {
         parameters: {
             query?: never;
@@ -3623,7 +3650,9 @@ export interface components {
          *     and ``read_support_tooltip`` the explanation of the bands (the title of
          *     the dialog's Read support label); ``generated_at`` when it was built.
          *     From a watched card ``taxid`` is null and ``entry_key`` holds the card's
-         *     key.
+         *     key. ``result`` is the organism's result on the Validation page in the
+         *     sample in view (all samples: the one ``validation`` states), null
+         *     without one.
          */
         PathogenReportView: {
             /** Abundance */
@@ -3675,6 +3704,7 @@ export interface components {
             reads: number | null;
             /** References */
             references: components["schemas"]["ReferenceLinkView"][];
+            result?: components["schemas"]["ReportResultView"] | null;
             /** Samples */
             samples: components["schemas"]["ReportSampleView"][];
             /** Samples Total Reads */
@@ -4502,6 +4532,23 @@ export interface components {
             message: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ReportResultView
+         * @description The organism's result on the Validation page: its sample, its method
+         *     and its row there (``result_key``), in the Genome Coverage section when
+         *     ``method`` is ``minimap2``.
+         */
+        ReportResultView: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "blast" | "minimap2";
+            /** Result Key */
+            result_key: string;
+            /** Sample */
+            sample: string;
         };
         /** ReportSampleView */
         ReportSampleView: {
@@ -7676,6 +7723,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnDemandRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organism_watched_api_v1_organisms__taxid__watched_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        /** @description {sample, watched} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The sample in view; null or "All Samples" for all samples together */
+                    sample?: string | null;
+                    /** @description The wanted state (never a flip) */
+                    watched: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
                 };
             };
             /** @description Validation Error */

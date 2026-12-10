@@ -31,6 +31,8 @@ from nanometa_live.api.deployment_jobs import _Cancel
 from nanometa_live.api.jobs import JobCancelled, JobFailed, JobManager
 from nanometa_live.api.models.on_demand import (
     OnDemandJobStarted, OnDemandRefusal, OnDemandResult)
+from nanometa_live.api.organisms import (
+    organism_of_request, organisms_in_view)
 from nanometa_live.api.preparation_jobs import HOLDER, _follow
 from nanometa_live.core.taxonomy.database_profile import (
     loaded_database_taxids_are_ncbi)
@@ -41,7 +43,6 @@ from nanometa_live.core.workflow.validation_lock import (
 from nanometa_live.core.workflow.validation_models import (
     ValidationCancelled, ValidationFailed, ValidationTarget)
 from nanometa_live.viewmodels import on_demand as words
-from nanometa_live.viewmodels.organisms import ALL_SAMPLES, gather_organisms
 from nanometa_live.viewmodels.preparation import log_failure_once
 from nanometa_live.viewmodels.preparation_genomes import cache_dir_of
 
@@ -77,18 +78,15 @@ def validate_request(taxid: str, body: Optional[Mapping[str, Any]]
                      ) -> Tuple[int, Optional[str], str, Optional[str]]:
     """``(taxid, sample or None for all samples, method, entry id or None)``
     of a request."""
-    number = (int(taxid) if taxid.isascii() and taxid.isdigit()
-              and len(taxid) <= 18 else 0)
     sample, method, entry_id = (
         (body or {}).get(key) for key in ("sample", "method", "entry_id"))
-    if (body is None or not number
-            or not (sample is None or isinstance(sample, str))
+    organism = organism_of_request(taxid, sample)
+    if (body is None or organism is None
             or not (entry_id is None or isinstance(entry_id, str))
             or not isinstance(method, str)
             or method not in {m.value for m in words.METHODS}):
         raise _invalid(words.NOT_UNDERSTOOD)
-    return (number, None if sample in (None, "", ALL_SAMPLES) else sample,
-            method, entry_id)
+    return (*organism, method, entry_id)
 
 
 class OnDemandWrites:
@@ -160,17 +158,10 @@ class OnDemandWrites:
     def _target(snap, config: Mapping[str, Any], taxid: int,
                 sample: Optional[str], method: str,
                 entry_id: Optional[str]) -> ValidationTarget:
-        """The organism asked for. The sample is looked up in the hub's list
-        before any report is read."""
-        has_output = True
-        if sample is not None:
-            entry = next((s for s in snap.samples if s.name == sample), None)
-            if entry is None:
-                raise _invalid(words.UNKNOWN_SAMPLE)
-            has_output = entry.has_output
-        view = gather_organisms(config=config, sample=sample,
-                                main_dir=snap.results_dir,
-                                has_output=has_output)
+        """The organism asked for."""
+        view = organisms_in_view(snap, config, sample)
+        if view is None:
+            raise _invalid(words.UNKNOWN_SAMPLE)
         target = words.resolve_target(view, config, taxid, sample=sample,
                                       method=method, entry_id=entry_id)
         if isinstance(target, words.RunRefusal):

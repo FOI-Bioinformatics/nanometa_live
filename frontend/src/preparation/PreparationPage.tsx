@@ -1,6 +1,6 @@
 import './preparation.css'
 
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import {
@@ -18,7 +18,7 @@ import { PreparationTasksProvider } from './PreparationTasksProvider'
 import { ReadinessList } from './ReadinessList'
 import { StageList } from './StageList'
 import { usePreparationTasksContext, type PreparationTasks } from './tasksContext'
-import { OWN_WORDS } from './words'
+import { OWN_WORDS, WORDS } from './words'
 import { usePreparationWrite } from './write'
 
 /** A parameter's first value when it is a non-empty text (as the router's validatePreparationSearch). */
@@ -106,7 +106,7 @@ function PreparationBody({ view, stale, tasks }: { view: PreparationResponse; st
 
 /**
  * The Preparation page, from GET /preparation: the readiness checklist, the
- * Prepare sequence and the database. It is read again every 10 s while
+ * Prepare sequence, the database, and the way on to the Deployment page. It is read again every 10 s while
  * visible (a change made in Dash or by the command line announces no
  * event), when a job ends and when the configuration or the watchlist
  * changes (D10).
@@ -139,6 +139,9 @@ function PreparationPageBody() {
           : <PreparationBody view={d} stale={stale} tasks={tasks} />)}
       </QueryFrame>
       {(query.data === undefined || query.data.state === 'error') && <JobsWithoutView tasks={tasks} />}
+      <p className="nm-prep-next">
+        <Link to="/deployment" search={(prev) => prev}>{WORDS.openDeployment}</Link>
+      </p>
     </div>
   )
 }

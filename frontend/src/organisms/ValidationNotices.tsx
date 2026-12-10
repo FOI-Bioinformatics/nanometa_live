@@ -10,6 +10,7 @@ import { useSelectedSample } from '../shell/useSelectedSample'
 import { page } from '../run/context'
 import { OWN_WORDS as RUN_WORDS } from '../run/words'
 import { configLevelStyle } from '../theme/tone'
+import { toValidation } from '../validation/resultLink'
 import type { WatchlistNotice } from '../watchlist/outcome'
 import { useOutcome, useRunningOrganism, type Outcome } from './validationOutcome'
 import { useValidationTasks, type ValidationTasks } from './validationTasks'
@@ -43,7 +44,12 @@ export function Box({ level, title, text, onDismiss, children }: {
 }
 
 /** The answer of a request that is not a job: a refusal, a 403 (Reload only when it can help), no answer, a refused Cancel. */
-export function RequestBox({ notice, onDismiss }: { notice: WatchlistNotice; onDismiss?: () => void }) {
+export function RequestBox({ notice, onDismiss, failedText = OWN_WORDS.validateRequestFailed }: {
+  notice: WatchlistNotice
+  onDismiss?: () => void
+  /** What a request without an answer says. */
+  failedText?: string
+}) {
   switch (notice.kind) {
     case 'changed':
       return <Box level="success" text={notice.sentence} onDismiss={onDismiss} />
@@ -60,29 +66,21 @@ export function RequestBox({ notice, onDismiss }: { notice: WatchlistNotice; onD
         </Box>
       )
     case 'failed':
-      return <Box level="danger" text={OWN_WORDS.validateRequestFailed} onDismiss={onDismiss} />
+      return <Box level="danger" text={failedText} onDismiss={onDismiss} />
   }
 }
 
-/** The Validation page's search that selects this result: its row of the BLAST section, or of the Genome Coverage section. */
-function resultSearch(result: OnDemandResult) {
-  return result.method === 'minimap2'
-    ? { tab: 'coverage', coverage: result.result_key ?? undefined }
-    : { read: result.result_key ?? undefined }
-}
-
-/**
- * The way to the result the outcome states (`state.result` makes the page
- * open its section, also when it is the page shown); without one, to the page
- * for the sample in view.
- */
+/** The way to the result the outcome states; without one, to the page for the sample in view. */
 function ResultLink({ result, jobId, onFollow }: { result: OnDemandResult | undefined; jobId: string; onFollow?: () => void }) {
   const [sample] = useSelectedSample()
-  const found = result !== undefined && result.result_key !== null && result.sample !== null
-  const search = found ? { sample: result.sample, ...resultSearch(result) } : { sample: sample ?? undefined }
+  const key = result?.result_key ?? null
+  const of = result?.sample ?? null
+  const found = result !== undefined && key !== null && of !== null
+  const target = found
+    ? toValidation(of, { method: result.method, result_key: key }, jobId)
+    : toValidation(sample ?? undefined, null)
   return (
-    <Link {...({ to: '/validation', search, state: found ? { result: jobId } : undefined } as { to: '/validation' })}
-      className="nm-org-validate-link" onClick={onFollow}>
+    <Link {...target} className="nm-org-validate-link" onClick={onFollow}>
       {found ? OWN_WORDS.validateResult : OWN_WORDS.validatePage}
     </Link>
   )

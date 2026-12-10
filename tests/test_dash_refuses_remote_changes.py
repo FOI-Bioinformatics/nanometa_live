@@ -247,7 +247,8 @@ SERVICE_OPERATIONS = ("set_list_enabled", "set_entries_enabled", "set_all_enable
                       "adopt_state_file", "dismiss_startup_note")
 MUTATORS = SERVICE_OPERATIONS + (
     "toggle_entry", "add_custom_entry", "enable_watchlist", "disable_watchlist",
-    "apply_validation_results", "reload_custom_yaml_file", "import_watchlist")
+    "apply_validation_results", "reload_custom_yaml_file", "import_watchlist",
+    "set_row_watched")
 
 
 def _entry(**extra):
@@ -322,7 +323,7 @@ def _watchlist_actions(tmp_path):
         ("organism star", main_tab, "main-watchlist-store.data", "toggle-watch",
          {"type": "toggle-watch", "taxid": 1392},
          ([1], [{"type": "toggle-watch", "taxid": 1392}], ["off"], {}, {}, None),
-         lambda m, r: r["service"].set_entries_enabled.called),
+         lambda m, r: r["service"].set_row_watched.called),
         ("watched star", main_tab, "main-watchlist-store.data", "toggle-watch-entry",
          {"type": "toggle-watch-entry", "key": 1392},
          ([1], [{"type": "toggle-watch-entry", "key": 1392}], ["off"], {}, {}, None),
@@ -365,7 +366,7 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     # The watchlist service every change goes through (plan 4d): each
     # operation answers ok.
     service = MagicMock()
-    for name in SERVICE_OPERATIONS:
+    for name in (*SERVICE_OPERATIONS, "set_row_watched"):
         getattr(service, name).return_value = SimpleNamespace(
             ok=True, code="ok", sentence=f"{name} done.", version="v-1")
     service.entry_id_of.return_value = "id-1392"
@@ -386,7 +387,7 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
         patch.object(main_tab, "get_watchlist_manager", return_value=manager),
         patch.object(wt, "get_watchlist_service", return_value=service),
         patch.object(main_tab, "get_watchlist_service", return_value=service),
-        patch.object(main_tab, "_entry_key_of_row", return_value=1392),
+        patch.object(main_tab, "set_row_watched", service.set_row_watched),
         patch.object(main_tab, "_watchlist_store_data", return_value={}),
         patch("nanometa_live.core.watchlist.watchlist_loader.get_watchlist_loader",
               return_value=loader),
@@ -941,6 +942,7 @@ WRITE_CALLS = re.compile(
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\badopt_imported_bundle\("
     r"|\bva\.acknowledge\("
+    r"|\bset_row_watched\("
     r"|\bask_cancel\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"

@@ -573,6 +573,9 @@ export const api = {
   /** Validate the organism whose reads are counted under `taxid`. */
   organismValidate: (taxid: number, request: OnDemandRequest) =>
     post<OnDemandJobStarted | OnDemandRefusal>(`/organisms/${encodeURIComponent(taxid)}/validate`, request),
+  /** Put the organism whose reads are counted under `taxid` on the watchlist, or take it off. */
+  organismWatched: (taxid: number, request: { sample: string | null; watched: boolean }) =>
+    put<WatchlistChanged | WatchlistRefusal>(`/organisms/${encodeURIComponent(taxid)}/watched`, request),
   /** What a finished validation said; 404 when the server holds no result of this job. */
   validationOutcome: (jobId: string) => get<OnDemandResult>(`/validation/on-demand/jobs/${encodeURIComponent(jobId)}`),
   /** Undefined sample means All Samples. */

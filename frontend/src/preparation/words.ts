@@ -127,6 +127,9 @@ export const WORDS = {
   taxidPlaceholder: 'Database ID',
   // dash: nanometa_live/app/layouts/preparation_layout.py
   importMapped: 'Import Mapped',
+  /** The link at the page's end. */
+  // dash: nanometa_live/app/layouts/watchlist_preparation_layout.py
+  openDeployment: 'Moving to another computer or cloning this setup? Open Deployment',
 }
 
 // Words that the current (Dash) interface does not write; each carries its

@@ -58,6 +58,8 @@ export const WORDS = {
   references: 'References',
   /** The footer's controls. */
   // dash: nanometa_live/app/app.py
+  goToValidation: 'View in Validation',
+  // dash: nanometa_live/app/app.py
   printReport: 'Print Report',
   // dash: nanometa_live/app/app.py
   close: 'Close',
