@@ -499,7 +499,10 @@ def _register_follow(app):
         config = _config_of(tab_config, status)
         unanswered = _unanswered(request, finished)
         waits = unanswered and left != request["id"]
-        running = _running(app, config, request if waits else None)
+        # A page that has left its validation names it while a worker lives:
+        # it may not hold the lock yet, and has not ended.
+        running = _running(app, config, request if waits or (
+            unanswered and validation_processes(app)) else None)
         if waits and _is_own(running, request):
             raise PreventUpdate             # its outcome comes to this page
         if mine:

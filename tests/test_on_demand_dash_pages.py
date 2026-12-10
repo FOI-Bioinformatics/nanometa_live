@@ -325,6 +325,28 @@ def test_cancel_works_after_one_poll_failed(dialog, rig):  # noqa: F811
     assert dialog.offers(START) and dialog.held[f"{FOLLOW}.disabled"] is True
 
 
+def test_a_poll_lost_while_the_worker_starts_is_followed_too(
+        dialog, rig):  # noqa: F811
+    """Task 10, N3: the worker lives and does not hold the lock yet, so what
+    runs had no name and the page took its own validation for ended."""
+    dialog.open()
+    dialog.start()
+    token = dialog.held[f"{REQUEST}.data"]["id"]
+    dialog.held[f"{REQUEST}.data"]["asked_at"] -= 60
+    with patch.object(od, "validation_processes", lambda _app: [object()]):
+        _worker_starts(dialog)
+        _worker_is_lost(dialog)
+        _tick(dialog)
+        lost = od.LOST.format(organism=NAME)
+        assert lost not in dialog.status() and NAME in dialog.info()
+        assert dialog.offers(CONTROLS) and not dialog.offers(START)
+        with validation_lock(rig.data, holder="dash", organism=NAME, token=token):
+            assert _tick(dialog) == _tick(dialog) == []
+            assert dialog.held[f"{FOLLOW}.disabled"] is False
+    _tick(dialog)
+    assert lost in dialog.status() and dialog.offers(START)
+
+
 def test_a_lost_outcome_is_looked_for_once(dialog, rig):  # noqa: F811
     """When the page stops receiving it, and not when ``mine`` is written
     again with the value it has."""
