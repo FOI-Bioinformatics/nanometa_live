@@ -19,14 +19,13 @@ from tests.test_api_on_demand import NAME, rig  # noqa: F401 (a fixture)
 from tests.test_api_preparation_writes import rig_factory  # noqa: F401
 from tests.test_on_demand_dash import (
     CANCEL, CANCEL_STATUS, CLOSE, CONTROLS, FINISHED, FOLLOW, MINE, MODAL,
-    REQUEST, START, STATUS, TARGET, Dialog, _outputs, _text, dialog)  # noqa: F401
+    REQUEST, SHOWN, START, STATUS, TARGET, Dialog, _outputs, _text, dialog)  # noqa: F401
 
 pytestmark = [pytest.mark.callback,
               pytest.mark.skipif(os.name == "nt", reason="POSIX only")]
 
 COLI = "Escherichia coli"
 METHOD = "on-demand-method-select"
-SHOWN = "on-demand-validation-shown"
 
 
 def _follow(dialog):  # noqa: F811
@@ -37,6 +36,26 @@ def _settle(dialog):  # noqa: F811
     """The page's ``mine`` turned false: its worker's request was answered."""
     dialog.held[f"{MINE}.data"] = False
     return dialog.call(f"{FOLLOW}.disabled", MINE, value=False)
+
+
+def _tick(dialog):  # noqa: F811
+    """One look of the follow, and what its answer fires."""
+    given = _follow(dialog)
+    return [] if given is None else [given, *dialog.fire(given)]
+
+
+def _worker_starts(dialog):  # noqa: F811
+    """What Dash sets on the page when it has started the worker."""
+    dialog.held[f"{MINE}.data"] = True
+
+
+def _worker_is_lost(dialog):  # noqa: F811
+    """What Dash sets on the page when a poll is answered with an error: the
+    ``running=`` "off" values, and no outcome."""
+    dialog.held.update({f"{CONTROLS}.style": {"display": "none"},
+                        f"{START}.style": {"display": "inline-block"},
+                        f"{MINE}.data": False})
+    return dialog.fire({f"{MINE}.data": False})
 
 
 @pytest.fixture
@@ -280,6 +299,96 @@ def test_a_validation_whose_page_lost_it_is_followed_to_its_end(dialog, rig):  #
         assert _follow(dialog) is None
     assert od.LOST.format(organism=NAME) == _follow(dialog)[
         f"{FINISHED}.data"]["sentence"]
+
+
+def test_cancel_works_after_one_poll_failed(dialog, rig):  # noqa: F811
+    """Fix round 2, N1: the follow's answer fired the look for a lost
+    outcome, which forgot what the dialog names, at every look."""
+    dialog.open()
+    dialog.start()
+    token = dialog.held[f"{REQUEST}.data"]["id"]
+    with validation_lock(rig.data, holder="dash", organism=NAME,
+                         token=token) as held:
+        _worker_starts(dialog)
+        _worker_is_lost(dialog)
+        assert _tick(dialog)
+        assert dialog.offers(CONTROLS) and not dialog.offers(START)
+        before = dict(dialog.held)
+        assert _tick(dialog) == _tick(dialog) == []
+        assert dialog.held == before
+        given = dialog.cancel()
+        assert given[f"{CANCEL_STATUS}.children"] == "Cancelling..."
+        assert held.cancel_asked()
+        assert dialog.fire(given) == [] == _tick(dialog)
+    _tick(dialog)
+    assert od.LOST.format(organism=NAME) in dialog.status()
+    assert dialog.offers(START) and dialog.held[f"{FOLLOW}.disabled"] is True
+
+
+def test_a_lost_outcome_is_looked_for_once(dialog, rig):  # noqa: F811
+    """When the page stops receiving it, and not when ``mine`` is written
+    again with the value it has."""
+    dialog.open()
+    dialog.start()
+    token = dialog.held[f"{REQUEST}.data"]["id"]
+    with validation_lock(rig.data, holder="dash", organism=NAME, token=token):
+        _worker_starts(dialog)
+        assert _worker_is_lost(dialog)
+        assert _worker_is_lost(dialog) == []
+        assert _tick(dialog)
+        assert _settle(dialog) is None
+        assert dialog.held[f"{SHOWN}.data"]["token"] == token
+
+
+def test_cancelling_ends_when_the_page_hears_nothing_more(dialog, rig):  # noqa: F811
+    """Fix round 2, N2: a poll that got no answer leaves ``mine`` true, and
+    the worker's outcome never comes."""
+    dialog.open()
+    dialog.start()
+    request = dialog.held[f"{REQUEST}.data"]
+    _worker_starts(dialog)
+    with validation_lock(rig.data, holder="dash", organism=NAME,
+                         token=request["id"]) as held:
+        assert _tick(dialog) == []
+        dialog.cancel()
+        assert held.cancel_asked() and dialog.held[f"{CANCEL}.disabled"]
+        assert _tick(dialog) == []
+    request["asked_at"] -= 60
+    # The first look leaves an answer on its way the time to come.
+    _tick(dialog)
+    assert od.LOST.format(organism=NAME) not in dialog.status()
+    _tick(dialog)
+    assert od.LOST.format(organism=NAME) in dialog.status()
+    assert dialog.held[f"{CANCEL_STATUS}.children"] == ""
+    assert dialog.held[f"{CANCEL}.disabled"] is False
+    assert dialog.offers(START) and dialog.held[f"{FOLLOW}.disabled"] is True
+
+
+def test_a_look_before_dash_has_started_the_worker_changes_nothing(dialog):  # noqa: F811
+    dialog.open()
+    dialog.start()
+    assert dialog.held[f"{FOLLOW}.disabled"] is False
+    before = dict(dialog.held)
+    assert _tick(dialog) == [] and dialog.held == before
+
+
+@pytest.mark.parametrize("outcome_first", [True, False])
+def test_a_look_leaves_the_outcome_while_the_worker_exits(
+        dialog, outcome_first):  # noqa: F811
+    """Its process still lives when the outcome is shown."""
+    dialog.open()
+    dialog.start()
+    _worker_starts(dialog)
+    if outcome_first:
+        dialog.work()
+        _worker_is_lost(dialog)
+    else:
+        _worker_is_lost(dialog)
+        dialog.work()
+    said = dialog.status()
+    with patch.object(od, "validation_processes", lambda _app: [object()]):
+        assert _tick(dialog) == [{f"{FOLLOW}.disabled": True}]
+    assert dialog.status() == said and "confirmed" in said
 
 
 # -- before the worker holds the lock (M1, M7) -----------------------------------

@@ -56,6 +56,7 @@ START, CANCEL = "start-on-demand-validation", "cancel-on-demand-validation"
 CLOSE, CONTROLS = "close-on-demand-validation", "on-demand-validation-controls"
 STATUS, INFO = "validation-status-text", "validation-target-info"
 CANCEL_STATUS = "validation-cancel-status"
+SHOWN = "on-demand-validation-shown"
 
 
 def _outputs(spec_key):
@@ -99,10 +100,13 @@ class Dialog:
                 break
         else:
             raise AssertionError(f"no callback for {output} from {trigger}")
+        return self._run(key, spec, value, peer, first, triggered_id or trigger)
+
+    def _run(self, key, spec, value, peer=LOOPBACK, first=(), trigger=None):
         fn = getattr(spec["callback"], "__wrapped__", spec["callback"])
         args = list(first) + [value] + [
             self.held.get(f"{s['id']}.{s['property']}") for s in spec["state"]]
-        ctx = MagicMock(triggered_id=triggered_id or trigger,
+        ctx = MagicMock(triggered_id=trigger,
                         triggered=[{"prop_id": "x", "value": value}])
         with patch.object(dash, "ctx", ctx), _request_from(peer):
             try:
@@ -114,8 +118,31 @@ class Dialog:
                   and len(names) > 1 else [answered])
         assert len(values) == len(names), (names, values)
         given = {n: v for n, v in zip(names, values) if v is not no_update}
+        # The page runs the callbacks of every Store an answer names, changed
+        # or not.
+        for store, at_first in ((f"{MINE}.data", False), (f"{SHOWN}.data", None)):
+            assert store not in given or given[store] != self.held.get(
+                store, at_first), f"{store} is written with the value it has"
         self.held.update(given)
         return given
+
+    def fire(self, given):
+        """Run the callbacks ``given`` fires, and those their answers fire,
+        as the page does; the worker's is left out. What they answered."""
+        answers, waiting = [], [given]
+        while waiting:
+            assert len(answers) < 10, "the callbacks fire each other for ever"
+            named = waiting.pop(0) or {}
+            for key, spec in list(self.app.callback_map.items()):
+                inputs = [f"{i['id']}.{i['property']}" for i in spec["inputs"]]
+                if (len(inputs) == 1 and inputs[0] in named
+                        and not spec.get("background")):
+                    answer = self._run(key, spec, named[inputs[0]],
+                                       trigger=spec["inputs"][0]["id"])
+                    if answer is not None:
+                        answers.append(answer)
+                        waiting.append(answer)
+        return answers
 
     def open(self, taxid=263, entry_id="", name=NAME, value=1):
         return self.call(f"{MODAL}.is_open", "on-demand-validate",

@@ -586,8 +586,10 @@ def _main_tab_stores():
         # {organism, holder, orphaned, token} of the running one the dialog
         # names: what Cancel acts on and what the follow compares.
         dcc.Store(id="on-demand-validation-shown", data=None),
-        # Runs while the dialog names a validation whose outcome does not
-        # come to this page, and once after an outcome that did not come.
+        # The id of the request this page stopped receiving (an outcome that
+        # came, or a page that lost it).
+        dcc.Store(id="on-demand-validation-left", data=None),
+        # Runs while the dialog names a running validation.
         dcc.Interval(id="on-demand-validation-follow", interval=2000,
                      disabled=True),
     ]
