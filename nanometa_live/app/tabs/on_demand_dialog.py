@@ -11,18 +11,28 @@ name no path.
 Cancel is a request written beside the lock (``ask_cancel``), never Dash's
 ``cancel=``: that kills the worker, and a killed worker leaves its Nextflow
 running. Closing the dialog leaves the validation running, and opening it
-again shows the one that runs. The page that started a validation receives
-the worker's progress and outcome (``on-demand-validation-mine``); any other
-page knows it from the lock, and looks every two seconds whether it ended.
+again shows the one that runs.
+
+A request has an ``id`` that never repeats. It is the token of the
+validation's lock, so the page that asked knows its validation before the
+lock is held, and it keeps Dash from answering with the result an earlier
+page left uncollected (Dash names a job by its arguments). The page that
+started a validation receives the worker's progress and outcome
+(``on-demand-validation-mine``); any other page knows it from the lock.
+``on-demand-validation-shown`` holds which validation the dialog names:
+every two seconds a page that does not receive the outcome looks whether
+that one still runs, and Cancel acts on that one only.
 
 Cancel ends a validation started from Dash. One started from ``/v2`` is
 shown with where it was started, and is cancelled there.
 """
 
 import logging
+import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple, Union
+from uuid import uuid4
 
 import dash
 import dash_bootstrap_components as dbc
@@ -38,14 +48,14 @@ from nanometa_live.app.utils.config_follow import (
 from nanometa_live.app.utils.outdir_resolution import (
     resolve_outdir_for_fingerprint)
 from nanometa_live.app.utils.validation_worker import (
-    cancel_when_started, validation_processes)
+    validation_processes)
 from nanometa_live.core.taxonomy.database_profile import (
     loaded_database_taxids_are_ncbi)
 from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.workflow import on_demand_validator as engine
 from nanometa_live.core.workflow.validation_lock import (
-    UNNAMED, RunningValidation, ValidationBusy, ask_cancel, running_sentence,
-    running_validation, validation_lock)
+    UNNAMED, VALIDATION_RUNNING_IN_V2, RunningValidation, ValidationBusy,
+    ask_cancel, running_sentence, running_validation, validation_lock)
 from nanometa_live.core.workflow.validation_models import (
     ValidationCancelled, ValidationFailed, ValidationOutcome, ValidationTarget)
 from nanometa_live.viewmodels import on_demand as words
@@ -64,22 +74,26 @@ READY = "Ready to start validation. Click 'Start Validation' to begin."
 STARTING = "Starting the validation..."
 RUNNING = ("An on-demand validation of {organism} is running. One validation "
            "runs at a time.")
-RUNNING_IN_V2 = (
-    "An on-demand validation of {organism}, started from the new interface "
-    "(/v2), is running. Wait for it to end, or cancel it there.")
+#: Seen from another page while its process holds no lock.
+RUNNING_UNNAMED = "An on-demand validation is starting or ending."
 CANCELLING = "Cancelling..."
-NONE_RUNNING = "No on-demand validation is running."
 CANCEL_NOT_WRITTEN = (
     "The cancel could not be asked for; the validation is still running.")
 ENDED = ("The validation that was running has ended. A result it gave is on "
          "the organism's card.")
+LOST = ("The validation of {organism} ended, and its outcome did not reach "
+        "this page. A result it gave is on the organism's card.")
+RESULT_ON_TAB = "The result is on the Validation tab."
 LEFT_RUNNING_TITLE = "Validation still running"
 LEFT_RUNNING = (
     "The validation of {organism} continues. Press Validate on an organism "
     "to see it or to cancel it.")
 FINISHED_TITLE = "On-demand validation"
 FAILED = "Validation failed: {sentence}"
-UNEXPECTED = "The validation failed ({kind}; see the log)."
+
+#: How long a request counts as starting without a process of its own: the
+#: server starts one as soon as the page has the gate's answer.
+STARTING_S = 10.0
 
 
 # --------------------------------------------------------------------------- #
@@ -100,21 +114,43 @@ def _data_dir(config: Mapping[str, Any]) -> Path:
 
 
 def _running(app, config: Mapping[str, Any],
-             request: Optional[Mapping[str, Any]]
-             ) -> Optional[RunningValidation]:
-    """The validation that runs, or the one this application's worker has
-    started and that does not hold the lock yet. That one is named when this
-    page asked for it (``request``)."""
+             own: Optional[Mapping[str, Any]]) -> Optional[RunningValidation]:
+    """The validation that runs, or the one this application has started and
+    that does not hold the lock yet: it is ``own``, the request of a page
+    that still waits for its outcome, or else has neither name nor token."""
     running = running_validation(_data_dir(config))
-    if running is None and validation_processes(app):
-        asked = ((request or {}).get("target") or {}).get("name")
-        running = RunningValidation(asked or UNNAMED, HOLDER, None, False)
-    return running
+    if running is not None:
+        return running
+    started = bool(validation_processes(app))
+    if own and (started or time.time() - own["asked_at"] < STARTING_S):
+        return RunningValidation(own["target"]["name"], HOLDER, None, False,
+                                 token=own["id"])
+    return RunningValidation(UNNAMED, HOLDER, None, False) if started else None
+
+
+def _own(mine, request: Optional[Mapping[str, Any]]
+         ) -> Optional[Mapping[str, Any]]:
+    """The request whose outcome this page waits for, or None."""
+    return request if mine and request else None
+
+
+def _unanswered(request: Optional[Mapping[str, Any]],
+                finished: Optional[Mapping[str, Any]]) -> bool:
+    """Whether this page asked for a validation and has no outcome of it."""
+    return bool(request) and (finished or {}).get("id") != request["id"]
 
 
 def _cancellable(running: Optional[RunningValidation]) -> bool:
     return (running is not None and running.holder == HOLDER
-            and not running.orphaned)
+            and not running.orphaned and bool(running.token))
+
+
+def _identity(running: Optional[RunningValidation]) -> Optional[Dict[str, Any]]:
+    """What the dialog keeps of the validation it names."""
+    if running is None:
+        return None
+    return {"organism": running.organism, "holder": running.holder,
+            "orphaned": running.orphaned, "token": running.token}
 
 
 # --------------------------------------------------------------------------- #
@@ -208,6 +244,10 @@ DIALOG = (
     ("validation-cancel-status", "children"),
     ("cancel-on-demand-validation", "disabled"),
     ("on-demand-validation-follow", "disabled"),
+    ("start-on-demand-validation", "disabled"),
+    ("on-demand-method-select", "disabled"),
+    ("on-demand-validation-mine", "data"),
+    ("on-demand-validation-shown", "data"),
 )
 
 
@@ -215,37 +255,45 @@ def _dialog_outputs():
     return [Output(i, p, allow_duplicate=True) for i, p in DIALOG]
 
 
-def _shown(info, status, *, start: bool = False, controls: bool = False,
-           running: str = "", follow: bool = False, cancel_status: Any = "",
+def _shown(info, status, *, running: Optional[RunningValidation] = None,
+           mine: bool = False, start: bool = False, sentence: str = "",
+           cancel_status: Any = "",
            results: Tuple[Any, Any] = ([], HIDDEN)) -> tuple:
-    """The values of ``DIALOG``."""
+    """The values of ``DIALOG`` while ``running`` (or nothing) runs. What a
+    running worker's ``running=`` sets is set here too: a page that lost the
+    server keeps it otherwise."""
     return (info, status, *results, INLINE if start else HIDDEN,
-            SHOWN if controls else HIDDEN, running, cancel_status,
-            no_update if cancel_status is no_update else False, not follow)
+            SHOWN if _cancellable(running) else HIDDEN, sentence,
+            cancel_status,
+            no_update if cancel_status is no_update else False,
+            running is None or mine, mine, mine, mine, _identity(running))
 
 
 def _shown_mine(running: RunningValidation, chosen: Mapping[str, Any]
                 ) -> tuple:
     """The dialog of the page that started the running validation, whose
     organism is ``chosen``: the progress it was sent stays."""
-    return _shown(_organism_card(chosen), no_update, controls=True,
-                  running=RUNNING.format(organism=running.organism),
+    return _shown(_organism_card(chosen), no_update, running=running,
+                  mine=True,
+                  sentence=RUNNING.format(organism=running.organism),
                   cancel_status=no_update, results=(no_update, no_update))
 
 
-def _shown_running(running: RunningValidation) -> tuple:
-    """The dialog of a page that did not start the running validation."""
+def _shown_running(running: RunningValidation, before: str = "") -> tuple:
+    """The dialog of a page that does not receive the outcome of the running
+    validation. ``before`` is said of an earlier one."""
     if running.orphaned:
         sentence = running_sentence(running)
+    elif not running.token:
+        sentence = RUNNING_UNNAMED
     else:
-        sentence = (RUNNING if _cancellable(running) else RUNNING_IN_V2
+        sentence = (RUNNING if _cancellable(running)
+                    else VALIDATION_RUNNING_IN_V2
                     ).format(organism=running.organism)
-    return _shown(dbc.Alert(sentence, color="info"), "",
-                  controls=_cancellable(running), follow=True)
+    return _shown(dbc.Alert(sentence, color="info"), before, running=running)
 
 
-def _shown_for(app, config, status, chosen, before: Optional[str] = None
-               ) -> tuple:
+def _shown_for(app, config, status, chosen, before: str = "") -> tuple:
     """The dialog for an organism when no validation runs. ``before`` is said
     ahead of whether it can start. Which method is chosen does not decide
     that; Start asks with the one chosen."""
@@ -255,6 +303,15 @@ def _shown_for(app, config, status, chosen, before: Optional[str] = None
     return _shown(_organism_card(_as_asked(chosen, asked)),
                   said if len(said) > 1 else said[0],
                   start=asked.refusal is None)
+
+
+def _cancel_said(text, asked: bool = False) -> tuple:
+    """The dialog as it is, with the answer to a Cancel; ``asked`` leaves the
+    button disabled."""
+    said = {("validation-cancel-status", "children"): text}
+    if asked:
+        said["cancel-on-demand-validation", "disabled"] = True
+    return tuple(said.get(spec, no_update) for spec in DIALOG)
 
 
 # --------------------------------------------------------------------------- #
@@ -272,7 +329,10 @@ def run_request(request: Mapping[str, Any], say: Callable[[str], None]
     before = words.genome_stamp(config, target, taxids_are_ncbi=ncbi)
     try:
         with validation_lock(_data_dir(config), holder=HOLDER,
-                             organism=target.name) as held:
+                             organism=target.name,
+                             token=request["id"]) as held:
+            if held.cancel_asked():     # while this process started
+                raise ValidationCancelled
             # Asked again under the lock. The backend cannot be asked from
             # this process; the analysis' own lock says whether one runs.
             refusal = words.conflict_refusal(config, None)
@@ -291,7 +351,8 @@ def run_request(request: Mapping[str, Any], say: Callable[[str], None]
         return FAILED.format(sentence=failed.sentence), "danger"
     except Exception as exc:
         logger.error("The on-demand validation failed", exc_info=True)
-        return UNEXPECTED.format(kind=type(exc).__name__), "danger"
+        return (words.ENDED_UNEXPECTEDLY.format(kind=type(exc).__name__),
+                "danger")
     finally:
         # A watched organism's genome went into the cache the pages count;
         # another's is kept apart from it.
@@ -311,12 +372,13 @@ def _worker_answer(request: Mapping[str, Any], said) -> tuple:
         stated = words.outcome_words(said, sample)
         sentence, level = stated.sentence, stated.level
         line = words.outcome_line(said, sample)
+        if line is not None:
+            sentence = f"{sentence} {RESULT_ON_TAB}"
         figures = line_figures(line) if line is not None else None
         card = render_validation_results_card(figures) if figures else None
     return (dbc.Alert(sentence, color=level, className="mt-2 py-2"),
             card or [], SHOWN if card else HIDDEN,
-            {"sentence": sentence, "level": level,
-             "clicks": request.get("clicks")})
+            {"id": request["id"], "sentence": sentence, "level": level})
 
 
 # --------------------------------------------------------------------------- #
@@ -358,38 +420,89 @@ def _register_open(app):
                   "sample": None if sample in (None, "", ALL_SAMPLES, "all")
                   else sample}
         config = _config_of(tab_config, status)
-        running = _running(app, config, request)
+        own = _own(mine, request)
+        running = _running(app, config, own)
         if running is None:
             shown = _shown_for(app, config, status, chosen)
-        elif mine and request:
+        elif (own and running.token == own["id"] and not running.orphaned):
             # The organism that runs is the dialog's again, whichever card
             # was pressed: its outcome comes here, and Start is then its.
-            chosen = request["chosen"]
+            chosen = own["chosen"]
             shown = _shown_mine(running, chosen)
         else:
             shown = _shown_running(running)
         return (True, chosen, *shown)
 
+
+def _register_follow(app):
     @app.callback(
-        _dialog_outputs(),
+        Output("on-demand-validation-follow", "disabled",
+               allow_duplicate=True),
+        Output("on-demand-validation-shown", "data", allow_duplicate=True),
+        Input("on-demand-validation-mine", "data"),
+        State("on-demand-validation-request", "data"),
+        State("on-demand-validation-finished", "data"),
+        prevent_initial_call=True,
+    )
+    def look_for_a_lost_outcome(mine, request, finished):
+        """This page no longer receives a validation. Its outcome is written
+        just after, so whether it came is asked at the next look; one that
+        still runs then is shown again, with its Cancel."""
+        if mine or not _unanswered(request, finished):
+            raise PreventUpdate
+        return False, None
+
+    @app.callback(
+        _dialog_outputs() + [Output("on-demand-validation-finished", "data",
+                                    allow_duplicate=True)],
         Input("on-demand-validation-follow", "n_intervals"),
         State("on-demand-validation-modal", "is_open"),
         State("on-demand-validation-target", "data"),
+        State("on-demand-validation-shown", "data"),
+        State("on-demand-validation-mine", "data"),
+        State("on-demand-validation-request", "data"),
+        State("on-demand-validation-finished", "data"),
         State("app-config", "data"),
         State("backend-status", "data"),
-        State("on-demand-validation-request", "data"),
         prevent_initial_call=True,
     )
-    def follow_running_validation(_tick, is_open, chosen, tab_config, status,
-                                  request):
-        """While the dialog shows a validation this page did not start, look
-        whether it ended."""
-        if not is_open or not chosen:
-            return [no_update] * (len(DIALOG) - 1) + [True]
+    def follow_running_validation(_tick, is_open, chosen, shown, mine,
+                                  request, finished, tab_config, status):
+        """Look whether the validation the dialog names still runs, for a
+        page that does not receive its outcome, and say so when it ended,
+        another one runs or only its Nextflow is left of it."""
+        if mine:                # the worker's answer comes to this page
+            return _stop_following()
         config = _config_of(tab_config, status)
-        if _running(app, config, request) is not None:
-            raise PreventUpdate
-        return _shown_for(app, config, status, chosen, before=ENDED)
+        running = _running(app, config, None)
+        lost = no_update
+        if _unanswered(request, finished):
+            if (running is not None and not running.orphaned
+                    and running.token == request["id"]):
+                if not is_open:
+                    raise PreventUpdate     # looked at again until it ends
+            else:
+                lost = {"id": request["id"], "level": "warning",
+                        "sentence": LOST.format(
+                            organism=request["target"]["name"])}
+        if not is_open or not chosen:
+            return _stop_following(lost)
+        if lost is no_update:
+            if _identity(running) == shown and running is not None:
+                raise PreventUpdate
+            if running is None and not shown:
+                return _stop_following()    # the outcome is shown
+        before = ENDED if lost is no_update else lost["sentence"]
+        if running is not None:
+            return (*_shown_running(
+                running, "" if lost is no_update else before), lost)
+        return (*_shown_for(app, config, status, chosen, before), lost)
+
+
+def _stop_following(finished: Any = no_update) -> tuple:
+    """The follow's answer that leaves the dialog as it is."""
+    return tuple(True if spec == ("on-demand-validation-follow", "disabled")
+                 else no_update for spec in DIALOG) + (finished,)
 
 
 def _register_start(app):
@@ -400,6 +513,7 @@ def _register_start(app):
         Output("start-on-demand-validation", "disabled", allow_duplicate=True),
         Output("on-demand-validation-running", "children",
                allow_duplicate=True),
+        Output("on-demand-validation-shown", "data", allow_duplicate=True),
         Input("start-on-demand-validation", "n_clicks"),
         State("start-on-demand-validation", "disabled"),
         State("on-demand-validation-target", "data"),
@@ -418,16 +532,19 @@ def _register_start(app):
             raise PreventUpdate
         refused = remote_refusal()
         if refused:
-            return (refusal_alert(refused),) + (no_update,) * 4
+            return (refusal_alert(refused),) + (no_update,) * 5
         config = _config_of(tab_config, status)
         asked = ask(app, config, status, chosen, str(method or ""))
         if asked.refusal is not None:
-            return (_refused(asked.refusal), HIDDEN) + (no_update,) * 3
-        request = {"clicks": n_clicks, "target": asdict(asked.target),
+            return (_refused(asked.refusal), HIDDEN) + (no_update,) * 4
+        request = {"id": uuid4().hex, "asked_at": time.time(),
+                   "target": asdict(asked.target),
                    "chosen": _as_asked(chosen, asked), "config": config,
                    "taxids_are_ncbi": loaded_database_taxids_are_ncbi()}
+        own = RunningValidation(asked.target.name, HOLDER, None, False,
+                                token=request["id"])
         return (STARTING, HIDDEN, request, True,
-                RUNNING.format(organism=asked.target.name))
+                RUNNING.format(organism=own.organism), _identity(own))
 
     @app.callback(
         Output("validation-status-text", "children", allow_duplicate=True),
@@ -465,37 +582,45 @@ def _register_start(app):
         return _worker_answer(request, run_request(request, say))
 
 
-def _register_cancel_and_close(app):
+def _register_cancel(app):
     @app.callback(
-        Output("validation-cancel-status", "children", allow_duplicate=True),
-        Output("cancel-on-demand-validation", "disabled", allow_duplicate=True),
+        _dialog_outputs(),
         Input("cancel-on-demand-validation", "n_clicks"),
+        State("on-demand-validation-target", "data"),
+        State("on-demand-validation-shown", "data"),
+        State("on-demand-validation-mine", "data"),
+        State("on-demand-validation-request", "data"),
         State("app-config", "data"),
         State("backend-status", "data"),
         prevent_initial_call=True,
     )
-    def cancel_on_demand_validation(n_clicks, tab_config, status):
-        """Ask the running validation to stop: it ends its Nextflow itself
-        and then says so. Nothing is killed here."""
+    def cancel_on_demand_validation(n_clicks, chosen, shown, mine, request,
+                                    tab_config, status):
+        """Ask the validation the dialog names to stop: it ends its Nextflow
+        itself and then says so. Nothing is killed here. When another one
+        runs meanwhile, or none, nothing is asked and the dialog says what
+        runs."""
         if not n_clicks:
             raise PreventUpdate
         refused = remote_refusal()
         if refused:
-            return refusal_alert(refused), no_update
-        data_dir = _data_dir(_config_of(tab_config, status))
-        running = running_validation(data_dir)
-        if running is None:
-            # The worker may not hold the lock yet; it is asked once it does.
-            if cancel_when_started(app, data_dir):
-                return CANCELLING, True
-            return NONE_RUNNING, no_update
-        if not _cancellable(running):
-            return (running_sentence(running) if running.orphaned else
-                    RUNNING_IN_V2.format(organism=running.organism)), no_update
-        if not ask_cancel(data_dir):
-            return CANCEL_NOT_WRITTEN, no_update
-        return CANCELLING, True
+            return _cancel_said(refusal_alert(refused))
+        config = _config_of(tab_config, status)
+        own = _own(mine, request)
+        running = _running(app, config, own)
+        if _identity(running) == shown and _cancellable(running):
+            if ask_cancel(_data_dir(config), running.token):
+                return _cancel_said(CANCELLING, asked=True)
+            now = _running(app, config, own)
+            if _identity(now) == shown:
+                return _cancel_said(CANCEL_NOT_WRITTEN)
+            running = now
+        if running is not None:
+            return _shown_running(running)
+        return _shown_for(app, config, status, chosen, before=ENDED)
 
+
+def _register_close(app):
     @app.callback(
         Output("on-demand-validation-modal", "is_open", allow_duplicate=True),
         Input("close-on-demand-validation", "n_clicks"),
@@ -512,15 +637,17 @@ def _register_cancel_and_close(app):
         Input("on-demand-validation-modal", "is_open"),
         State("app-config", "data"),
         State("backend-status", "data"),
+        State("on-demand-validation-mine", "data"),
         State("on-demand-validation-request", "data"),
         prevent_initial_call=True,
     )
-    def say_left_running(is_open, tab_config, status, request):
+    def say_left_running(is_open, tab_config, status, mine, request):
         """However the dialog was closed (Close, its cross, Escape), say that
         the validation it can cancel goes on."""
         if is_open:
             raise PreventUpdate
-        running = _running(app, _config_of(tab_config, status), request)
+        running = _running(app, _config_of(tab_config, status),
+                           _own(mine, request))
         if not _cancellable(running):
             raise PreventUpdate
         return toast_message(LEFT_RUNNING_TITLE, LEFT_RUNNING.format(
@@ -543,5 +670,7 @@ def _register_cancel_and_close(app):
 def register_on_demand_dialog(app):
     """Register the dialog's callbacks (called by ``register_main_callbacks``)."""
     _register_open(app)
+    _register_follow(app)
     _register_start(app)
-    _register_cancel_and_close(app)
+    _register_cancel(app)
+    _register_close(app)

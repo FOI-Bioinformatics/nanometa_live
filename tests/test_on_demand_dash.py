@@ -211,35 +211,12 @@ def test_cancel_asks_the_running_validation_to_stop(dialog, rig):  # noqa: F811
 def test_cancel_is_no_dash_cancel(dialog):
     """Dash's ``cancel=`` kills the worker and leaves its Nextflow."""
     for key, spec in dialog.app.callback_map.items():
-        if f"{FINISHED}.data" in _outputs(key):
-            background = spec["background"]
-            assert background and not background.get("cancel")
+        background = spec.get("background")
+        if f"{FINISHED}.data" in _outputs(key) and background:
+            assert not background.get("cancel")
             assert background.get("progress")
             return
     raise AssertionError("the worker is not registered")
-
-
-def test_a_cancel_before_the_worker_holds_the_lock_reaches_it(dialog, rig):  # noqa: F811
-    """The worker's process needs seconds to start; a Cancel pressed
-    meanwhile is kept until there is a validation to ask."""
-    from nanometa_live.app.utils import validation_worker as vw
-
-    class Process:
-        pid, ends = os.getpid(), threading.Event()
-
-        def is_alive(self):
-            return not self.ends.is_set()
-
-    process = Process()
-    with patch.object(vw, "validation_processes", lambda _app: [process]):
-        assert dialog.cancel()[f"{CANCEL_STATUS}.children"] == "Cancelling..."
-        with validation_lock(rig.data, holder="dash", organism=NAME) as held:
-            assert _until(held.cancel_asked, 5)
-        process.ends.set()
-    # With nothing to cancel it says so, and Cancel stays as it was.
-    given = dialog.cancel()
-    assert given == {f"{CANCEL_STATUS}.children":
-                     "No on-demand validation is running."}
 
 
 def test_close_leaves_it_running_and_says_so(dialog, rig):  # noqa: F811
@@ -307,10 +284,8 @@ def test_one_started_from_v2_is_shown_with_where_it_was_started(dialog, rig):  #
         dialog.open()
         assert NAME in dialog.info() and "(/v2)" in dialog.info()
         assert not dialog.offers(CONTROLS) and not dialog.offers(START)
-        given = dialog.cancel()
-        assert "(/v2)" in given[f"{CANCEL_STATUS}.children"]
-        assert f"{CANCEL}.disabled" not in given
-        assert not held.cancel_asked()
+        dialog.cancel()                 # its button is not shown
+        assert "(/v2)" in dialog.info() and not held.cancel_asked()
         assert dialog.call("toast-message.data", MODAL, value=False) is None
 
 
@@ -498,7 +473,7 @@ def test_the_worker_states_the_outcome_in_the_jobs_words(dialog, rig):  # noqa: 
     given = dialog.work()
     assert dialog.status() == (
         f"{NAME} in barcode01: 180 of 200 reads confirmed, mean identity "
-        "97.5% (confirmed).")
+        "97.5% (confirmed). The result is on the Validation tab.")
     assert "90.0%" in _text(given["validation-results-section.children"])
     assert given["validation-results-section.style"] == {"display": "block"}
     # A check that failed is named beside another sample's result.
@@ -639,7 +614,7 @@ def test_a_server_that_stops_asks_dashs_validation_to_cancel(
         _served(url, process, log)
         target = engine.ValidationTarget(263, NAME, "blast", "barcode01")
         worker = _ask_the_worker(url, {
-            "clicks": 1, "target": asdict(target), "config": config,
+            "id": "a request", "target": asdict(target), "config": config,
             "taxids_are_ncbi": True})
         assert _until(lambda: rig.engine.launch() is not None, 60), (
             log.read_text())

@@ -14,7 +14,9 @@ counts as running even when the application that started it is gone
 
 A cancel is a request: ``ask_cancel`` writes the held lock's token to
 ``<data_dir>/validation.cancel`` and the holder looks for it
-(``cancel_asked``). A request for another validation names another token.
+(``cancel_asked``). A request for another validation names another token. An
+interface that chose its validation's token beforehand can ask before the
+lock is held; the validation finds the request when it takes the lock.
 
 The sentences can be read from another computer, so they name no path.
 Imports no pydantic and nothing from ``api/``: Dash imports it. POSIX only.
@@ -25,7 +27,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, Literal, Mapping, Optional
 
@@ -40,6 +42,9 @@ CANCEL_NAME = "validation.cancel"
 VALIDATION_RUNNING = (
     "An on-demand validation of {organism} is running; wait for it to end, "
     "or cancel it on the Organisms page it was started from.")
+VALIDATION_RUNNING_IN_V2 = (
+    "An on-demand validation of {organism}, started from the new interface "
+    "(/v2), is running. Wait for it to end, or cancel it there.")
 VALIDATION_ORPHANED = (
     "An on-demand validation of {organism} from an earlier session is still "
     "running (Nextflow PID {pid}). Wait for it to finish, or stop it with: "
@@ -51,11 +56,13 @@ UNNAMED = "an organism"
 @dataclass(frozen=True)
 class RunningValidation:
     """The validation that runs: ``pid`` is its Nextflow's while that runs;
-    ``orphaned`` when only Nextflow is left of it."""
+    ``orphaned`` when only Nextflow is left of it. ``token`` tells it from any
+    other validation; it is not part of what two values are compared by."""
     organism: str
     holder: str
     pid: Optional[int]
     orphaned: bool
+    token: str = field(default="", compare=False)
 
 
 def running_sentence(running: RunningValidation) -> str:
@@ -86,7 +93,8 @@ def _running(record: Mapping[str, Any], *, orphaned: bool) -> RunningValidation:
     return RunningValidation(
         organism=str(record.get("what") or UNNAMED),
         holder=str(record.get("holder") or ""),
-        pid=_child(record), orphaned=orphaned)
+        pid=_child(record), orphaned=orphaned,
+        token=str(record.get("token") or ""))
 
 
 def running_validation(data_dir: Path) -> Optional[RunningValidation]:
@@ -122,10 +130,7 @@ class HeldValidation:
 
     def cancel_asked(self) -> bool:
         """Whether a cancel of this validation was asked for."""
-        try:
-            return self._request.read_text(encoding="utf-8") == self._token
-        except (OSError, ValueError):
-            return False
+        return _requested(self._request.parent) == self._token
 
     def _release(self) -> None:
         # A Nextflow that outlives the validation (it could not be ended)
@@ -134,24 +139,39 @@ class HeldValidation:
             self._record.keep()
 
 
-def ask_cancel(data_dir: Path) -> bool:
+def ask_cancel(data_dir: Path, token: Optional[str] = None) -> bool:
     """Ask the validation that holds the lock to stop; False when none does
     or the request cannot be written (a full or read-only volume; logged).
+
+    With ``token`` only the validation of that token is asked: False when
+    another one holds the lock. When none holds it the request is kept for
+    the one that will take the lock with that token (``validation_lock``).
 
     The holder looks for the request while it waits. A Nextflow whose holder
     is gone has nobody to ask, so the answer is False; its sentence says how
     to stop it."""
     data_dir = Path(data_dir)
-    held = process_lock.current(data_dir / LOCK_NAME)
-    if held is None or not held.get("token"):
+    held = (process_lock.current(data_dir / LOCK_NAME) or {}).get("token")
+    if token and held not in (None, token):
+        return False
+    token = token or held
+    if not token:
         return False
     try:
-        atomic_write_text(data_dir / CANCEL_NAME, str(held["token"]))
+        atomic_write_text(data_dir / CANCEL_NAME, str(token))
     except OSError as exc:
         logger.warning("The cancel of the on-demand validation could not be "
                        "written to %s: %s", data_dir / CANCEL_NAME, exc)
         return False
     return True
+
+
+def _requested(data_dir: Path) -> Optional[str]:
+    """The token of the validation a cancel was asked for, or None."""
+    try:
+        return (data_dir / CANCEL_NAME).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
 
 
 def _forget_request(data_dir: Path) -> None:
@@ -161,17 +181,20 @@ def _forget_request(data_dir: Path) -> None:
 
 @contextlib.contextmanager
 def validation_lock(data_dir: Path, *, holder: Literal["v2", "dash"],
-                    organism: str) -> Iterator[HeldValidation]:
+                    organism: str, token: Optional[str] = None
+                    ) -> Iterator[HeldValidation]:
     """Hold the installation's validation lock for the block, or raise
-    ``ValidationBusy`` at once."""
+    ``ValidationBusy`` at once. ``token``, never used before, is given by an
+    interface that must know the validation before it holds the lock."""
     data_dir = Path(data_dir)
-    token = secrets.token_hex(16)
+    token = token or secrets.token_hex(16)
 
     def taken(left: Dict[str, Any]) -> None:
         orphan = _running(left, orphaned=True)
         if orphan.pid is not None:
             raise ValidationBusy(orphan)
-        _forget_request(data_dir)   # one left for an earlier validation
+        if _requested(data_dir) != token:
+            _forget_request(data_dir)   # one left for an earlier validation
 
     try:
         with process_lock.holding(

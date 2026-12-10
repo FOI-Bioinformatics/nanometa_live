@@ -154,7 +154,7 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
 
         with _request_from(LOOPBACK):
             out, request, disabled = gate(1)
-            assert request == 1 and out is no_update and disabled is True
+            assert request["clicks"] == 1 and out is no_update and disabled is True
             _assert_not_refused("import finalize", lambda: finalize(payload))
         assert init_off.called and adopt_wl.called
     assert service.config()["kraken_db"] == "/field/db"
@@ -187,18 +187,22 @@ def test_on_demand_validation_refuses_a_page_from_another_machine(tmp_path, hold
         _assert_refused("on-demand", (status, request))
         assert request is no_update and not asked.called
         with _request_from(LOOPBACK):
-            status, _style, request, disabled, _running = gate(*args)
+            status, _style, request, disabled, *_rest = gate(*args)
         assert request["target"]["taxid"] == 263 and disabled is True
         assert _sentence() not in status
 
     cancel = get_callback_fn(app, "validation-cancel-status.children",
                              input_contains="cancel-on-demand-validation")
-    with validation_lock(tmp_path / "data", holder="dash", organism="x") as held:
+    with validation_lock(tmp_path / "data", holder="dash", organism="x",
+                         token="t") as held:
+        shown = {"organism": "x", "holder": "dash", "orphaned": False,
+                 "token": "t"}
+        args = (1, chosen, shown, False, None, config, {})
         with _request_from(LAN_PEER):
-            _assert_refused("cancel", cancel(1, config, {}))
+            _assert_refused("cancel", cancel(*args))
         assert not held.cancel_asked()
         with _request_from(LOOPBACK):
-            cancel(1, config, {})
+            cancel(*args)
         assert held.cancel_asked()
 
 
@@ -508,9 +512,13 @@ def _assert_gate(name, gate):
     _assert_refused(name, out)
     assert out[-2:] == (no_update, no_update), name
     with _request_from(LOOPBACK):
-        out = gate(1)
+        out, again = gate(1), gate(1)
     assert not any(_sentence() in t for t in _texts(out)), name
-    assert out[-2:] == (1, True), name
+    assert (out[-2]["clicks"], out[-1]) == (1, True), name
+    # The click count starts again with a page that is loaded again; two
+    # equal requests would name one job to Dash, which then answers with the
+    # result an earlier page left uncollected.
+    assert out[-2] != again[-2], name
     assert all(v is no_update for v in out[:-2]), name
 
 
@@ -575,7 +583,8 @@ def test_a_single_genome_download_is_refused_and_not_asked_twice():
         _assert_refused("single download", out)
         assert out[-1] is no_update
         with _request_from(LOOPBACK):
-            assert gate([1], None)[-1] == {"taxid": 562, "n": 1}
+            asked = gate([1], None)[-1]
+            assert (asked["taxid"], asked["n"]) == (562, 1)
             # While a download runs (its note is shown) a click asks for none.
             with pytest.raises(PreventUpdate):
                 gate([1], "Downloading the selected genome...")
@@ -932,7 +941,7 @@ WRITE_CALLS = re.compile(
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\badopt_imported_bundle\("
     r"|\bva\.acknowledge\("
-    r"|\bask_cancel\(|\bcancel_when_started\("
+    r"|\bask_cancel\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")

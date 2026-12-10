@@ -98,7 +98,7 @@ class TestOnDemandValidationCallback:
             return_value=validator,
         ):
             return self._fn(app)(MagicMock(), {
-                "clicks": 1, "taxids_are_ncbi": True,
+                "id": "a request", "taxids_are_ncbi": True,
                 "target": {"taxid": 562, "name": "E. coli", "method": "blast",
                            "sample": sample, "entry": None},
                 "config": {"results_output_directory": str(tmp_path),

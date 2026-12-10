@@ -123,6 +123,8 @@ READ_FAILED = "Whether a validation is possible could not be read ({kind})."
 
 #: The outcome of a cancelled validation.
 CANCELLED = "Validation cancelled."
+#: The outcome of one that ended on an unexpected error.
+ENDED_UNEXPECTEDLY = "The validation failed ({kind}; see the log)."
 #: ``GET /validation/on-demand/jobs/{id}`` for a job without a held result.
 NO_RESULT_HELD = (
     "No validation result is held under this number: the validation has not "
@@ -332,7 +334,6 @@ class MethodChoice:
     detail: str
 
 
-#: The labels are the dialog's (dash: app/layouts/main_layout.py).
 METHODS: Tuple[MethodChoice, ...] = (
     MethodChoice("blast", "BLAST",
                  "Compares each read with the reference genome and states the "

@@ -41,9 +41,6 @@ JOB = ("nanometa_live.app.tabs.on_demand_dialog."
 #: How long a stopping application waits for its validation: the wait the API
 #: server gives a cancelled job (Nextflow has 10 s to end on SIGTERM).
 STOP_WAIT_S = 15.0
-#: How long a Cancel pressed before the process holds the lock is kept asked.
-#: The process starts in a few seconds (it imports the application first).
-CANCEL_WAIT_S = 60.0
 _POLL_S = 0.1
 
 
@@ -75,20 +72,12 @@ def cancel_process(process, data_dir: Path, wait_s: float) -> bool:
         if not asked:
             held = process_lock.current(Path(data_dir) / LOCK_NAME)
             if held is not None and held.get("pid") == process.pid:
-                asked = ask_cancel(data_dir)
+                # Once: a request that could not be written is logged there,
+                # and the process is killed after ``wait_s``.
+                ask_cancel(data_dir, held.get("token"))
+                asked = True
         time.sleep(_POLL_S)
     return True
-
-
-def cancel_when_started(app, data_dir: Path) -> bool:
-    """Cancel a validation whose process does not hold the lock yet, without
-    waiting for it. False when this application runs none."""
-    processes = validation_processes(app)
-    for process in processes:
-        threading.Thread(target=cancel_process,
-                         args=(process, data_dir, CANCEL_WAIT_S),
-                         name="nanometa-validation-cancel", daemon=True).start()
-    return bool(processes)
 
 
 def _end(process, data_dir: Path) -> None:

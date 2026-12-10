@@ -360,6 +360,29 @@ def test_a_cancel_request_reaches_only_the_held_validation(tmp_path, holder):
         assert held.cancel_asked() is False
 
 
+def test_a_cancel_with_a_token_reaches_that_validation_only(tmp_path):
+    with vl.validation_lock(tmp_path, holder="dash", organism="A",
+                            token="a") as held:
+        assert vl.running_validation(tmp_path).token == "a"
+        assert vl.ask_cancel(tmp_path, "b") is False
+        assert held.cancel_asked() is False
+        assert vl.ask_cancel(tmp_path, "a") is True
+        assert held.cancel_asked() is True
+
+
+def test_a_cancel_asked_before_the_lock_is_held_is_kept_for_it(tmp_path):
+    assert vl.ask_cancel(tmp_path, "b") is True
+    with vl.validation_lock(tmp_path, holder="dash", organism="B",
+                            token="b") as held:
+        assert held.cancel_asked() is True
+    # Another validation that takes the lock first is not asked, and removes
+    # the request.
+    assert vl.ask_cancel(tmp_path, "b") is True
+    with vl.validation_lock(tmp_path, holder="dash", organism="A") as held:
+        assert held.cancel_asked() is False
+        assert not (tmp_path / vl.CANCEL_NAME).exists()
+
+
 def test_a_cancel_reaches_a_validation_of_another_process(tmp_path, holder):
     holder()
     assert vl.ask_cancel(tmp_path) is True
@@ -676,7 +699,7 @@ def test_dashs_import_gate_reads_the_lock_of_the_sessions_installation(tmp_path)
                            input_contains="import-bundle-btn")
     with vl.validation_lock(tmp_path, holder="v2", organism=ORGANISM):
         assert IMPORT_DURING_ON_DEMAND in str(gate(1, None)[0])
-    assert gate(1, None)[1] == 1
+    assert gate(1, None)[1]["clicks"] == 1
 
 
 # -- Dash's worker (R2) --------------------------------------------------------
@@ -687,7 +710,7 @@ def _dash_worker(app, data, results, validator):
     with patch("nanometa_live.core.workflow.on_demand_validator."
                "OnDemandValidator", return_value=validator):
         return worker(MagicMock(), {
-            "clicks": 1, "taxids_are_ncbi": True,
+            "id": "a request", "taxids_are_ncbi": True,
             "target": {"taxid": 263, "name": ORGANISM, "method": "blast",
                        "sample": "barcode01", "entry": None},
             "config": {"data_dir": str(data),

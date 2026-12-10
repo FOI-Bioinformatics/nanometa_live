@@ -149,7 +149,7 @@ def test_dash_import_is_refused_during_a_run(tmp_path):
 
     backend.get_status.return_value = {"running": False}
     out, request, disabled = gate(1)
-    assert request == 1 and out is no_update and disabled is True
+    assert request["clicks"] == 1 and out is no_update and disabled is True
 
 
 # -- an existing bundle file (decision 6) ---------------------------------------

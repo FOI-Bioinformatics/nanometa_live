@@ -493,20 +493,20 @@ def _main_operator_guide_modal():
 
 def _on_demand_method_select():
     """The method of an on-demand validation."""
+    # Imported here: the view models import the application package.
+    from nanometa_live.viewmodels.on_demand import METHODS
     return dbc.Row([
         dbc.Col([
             dbc.Label("Validation Method:", html_for="on-demand-method-select"),
             dbc.Select(
                 id="on-demand-method-select",
-                options=[
-                    {"label": "BLAST", "value": "blast"},
-                    {"label": "minimap2", "value": "minimap2"},
-                    {"label": "Both (BLAST + minimap2)", "value": "both"},
-                ],
-                value="blast",
+                options=[{"label": m.label, "value": m.value}
+                         for m in METHODS],
+                value=METHODS[0].value,
             ),
-            dbc.FormText("Select the alignment method for sequence validation"),
-        ], md=6)
+            dbc.FormText([html.Div(f"{m.label}: {m.detail}")
+                          for m in METHODS]),
+        ])
     ], className="mt-3 mb-2")
 
 
@@ -581,9 +581,13 @@ def _main_tab_stores():
         dcc.Store(id="on-demand-validation-request", data=None),
         # True while this page receives the progress of the running one.
         dcc.Store(id="on-demand-validation-mine", data=False),
-        # {sentence, level, clicks} of the one that finished.
+        # {id, sentence, level} of the one that finished.
         dcc.Store(id="on-demand-validation-finished", data=None),
-        # Runs only while the dialog shows a validation another page started.
+        # {organism, holder, orphaned, token} of the running one the dialog
+        # names: what Cancel acts on and what the follow compares.
+        dcc.Store(id="on-demand-validation-shown", data=None),
+        # Runs while the dialog names a validation whose outcome does not
+        # come to this page, and once after an outcome that did not come.
         dcc.Interval(id="on-demand-validation-follow", interval=2000,
                      disabled=True),
     ]
