@@ -475,7 +475,6 @@ def acknowledge_fixtures() -> Dict[str, dict]:
     sentences ``acknowledge`` gives."""
     import errno
 
-    from nanometa_live.api.acknowledgements import NOT_RECORDED
     from nanometa_live.api.models import AckChanged, AckRefusal
     from nanometa_live.core.workflow import acknowledgements as store
     from nanometa_live.viewmodels import acknowledgements as va
@@ -513,7 +512,7 @@ def acknowledge_fixtures() -> Dict[str, dict]:
     return {
         f"acknowledge_{'changed' if o.ok else 'refusal'}.{o.code}": (
             AckChanged(sentence=o.sentence) if o.ok else
-            AckRefusal(code=o.code, title=NOT_RECORDED, detail=o.sentence)
+            AckRefusal(code=o.code, title=va.NOT_RECORDED, detail=o.sentence)
         ).model_dump(mode="json") for o in outcomes}
 
 

@@ -914,7 +914,8 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
 # --------------------------------------------------------------------------- #
 
 #: A call that changes the configuration, a run, the watchlist, the genome
-#: cache or the database profile from a main-process callback.
+#: cache, the database profile or the run's acknowledgements from a
+#: main-process callback.
 WRITE_CALLS = re.compile(
     r"\b(?:service|config_service\(\))\.(?:apply|reset|load_preset|save_preset|"
     r"delete_preset|set_offline|view_folder|adopt_import)\("
@@ -924,6 +925,7 @@ WRITE_CALLS = re.compile(
     r"|\b_write_pending_upload\(|\b_discard_pending_upload\("
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\badopt_imported_bundle\("
+    r"|\bva\.acknowledge\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")
@@ -1049,6 +1051,9 @@ def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
     assert missing == []
     for key in UNREFUSED_CHANGES:
         assert any((f, n) == key for f, n, *_r in callbacks), key
+    # The scan follows a callback into its module's helpers.
+    assert any(n == "acknowledge_alert" and WRITE_CALLS.search(text)
+               for _f, n, text, *_r in callbacks)
 
     writers = {}
     for f, n, text, bg, _i, outputs in callbacks:

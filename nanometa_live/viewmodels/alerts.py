@@ -70,8 +70,8 @@ class AlertCard:
     ambiguous_with: Tuple[str, ...]
     #: The watchlist entry the hit is of, as ``entry_identity`` keys it.
     identity: EntryIdentity = (None, None)
-    #: The number the card's View Report, Acknowledge and Dismiss carry, and
-    #: the only field a click is matched against (``card_by_report_key``):
+    #: The number the card's View Report carries, and the only field that
+    #: click is matched against (``card_by_report_key``):
     #: its report taxid (``detected_taxid``), else its taxid, whichever no
     #: other shown card lists (``_with_report_keys``); unique across the
     #: panel and independent of the cards' order. None, and no control,

@@ -11,7 +11,7 @@ comes from the view; nothing here reads a file or decides a state. A number
 the view does not state (None: not measured) is shown as Dash's "not
 available" mark, ``NO_VALUE_TEXT``, never as 0.
 """
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import dash_bootstrap_components as dbc
 from dash import html
@@ -193,17 +193,21 @@ def _detection_meta(report: Any) -> Any:
     return html.Div(items, className="small")
 
 
-def _report_data(report: Any) -> Dict[str, Any]:
-    """The dialog's Store, which the acknowledgement log reads: the
-    Taxonomy ID the dialog states (None when it states none, as from a
-    watched card's error report, whose number is the manager's key), on
-    every opening, with the name and threat level."""
+def _report_data(report: Any, alert: Optional[Dict[str, Any]]
+                 ) -> Dict[str, Any]:
+    """The dialog's Store: the Taxonomy ID the dialog states (None when it
+    states none, as from a watched card's error report, whose number is the
+    manager's key), on every opening, with the name and threat level, and
+    the ACTION REQUIRED alert its Acknowledge is for
+    (``dashboard_acknowledge.dialog_alert``), None when there is none."""
     return {"taxid": report.shown_taxid, "name": report.name,
-            "threat_level": report.threat_level}
+            "threat_level": report.threat_level, "alert": alert}
 
 
-def report_dialog_outputs(report: Any) -> List[Any]:
-    """The 17 outputs of the Pathogen Report dialog for ``report``."""
+def report_dialog_outputs(report: Any, *,
+                          alert: Optional[Dict[str, Any]]) -> List[Any]:
+    """The 17 outputs of the Pathogen Report dialog for ``report``, opened
+    on ``alert`` or on none."""
     return [
         True, report.name, report.common_name, report.annotation,
         report.category, report.bsl,
@@ -213,5 +217,5 @@ def report_dialog_outputs(report: Any) -> List[Any]:
         report.action, REPORT_TONE_COLOURS[report.tone],
         " ".join(report.notes), _references(report),
         _threat_banner(report), _detection_meta(report),
-        _report_data(report),
+        _report_data(report, alert),
     ]

@@ -136,7 +136,7 @@ class TestReportCallback:
                                     "taxid": 1392},
                       triggered=[{"value": 1}]),
         ):
-            out = fn([], [1], None, None, False, {},
+            out = fn([], [1], None,
                      {"results_output_directory": str(results)}, "barcode01")
         clear_all_loader_caches()
 

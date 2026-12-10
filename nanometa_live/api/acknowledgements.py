@@ -42,9 +42,6 @@ from nanometa_live.viewmodels.alerts import EntryIdentity
 
 logger = logging.getLogger(__name__)
 
-#: The title of every refusal; its sentence says why.
-NOT_RECORDED = "Not recorded"
-
 
 # --------------------------------------------------------------------------- #
 # What the responses state
@@ -185,5 +182,5 @@ def add_acknowledge_routes(router: APIRouter, hub: StateHub,
             return AsciiJSONResponse(
                 AckChanged(sentence=outcome.sentence).model_dump(mode="json"))
         return AsciiJSONResponse(AckRefusal(
-            code=outcome.code, title=NOT_RECORDED,
+            code=outcome.code, title=va.NOT_RECORDED,
             detail=outcome.sentence).model_dump(mode="json"), status_code=409)

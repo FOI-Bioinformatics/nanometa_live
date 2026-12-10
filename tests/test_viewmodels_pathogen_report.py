@@ -239,7 +239,7 @@ def _dash_outputs(tree, taxid, sample, source="pathogen-view-report"):
     clock = MagicMock(time=lambda: FIXED_NOW)
     with patch.object(dashboard_tab, "ctx", click), \
             patch.object(pathogen_report, "time", clock):
-        out = fn([1], [], None, None, False, {}, _config(tree), sample)
+        out = fn([1], [], None, _config(tree), sample)
     assert len(out) == 17 and out[0] is True
     return out
 

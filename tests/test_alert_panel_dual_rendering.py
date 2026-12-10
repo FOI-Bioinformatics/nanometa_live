@@ -11,6 +11,7 @@ import pytest
 
 from nanometa_live.app.tabs import dashboard_helpers
 from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
 from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL, build_alert_panel
 from tests.test_reports_helpers import _all_text, _walk
 from tests.test_viewmodels_alerts import _hits
@@ -33,7 +34,7 @@ def _samples_for(hits):
 @pytest.mark.parametrize("hits", [1, 3, 31, 129])
 def test_dash_panel_text_comes_from_the_view_model(hits):
     panel = build_alert_panel(_hits(hits), _samples_for(_hits(hits)), None)
-    text = _all_text(render_alert_panel(panel)[0])
+    text = _all_text(render_alert_panel(panel, EMPTY_LOG)[0])
     for card in panel.cards:
         assert card.name in text and f"{card.reads:,}" in text
     if panel.overflow_count:
@@ -46,12 +47,12 @@ def test_dash_panel_text_comes_from_the_view_model(hits):
 @pytest.mark.parametrize("hits", [3, 31, 129])
 def test_watched_group_counts_every_watched_hit(hits):
     panel = build_alert_panel(_hits(hits), {}, None)
-    text = _all_text(render_alert_panel(panel)[0])
+    text = _all_text(render_alert_panel(panel, EMPTY_LOG)[0])
     assert f"Watched Species ({panel.watched_count})" in text
 
 
 def test_the_empty_panel_is_hidden():
-    _component, style = render_alert_panel(EMPTY_ALERT_PANEL)
+    _component, style = render_alert_panel(EMPTY_ALERT_PANEL, EMPTY_LOG)
     assert style == {"display": "none"}
 
 
@@ -62,7 +63,8 @@ def test_a_high_risk_card_states_the_read_support_of_its_reads(reads, label):
     hit = {"name": "Testus highus", "common_name": "", "taxid": 1,
            "detected_taxid": 1, "reads": reads, "abundance": 0.5,
            "threat_level": "high", "ambiguous_with": []}
-    text = _all_text(render_alert_panel(build_alert_panel([hit], {}, None))[0])
+    text = _all_text(render_alert_panel(
+        build_alert_panel([hit], {}, None), EMPTY_LOG)[0])
     assert label in text
     for other in ("low read support", "moderate read support",
                   "high read support"):
@@ -85,8 +87,8 @@ def test_a_no_data_validation_summary_renders_as_no_validation(tier):
     with_summary = replace(panel, cards=(replace(panel.cards[0],
                                                  validation=no_data),))
     without = replace(panel, cards=(replace(panel.cards[0], validation=None),))
-    assert str(render_alert_panel(with_summary)[0]) == str(
-        render_alert_panel(without)[0])
+    assert str(render_alert_panel(with_summary, EMPTY_LOG)[0]) == str(
+        render_alert_panel(without, EMPTY_LOG)[0])
 
 
 # --------------------------------------------------------------------------- #
@@ -202,7 +204,7 @@ def test_each_card_shows_its_own_values():
     with patch.object(dashboard_helpers, "_load_validation_lookup",
                       lambda main_dir: _DISTINCT_VALIDATION):
         panel = build_alert_panel(_DISTINCT_HITS, _DISTINCT_SAMPLES, "/x")
-    content, _style = render_alert_panel(panel)
+    content, _style = render_alert_panel(panel, EMPTY_LOG)
     cards = _card_components(content)
     assert sorted(cards) == sorted(_EXPECTED_CARDS)
     names = {v[0] for v in _EXPECTED_CARDS.values()}
@@ -359,9 +361,9 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
     # The Dash path: the callback, with the panel it renders captured.
     rendered = []
 
-    def capture(panel):
+    def capture(panel, log):
         rendered.append(panel)
-        return render_alert_panel(panel)
+        return render_alert_panel(panel, log)
 
     app = make_callback_app(dashboard_tab.register_dashboard_callbacks)
     fn = get_callback_fn(app, "dashboard-pathogen-alert-container",
@@ -371,8 +373,8 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
             patch.object(dashboard_tab, "interval_tick_debounced",
                          lambda *a, **k: False), \
             patch.object(dashboard_tab, "render_alert_panel", capture):
-        dash_component, dash_style = fn(
-            {"fp": 1}, {}, 1, config, status,
+        dash_component, dash_style, _line = fn(
+            {"fp": 1}, {}, 1, None, config, status,
             get_available_samples(str(parity_tree)))
 
     # The hub path.
@@ -420,6 +422,6 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
 
     # And the rendered panel, byte for byte (one process, so the badge ids
     # that hash their tooltip agree).
-    hub_component, hub_style = render_alert_panel(hub_panel)
+    hub_component, hub_style = render_alert_panel(hub_panel, EMPTY_LOG)
     assert dash_style == hub_style == {"display": "block"}
     assert str(dash_component) == str(hub_component)

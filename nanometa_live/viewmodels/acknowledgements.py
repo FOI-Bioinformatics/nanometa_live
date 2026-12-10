@@ -28,6 +28,8 @@ from nanometa_live.viewmodels.preparation_texts import analysis_starting
 
 logger = logging.getLogger(__name__)
 
+#: The title of every refusal; its sentence says why.
+NOT_RECORDED = "Not recorded"
 ACKNOWLEDGE = "Acknowledge"
 ACKNOWLEDGE_AGAIN = "Acknowledge again"
 NONE_YET = "No alerts acknowledged yet"
@@ -114,6 +116,14 @@ def ack_state(hit: Optional[ActionHit], log: AckLog, *,
         return AckState(can=False, text=text, button=None)
     return AckState(can=True, text=f"{text}; now {hit.reads:,}",
                     button=ACKNOWLEDGE_AGAIN)
+
+
+def alert_reads_text(hit: ActionHit) -> str:
+    """What a report states beside its Acknowledge: the reads that are
+    recorded. A report opened for one sample shows that sample's reads, while
+    the alert counts all samples."""
+    unit = "read" if hit.reads == 1 else "reads"
+    return f"The alert counts {hit.reads:,} {unit} in all samples."
 
 
 def summary_line(panel: AlertPanel, log: AckLog) -> Optional[str]:
@@ -256,6 +266,14 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
                       f"Acknowledged {hit.name} at {reads:,} reads.")
 
 
+def not_recorded(exc: BaseException) -> AckOutcome:
+    """The outcome of an exception, named by its type only."""
+    return AckOutcome(
+        False, "not_recorded",
+        f"Not recorded: the acknowledgement could not be written "
+        f"({type(exc).__name__}). Nothing was changed.")
+
+
 def starting_refusal(status: Optional[Mapping[str, Any]],
                      transition: Optional[str]) -> Optional[AckOutcome]:
     """The refusal while an analysis starts, or None.
@@ -296,7 +314,4 @@ def acknowledge(*, results_dir: str, shown_dir: Any, identity: Any,
     except Exception as exc:  # noqa: BLE001 - stated, with the type only
         logger.warning("An alert acknowledgement was not recorded",
                        exc_info=True)
-        return AckOutcome(
-            False, "not_recorded",
-            f"Not recorded: the acknowledgement could not be written "
-            f"({type(exc).__name__}). Nothing was changed.")
+        return not_recorded(exc)

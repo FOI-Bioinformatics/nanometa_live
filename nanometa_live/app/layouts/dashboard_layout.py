@@ -142,7 +142,11 @@ def create_dashboard_layout():
                     className="mb-3 on-light-surface",
                     role="status",
                     **{"aria-live": "polite"}
-                )
+                ),
+                # How many of the verdict's alerts are acknowledged: beside
+                # the verdict, never part of it. Empty without an alert.
+                html.Div(id="dashboard-acknowledgement-line",
+                         className="small mb-3", **{"aria-live": "polite"}),
             ], width=12)
         ]),
 
