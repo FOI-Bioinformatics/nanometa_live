@@ -715,7 +715,7 @@ def test_the_line_changes_nothing_of_the_banner(app, tab, results):
         with patch.object(dash_mod, "ctx", _ctx((FINGERPRINT, 1))), \
                 patch.object(dash_mod, "datetime") as clock:
             clock.now.return_value.strftime.return_value = "12:00:00"
-            return str(fn(tab.fingerprint, None, 1, None, tab.config, {}, None,
+            return str(fn(tab.fingerprint, None, 1, None, tab.config, {},
                           None))
 
     before = banner()

@@ -21,6 +21,8 @@ The tests below therefore keep the two taxids deliberately distinct.
 from __future__ import annotations
 
 import json
+import os
+import time
 from unittest.mock import patch
 
 import pandas as pd
@@ -115,9 +117,7 @@ def _run_verdict_banner(
     ):
         outputs = callback_fn(
             fingerprint, None, 0, None,
-            config, status,
-            {"results": []},
-            available_samples,
+            config, status, available_samples,
         )
 
     assert outputs is not None
@@ -131,6 +131,32 @@ def _sample(name, reads, abundance=5.0, is_nc=False):
         "abundance": abundance,
         "is_negative_control": is_nc,
     }
+
+
+PENDING = "pending confirmatory validation"
+
+
+def test_pending_is_asked_of_the_results_not_of_the_page(tmp_path):
+    """The page's validation store is filled by a callback of its own, after
+    the banner's: a banner that read it said "pending" over a result on disk,
+    beside an API that did not (final review of plan 4g, B-I3)."""
+    def banner():
+        return _run_verdict_banner(
+            tmp_path, available_samples=["barcode01"],
+            taxid_to_samples={1392: [_sample("barcode01", 1000)]},
+            detections=[{"name": "Bacillus anthracis", "taxid": 1392,
+                         "detected_taxid": 1392, "reads": 1000,
+                         "threat_level": "critical", "alert_threshold": 10}])
+    assert PENDING in banner()
+    path = (tmp_path / "results" / "validation" / "blast"
+            / "barcode01_taxid1392.blast.tsv")
+    path.parent.mkdir(parents=True)
+    path.write_text("read1\tNZ_1\t98.0\t500\t0\t0\t1\t500\t1\t500\t"
+                    "1e-50\t900\n")
+    then = time.time() - 60
+    os.utime(path, (then, then))
+    said = banner()
+    assert "ACTION REQUIRED" in said and PENDING not in said
 
 
 # -- Wiring regression ---------------------------------------------------

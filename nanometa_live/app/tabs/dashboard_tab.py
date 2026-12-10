@@ -89,6 +89,7 @@ from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
     gather_verdict,
     resolve_samples,
+    validation_has_results,
 )
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.app import background_callback_manager
@@ -340,13 +341,12 @@ def register_dashboard_callbacks(app: Dash):
         [
             State("app-config", "data"),
             State("backend-status", "data"),
-            State("validation-data-store", "data"),
             State("available-samples", "data"),
         ]
     )
     def update_verdict_banner(_fingerprint, watchlist_state, _n_intervals,
                               _run_state, config, status,
-                              validation_data, available_samples):
+                              available_samples):
         """Update the clinical verdict banner based on analysis status and pathogen screening."""
         # While the pipeline is running we must re-render every interval tick so
         # the wall-clock auto-stop countdown and elapsed time keep advancing. The
@@ -396,11 +396,6 @@ def register_dashboard_callbacks(app: Dash):
         auto_stop_remaining_s = remaining_from_deadline(
             status.get("auto_stop_deadline") if status else None, time.time())
 
-        # Check whether any validation results exist (used for confidence qualifier)
-        validation_has_results = bool(
-            validation_data and validation_data.get("results")
-        )
-
         run_view = resolve_run_state(config, status)
         run_state, run_state_color = run_view.run_state, run_view.color
         if run_view.from_previous_run:
@@ -411,7 +406,10 @@ def register_dashboard_callbacks(app: Dash):
         result = gather_verdict(
             config=config, status=status,
             dir_seen=_fingerprint_marks_dir_seen(_fingerprint),
-            validation_has_results=validation_has_results,
+            # Asked of the results, as the API does. The page's Store is
+            # written by another callback of the same change, after this one.
+            validation_has_results=validation_has_results(
+                resolve_outdir_for_fingerprint(config)),
             available_samples=available_samples,
         )
         descriptor = result.descriptor

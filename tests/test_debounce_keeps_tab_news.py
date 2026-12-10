@@ -370,7 +370,7 @@ class TestAnIdleTickIsOneFiredByTheIntervalAlone:
         def banner(ctx, watchlist_state):
             with patch.object(dt, "ctx", ctx):
                 return fn(fp, watchlist_state, 7, "x", {"analysis_name": "x"},
-                          done, None, None)
+                          done, None)
 
         assert _rendered(lambda: banner(_ctx(INTERVAL), 1))
         # The idle tick is still skipped...
