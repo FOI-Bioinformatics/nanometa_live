@@ -27,6 +27,14 @@ export function ValidationTasksProvider({ children }: { children: ReactNode }) {
   const known = useRef(new Set<string>())
 
   const { running, pending, adopt, clear, start: send } = job
+  // Its first progress text comes once it holds the folders it shares with
+  // an analysis. Start is refused from then on, which no event says: the run
+  // status, which carries the reason, is read again. Its end sends job.done.
+  const begun = running && Boolean(job.job.data?.progress_text)
+  useEffect(() => {
+    if (begun) void client.invalidateQueries({ queryKey: keys.runStatus })
+  }, [begun, client])
+
   // Read when a control is used, so that `open` and `close` stay the same
   // functions while the validation makes progress.
   const [sample] = useSelectedSample()

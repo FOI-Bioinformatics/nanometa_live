@@ -215,6 +215,29 @@ describe('On-demand validation', () => {
     expect(within(again).queryByRole('link')).toBeNull()
   })
 
+  it('reads whether an analysis can start once the validation holds its folders', async () => {
+    // Start is refused while it runs, and the only event is the job's own.
+    const { now, fetch } = server()
+    const waiting = { ...now.job, state: 'queued' as const, progress_text: null }
+    const { job: running } = now
+    now.job = waiting
+    await organisms()
+    await open()
+    const read = () => requests(fetch, 'GET /run/status').length
+    const before = read()
+    await start()
+    await emit('job.progress')
+    expect(read()).toBe(before)
+    now.job = running
+    await emit('job.progress')
+    await waitFor(() => expect(read()).toBe(before + 1))
+    // Not at each step of it.
+    now.job = { ...running, progress_text: 'Another step' }
+    await emit('job.progress')
+    await within(await dialog()).findByText('Another step')
+    expect(read()).toBe(before + 1)
+  })
+
   it('a running validation is taken up after a reload and survives a navigation', async () => {
     const { now } = server()
     now.jobs = [job('on_demand_running')]
