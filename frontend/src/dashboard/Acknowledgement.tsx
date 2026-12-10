@@ -18,7 +18,9 @@ import { OWN_WORDS } from './words'
  * to 30 cards within its element budget (DASH-56). `request` is what the
  * control was drawn from: the results folder, the entry and the reads of one
  * answer. Outside the shell's provider (the catalogue) only the text is
- * drawn. A button that had the focus and goes leaves it to the text.
+ * drawn. A pressed button that goes leaves the focus to the text, and one
+ * that was disabled meanwhile has it again, without scrolling the page and
+ * only when the operator pressed and went nowhere else while waiting.
  */
 export function Acknowledgement({ state, request, lead = '', describedBy, className }: {
   state: AckStateView
@@ -35,11 +37,21 @@ export function Acknowledgement({ state, request, lead = '', describedBy, classN
   const textRef = useRef<HTMLParagraphElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (pending || !pressed.current) return
+    if (!pressed.current) return
+    if (pending) {
+      const elsewhere = (event: Event) => {
+        if (event.target !== buttonRef.current) pressed.current = false
+      }
+      const types = ['focusin', 'pointerdown']
+      for (const type of types) document.addEventListener(type, elsewhere, true)
+      return () => {
+        for (const type of types) document.removeEventListener(type, elsewhere, true)
+      }
+    }
     pressed.current = false
     // The focus is moved only when the disabled or removed button lost it.
     if (document.activeElement === null || document.activeElement === document.body) {
-      (buttonRef.current ?? textRef.current)?.focus()
+      (buttonRef.current ?? textRef.current)?.focus({ preventScroll: true })
     }
   }, [pending])
   const text = [lead, state.text ?? ''].filter((t) => t !== '').join(' ')

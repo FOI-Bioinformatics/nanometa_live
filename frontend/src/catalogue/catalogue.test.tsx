@@ -1,6 +1,7 @@
 import { MantineProvider } from '@mantine/core'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { Context, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture, index } from '../test/fixtures'
@@ -8,9 +9,11 @@ import { renderApp, type Seed } from '../test/render'
 import { FakeBroadcastChannel, FakeEventSource, flushMicrotasks, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { colorSchemeManager, cssVariablesResolver, theme } from '../theme/theme'
 import { AcknowledgeContext } from '../dashboard/acknowledge'
+import { ReportOpener } from '../report/opener'
 import catalogueCss from './catalogue.css?raw'
 import { CataloguePage } from './CataloguePage'
 import { entries, fixtureId, groups } from './entries'
+import { Fixed } from './fixed'
 
 // The partial plotly.js bundle is replaced by a recorder: jsdom cannot lay
 // out a plot, and drawing the catalogue's figures there took minutes. The
@@ -823,6 +826,66 @@ describe('catalogue route', { timeout: 90_000 }, () => {
     await renderEntry(fixtureId('alert-panel', 'more_reads_since'))
     expect(screen.getByText('Acknowledged 14:32 at 640 reads; now 800')).toBeInTheDocument()
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it('hands no example a context of the live shell', async () => {
+    // Every context the source exports, found by itself, so that one a later
+    // page adds to the shell is asked for here without being named.
+    const modules = import.meta.glob<Record<string, unknown>>(
+      ['../**/*.{ts,tsx}', '!../**/*.test.{ts,tsx}', '!../test/**', '!../main.tsx'], { eager: true })
+    const contexts = Object.entries(modules).flatMap(([file, module]) => Object.entries(module)
+      .filter(([, value]) => (value as { $$typeof?: symbol } | null)?.$$typeof === Symbol.for('react.context'))
+      .map(([name, value]) => ({ name: `${file} ${name}`, context: value as Context<unknown> })))
+    const names = contexts.map((c) => c.name.split(' ')[1])
+    for (const known of ['ReportOpener', 'AcknowledgeContext', 'RunContext', 'OfflineContext']) expect(names).toContain(known)
+
+    const live = Symbol('live')
+    const reached: string[] = []
+    const probe = contexts.map(({ name, context: Read }) => (
+      <Read.Consumer key={name}>
+        {(value) => {
+          if (value === live) reached.push(name)
+          return <span>probed</span>
+        }}
+      </Read.Consumer>
+    ))
+    const inShell = contexts.reduce<ReactNode>((inner, { context: Live }) => <Live.Provider value={live}>{inner}</Live.Provider>,
+      <Fixed setup={{}}>{probe}</Fixed>)
+    render(inMantine(inShell))
+    await settle()
+    expect(screen.getAllByText('probed')).toHaveLength(contexts.length)
+    expect(reached).toEqual([])
+  })
+
+  it('reaches nothing live from any button of any example', async () => {
+    const open = vi.fn()
+    const send = vi.fn()
+    const fetchMock = vi.fn(() => Promise.reject(new Error('no server in this test')))
+    vi.stubGlobal('fetch', fetchMock)
+    const actions = { pending: false, notice: null, send, inReport: false, dismiss: vi.fn() }
+    render(inMantine(
+      <ReportOpener.Provider value={open}>
+        <AcknowledgeContext.Provider value={actions}><CataloguePage /></AcknowledgeContext.Provider>
+      </ReportOpener.Provider>))
+    await settle()
+    // Each button once, with those a press brings out (an opened section, a
+    // dialog); the page's own theme toggle is not an example's.
+    const pressed = new Set<Element>()
+    const waiting = () => [...document.querySelectorAll(
+      'button:not(:disabled), [role="button"], input[type="checkbox"]:not(:disabled)')]
+      .filter((b) => !pressed.has(b) && !b.classList.contains('nm-cat-toggle'))
+    for (let round = 0; round < 10 && waiting().length > 0; round++) {
+      for (const button of waiting()) {
+        pressed.add(button)
+        if (button.isConnected) fireEvent.click(button)
+      }
+      await settle()
+    }
+    expect(waiting()).toEqual([])
+    expect(pressed.size).toBeGreaterThan(300)
+    expect(open).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('is served at /catalogue inside the shell and is marked as the current page', async () => {

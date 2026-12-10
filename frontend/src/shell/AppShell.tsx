@@ -1,4 +1,4 @@
-import { Outlet } from '@tanstack/react-router'
+import { Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import './shell.css'
 import { AcknowledgeNotices } from '../dashboard/Acknowledgement'
@@ -45,6 +45,7 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * open.
  */
 export function AppShell() {
+  const onDashboard = useMatchRoute()({ to: '/' }) !== false
   return (
     <AcknowledgeProvider>
     <ReportHost>
@@ -69,7 +70,7 @@ export function AppShell() {
               <a href="/" className="nm-topbar-link">Current interface</a>
             </div>
             <ConnectionNotice />
-            <VerdictStrip />
+            <VerdictStrip acknowledged={!onDashboard} />
             <HeaderStatus />
             <NoticeRegion />
             <OfflineNotices />

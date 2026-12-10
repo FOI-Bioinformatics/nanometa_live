@@ -231,6 +231,9 @@ describe('Acknowledgement', () => {
     const before = requests(fetch, 'GET /alerts').length
     await act(async () => { await vi.advanceTimersByTimeAsync(1_500) })
     expect(await within(assertive()).findByText(OWN_WORDS.acknowledgeFailed)).toBeInTheDocument()
+    // Only what is known: nothing is claimed of the record.
+    expect(OWN_WORDS.acknowledgeFailed).toBe(
+      'No usable answer arrived. Once the alerts are read again, they show whether it was recorded.')
     await waitFor(() => expect(button(CRITICAL)).toBeEnabled())
     expect(card(CRITICAL)).not.toHaveTextContent('Acknowledged')
     // The line may have been written although no answer came: the alerts say so.
@@ -265,8 +268,30 @@ describe('Acknowledgement', () => {
       record()
       return Response.json(fixture('acknowledge_changed', 'recorded'))
     }
+    // The page may have been scrolled while the answer was awaited: it stays where it is.
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(within(card(CRITICAL)).getByText('Acknowledged 14:32 at 5,400 reads')).toHaveFocus())
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+  })
+
+  it('the focus is not taken back from an operator who went elsewhere meanwhile', async () => {
+    const answer = held(() => Response.json(fixture('acknowledge_changed', 'recorded')))
+    const { now } = server({ [POST]: answer.handler })
+    await dashboard()
+    await userEvent.click(button(CRITICAL) as HTMLElement)
+    // To another control, which then lost the focus again: nothing holds it when the answer comes.
+    const other = within(card(HIGH)).getByRole('button', { name: 'Report' })
+    act(() => {
+      other.focus()
+      other.blur()
+    })
+    expect(document.body).toHaveFocus()
+    now.alerts = fixture('alerts', 'more_reads_since')
+    await act(async () => answer.release())
+    await within(card(CRITICAL)).findByText('Acknowledged 14:32 at 5,400 reads')
+    await waitFor(() => expect(button(HIGH)).toBeEnabled())
+    expect(document.body).toHaveFocus()
   })
 
   it('a log that could not be read is stated on the card, with no button', async () => {
@@ -277,7 +302,7 @@ describe('Acknowledgement', () => {
     expect(button(CRITICAL)).toBeNull()
   })
 
-  it('the line stands under the banner and in the strip, and the verdict\'s words are unchanged', async () => {
+  it('the line stands under the banner, and the verdict\'s words are unchanged', async () => {
     const { now } = server()
     now.verdict = { ...fixture('verdict', 'action_required_acknowledged'), acknowledgements: null }
     await dashboard()
@@ -291,25 +316,29 @@ describe('Acknowledgement', () => {
     expect(document.querySelectorAll('.nm-ack-line')).toHaveLength(0)
 
     now.verdict = fixture('verdict', 'action_required_acknowledged')
-    const line = now.verdict.acknowledgements as string
-    expect(line).toContain('alerts acknowledged')
     await emit('alerts.acknowledged')
-    await waitFor(() => expect(screen.getAllByText(line)).toHaveLength(2))
-    const [inStrip, underBanner] = screen.getAllByText(line)
-    expect(screen.getByRole('banner')).toContainElement(inStrip)
-    expect(strip()).not.toContainElement(inStrip)
-    expect(strip().compareDocumentPosition(inStrip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(main()).toContainElement(underBanner)
-    expect(banner()).not.toContainElement(underBanner)
-    expect(banner().nextElementSibling).toContainElement(underBanner)
+    // Once: the strip above repeats the verdict here, not the line.
+    const line = await screen.findByText(now.verdict.acknowledgements as string)
+    expect(main()).toContainElement(line)
+    expect(banner()).not.toContainElement(line)
+    expect(banner().nextElementSibling).toContainElement(line)
     expect(words()).toEqual(before)
   })
 
-  it('the strip carries the line on the other pages', async () => {
+  it('the strip carries the line on the other pages, below its link', async () => {
     const { now } = server()
     now.verdict = fixture('verdict', 'action_required_acknowledged')
-    await renderApp({ url: '/organisms' })
-    expect(await within(screen.getByRole('banner')).findByText(now.verdict.acknowledgements as string)).toBeInTheDocument()
+    const { router } = await renderApp({ url: '/organisms?sample=barcode01' })
+    const header = within(screen.getByRole('banner'))
+    const line = await header.findByText(now.verdict.acknowledgements as string)
+    const strip = header.getByRole('link', { name: /verdict/i })
+    expect(strip).not.toContainElement(line)
+    expect(strip.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line.closest('[aria-live]')).toBeNull()
+    // On the Dashboard the line stands under the banner.
+    await act(async () => { await router.navigate({ to: '/' }) })
+    await waitFor(() => expect(header.queryByText(now.verdict.acknowledgements as string)).toBeNull())
+    expect(within(main()).getByText(now.verdict.acknowledgements as string)).toBeInTheDocument()
   })
 
   it('the report dialog offers it only for an action-required organism', async () => {
