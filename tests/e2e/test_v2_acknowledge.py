@@ -309,9 +309,11 @@ def test_a_lan_peer_can_look_but_not_acknowledge_or_validate(on_demand, context)
     """Another computer is simulated as the existing suites simulate it: the
     ASGI application is asked with a client address of the local network. It
     reads every page and the state of both actions. Each write of plan 4g,
-    and Dash's Acknowledge, Start, worker and Cancel as a page on this machine
-    sends them, changes nothing. The same Dash request from this machine is
-    not refused, so the refusal was the peer's."""
+    the cancel of a validation that runs, and Dash's Acknowledge, Start and
+    worker as a page on this machine sends them, change nothing. The same Dash
+    Acknowledge from this machine is not refused, so the refusal was the
+    peer's. Dash's Cancel is not sent here; its refusal is held by
+    ``tests/test_on_demand_dash.py::test_cancel_from_another_machine_is_refused``."""
     from fastapi.testclient import TestClient
 
     from nanometa_live.api.write_guard import LOOPBACK_SENTENCE

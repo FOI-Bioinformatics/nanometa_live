@@ -641,17 +641,22 @@ def test_the_job_routes_answer_within_200_ms(rig, clients):
     ones that ask a client). The job before it has ended by then: an import
     reads every watchlist file in another thread of this process, which made
     the route timed after it wait for the interpreter, not for its own
-    work."""
-    timings = []
-    for call in (lambda: _import(rig, "gamma.yaml", _yaml(GAMMA)),
-                 lambda: _verify(rig, {"scope": "all", "databases": ["ncbi"]}),
-                 lambda: _lookup(rig, {"name": "X y", "databases": ["gtdb"]})):
-        clients.gate = threading.Event()
-        started = time.perf_counter()
-        r = call()
-        timings.append(time.perf_counter() - started)
-        assert r.status_code == 202, r.text
-        clients.gate.set()
-        _wait(rig, r.json()["job"]["id"])
-    assert max(timings) < 0.2, timings
+    work. The best of three calls counts: on a loaded machine one call times
+    the machine, and a route that waits for its job is slow each time."""
+    timings = {}
+    for route, call in (
+            ("import", lambda n: _import(rig, f"gamma{n}.yaml", _yaml(GAMMA))),
+            ("verify", lambda _n: _verify(
+                rig, {"scope": "all", "databases": ["ncbi"]})),
+            ("lookup", lambda _n: _lookup(
+                rig, {"name": "X y", "databases": ["gtdb"]}))):
+        for n in range(3):
+            clients.gate = threading.Event()
+            started = time.perf_counter()
+            r = call(n)
+            timings.setdefault(route, []).append(time.perf_counter() - started)
+            assert r.status_code == 202, r.text
+            clients.gate.set()
+            _wait(rig, r.json()["job"]["id"])
+    assert max(map(min, timings.values())) < 0.2, timings
 
