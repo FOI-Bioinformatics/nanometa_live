@@ -290,7 +290,11 @@ def test_index_missing_is_stated_without_a_mapping_collection(project, no_mappin
     view = _gather()
     assert view.index_missing_sentence.startswith(
         "Taxonomy index is empty or stale.")
-    assert "Scan Database" in view.index_missing_sentence
+    # /v2 has both stages; nobody is sent to the Dash interface for them.
+    for stage in ("Building taxonomy index", "Generating taxid mappings",
+                  "Preparation page"):
+        assert stage in view.index_missing_sentence
+    assert "Dash" not in view.index_missing_sentence
     by_id = _by_id(view)
     assert by_id[TULARENSIS].mapping_label == "Not Scanned"
     assert by_id[E_COLI].mapping_label == "Operator-set"

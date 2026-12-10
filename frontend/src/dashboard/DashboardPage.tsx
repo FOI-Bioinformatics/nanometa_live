@@ -23,9 +23,9 @@ import { OWN_WORDS } from './words'
  * change with the selection; the figures follow the selected sample, which
  * the sample table, the sample list and the selector in the top bar write.
  * The Export Results and Help controls sit beside the freshness badge, as in
- * the current interface; the refresh control is in the current interface,
- * reached by a full page load of /. The Pathogen Report opens from an alert
- * card (the shell holds the dialog).
+ * the current interface, whose refresh button has no counterpart: the page
+ * reads again when the server announces a change. The Pathogen Report opens
+ * from an alert card (the shell holds the dialog).
  */
 export function DashboardPage() {
   return (
@@ -45,9 +45,6 @@ export function DashboardPage() {
       <DashboardSampleTable />
       <DashboardNotices />
       <DashboardSamples />
-      <p className="nm-foot">
-        {OWN_WORDS.footLead} <a href="/">{OWN_WORDS.footLink}</a>.
-      </p>
     </div>
   )
 }

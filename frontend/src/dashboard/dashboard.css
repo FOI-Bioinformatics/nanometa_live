@@ -372,16 +372,6 @@
   font-weight: 600;
 }
 
-.nm-foot {
-  margin: 0;
-  font-size: 14px;
-  color: var(--nm-text-muted);
-}
-
-.nm-foot a {
-  color: var(--nm-text);
-}
-
 .nm-chip-body {
   display: inline-flex;
   align-items: baseline;

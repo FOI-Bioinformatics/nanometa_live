@@ -1,4 +1,6 @@
 import { Popover, Text, Title, UnstyledButton } from '@mantine/core'
+import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
 
 import type { ReadinessResponse } from '../api/client'
 import { useReadiness } from '../api/queries'
@@ -12,19 +14,22 @@ type Severity = ReadinessResponse['checks'][number]['severity']
 const WORDS = {
   allPassed: (n: number) => `All ${n} checks passed.`,         // checks all passed
   nothingBlocks: 'Nothing blocks Start.',                      // blocks_start: []
+  checksAre: 'Checks are run on the',                          // before the link to the page with Check Everything
+  preparation: 'Preparation page',
 }
 const SEVERITY: Record<Severity, string> = { critical: 'Critical', warning: 'Warning', info: 'Info' }  // checks[].severity
 
-// The read-only line and the note, then what blocks Start (what an operator
+// Where checks are run and the note, then what blocks Start (what an operator
 // acts on), then the failed checks. The panel scrolls past 70vh, so it is a
 // focusable named region: a keyboard user can scroll it. Exported for the
 // component catalogue, which shows it open below the badge.
-export function ReadinessPanel({ r }: { r: ReadinessResponse }) {
+export function ReadinessPanel({ r, onLeave }: { r: ReadinessResponse; onLeave?: () => void }) {
   const failed = r.checks.filter((c) => !c.passed)
   return (
     <div className="nm-panel" role="region" aria-label="Readiness details" tabIndex={0}>
       <Text size="sm" c="var(--nm-text-muted)">
-        This panel is read-only: checks are run from the current interface.
+        {WORDS.checksAre}{' '}
+        <Link to="/preparation" search={(prev) => prev} onClick={onLeave}>{WORDS.preparation}</Link>.
       </Text>
       {r.badge.note !== null && r.badge.note !== undefined ? (
         <Text size="sm" className="nm-wrap">{r.badge.note}</Text>
@@ -65,16 +70,18 @@ export function ReadinessPanel({ r }: { r: ReadinessResponse }) {
 /** badge.label as sent, with a panel of the note, what blocks Start and what failed. */
 export function ReadinessBadge() {
   const query = useReadiness()
+  const [opened, setOpened] = useState(false)
   return (
     <QueryFrame query={query} inline errorText="Readiness unavailable" staleMark="compact">
       {(r) => {
         const t = readinessStyle(r.badge.level)
         return (
-          <Popover position="bottom-end" width={440} shadow="md" trapFocus returnFocus withArrow={false}>
+          <Popover opened={opened} onChange={setOpened} position="bottom-end" width={440} shadow="md" trapFocus returnFocus withArrow={false}>
             <Popover.Target>
               <UnstyledButton
                 className="nm-badge nm-badge-button"
                 style={{ background: t.bg, color: t.fg, borderColor: t.border }}
+                onClick={() => setOpened((o) => !o)}
               >
                 <t.Icon size={14} aria-hidden="true" />
                 <span className="nm-badge-label">Readiness</span>{' '}
@@ -82,7 +89,7 @@ export function ReadinessBadge() {
               </UnstyledButton>
             </Popover.Target>
             <Popover.Dropdown>
-              <ReadinessPanel r={r} />
+              <ReadinessPanel r={r} onLeave={() => setOpened(false)} />
             </Popover.Dropdown>
           </Popover>
         )

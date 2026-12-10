@@ -132,12 +132,11 @@ describe('DashboardPage', () => {
     expect(await screen.findByText(fixture('dashboard', 'no_output').view.message)).toBeInTheDocument()
   })
 
-  it('says more of the dashboard is in the current interface, with a link to /', async () => {
+  it('sends nobody to the current interface: the page holds what that one does', async () => {
     await renderApp({ answers: answers() })
-    const foot = await within(main()).findByText(/More of the dashboard is in the/)
-    expect(foot.textContent).toBe('More of the dashboard is in the current interface.')
-    const link = within(foot).getByRole('link', { name: 'current interface' })
-    expect(link.getAttribute('href')).toBe('/')
+    await screen.findByRole('listbox', { name: 'Samples' })
+    expect(main()).not.toHaveTextContent(/current interface/i)
+    expect(main().querySelector('a[href="/"]')).toBeNull()
   })
 
   it('stays within 3,000 DOM elements at 96 samples and 129 hits', async () => {

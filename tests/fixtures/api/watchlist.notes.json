@@ -1129,7 +1129,7 @@
     }
   ],
   "genome_note": "The genome and BLAST database status could not be read; the genome column is left empty.",
-  "index_missing_sentence": "Taxonomy index is empty or stale. The 'In Database' column cannot be checked against the Kraken2 database until the taxonomy index has been built: Scan Database, in the 'Verify Watchlist Against Database' card of the Watchlist tab in the Dash interface, (re)builds it. Enabled organisms are still screened by name in the meantime.",
+  "index_missing_sentence": "Taxonomy index is empty or stale. The 'In Database' column cannot be checked against the Kraken2 database until the taxonomy index has been built: run 'Building taxonomy index' and 'Generating taxid mappings' on the Preparation page. Enabled organisms are still screened by name in the meantime.",
   "invalid_files": [
     {
       "file_name": "broken.yaml",

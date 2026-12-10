@@ -313,9 +313,6 @@ export const OWN_WORDS = {
   exportJobUnreadable: 'The progress of this export could not be read.',
   // GET /exports/{id} failed without a sentence; Dash states its outcome in process.
   exportStatusUnreadable: 'The outcome of this export could not be read.',
-  // The page's foot.
-  footLead: 'More of the dashboard is in the',
-  footLink: 'current interface',
 }
 
 /** A percentage with two decimals, as Dash writes "{x:.2f}". */
