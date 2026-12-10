@@ -1624,7 +1624,8 @@ def report_body(report, opened_from: str, sample: Optional[str] = None,
     run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import (
         AckStateView, EntryRef, PathogenReportResponse, PathogenReportView)
-    from nanometa_live.viewmodels.acknowledgements import hit_of
+    from nanometa_live.viewmodels.acknowledgements import (
+        alert_reads_text, hit_of)
     from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
     panel = panel or EMPTY_ALERT_PANEL
     hit = hit_of(panel, report.identity)
@@ -1636,6 +1637,7 @@ def report_body(report, opened_from: str, sample: Optional[str] = None,
         acknowledgement=AckStateView.for_entry(
             panel, report.identity, log or ack_log(), ACK_NOW),
         alert_reads=hit.reads if hit else None,
+        alert_reads_text=alert_reads_text(hit) if hit else None,
     ).model_dump(mode="json")
 
 

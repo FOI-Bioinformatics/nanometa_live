@@ -3579,7 +3579,7 @@
         "type": "object"
       },
       "PathogenReportResponse": {
-        "description": "A report and the control that opened it: \"alert\" (an alert card, by\nits taxid), \"organism\" (an Organisms row, by its report taxid) or\n\"watched\" (a watched card, by its entry key). ``sample`` is the sample\nthe reads are of (\"All Samples\": the aggregate).\n\n``entry`` is the watchlist entry the report is of (null for an organism\non no watchlist and for a report that could not be built) and\n``acknowledgement`` what its alert states of one, null when the entry is\nnot among the hits that put the verdict in ACTION REQUIRED; a hit no card\nshows has both. ``alert_reads`` is set with it: the reads the alert\ncounts, over all samples, which an acknowledgement made from the report\nnames (``report.reads`` are those of ``sample``).",
+        "description": "A report and the control that opened it: \"alert\" (an alert card, by\nits taxid), \"organism\" (an Organisms row, by its report taxid) or\n\"watched\" (a watched card, by its entry key). ``sample`` is the sample\nthe reads are of (\"All Samples\": the aggregate).\n\n``entry`` is the watchlist entry the report is of (null for an organism\non no watchlist and for a report that could not be built) and\n``acknowledgement`` what its alert states of one, null when the entry is\nnot among the hits that put the verdict in ACTION REQUIRED; a hit no card\nshows has both. ``alert_reads`` is set with it: the reads the alert\ncounts, over all samples, which an acknowledgement made from the report\nnames (``report.reads`` are those of ``sample``), and\n``alert_reads_text`` is the sentence that states them.",
         "properties": {
           "acknowledgement": {
             "anyOf": [
@@ -3601,6 +3601,17 @@
               }
             ],
             "title": "Alert Reads"
+          },
+          "alert_reads_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Reads Text"
           },
           "entry": {
             "anyOf": [
@@ -3645,7 +3656,8 @@
           "report",
           "entry",
           "acknowledgement",
-          "alert_reads"
+          "alert_reads",
+          "alert_reads_text"
         ],
         "title": "PathogenReportResponse",
         "type": "object"

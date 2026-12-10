@@ -1,6 +1,7 @@
 {
   "acknowledgement": null,
   "alert_reads": null,
+  "alert_reads_text": null,
   "entry": {
     "db_taxid": null,
     "taxid": 1392

@@ -5,6 +5,7 @@
     "text": null
   },
   "alert_reads": 966,
+  "alert_reads_text": "The alert counts 966 reads in all samples.",
   "entry": {
     "db_taxid": null,
     "taxid": 263

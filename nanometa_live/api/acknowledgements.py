@@ -66,14 +66,16 @@ def verdict_line(snap: HubSnapshot) -> Optional[str]:
 
 def report_fields(snap: HubSnapshot,
                   identity: Optional[EntryIdentity]) -> Dict[str, Any]:
-    """``entry``, ``acknowledgement`` and ``alert_reads`` of the Pathogen
-    Report of the entry ``identity``, on a card or hidden by the card cap."""
+    """``entry``, ``acknowledgement``, ``alert_reads`` and
+    ``alert_reads_text`` of the Pathogen Report of the entry ``identity``, on
+    a card or hidden by the card cap."""
     hit = va.hit_of(snap.alerts, identity)
     return {
         "entry": EntryRef.from_identity(identity),
         "acknowledgement": None if hit is None else AckStateView.for_entry(
             snap.alerts, identity, read_log(snap.results_dir), _now()),
         "alert_reads": None if hit is None else hit.reads,
+        "alert_reads_text": None if hit is None else va.alert_reads_text(hit),
     }
 
 

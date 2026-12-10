@@ -7,6 +7,7 @@ import { fixture, index } from '../test/fixtures'
 import { renderApp, type Seed } from '../test/render'
 import { FakeBroadcastChannel, FakeEventSource, flushMicrotasks, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { colorSchemeManager, cssVariablesResolver, theme } from '../theme/theme'
+import { AcknowledgeContext } from '../dashboard/acknowledge'
 import catalogueCss from './catalogue.css?raw'
 import { CataloguePage } from './CataloguePage'
 import { entries, fixtureId, groups } from './entries'
@@ -800,6 +801,29 @@ describe('catalogue marked as examples', { timeout: 90_000 }, () => {
 describe('catalogue route', { timeout: 90_000 }, () => {
   beforeEach(() => installStreamFakes())
   afterEach(() => uninstallStreamFakes())
+
+  it('shows no working Acknowledge', async () => {
+    // The catalogue holds the write cookie and stands inside the shell's
+    // AcknowledgeProvider; its example alerts must reach neither.
+    const send = vi.fn()
+    const actions = { pending: false, notice: null, send, inReport: false, dismiss: vi.fn() }
+    const withButtons = index.alerts.filter((name) => fixture('alerts', name).panel.cards.some((c) => c.acknowledgement?.can))
+    expect(withButtons.length).toBeGreaterThan(0)
+    for (const id of [fixtureId('alert-panel', 'more_reads_since'), fixtureId('alert-panel', 'mixed_tiers'),
+      fixtureId('pathogen-report', 'alert_one_sample')]) {
+      const { unmount } = render(inMantine(
+        <AcknowledgeContext.Provider value={actions}>{byId(id).render()}</AcknowledgeContext.Provider>))
+      await settle()
+      expect(screen.getAllByText(/Francisella tularensis/).length, id).toBeGreaterThan(0)
+      expect(buttonsByText('Acknowledge'), id).toEqual([])
+      expect(buttonsByText('Acknowledge again'), id).toEqual([])
+      unmount()
+    }
+    // What an alert states of its acknowledgement is shown as an example.
+    await renderEntry(fixtureId('alert-panel', 'more_reads_since'))
+    expect(screen.getByText('Acknowledged 14:32 at 640 reads; now 800')).toBeInTheDocument()
+    expect(send).not.toHaveBeenCalled()
+  })
 
   it('is served at /catalogue inside the shell and is marked as the current page', async () => {
     const seed: Seed = { runStatus: fixture('run_status', 'standby'), verdict: fixture('verdict', 'standby'),

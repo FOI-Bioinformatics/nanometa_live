@@ -1,6 +1,7 @@
 {
   "acknowledgement": null,
   "alert_reads": null,
+  "alert_reads_text": null,
   "entry": null,
   "epoch": 7,
   "opened_from": "organism",

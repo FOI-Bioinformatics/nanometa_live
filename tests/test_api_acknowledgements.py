@@ -289,6 +289,10 @@ def test_the_report_states_the_same_as_its_card(rig):
     # counts all samples, and that is what an acknowledgement names.
     one = rig.get(route, sample="barcode01")
     assert one["report"]["reads"] == 500 and one["alert_reads"] == 1000
+    # The sentence that says so is Dash's dialog's.
+    for shown in (body, one):
+        assert shown["alert_reads_text"] == (
+            "The alert counts 1,000 reads in all samples.")
 
     rig.acknowledge(card)
     assert rig.get(route)["acknowledgement"] == rig.card(
@@ -300,6 +304,7 @@ def test_a_report_below_action_required_offers_nothing(rig):
     body = rig.get(f"/alerts/{card['report_key']}/report")
     assert body["entry"] == {"taxid": 562, "db_taxid": None}
     assert body["acknowledgement"] is None and body["alert_reads"] is None
+    assert body["alert_reads_text"] is None
 
 
 def test_a_report_of_an_unwatched_organism_names_no_entry(_isolated, tmp_path):  # noqa: F811
@@ -308,8 +313,8 @@ def test_a_report_of_an_unwatched_organism_names_no_entry(_isolated, tmp_path): 
     _watch(TULARENSIS)
     body = Rig(tmp_path, results).get("/organisms/1280/report")
     assert body["report"]["state"] == "not_watched"
-    assert (body["entry"], body["acknowledgement"], body["alert_reads"]) == (
-        None, None, None)
+    assert (body["entry"], body["acknowledgement"], body["alert_reads"],
+            body["alert_reads_text"]) == (None, None, None, None)
 
 
 def test_a_capped_hit_can_be_acknowledged_from_its_report(_isolated, tmp_path):  # noqa: F811

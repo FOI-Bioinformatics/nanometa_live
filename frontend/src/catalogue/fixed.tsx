@@ -1,7 +1,8 @@
 // Fixed surroundings for one catalogue entry: its own query cache, filled
 // before the first render, a connection state that does not change, and its
 // own router on a memory history. Nothing here reaches the server: no stream,
-// no lock, no probe and no request. A request that a component would send
+// no lock, no probe and no request; nor the shell the catalogue stands in: no
+// Acknowledge (its context is empty, so an example offers no button). A request that a component would send
 // (on mount without data, or from Retry) goes to a function that either never
 // answers (`pending`) or fails at once.
 
@@ -27,6 +28,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { FixedConnectionProvider, type Connection } from '../api/connection'
 import { FixedNow } from '../components/serverClock'
+import { AcknowledgeContext } from '../dashboard/acknowledge'
 import { rootSearchOptions, validateRootSearch } from '../router'
 
 /** The time every held answer was received: 14:32:05 local time on 27 November 2026. */
@@ -116,7 +118,9 @@ export function Fixed({ setup, children }: { setup: Setup; children: ReactNode }
         {/* The clock stands at the time the answers were received, so an
             example's ages are those of its fixture. */}
         <FixedNow.Provider value={RECEIVED_AT}>
-          <RouterProvider router={router} />
+          <AcknowledgeContext.Provider value={null}>
+            <RouterProvider router={router} />
+          </AcknowledgeContext.Provider>
         </FixedNow.Provider>
       </FixedConnectionProvider>
     </QueryClientProvider>

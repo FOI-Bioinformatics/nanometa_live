@@ -237,7 +237,8 @@ class PathogenReportResponse(BaseModel):
     not among the hits that put the verdict in ACTION REQUIRED; a hit no card
     shows has both. ``alert_reads`` is set with it: the reads the alert
     counts, over all samples, which an acknowledgement made from the report
-    names (``report.reads`` are those of ``sample``)."""
+    names (``report.reads`` are those of ``sample``), and
+    ``alert_reads_text`` is the sentence that states them."""
     epoch: int
     results_dir: str
     opened_from: OpenedFrom
@@ -246,3 +247,4 @@ class PathogenReportResponse(BaseModel):
     entry: Optional[EntryRef]
     acknowledgement: Optional[AckStateView]
     alert_reads: Optional[int]
+    alert_reads_text: Optional[str]

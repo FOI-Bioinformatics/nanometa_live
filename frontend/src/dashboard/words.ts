@@ -268,6 +268,10 @@ export const OWN_WORDS = {
   sampleTableError: 'The sample table could not be loaded',
   runTimeError: 'The run time could not be loaded',
   noticesError: 'The system alerts could not be loaded',
+  // Accessible name of the two regions that announce the answer to Acknowledge; Dash shows a toast.
+  acknowledgeNotices: 'Acknowledgement notices',
+  // No answer came to Acknowledge (nothing is known of it); the alerts are read again.
+  acknowledgeFailed: 'The request could not be completed. The alert states whether it was acknowledged.',
   // The answer to a 404 from GET /alerts/{taxid}/samples.
   alertSamplesGone: 'This list is no longer available: the detection has changed since the page was loaded.',
   // Where the full list cannot be fetched (attribution_taxid null).

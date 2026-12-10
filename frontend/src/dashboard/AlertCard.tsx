@@ -5,6 +5,7 @@ import { Count } from '../components/Count'
 import { ValidationBadge } from '../components/ValidationBadge'
 import { useReportOpener } from '../report/opener'
 import { alertTierStyle } from '../theme/tone'
+import { Acknowledgement } from './Acknowledgement'
 import { SampleAttribution } from './SampleAttribution'
 import { MATCHES_WORDS, REPORT_CONTROL_WORDS, TIER_WORDS, WORDS, percentText } from './words'
 
@@ -15,13 +16,17 @@ type Card = AlertsResponse['panel']['cards'][number]
  * tier's icon and word, the organism (with "or <name>" for each database
  * node it shares), its common name, reads, abundance, read support and the
  * recommendation where they are sent (read support as its label, with the
- * explanation of the bands as its tooltip), the validation badge, and the samples
- * that carry it, and the control that opens its Pathogen Report (by the
- * card's report key; only inside a ReportHost and for a card with one). A list
+ * explanation of the bands as its tooltip), the validation badge, the samples
+ * that carry it, what the server states of its acknowledgement with the
+ * button it offers, which changes nothing else of the card, and the control
+ * that opens its Pathogen Report (by the card's report key; only inside a
+ * ReportHost and for a card with one). `resultsDir` is the folder of the
+ * answer the card was drawn from, which an acknowledgement names; without it
+ * the card shows no acknowledgement. A list
  * item, named by the organism, whose heading level is one below the heading
  * the card sits under (`headingLevel`).
  */
-export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel?: 3 | 4 }) {
+export function AlertCard({ card, resultsDir, headingLevel = 4 }: { card: Card; resultsDir?: string; headingLevel?: 3 | 4 }) {
   const Heading = headingLevel === 3 ? 'h3' : 'h4'
   const tier = alertTierStyle(card.tier)
   const nameId = useId()
@@ -65,6 +70,14 @@ export function AlertCard({ card, headingLevel = 4 }: { card: Card; headingLevel
         </p>
       ) : null}
       <SampleAttribution card={card} />
+      {card.acknowledgement !== null && card.entry !== null && resultsDir !== undefined ? (
+        <Acknowledgement
+          state={card.acknowledgement}
+          request={{ results_dir: resultsDir, entry: card.entry, reads: card.reads }}
+          describedBy={nameId}
+          className="nm-card-ack"
+        />
+      ) : null}
       {/* A plain button, one element per card: the page holds up to 30 cards
           within its element budget (DASH-56). */}
       {openReport !== null && taxid !== null ? (

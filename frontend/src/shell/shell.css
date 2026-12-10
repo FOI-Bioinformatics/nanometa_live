@@ -122,6 +122,13 @@
   min-width: 0;
 }
 
+/* How many alerts are acknowledged: below the strip and below the banner. */
+.nm-ack-line {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--nm-text);
+}
+
 .nm-strip > * {
   min-width: 0;
 }

@@ -30,6 +30,15 @@ export type RunStartResponse = Schemas['RunStartResponse']
 export type RunStopResponse = Schemas['RunStopResponse']
 export type CollisionView = Schemas['CollisionView']
 export type RefusalView = Schemas['RefusalView']
+export type AckStateView = Schemas['AckStateView']
+export type AckChanged = Schemas['AckChanged']
+export type AckRefusal = Schemas['AckRefusal']
+/** What POST /alerts/acknowledge takes: the results folder, the entry and the reads of one answer, as received. */
+export interface AcknowledgeRequest {
+  results_dir: string
+  entry: Schemas['EntryRef']
+  reads: number
+}
 export type JobView = Schemas['JobView']
 export type JobsResponse = Schemas['JobsResponse']
 export type WriteRefusalView = Schemas['WriteRefusalView']
@@ -289,7 +298,7 @@ async function apiError(response: Response, message: string): Promise<ApiError> 
 }
 
 /** How long a write waits for its answer before it is abandoned as failed. */
-const WRITE_TIMEOUT_MS = 30_000
+export const WRITE_TIMEOUT_MS = 30_000
 
 /**
  * A signal that aborts after WRITE_TIMEOUT_MS with a TimeoutError, and the
@@ -541,6 +550,8 @@ export const api = {
   samples: () => get<SamplesResponse>('/samples'),
   alerts: () => get<AlertsResponse>('/alerts'),
   alertSamples: (taxid: number) => get<AlertSamplesResponse>(`/alerts/${encodeURIComponent(taxid)}/samples`),
+  /** Acknowledge one alert: 200 with the sentence, or 409 with the refusal. */
+  alertAcknowledge: (request: AcknowledgeRequest) => post<AckChanged | AckRefusal>('/alerts/acknowledge', request),
   readiness: () => get<ReadinessResponse>('/run/readiness'),
   /** Undefined sample means All Samples. */
   organisms: (sample: string | undefined) =>

@@ -5,6 +5,7 @@
     "text": "Acknowledged 14:32 at 966 reads"
   },
   "alert_reads": 966,
+  "alert_reads_text": "The alert counts 966 reads in all samples.",
   "entry": {
     "db_taxid": null,
     "taxid": 263

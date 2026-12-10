@@ -3584,12 +3584,15 @@ export interface components {
          *     not among the hits that put the verdict in ACTION REQUIRED; a hit no card
          *     shows has both. ``alert_reads`` is set with it: the reads the alert
          *     counts, over all samples, which an acknowledgement made from the report
-         *     names (``report.reads`` are those of ``sample``).
+         *     names (``report.reads`` are those of ``sample``), and
+         *     ``alert_reads_text`` is the sentence that states them.
          */
         PathogenReportResponse: {
             acknowledgement: components["schemas"]["AckStateView"] | null;
             /** Alert Reads */
             alert_reads: number | null;
+            /** Alert Reads Text */
+            alert_reads_text: string | null;
             entry: components["schemas"]["EntryRef"] | null;
             /** Epoch */
             epoch: number;
