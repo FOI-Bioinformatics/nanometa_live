@@ -254,7 +254,7 @@ test.
 | `npm --prefix frontend run size` | initial JavaScript 198.5 kB gzip (budget 250), CSS 41.0 kB (60), QC 13.8 kB (20), Validation 15.8 kB (20), Configuration 7.7 kB (25), Watchlist 13.2 kB (20), Preparation 8.4 kB (20), Deployment 8.3 kB (20), Taxonomy 406.3 kB (425) |
 | `npm --prefix frontend run check:api` | `schema.d.ts` matches `docs/api/openapi-v1.json` |
 | `python scripts/check_code_size.py` | no new violation, 152 baselined |
-| `NANOMETA_E2E=1` `tests/e2e/test_v2_deployment.py`, `test_v2_preparation.py`, `test_v2_configuration.py`, `-n 0 -s` | 30 passed, 1 failed (355.2 s, load 7.8 at the start, 4.1 at the end). Every deployment and preparation test passed. The failure is the known flake `test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab` ("the control did not show 'Applied on v2 1' within 26.0 s (shows 'Applied on v2 0')"). Run alone four more times at load 3.0 to 4.1 it failed twice and passed twice (21 to 22 s), so in this session 3 of 5 runs failed, against about 2 of 10 recorded under parallel load in plan 4d. No file on that test's path (the configuration service, the hub, `sse_client.js`, Dash's follow callbacks) was changed by plan 4f; the rate on the base commit was not measured |
+| `NANOMETA_E2E=1` `tests/e2e/test_v2_deployment.py`, `test_v2_preparation.py`, `test_v2_configuration.py`, `-n 0 -s` | 30 passed, 1 failed (355.2 s, load 7.8 at the start, 4.1 at the end). Every deployment and preparation test passed. The failure is the known flake `test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab` ("the control did not show 'Applied on v2 1' within 26.0 s (shows 'Applied on v2 0')"). Run alone four more times at load 3.0 to 4.1 it failed twice and passed twice (21 to 22 s), so in this session 3 of 5 runs failed. A separate measurement the same day (10 interleaved serial runs each, load 2.3 to 6.4) found 6 of 10 failed at the base `bd897c5f` and 3 of 10 at `227c0524`, every failure the same wait, so it is not a plan 4f regression (see open question 7) |
 | `tests/test_parity_checklists.py`, `tests/test_decision_records.py` and the other tests that read the documentation or the API contract (`test_api_openapi_snapshot`, `test_frontend_contract`, `test_frontend_words_match_dash`, `test_compatibility_matrix`, `test_api_run_control`, `test_config_service`, and five more) | 487 passed, 61 skipped |
 
 Browser figures printed by this run (load 7.6 to 7.9): export of the small
@@ -286,8 +286,11 @@ stage 0.25 s, `/v2` refused while Dash runs 0.055 and 0.023 s, the
 6. Verify shares the Import section (ruling of Task 9). Is that the layout
    wanted, or three sections as the spec's decision 11 read?
 7. `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
-   failed in 3 of 5 runs in this session (twice alone, serially). Should it
-   be investigated before Phase 5?
+   was measured on 2026-12-10 in 10 interleaved serial runs each at load 2.3
+   to 6.4: it failed 6 of 10 at `bd897c5f` (before plan 4f) and 3 of 10 at
+   `227c0524`. Every failure was the same wait: the Dash control stayed one
+   Apply behind for 26 s. It predates plan 4f, and plan 4d's "about 2 of 10"
+   understated it. Should its cause be investigated before Phase 5?
 
 ## What was not measured
 

@@ -5935,9 +5935,12 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
 - Not on `/v2`: the Organisms page's Watch control (ORG-37). (The
   Preparation actions were added by plan 4e.) The pre-existing browser test
   `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
-  fails under parallel load in about 2 of 10 runs (3 of 10 before plan 4d;
-  a missed `config.changed` falling back to the 60 s tick), not
-  investigated further.
+  fails often: plan 4d recorded about 2 of 10 runs under parallel load (3
+  of 10 before plan 4d; a missed `config.changed` falling back to the 60 s
+  tick), and on 2026-12-10, in 10 interleaved serial runs each at load 2.3
+  to 6.4, it failed 6 of 10 at `bd897c5f` (before plan 4f) and 3 of 10 at
+  `227c0524`, every failure the same wait (the Dash control one Apply
+  behind for 26 s). The cause is not investigated.
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari; the toggle round trip was measured on
   generated data at 129 entries (the audit note).
@@ -6191,9 +6194,11 @@ default `TMPDIR`. (A `TMPDIR` on an exFAT volume also breaks the bundle
 tests that count files, through AppleDouble `._*` sidecars; an APFS volume
 does not.)
 
-9161 tests passed on 2026-12-10 (286 skipped by default, 5 strict xfails
-recording open findings; 9160 with `TMPDIR` under `/Volumes`, where
-`test_local_database_passes` fails as noted above; coverage was ~77% when last measured,
+9160 tests passed and 1 failed on 2026-12-10 (286 skipped by default, 5
+strict xfails recording open findings; the failure is
+`tests/test_readiness_db_location.py::test_local_database_passes` with
+`TMPDIR` under `/Volumes`, and that file passes with the default `TMPDIR`;
+coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
 `pytest.ini` enforces a
