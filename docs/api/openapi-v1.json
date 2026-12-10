@@ -2986,6 +2986,194 @@
         "title": "NoticesResponse",
         "type": "object"
       },
+      "OnDemandJobStarted": {
+        "description": "202: the validation's job, followed through ``GET /jobs/{id}``.",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/JobView"
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "title": "OnDemandJobStarted",
+        "type": "object"
+      },
+      "OnDemandMethodView": {
+        "description": "One method of validation: the value a request sends, its label and\nwhat it does.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "blast",
+              "minimap2",
+              "both"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "detail"
+        ],
+        "title": "OnDemandMethodView",
+        "type": "object"
+      },
+      "OnDemandRefusal": {
+        "description": "409 from ``POST /organisms/{taxid}/validate``: nothing was started.\n\n``starting``, ``running`` and ``orphan``: an analysis, or the pipeline\nan earlier session left; ``import_running``: a bundle import; ``busy``:\nanother validation; ``visualization_only``, ``no_pipeline`` and\n``no_reads``: what this session or the run lacks; ``invalid``: a request\nthat cannot be read, or an organism the Organisms page of that sample\ndoes not offer; ``offline_genome``: its reference genome is not stored\nand offline mode fetches none; ``unexpected``: an exception while\ndeciding, named by its type.",
+        "properties": {
+          "code": {
+            "enum": [
+              "starting",
+              "running",
+              "orphan",
+              "import_running",
+              "busy",
+              "visualization_only",
+              "no_pipeline",
+              "no_reads",
+              "invalid",
+              "offline_genome",
+              "unexpected"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "detail"
+        ],
+        "title": "OnDemandRefusal",
+        "type": "object"
+      },
+      "OnDemandResult": {
+        "description": "What a finished validation said. ``level``: ``info`` when every check\nit states confirmed the organism, else ``warning`` (a weaker result, a\ncheck that failed, or no result). ``taxid`` (the one the organism's reads\nare counted under), ``sample`` and ``method`` name the result on the\nValidation page; ``sample`` is null without a result.",
+        "properties": {
+          "level": {
+            "enum": [
+              "info",
+              "warning"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "blast",
+              "minimap2",
+              "both"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          },
+          "taxid": {
+            "title": "Taxid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sentence",
+          "level",
+          "taxid",
+          "sample",
+          "method"
+        ],
+        "title": "OnDemandResult",
+        "type": "object"
+      },
+      "OnDemandRunningView": {
+        "description": "The validation that runs, whichever interface started it.",
+        "properties": {
+          "organism": {
+            "title": "Organism",
+            "type": "string"
+          }
+        },
+        "required": [
+          "organism"
+        ],
+        "title": "OnDemandRunningView",
+        "type": "object"
+      },
+      "OnDemandView": {
+        "description": "Whether an organism can be validated now; ``reason`` says why not.\nFor which organisms it is offered is ``can_validate`` of the Organisms\nrows, and a reason about one organism (its genome) is given when it is\nasked for. ``running`` is the validation that runs, else null.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/OnDemandMethodView"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "running": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnDemandRunningView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "methods",
+          "running"
+        ],
+        "title": "OnDemandView",
+        "type": "object"
+      },
       "OrganismFiltersView": {
         "description": "The page's filter defaults and limits, as Python holds them.",
         "properties": {
@@ -12198,6 +12386,95 @@
         "summary": "Organism Report"
       }
     },
+    "/api/v1/organisms/{taxid}/validate": {
+      "post": {
+        "description": "Validate one organism against its reference genome, in every\nsample of the current results, as a cancellable job of kind\n``on_demand_validation``. ``taxid`` is the one its reads are counted\nunder, and the Organisms page of ``sample`` must offer it\n(``can_validate``).",
+        "operationId": "organism_validate_api_v1_organisms__taxid__validate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "taxid",
+            "required": true,
+            "schema": {
+              "title": "Taxid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "method": {
+                    "enum": [
+                      "blast",
+                      "minimap2",
+                      "both"
+                    ],
+                    "type": "string"
+                  },
+                  "sample": {
+                    "description": "The sample in view; null or \"All Samples\" for all samples together. Every sample is validated; this one's result is stated",
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "method"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "{sample, method}",
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnDemandJobStarted"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnDemandRefusal"
+                }
+              }
+            },
+            "description": "Nothing was started"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Organism Validate"
+      }
+    },
     "/api/v1/preparation": {
       "get": {
         "description": "The Preparation page: ``show`` is ``missing`` or ``present`` (the\ngenome list paged; anything else ``missing``), ``page`` the page of\n25 (a text that is not a whole number from 1 is 1, one past the end\nthe last).",
@@ -15255,6 +15532,68 @@
           }
         },
         "summary": "Validation Export"
+      }
+    },
+    "/api/v1/validation/on-demand": {
+      "get": {
+        "description": "Whether an organism can be validated now and why not, the methods\non offer, and the validation that runs. What can change it is\nannounced by ``run.status``, ``config.changed`` and ``job.done``; a\nvalidation or an import of another process is announced by no\nevent.",
+        "operationId": "on_demand_offer_api_v1_validation_on_demand_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnDemandView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "On Demand Offer"
+      }
+    },
+    "/api/v1/validation/on-demand/jobs/{job_id}": {
+      "get": {
+        "description": "What a finished validation said; the last 50 are held.",
+        "operationId": "on_demand_result_api_v1_validation_on_demand_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnDemandResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No result is held for this job"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "On Demand Result"
       }
     },
     "/api/v1/verdict": {

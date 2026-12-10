@@ -32,24 +32,6 @@ from nanometa_live.core.watchlist.watchlist_manager import (
 )
 
 
-def outcome_line(outcome, sample):
-    """The result the dialog shows: the sample in view when it has one, else
-    the sample with the most reads checked; None without a result."""
-    lines = [r for r in outcome.results if r.sample == sample] or outcome.results
-    return max(lines, key=lambda r: r.total or 0, default=None)
-
-
-def failed_parts_sentence(outcome):
-    """The checks of a validation that failed while others gave a result, or
-    "". The sample in view can be one of them."""
-    if not outcome.failed:
-        return ""
-    labels = {"blast": "BLAST", "minimap2": "minimap2"}
-    return "The check itself failed, so there is no new result, for " + ", ".join(
-        f"{part.sample} ({labels.get(part.method, part.method)})"
-        for part in outcome.failed) + "."
-
-
 def line_figures(line):
     """A ``ResultLine`` as the figures the card and the Store hold, or None
     when a figure they need was not recorded."""

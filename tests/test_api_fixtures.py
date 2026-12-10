@@ -257,6 +257,10 @@ _DEPLOYMENT_GROUPS = ("deployment", "deployment_defaults",
 #: Task 7): no epoch.
 _DEPLOYMENT_WRITE_GROUPS = ("deployment_refusal", "deployment_job_started",
                             "deployment_detail")
+#: The on-demand validation (plan 4g, Task 9): read from the installation
+#: and the hub's held status, or a job's answer, so no epoch.
+_ON_DEMAND_GROUPS = ("on_demand", "on_demand_refusal",
+                     "on_demand_job_started", "on_demand_result")
 
 
 def test_bodies_carry_the_fixed_epoch_and_results_dir():
@@ -269,7 +273,8 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
                                   _PREPARATION_GROUP,
                                   *_PREPARATION_WRITE_GROUPS,
                                   *_DEPLOYMENT_GROUPS,
-                                  *_DEPLOYMENT_WRITE_GROUPS):
+                                  *_DEPLOYMENT_WRITE_GROUPS,
+                                  *_ON_DEMAND_GROUPS):
             assert "epoch" not in body, name
             continue
         assert body["epoch"] == EPOCH, name

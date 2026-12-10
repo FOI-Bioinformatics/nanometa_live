@@ -738,6 +738,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organisms/{taxid}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Organism Validate
+         * @description Validate one organism against its reference genome, in every
+         *     sample of the current results, as a cancellable job of kind
+         *     ``on_demand_validation``. ``taxid`` is the one its reads are counted
+         *     under, and the Organisms page of ``sample`` must offer it
+         *     (``can_validate``).
+         */
+        post: operations["organism_validate_api_v1_organisms__taxid__validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preparation": {
         parameters: {
             query?: never;
@@ -1716,6 +1740,50 @@ export interface paths {
          *     BLAST results states its state and message.
          */
         get: operations["validation_export_api_v1_validation_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/on-demand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * On Demand Offer
+         * @description Whether an organism can be validated now and why not, the methods
+         *     on offer, and the validation that runs. What can change it is
+         *     announced by ``run.status``, ``config.changed`` and ``job.done``; a
+         *     validation or an import of another process is announced by no
+         *     event.
+         */
+        get: operations["on_demand_offer_api_v1_validation_on_demand_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/on-demand/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * On Demand Result
+         * @description What a finished validation said; the last 50 are held.
+         */
+        get: operations["on_demand_result_api_v1_validation_on_demand_jobs__job_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3248,6 +3316,103 @@ export interface components {
             level: ("critical" | "warning" | "info" | "success") | null;
             /** Results Dir */
             results_dir: string;
+        };
+        /**
+         * OnDemandJobStarted
+         * @description 202: the validation's job, followed through ``GET /jobs/{id}``.
+         */
+        OnDemandJobStarted: {
+            job: components["schemas"]["JobView"];
+        };
+        /**
+         * OnDemandMethodView
+         * @description One method of validation: the value a request sends, its label and
+         *     what it does.
+         */
+        OnDemandMethodView: {
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "blast" | "minimap2" | "both";
+        };
+        /**
+         * OnDemandRefusal
+         * @description 409 from ``POST /organisms/{taxid}/validate``: nothing was started.
+         *
+         *     ``starting``, ``running`` and ``orphan``: an analysis, or the pipeline
+         *     an earlier session left; ``import_running``: a bundle import; ``busy``:
+         *     another validation; ``visualization_only``, ``no_pipeline`` and
+         *     ``no_reads``: what this session or the run lacks; ``invalid``: a request
+         *     that cannot be read, or an organism the Organisms page of that sample
+         *     does not offer; ``offline_genome``: its reference genome is not stored
+         *     and offline mode fetches none; ``unexpected``: an exception while
+         *     deciding, named by its type.
+         */
+        OnDemandRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "starting" | "running" | "orphan" | "import_running" | "busy" | "visualization_only" | "no_pipeline" | "no_reads" | "invalid" | "offline_genome" | "unexpected";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * OnDemandResult
+         * @description What a finished validation said. ``level``: ``info`` when every check
+         *     it states confirmed the organism, else ``warning`` (a weaker result, a
+         *     check that failed, or no result). ``taxid`` (the one the organism's reads
+         *     are counted under), ``sample`` and ``method`` name the result on the
+         *     Validation page; ``sample`` is null without a result.
+         */
+        OnDemandResult: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "info" | "warning";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "blast" | "minimap2" | "both";
+            /** Sample */
+            sample: string | null;
+            /** Sentence */
+            sentence: string;
+            /** Taxid */
+            taxid: number;
+        };
+        /**
+         * OnDemandRunningView
+         * @description The validation that runs, whichever interface started it.
+         */
+        OnDemandRunningView: {
+            /** Organism */
+            organism: string;
+        };
+        /**
+         * OnDemandView
+         * @description Whether an organism can be validated now; ``reason`` says why not.
+         *     For which organisms it is offered is ``can_validate`` of the Organisms
+         *     rows, and a reason about one organism (its genome) is given when it is
+         *     asked for. ``running`` is the validation that runs, else null.
+         */
+        OnDemandView: {
+            /** Available */
+            available: boolean;
+            /** Methods */
+            methods: components["schemas"]["OnDemandMethodView"][];
+            /** Reason */
+            reason: string | null;
+            running: components["schemas"]["OnDemandRunningView"] | null;
         };
         /**
          * OrganismFiltersView
@@ -7446,6 +7611,65 @@ export interface operations {
             };
         };
     };
+    organism_validate_api_v1_organisms__taxid__validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        /** @description {sample, method} */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    method: "blast" | "minimap2" | "both";
+                    /** @description The sample in view; null or "All Samples" for all samples together. Every sample is validated; this one's result is stated */
+                    sample?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preparation_api_v1_preparation_get: {
         parameters: {
             query?: {
@@ -9189,6 +9413,64 @@ export interface operations {
                 content: {
                     "text/csv": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    on_demand_offer_api_v1_validation_on_demand_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandView"];
+                };
+            };
+        };
+    };
+    on_demand_result_api_v1_validation_on_demand_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandResult"];
+                };
+            };
+            /** @description No result is held for this job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

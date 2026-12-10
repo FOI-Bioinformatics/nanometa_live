@@ -419,6 +419,76 @@
       "progress_text": null,
       "started_at": "2026-12-01T08:00:00+00:00",
       "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": null,
+      "progress_text": "Fetching the reference genome of Francisella tularensis...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "cancellable": true,
+      "ended_at": null,
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": null,
+      "progress_text": "Running the pipeline...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "running"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": "Francisella tularensis in barcode01: 1,180 of 1,200 reads confirmed, mean identity 97.5% (confirmed).",
+      "progress_text": "Reading the results...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": "The validation finished and gave no result for Francisella tularensis.",
+      "progress_text": "Reading the results...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "done"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": "The pipeline run for Francisella tularensis failed. The log is in the logs folder of the results.",
+      "progress_text": "Running the pipeline...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": "The on-demand validation could not be completed: RuntimeError.",
+      "progress_text": null,
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "failed"
+    },
+    {
+      "cancellable": true,
+      "ended_at": "2026-12-01T08:00:31+00:00",
+      "id": "0123456789abcdef0123456789abcdef",
+      "kind": "on_demand_validation",
+      "outcome_text": "Validation cancelled.",
+      "progress_text": "Running the pipeline...",
+      "started_at": "2026-12-01T08:00:00+00:00",
+      "state": "cancelled"
     }
   ]
 }

@@ -63,9 +63,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     filter_detected_species,  # noqa: F401  (re-exported)
     get_all_watchlist_with_detection,  # noqa: F401  (re-exported)
     build_organism_export,
-    failed_parts_sentence,
     line_figures,
-    outcome_line,
     render_validation_results_card,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
@@ -78,6 +76,8 @@ from nanometa_live.app.callbacks.samples import _dataless_samples
 # The tab renders from the Organisms view, the object the HTTP API
 # serialises (viewmodels/organisms.py); organisms_render builds the
 # components.
+from nanometa_live.viewmodels.on_demand import (  # noqa: E402
+    failed_parts_sentence, outcome_line)
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402

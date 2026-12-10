@@ -151,6 +151,13 @@
     "genome_import_cancelled",
     "genome_import_done",
     "list",
+    "on_demand_cancelled",
+    "on_demand_done",
+    "on_demand_failed",
+    "on_demand_failed_unexpected",
+    "on_demand_fetching",
+    "on_demand_no_result",
+    "on_demand_running",
     "preparation_busy",
     "preparation_cancelled",
     "preparation_done",
@@ -173,6 +180,35 @@
     "pathogens_capped",
     "run_complete",
     "running_with_backlog"
+  ],
+  "on_demand": [
+    "available",
+    "no_pipeline",
+    "refused",
+    "running",
+    "unreadable"
+  ],
+  "on_demand_job_started": [
+    "default"
+  ],
+  "on_demand_refusal": [
+    "busy",
+    "import_running",
+    "invalid",
+    "no_pipeline",
+    "no_reads",
+    "offline_genome",
+    "orphan",
+    "running",
+    "starting",
+    "unexpected",
+    "visualization_only"
+  ],
+  "on_demand_result": [
+    "both_with_a_failed_check",
+    "confirmed",
+    "no_result",
+    "partial"
   ],
   "organisms": [
     "all_samples",

@@ -99,6 +99,15 @@ class JobView:
     cancellable: bool
 
 
+#: What a sentence calls a kind whose own name is not words.
+_KIND_WORDS = {"on_demand_validation": "on-demand validation"}
+
+
+def kind_words(kind: str) -> str:
+    """``kind`` as a sentence about the job names it."""
+    return _KIND_WORDS.get(kind, kind)
+
+
 def failure_text(kind: str, exc: BaseException) -> str:
     """The outcome of a job that raised: the exception's type only."""
     return type_failure_text(kind, type(exc).__name__)
@@ -107,7 +116,7 @@ def failure_text(kind: str, exc: BaseException) -> str:
 def type_failure_text(kind: str, type_name: str) -> str:
     """The outcome of a job whose work raised an exception of ``type_name``
     (the type only: its text goes to the log)."""
-    return f"The {kind} could not be completed: {type_name}."
+    return f"The {kind_words(kind)} could not be completed: {type_name}."
 
 
 class JobFailed(Exception):
@@ -143,7 +152,7 @@ class JobCancelled(Exception):
 
 def not_run_text(kind: str) -> str:
     """The outcome of a job the stopping server did not run."""
-    return f"The {kind} did not run: the server is stopping."
+    return f"The {kind_words(kind)} did not run: the server is stopping."
 
 
 @dataclass

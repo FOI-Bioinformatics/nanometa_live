@@ -65,7 +65,8 @@ GROUPS = ("verdict", "alerts", "acknowledge_changed", "acknowledge_refusal",
           "preparation_refusal", "preparation_job_started",
           "preparation_changed", "preparation_unrecognised", "deployment",
           "deployment_defaults", "deployment_estimate", "deployment_refusal",
-          "deployment_job_started", "deployment_detail")
+          "deployment_job_started", "deployment_detail", "on_demand",
+          "on_demand_refusal", "on_demand_job_started", "on_demand_result")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
@@ -2963,6 +2964,7 @@ def job_fixtures() -> Dict[str, dict]:
         **_watchlist_job_views(),
         **_preparation_job_views(),
         **_deployment_job_views(),
+        **_on_demand_job_views(),
     }
     out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
     out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
@@ -3956,6 +3958,128 @@ def deployment_write_fixtures() -> Dict[str, dict]:
     return out
 
 
+#: The organism of the on-demand validation fixtures, as the Organisms
+#: fixtures count it.
+VALIDATED = (263, "Francisella tularensis")
+
+
+def _validated(method: str, *lines, failed=()):
+    """A finished validation of ``VALIDATED``: (sample, method, status,
+    reads confirmed, reads checked, mean identity) per result."""
+    from nanometa_live.core.workflow.validation_models import (
+        FailedPart, ResultLine, ValidationOutcome)
+    return ValidationOutcome(*VALIDATED, method,
+                             tuple(ResultLine(*line) for line in lines),
+                             tuple(FailedPart(*part) for part in failed))
+
+
+def _on_demand_outcomes() -> Dict[str, Any]:
+    """name -> the words of a finished validation: confirmed, a weaker
+    result, both methods with a check that failed, and no result."""
+    from nanometa_live.viewmodels.on_demand import outcome_words
+    deep = ("barcode01", "blast", "confirmed", 1180, 1200, 97.5)
+    return {
+        "confirmed": outcome_words(_validated("blast", deep), None),
+        "partial": outcome_words(_validated(
+            "minimap2", ("barcode02", "minimap2", "partial", 25, 40, 91.0)),
+            "barcode02"),
+        "both_with_a_failed_check": outcome_words(_validated(
+            "both", deep,
+            ("barcode01", "minimap2", "confirmed", 1150, 1200, 96.4),
+            failed=[("barcode02", "minimap2")]), "barcode01"),
+        "no_result": outcome_words(_validated("blast"), None),
+    }
+
+
+def _on_demand_job_views() -> Dict[str, Any]:
+    """The on-demand validation jobs of ``GET /jobs``: each step, done with
+    and without a result, failed and cancelled."""
+    from nanometa_live.api.jobs import type_failure_text
+    from nanometa_live.api.on_demand_jobs import KIND
+    from nanometa_live.core.workflow import on_demand_validator as engine
+    from nanometa_live.viewmodels.on_demand import CANCELLED
+    said = _on_demand_outcomes()
+    name = VALIDATED[1]
+
+    def view(state, **texts):
+        return _job(KIND, state, cancellable=True, **texts)
+    return {
+        "on_demand_fetching": view(
+            "running", progress=engine.FETCHING.format(name=name)),
+        "on_demand_running": view("running", progress=engine.RUNNING),
+        "on_demand_done": view("done", progress=engine.READING,
+                               outcome=said["confirmed"].sentence),
+        "on_demand_no_result": view("done", progress=engine.READING,
+                                    outcome=said["no_result"].sentence),
+        "on_demand_failed": view(
+            "failed", progress=engine.RUNNING,
+            outcome=engine.PIPELINE_FAILED.format(name=name) + engine._SEE_LOG),
+        "on_demand_failed_unexpected": view(
+            "failed", outcome=type_failure_text(KIND, "RuntimeError")),
+        "on_demand_cancelled": view("cancelled", progress=engine.RUNNING,
+                                    outcome=CANCELLED),
+    }
+
+
+def _on_demand_refusals(config: Dict[str, Any], genomes: Path
+                        ) -> Dict[str, Any]:
+    """code -> a refusal of ``POST /organisms/{taxid}/validate``."""
+    from nanometa_live.core.workflow.on_demand_genomes import offline_sentence
+    from nanometa_live.core.workflow.validation_lock import VALIDATION_RUNNING
+    from nanometa_live.core.workflow.validation_models import ValidationTarget
+    from nanometa_live.viewmodels import on_demand as od
+    sentences = dict(
+        od.SENTENCES, orphan=od.ORPHAN.format(pid=48213),
+        busy=VALIDATION_RUNNING.format(organism="Yersinia pestis"),
+        invalid=od.not_offered_sentence(config, "barcode02"),
+        offline_genome=offline_sentence(
+            ValidationTarget(562, "Escherichia coli", "blast"), genomes,
+            taxids_are_ncbi=True),
+        unexpected=od.UNEXPECTED.format(kind="PermissionError"))
+    titles = dict(od.TITLES, unexpected=od.UNEXPECTED_TITLE)
+    return {code: od.RunRefusal(code, titles[code], sentence)
+            for code, sentence in sentences.items()}
+
+
+def on_demand_fixtures(root: Path) -> Dict[str, dict]:
+    """``GET /validation/on-demand`` (possible, refused during an analysis
+    and for want of a pipeline source, another validation running, and
+    unreadable), and the answers of ``POST /organisms/{taxid}/validate`` and
+    ``GET /validation/on-demand/jobs/{id}``."""
+    from nanometa_live.api.models.on_demand import (
+        OnDemandJobStarted, OnDemandRefusal, OnDemandResult, OnDemandView)
+    from nanometa_live.api.on_demand_jobs import KIND
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    from nanometa_live.viewmodels import on_demand as od
+
+    folder = Path(tempfile.mkdtemp(prefix="on-demand-", dir=root))
+    reads = folder / "results" / "kraken2"
+    reads.mkdir(parents=True)
+    (reads / "barcode01.kraken2.classified.fastq.gz").write_bytes(b"")
+    config = {"data_dir": str(folder), "pipeline_source": "remote:dev",
+              "results_output_directory": str(folder / "results"),
+              "blast_validation": True, "min_reads_for_validation": 10}
+    offers = {
+        "available": od.gather_on_demand(config, {}),
+        "refused": od.gather_on_demand(config, {"running": True}),
+        "no_pipeline": od.gather_on_demand(
+            dict(config, pipeline_source=""), {}),
+        "unreadable": od.unread_offer(OSError()),
+    }
+    with validation_lock(folder, holder="dash", organism="Yersinia pestis"):
+        offers["running"] = od.gather_on_demand(config, {})
+    out = {f"on_demand.{name}": OnDemandView.from_offer(offer)
+           for name, offer in offers.items()}
+    for code, refusal in _on_demand_refusals(config, folder).items():
+        out[f"on_demand_refusal.{code}"] = OnDemandRefusal.from_refusal(refusal)
+    out["on_demand_job_started.default"] = OnDemandJobStarted(
+        job=_job(KIND, "queued", cancellable=True))
+    for name, said in _on_demand_outcomes().items():
+        out[f"on_demand_result.{name}"] = OnDemandResult.from_words(
+            VALIDATED[0], said)
+    return {name: body.model_dump(mode="json") for name, body in out.items()}
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3991,6 +4115,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(preparation_write_fixtures())
         fixtures.update(deployment_fixtures(root))
         fixtures.update(deployment_write_fixtures())
+        fixtures.update(on_demand_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

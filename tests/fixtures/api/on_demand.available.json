@@ -1,0 +1,22 @@
+{
+  "available": true,
+  "methods": [
+    {
+      "detail": "Compares each read with the reference genome and states the share of the reads that match it.",
+      "label": "BLAST",
+      "value": "blast"
+    },
+    {
+      "detail": "Maps the reads to the reference genome and states how much of the genome they cover.",
+      "label": "minimap2",
+      "value": "minimap2"
+    },
+    {
+      "detail": "Runs both methods, which takes longer.",
+      "label": "Both (BLAST + minimap2)",
+      "value": "both"
+    }
+  ],
+  "reason": null,
+  "running": null
+}
