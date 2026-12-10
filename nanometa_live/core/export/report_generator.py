@@ -39,8 +39,8 @@ from nanometa_live.core.export.report_inputs import (  # noqa: F401
     unscreened,
 )
 from nanometa_live.core.export.watchlist_screen import (
-    EntryRowResolver, order_and_label_by_threat, resolve_mapping_collection,
-    split_negative_controls)
+    EntryRowResolver, dashboard_node, order_and_label_by_threat,
+    resolve_mapping_collection, split_negative_controls)
 from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.qc_loaders import get_qc_stats
@@ -610,6 +610,7 @@ class ReportGenerator:
                 "above_threshold": reads >= threshold,
                 "alert_threshold": threshold,
                 "samples": per_sample,
+                **dashboard_node(matched, read_col),
                 **split_negative_controls(per_sample),
             }
         except Exception:

@@ -357,3 +357,156 @@ def test_the_cli_and_run_end_report_carry_the_section(results, tmp_path):
         assert _cells(section, "Francisella tularensis") == [
             "2026-01-15 14:32", "1,240", "3,910"]
         assert "Not acknowledged: Yersinia pestis" in section
+
+
+# --------------------------------------------------------------------------- #
+# Only what could have been acknowledged on the Dashboard is named
+# --------------------------------------------------------------------------- #
+
+def _rewrite(results, rows):
+    """A report of the given (rank, taxid, name, reads) rows."""
+    total = sum(reads for *_, reads in rows)
+    lines = [f" 0.00\t0\t0\tU\t0\tunclassified\n"
+             f"100.00\t{total}\t0\tR\t1\troot\n"]
+    lines += [f" 1.00\t{reads}\t{reads}\t{rank}\t{taxid}\t  {name}\n"
+              for rank, taxid, name, reads in rows]
+    report = results / "kraken2" / "barcode06.kraken2.report.txt"
+    report.write_text("".join(lines))
+    back = time.time() - 60
+    os.utime(report, (back, back))
+
+
+def _shared_node(results):
+    """GTDB holds *B. mallei* within *pseudomallei*: one node, two entries."""
+    _rewrite(results, [("S", 28450, "Burkholderia pseudomallei", 400)])
+    entries = (_entry("Burkholderia mallei", 13373, db_taxid=28450),
+               _entry("Burkholderia pseudomallei", 28450, db_taxid=28450))
+    return WatchlistInput({e.taxid: e for e in entries}, None)
+
+
+def test_organisms_on_one_database_node_are_named_once(results, tmp_path):
+    html, summary = _export(results, tmp_path / "out", _shared_node(results))
+    assert "ACTION REQUIRED - 2 high-priority organisms" in _banner(html)
+    assert ("Not acknowledged: Burkholderia mallei or Burkholderia "
+            "pseudomallei" in _section(html))
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Burkholderia mallei or Burkholderia pseudomallei"]
+
+
+@pytest.mark.parametrize("name, taxid", [
+    ("Burkholderia mallei", 13373), ("Burkholderia pseudomallei", 28450)])
+def test_one_record_acknowledges_the_whole_node(results, tmp_path, name,
+                                                taxid):
+    """The Dashboard has one alert for the node, under one of the names."""
+    watchlist = _shared_node(results)
+    append(str(results), _ack(name, taxid, 28450, reads=400))
+    html, summary = _export(results, tmp_path / "out", watchlist)
+    assert "Not acknowledged" not in html
+    assert summary["alert_acknowledgements"]["missing"] == []
+    assert [r["name"] for r in summary["alert_acknowledgements"]["rows"]] == [
+        name]
+
+
+def test_an_organism_below_the_dashboards_read_floor_is_not_missing(
+        results, tmp_path):
+    """The Dashboard drops it before matching, whatever its threshold."""
+    from nanometa_live.core.utils.attribution import PER_SAMPLE_DISCOVERY_FLOOR
+    _rewrite(results, [("S", 1392, "Bacillus anthracis", 3),
+                       ("S", 632, "Yersinia pestis", 4),
+                       ("S", 263, "Francisella tularensis", 5)])
+    entries = [_entry(name, taxid, threshold=1) for name, taxid in (
+        ("Bacillus anthracis", 1392), ("Yersinia pestis", 632),
+        ("Francisella tularensis", 263))]
+    html, summary = _export(
+        results, tmp_path / "out",
+        WatchlistInput({e.taxid: e for e in entries}, None))
+    assert "ACTION REQUIRED - 3 high-priority organisms" in _banner(html)
+    note = ("The Dashboard showed no alert for Bacillus anthracis, Yersinia "
+            f"pestis (fewer than {PER_SAMPLE_DISCOVERY_FLOOR} reads), so they "
+            "could not be acknowledged there.")
+    assert note in _section(html)
+    assert "Not acknowledged: Francisella tularensis" in _section(html)
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Francisella tularensis"]
+    assert summary["alert_acknowledgements"]["note"] == note
+
+
+def test_the_floor_note_stands_beside_the_note_of_damaged_lines(
+        results, tmp_path):
+    _rewrite(results, [("S", 1392, "Bacillus anthracis", 3)])
+    (results / "logs").mkdir()
+    (results / ACK_FILE).write_text("2026-01-15T14:32\tcut off\n")
+    entry = _entry("Bacillus anthracis", 1392, threshold=1)
+    _, summary = _export(results, tmp_path / "out",
+                         WatchlistInput({1392: entry}, None))
+    assert summary["alert_acknowledgements"]["note"] == (
+        "1 line of the acknowledgement log could not be read. The Dashboard "
+        "showed no alert for Bacillus anthracis (fewer than 5 reads), so it "
+        "could not be acknowledged there.")
+
+
+def test_an_organism_acknowledged_earlier_is_not_in_the_floor_note(
+        results, tmp_path):
+    _rewrite(results, [("S", 1392, "Bacillus anthracis", 3)])
+    append(str(results), _ack("Bacillus anthracis", 1392, reads=9))
+    entry = _entry("Bacillus anthracis", 1392, threshold=1)
+    _, summary = _export(results, tmp_path / "out",
+                         WatchlistInput({1392: entry}, None))
+    assert summary["alert_acknowledgements"]["note"] is None
+
+
+def test_a_watched_family_has_no_alert_on_the_dashboard(results, tmp_path):
+    """The Dashboard matches species and subspecies rows only."""
+    _rewrite(results, [("F", 11266, "Filoviridae", 800)])
+    entry = _entry("Filoviridae", 11266)
+    html, summary = _export(results, tmp_path / "out",
+                            WatchlistInput({11266: entry}, None))
+    assert "ACTION REQUIRED" in _banner(html)
+    assert "Not acknowledged" not in html
+    assert summary["alert_acknowledgements"]["note"] == (
+        "The Dashboard showed no alert for Filoviridae (not a species or "
+        "subspecies), so it could not be acknowledged there.")
+
+
+def test_the_organisms_named_are_the_alerts_the_dashboard_has(
+        results, tmp_path):
+    """The Dashboard's own matching on the same results and watchlist."""
+    from nanometa_live.app.tabs import dashboard_helpers as dh
+    from nanometa_live.core.utils.classification_loaders import (
+        load_kraken_data)
+    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+
+    entries = dict(_shared_node(results).entries)
+    entries.update({e.taxid: e for e in (
+        _entry("Bacillus anthracis", 1392, threshold=1),
+        _entry("Yersinia pestis", 632), _entry("Filoviridae", 11266))})
+    _rewrite(results, [
+        ("S", 28450, "Burkholderia pseudomallei", 400),
+        ("S", 1392, "Bacillus anthracis", 3),
+        ("S", 632, "Yersinia pestis", 500), ("F", 11266, "Filoviridae", 800)])
+    manager = WatchlistManager()
+    manager._entries, manager._loaded = entries, True
+    organisms = dh._species_df_to_organisms(dh._species_discovery_df(
+        load_kraken_data(str(results), "All Samples")))
+    above, _ = manager.check_organisms_split(organisms)
+    critical, high = dh._classify_dangerous(above)
+
+    html, summary = _export(results, tmp_path / "out",
+                            WatchlistInput(entries, None))
+    assert "ACTION REQUIRED - 5 high-priority organisms" in _banner(html)
+    missing = summary["alert_acknowledgements"]["missing"]
+    assert len(missing) == len(critical + high) == 2
+    for alert in critical + high:
+        assert sum(alert["name"] in name for name in missing) == 1
+
+
+def test_a_failure_to_find_the_dashboards_node_keeps_the_detection(
+        results, tmp_path):
+    """An exception in an entry's screen drops the organism from the banner;
+    what only this section needs must not cause one."""
+    with patch("nanometa_live.app.tabs.dashboard_helpers"
+               "._species_discovery_df", side_effect=KeyError("rank")):
+        html, summary = _export(results, tmp_path / "out")
+    assert "ACTION REQUIRED - 2 high-priority organisms" in _banner(html)
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Francisella tularensis", "Yersinia pestis"]
