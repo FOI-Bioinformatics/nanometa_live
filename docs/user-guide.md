@@ -254,6 +254,27 @@ them instead, or carry them in the deployment bundle. Only the computer
 running Nanometa Live can start, cancel, delete or import; a page opened
 from another computer can read the preparation.
 
+### Deployment tab
+
+Packages this installation as a bundle for another computer, checks a
+bundle, and installs one (Export Bundle, Verify, Import Bundle). The same
+three actions are on the newer interface at
+`http://localhost:8050/v2/deployment` (Set-up > Deployment) and on the
+command line (`nanometa-prepare export`, `verify`, `import`). Prepare the
+machine first (Run Preparation), then export. The Deploy Offline wizard was
+removed on 2026-12-09.
+
+A bundle is written under a temporary name and gets its own name only when
+it is complete; an existing file of that name is replaced only when you
+choose Replace. An export or import is refused while a preparation, or
+another export or import, runs on the computer. An import is refused while
+an analysis runs, and Start Analysis is refused while an import runs. An
+import can be cancelled until it starts copying into the installation; one
+that stops partway is stated by the readiness row "Bundle Import". The
+steps, and what travels in a bundle, are in
+[`OPERATOR_GUIDE.md`](OPERATOR_GUIDE.md) ("Move Nanometa Live to another
+computer").
+
 ### Reports tab
 
 Run-level HTML artifacts, each openable in any browser:

@@ -177,7 +177,7 @@ could not be verified or the index could not be built, and exports a bundle
 with `--output` only after a successful run.
 
 **One preparation at a time per computer.** Every preparation, from
-`deploy`, from either interface or from the Deploy Offline wizard, takes
+`deploy` or from either interface, and every bundle export and import, takes
 the installation's lock file `<data folder>/preparation.lock` (the data
 folder is `~/.nanometa` unless the configuration's `data_dir`, the
 `NANOMETA_DATA_DIR` environment variable or the application's `--data-dir`
@@ -254,7 +254,27 @@ departure. A bundle that imports cleanly has not yet proven it can run.
    per-process environments so the field machine does not build them on first
    run; it adds roughly 30 minutes and several GB, and keeps the same-OS/arch
    restriction above.
-4. The bundle is written to the chosen folder.
+4. The bundle is written to the chosen folder. It is written under a
+   temporary name (`.<name>.<random>.partial`) and given its own name only
+   when it is complete, so a file carrying the bundle's name is always a
+   finished bundle. An existing file of that name is not replaced unless
+   **Replace the existing file** is ticked (`--replace` on the command
+   line); a cancelled or failed export leaves the existing file as it was.
+
+The same export, verify and import can be run from the newer interface at
+`http://localhost:8050/v2/deployment` (Set-up > Deployment), and from the
+command line (`nanometa-prepare export`, `verify`, `import`). There, Cancel
+also ends a running `docker pull`, `apptainer pull` or pre-warm run. In the
+Dash tab, Cancel ends the worker; a container pull it had started can keep
+running until it finishes on its own. An export or import is refused while
+a preparation, or another export or import, runs on the computer; the
+sentence names where it was started. Only the computer running Nanometa
+Live can export, verify or import; a page opened from another computer can
+read the Deployment page.
+
+The Deploy Offline wizard was removed (2026-12-09). To prepare and export
+in one go, run **Run Preparation** (Run All on the Preparation page, or
+`nanometa-prepare deploy --output ...`), then export.
 
 ### 2. Transfer
 
@@ -269,6 +289,19 @@ bundle size in free space for extraction.
    this machine.
 3. If the bundle was pre-warmed, run `source activate_offline_envs.sh` from the
    install directory in the shell that launches Nanometa Live.
+
+An import is refused while an analysis is running or starting, or while an
+on-demand validation runs (on the command line only when `--config` names
+the configuration whose run to check), and Start Analysis is refused while
+an import runs. An import can be cancelled while it extracts and checks the
+bundle; once it starts copying into this installation it runs to its end.
+An import that stops partway (the computer was switched off, the process
+was killed) leaves a marker file, and the readiness checklist then shows a
+CRITICAL row **Bundle Import** naming the bundle and its start time: import
+the bundle again. When the bundle carried the taxonomy index and the taxid
+mappings for the configured database, the Preparation stages "Building
+taxonomy index" and "Generating taxid mappings" read "Imported from a
+bundle built on <date>." instead of "Not run".
 
 Messages you may see on import, and what to do:
 

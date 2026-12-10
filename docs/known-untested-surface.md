@@ -201,18 +201,25 @@ the period when validation produced nothing at all.
 3 audited every place it states an outcome and fixed the four defects listed
 above; those paths are now covered and mutation-checked.
 
-What remains untested is the work itself rather than the reporting: a bundle
-export and import driven from the UI, a genome download that actually reaches
-NCBI, a BLAST database built from a real genome. The unit tests stub the
+What remains untested is the work itself rather than the reporting: a genome
+download that actually reaches NCBI, a BLAST database built from a real
+genome. Since plan 4f (2026-12-10) a bundle export, verify and import are
+driven from the `/v2` Deployment page in a browser
+(`tests/e2e/test_v2_deployment.py`), with fake Nextflow and Kraken2 and a
+bundle of about 22 kB; a real container pull or conda pre-warm, a real
+Kraken2 database and the air-gapped rig were not used. The unit tests stub the
 genome manager, so they prove the tab reports its results honestly, not that
 the results are right.
 
 ### GUI behaviour beyond rendering
 
 The live-server test opens all nine tabs and asserts no callback fails. It does
-not drive multi-step flows: the preparation wizard, bundle export/import from
-the UI, watchlist upload/download round-trip, the output-collision modal, or the
-Resume/Discard session banner. Export Results is covered by unit tests against
+not drive multi-step flows in Dash: watchlist upload/download round-trip, the output-collision modal, or the
+Resume/Discard session banner. (The preparation wizard was removed in plan
+4f. Bundle export, verify and import are driven in a browser on `/v2` by
+`tests/e2e/test_v2_deployment.py`; in Dash only the export under the
+preparation lock is, in
+`::test_v2_and_dash_refuse_each_other_while_one_exports`.) Export Results is covered by unit tests against
 its generator, not by clicking the button.
 
 ### Pipeline failure paths -- partially closed

@@ -625,8 +625,8 @@ one installation lock (CLAUDE.md, "Preparation"; the routes in
    sentence built at the caller.
 2. **Take the lock**: in the API through `core/workflow/preparation_runs.py`
    (`run_stages`, `run_all_stages` or `locked`, holder `v2`), in Dash
-   through `app/tabs/preparation_stage_runs.py` (holder `dash`, re-entrant
-   within a thread), on the command line with
+   through `app/tabs/preparation_stage_runs.py` (holder `dash`; not
+   re-entrant since plan 4f), on the command line with
    `preparation_lock(data_dir, "cli", what)`. A busy lock is
    `PreparationBusy`, whose `sentence` is stated at once; never wait for
    it. Write each record with `write_record(<project state>, record)` as it
@@ -672,6 +672,49 @@ ended job kinds make the Preparation and Watchlist pages read again
 (`PAGE_CHANGING_KINDS`). A readiness row's Fix link is keyed on the check's
 name as `readiness_checker.py` writes it; `tests/test_preparation_fix_links.py`
 fails when a key is not such a name.
+
+### Deployment
+
+Plan 4f made bundle export, verify and import server jobs and removed the
+Deploy Offline wizard (CLAUDE.md, "Offline Deployment"; the routes in
+`docs/api-reference.md`, "Deployment"). To change bundle work:
+
+1. **Keep the engine the one implementation**: `BundleManager.export_bundle`,
+   `verify_bundle` and `import_bundle` (`core/workflow/bundle_manager.py`)
+   take `progress_cb` and `cancelled`; Dash, the `/v2` jobs
+   (`api/deployment_jobs.py`) and `cli/prepare.py` call them. A new check
+   before an import belongs in `_verify_extracted_bundle`, so the dry run
+   stays the import's.
+2. **Start a child process through `bundle_children.run_child`**, never
+   `subprocess.run` (AST fence:
+   `tests/test_bundle_export_atomic.py::test_every_child_process_of_the_export_goes_through_run_child`).
+   It starts the child in its own session and ends its process group on a
+   cancel.
+3. **Write the archive through `_write_archive`**: a `.partial` file, fsync,
+   `os.replace`; `BundleExists` unless `replace`. Do not add a member under
+   `<data_dir>/cache/run-*` (the running app's callback cache; pinned in
+   `tests/test_bundle_manager.py::TestTheCallbackCacheStaysBehind`).
+4. **Take the preparation lock** for an export or an import
+   (`EXPORT_WHAT`, `IMPORT_WHAT`); a verify takes none. `holding()` is not
+   re-entrant: a caller that holds the lock passes `lock_held=True` to
+   `adopt_imported_bundle`.
+5. **Adopt an import through `adopt_imported_bundle`**
+   (`core/workflow/bundle_adoption.py`), in the app's process; no Dash
+   module defines its own adoption
+   (`tests/test_bundle_adoption.py::test_no_dash_module_defines_the_adoption`).
+6. **Words come from `viewmodels/deployment_texts.py`**; an outcome names
+   no path, and details with paths are read through the loopback route
+   `GET /deployment/jobs/{job_id}`. A new write route goes into the lists
+   of `tests/test_api_deployment_writes.py` (guard, LAN peer, 200 ms) and
+   its fixtures into `scripts/dump_api_fixtures.py`.
+
+The React page is `frontend/src/deployment/`; its jobs live in
+`DeploymentTasksProvider` in the shell, and an import's end marks the
+Preparation, Watchlist, Configuration and Deployment pages stale
+(`api/jobEnds.ts`). The browser tests are `tests/e2e/test_v2_deployment.py`
+(fake Nextflow and Kraken2; a round trip, a Cancel during a held child,
+an import refused during a run, `/v2` and Dash refusing each other, a LAN
+peer, axe).
 
 ### Adding a configuration field
 
@@ -827,7 +870,10 @@ the Preparation page with fake `datasets`, `makeblastdb` and
 `tests/e2e/test_v2_preparation.py`: a Run All reaching the Watchlist page
 and an open Dash tab, a Cancel during the genome stage, `/v2` and Dash
 refusing each other, Remove All with a changed cache, a LAN peer, the
-129-entry budgets and axe). They need the build, the
+129-entry budgets and axe), and the Deployment page
+(`tests/e2e/test_v2_deployment.py`: an export, verify and import round
+trip, a Cancel during a held child process, `/v2` and Dash refusing each
+other, a LAN peer and axe). They need the build, the
 `e2e` extra, Chromium and `frontend/node_modules/axe-core`:
 
 ```bash

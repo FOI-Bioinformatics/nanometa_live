@@ -171,7 +171,7 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | `job-announced` | Written by `sse_client.js` on `job.done` (no `sse-tick` bump); makes the preparation follow gate check at once instead of at the next polling tick (plan 4e, R15) |
 | `preparation-seen` | `{records, genomes, busy}`: the stamps of the records file and the genome metadata file this tab last followed, and the busy sentence it shows; `follow_preparation_elsewhere` compares the files with it and is the only writer of the stamps (a render keeps them) |
 | `preparation-finished` | Written by a Dash preparation worker when it ends (`announce_finished`); `follow_finished_preparation` then runs `after_preparation` in the main process and bumps `genome-download-complete` |
-| `prep-cancel-request`, `taxmap-rescan-cancel-request`, `genome-download-cancel-request`, `blast-build-cancel-request`, `wizard-cancel-request` | The `cancel=` inputs of the preparation workers; a main-process gate (`CANCEL_GATES`) writes them only for a page on this machine, so a Cancel from another computer reaches no worker (F11) |
+| `prep-cancel-request`, `taxmap-rescan-cancel-request`, `genome-download-cancel-request`, `blast-build-cancel-request` | The `cancel=` inputs of the preparation workers; a main-process gate (`CANCEL_GATES`) writes them only for a page on this machine, so a Cancel from another computer reaches no worker (F11) |
 
 **Background callback isolation:** Dash `DiskcacheManager` runs background callbacks
 in a separate OS process, so Python singletons (e.g. `WatchlistManager`) are empty there.
@@ -1379,8 +1379,8 @@ three taxid-mapping Stores is unchanged (strict xfail in
 **One engine, stage records, one lock (plan 4e, 2026-12-04; do not
 regress).** Note: `docs/audit/react-preparation-phase4e-2026-12-04.md`;
 checklist `docs/parity/preparation.md`. Before plan 4e Dash's Run
-Preparation, its Advanced cards, the Deploy Offline wizard and
-`nanometa-prepare deploy` each drove the engine's private `_run_*` methods,
+Preparation, its Advanced cards, the Deploy Offline wizard (removed in
+plan 4f) and `nanometa-prepare deploy` each drove the engine's private `_run_*` methods,
 in separate processes, with no lock; a stage that partly failed (genomes
 that could not be fetched) read green, genomes were fetched for switched-off
 organisms (F5) and counted under another taxid than the one they were
@@ -1433,11 +1433,15 @@ or BLAST database that read as present.
   (`PreparationBusy`), never queued. Holders: the `/v2` jobs
   (`api/preparation_jobs.py`), every Dash worker that prepares (Run
   Preparation, Scan Database, Download Missing, the one-row download,
-  Build Search Index, the imports, Regenerate mappings, the wizard's
-  steps, and the deletes, which write no record), through
-  `app/tabs/preparation_stage_runs.py` (re-entrant within a thread, so the
-  wizard's Run All holds it for its whole run, export step included, R7),
-  and `nanometa-prepare deploy`. Read routes never take it.
+  Build Search Index, the imports, Regenerate mappings, the bundle export
+  and import, and the deletes, which write no record), through
+  `app/tabs/preparation_stage_runs.py`, and `nanometa-prepare deploy`,
+  `export` and `import`. Since plan 4f the lock covers the bundle export and
+  import too (`what` "Export bundle" / "Import bundle", see "Offline
+  Deployment"). `holding()` is not re-entrant since plan 4f: the wizard's
+  Run All was its only nested caller (R7 of plan 4e), and
+  `adopt_imported_bundle` takes `lock_held=True` from a caller that already
+  holds it. Read routes never take it.
   `current_holder` reads the record first and probes with `LOCK_SH` only
   when one exists. A record outlives a holder that was killed (a Dash
   Cancel ends its worker, a crash), so a reader's probe could make the
@@ -1507,7 +1511,7 @@ or BLAST database that read as present.
   genome set changed, as a delete does (B-M3); Dash calls it from the
   main-process callback `follow_finished_preparation`
   (`preparation-finished`, written by every Dash worker that prepares,
-  the one-row download included, A-m2; and the wizard's step relay).
+  the one-row download included, A-m2).
   `reload_metadata` keeps a genome held in memory that the file does not
   list yet while its FASTA is on disk: a batch download saves the file
   once, at its end, and a Dash follow in between dropped the genomes a
@@ -1786,8 +1790,10 @@ Three concerns:
    in the log); import restores it with `state_file.change_state` to
    `<home>/.nanometa/watchlist_state.yaml` (`result["watchlist_state_path"]`)
    and copies the bundle's operator lists to `<home>/.nanometa/watchlists`,
-   skipping copies of built-in lists. A running GUI's `finalize_import`
-   calls `service.adopt_state_file(path)`, which writes the bundle's state
+   skipping copies of built-in lists. The adoption of an imported bundle
+   (`adopt_imported_bundle`, `core/workflow/bundle_adoption.py`, called by
+   Dash's `finalize_import` and the `/v2` import job since plan 4f) calls
+   `service.adopt_state_file(path)`, which writes the bundle's state
    into the SESSION's own state file as one change; the configuration
    service's `adopt_import` keeps the session's `project_dir`, so the
    session's results folder, mappings and next bundle export stay on its
@@ -1818,12 +1824,13 @@ Three concerns:
    verifications or profile override, and after a relaunch with `--config
    <home>/config.yaml` the destination is the session's own folder. The
    bundle's copy goes beside it as `<name>.from-bundle` and a warning names
-   both (`mappings_copied`, `mappings_kept`). A running GUI's
-   `finalize_import` copies into the session's own mappings folder each file
+   both (`mappings_copied`, `mappings_kept`). The adoption of an import in a
+   running app (`adopt_imported_bundle`, through `_adopt_bundle_mappings` in
+   `core/workflow/bundle_adoption.py`) copies into the session's own mappings folder each file
    it lacks, keeps (and names) one it holds with other content, states what
    the import did when it restored into that same folder, and makes the next
-   polling tick load the mappings again (`_adopt_bundle_mappings`, which
-   never raises; `live_mappings.forget_loaded_mappings`). An export with a
+   polling tick load the mappings again (`_adopt_bundle_mappings` never
+   raises; `live_mappings.forget_loaded_mappings`). An export with a
    database and no `<db_hash>_mappings.json` in the project's folder is an
    export warning, the size estimate counts the project's folder, and the
    Storage Locations table names the project's mappings and watchlist
@@ -1840,6 +1847,157 @@ Three concerns:
    comment. `_make_minimal_bundle` in the tests takes `extra_files` so a test
    can build a bundle that reaches it; the default minimal bundle does not,
    which is why the first version of those tests passed against unfixed code.
+
+   **An export is complete or absent, an import is stated, and both take the
+   lock (plan 4f, 2026-12-10; do not regress).** Note:
+   `docs/audit/react-deployment-phase4f-2026-12-09.md`; checklist
+   `docs/parity/deployment.md`. Dash, the `/v2` jobs and the command line
+   share every rule below; the Deploy Offline wizard was removed from Dash
+   (owner, 2026-12-09) and not built in `/v2`, its guidance being the
+   Preparation page's Run All followed by Export.
+   - **The archive is written under a temporary name** (D1).
+     `export_bundle` writes `.<name>.<8 hex>.partial` in the destination
+     folder (`_write_archive`, opened `xb`, so a name collision removes
+     nothing), fsyncs it and `os.replace`s it over `<name>` only after
+     `tarfile` closed it without error; any exception or cancel removes the
+     partial file. A file carrying a bundle's name is therefore always a
+     finished bundle; leftover `.partial` files are not swept (the folder is
+     the operator's). Pinned in `tests/test_bundle_export_atomic.py`.
+   - **An existing bundle is not replaced unless asked** (D2).
+     `BundleExists` is raised before any work, and again just before the
+     rename when a file of that name appeared meanwhile, unless `replace`
+     is true: Dash's checkbox "Replace the existing file", the `/v2`
+     request's `replace` (refusal `exists`, with a Replace offer), and
+     `nanometa-prepare export --replace` / `deploy --replace`. `deploy`
+     refuses an existing `--output` before it prepares
+     (`_refuse_existing_output`), not after a long preparation.
+   - **Cancel ends the child process** (D4 for `/v2` and the command line).
+     Every child of the export (`docker pull` and `save`, `apptainer
+     pull`, the pre-warm `nextflow run` and the module-env sweep) goes
+     through `bundle_children.run_child`, which asks `cancelled()` before the
+     start and every 0.5 s, starts the child in its own session and, on a
+     cancel, sends SIGTERM to its process group, then SIGKILL after
+     `CHILD_GRACE_S` (10 s), and raises `BundleCancelled`; a grandchild (the
+     JVM behind the launcher) ends with it. The export also asks between
+     staging steps, per image, per pre-warm scenario, per archive member and
+     before the rename; verify per extracted member and before its checks
+     (`tests/test_bundle_export_atomic.py::test_every_child_process_of_the_export_goes_through_run_child`,
+     `::test_cancel_ends_the_running_child_and_leaves_nothing`). Dash's
+     Cancel still ends its worker process, which leaves no file under the
+     bundle's name but can leave a child running (a known limit).
+   - **The preparation lock covers export and import** (D3). Both take
+     `preparation_lock(data_dir, holder, what)` with `what`
+     `EXPORT_WHAT` "Export bundle" or `IMPORT_WHAT` "Import bundle"
+     (`core/workflow/bundle_import_marker.py`), as holder `v2`, `dash` or
+     `cli`; a busy lock refuses at once with `busy_sentence`. The export's
+     readiness check runs before the lock is taken. Verify writes only to a
+     temporary folder and takes none. `holding()` is not re-entrant, so
+     `adopt_imported_bundle(..., lock_held=True)` is how a caller that
+     already holds the lock writes the import records
+     (`tests/test_deployment_dash.py::test_dash_export_force_export_and_import_take_the_lock`,
+     `::test_the_cli_export_and_import_take_the_lock`,
+     `tests/e2e/test_v2_deployment.py::test_v2_and_dash_refuse_each_other_while_one_exports`).
+   - **An import is refused during an analysis** (decision 14): while a run
+     is active or starting or an on-demand validation runs, through
+     `deployment_texts.import_refusal(status)`, which reads the status as
+     `preparation_texts.activity_refusal` does for the deletes
+     (`analysis_active` is the one definition). The `/v2` route checks it
+     and the job again once it holds the lock; Dash checks it at the import
+     gate (`_import_refused`, main process: the worker cannot see the
+     backend); the command line only with `--config`, through the run
+     record of that configuration's results folder (`_refuse_visible_run`;
+     its help says "Without --config no run is checked."). Export and verify
+     are allowed during an analysis, and the page says before an export
+     that a pre-warm or a pull competes for CPU and network
+     (`EXPORT_DURING_RUN`).
+   - **Start is refused while a bundle import holds the lock** (Task 7 fix
+     round): `plan_start` refuses with `import_running` ("A bundle import is
+     running; start the analysis after it ends.",
+     `run_control._import_refusal`, read through `import_running(data_dir)`),
+     after the transition check and before readiness, in Dash and `/v2`
+     alike, and `run_controls` disables Start with that reason. An export or
+     a preparation stage does not refuse a start
+     (`tests/test_viewmodels_run_control.py::test_a_start_during_a_bundle_import_is_refused`).
+   - **An interrupted import is stated** (decision 15). Before its first
+     write into the installation `import_bundle` writes
+     `<home>/.bundle-import-in-progress.json` `{bundle, started_at,
+     holder}` (atomic) and removes it after its last write, also for a
+     forced import that ran to its end; a copy that raised, or a non-forced
+     post-copy checksum mismatch, leaves it. A marker found while no import
+     holds the lock (`interrupted_import`) is the CRITICAL readiness row
+     "Bundle Import" ("An import of <bundle> started at <time> stopped
+     partway; import the bundle again.", `_check_bundle_import`), which
+     blocks Start, and the `/v2` Deployment page states it at the top; the
+     row's Fix link on the Preparation page opens `/deployment`. The marker
+     lives in the import's home (the data folder for Dash and `/v2`; a
+     command-line `--home` elsewhere leaves it there). Pinned in
+     `tests/test_bundle_import_marker.py`.
+   - **An import is cancellable until its first write.** It reports
+     "Extracting the bundle...", "Checking the bundle's contents...",
+     `COPY_NOT_CANCELLABLE` ("Copying into this installation; this step
+     cannot be cancelled.") and "Checking the copied files against the
+     bundle..."; `cancelled` is asked per extracted member and before the
+     marker, never after. The `/v2` job then calls
+     `JobManager.refuse_cancel`, so `POST /jobs/{id}/cancel` answers 409
+     `not_cancellable` with that sentence and the import runs to its end.
+   - **One adoption of an imported bundle**
+     (`core/workflow/bundle_adoption.py`, `adopt_imported_bundle(result,
+     config_service, *, holder, lock_held=False)`), called by Dash's
+     `finalize_import` (main process) and at the end of the `/v2` import job
+     (app process), so the running application is the imported one at once.
+     Order: offline mode on (`_init_offline_mode(True)`, imported lazily from
+     `app.app`), the watchlist (`_adopt_bundle_watchlist`,
+     `adopt_state_file`), the mappings (`_adopt_bundle_mappings`), the
+     configuration (`ConfigService.adopt_import`, a refusal stated as a
+     note), the import records, then `after_preparation`; the `/v2` job
+     resubmits readiness. It never raises: each step's failure is a
+     `danger` note "<step> failed (<Type>); see the log.". A failed import
+     adopts nothing
+     (`tests/test_bundle_adoption.py::test_adoption_runs_in_order_and_states_each_step`,
+     `::test_no_dash_module_defines_the_adoption`).
+   - **An import records what it brought** (decision 16). When the bundle
+     carried the index and mappings for the configured database's hash (no
+     `db_hash_mismatch`), the adoption writes the `build_index` and
+     `generate_mappings` records, level `done`, "Imported from a bundle
+     built on <date>." (`IMPORTED_RECORD`), so the Preparation page does not
+     read "Not run" over files that are present and an open Dash tab's
+     follow gate sees the records file move. No record is written on a
+     mismatch, when `adopt_import` was refused, or when the session kept
+     its own `<db_hash>_mappings.json` (`mappings_kept`); a busy lock writes
+     none and says so (`RECORDS_NOT_WRITTEN`). The command line's `import`
+     writes the same records (`_record_import`). A mismatch is an action
+     item: in Dash with its "Regenerate mappings for this database" button,
+     in `/v2` as links to the Preparation page's "Building taxonomy index" and
+     "Generating taxid mappings" stages (`DeploymentDetail.stage_links`).
+   - **An export never copies the running app's callback cache** (Task 10;
+     do not regress). The copy of `<data_dir>/cache` leaves out the folders
+     `run-<pid>-<ts>/` directly under it (`_CALLBACK_CACHE_RE`,
+     `_without_callback_caches`), the Dash background-callback cache that
+     `app.py` makes per run (SQLite `cache.db`, `-wal`, `-shm`). Closing any
+     descriptor on a SQLite file releases the process's POSIX locks on it,
+     and the `/v2` export runs in the app's process: after one `/v2` export,
+     later Dash background callbacks in that process answered 500 with
+     `database disk image is malformed` or `disk I/O error` (reproduced five
+     times; none in five runs with the fix). The folder is also of no use on
+     another machine. Before plan 4f the export ran only in Dash's worker
+     process. Pinned in
+     `tests/test_bundle_manager.py::TestTheCallbackCacheStaysBehind::test_the_export_skips_the_apps_callback_caches`
+     and the e2e mutual-refusal test, which asserts Dash's bundle has no
+     `cache/run-*` member.
+   - **A failed import ends `failed`; an export that waits ends `done`.**
+     A `/v2` import whose result is not a success ("Not imported.") ends
+     the job `failed`, with its detail still readable. An export whose
+     readiness check found warnings the request did not accept ends `done`
+     with the outcome "Export not started: N readiness warnings to
+     confirm." and the detail's `needs_confirmation`; the page draws it as a
+     confirmation to give (a caution), never as a success, and "Export
+     Incomplete Bundle" resends the request with `accept_warnings` set to
+     the names shown. A check that finds a warning not in that list answers
+     with the new list and exports nothing. Critical rows end `done` with
+     "Export not started: N critical problems." and offer no export anyway
+     (`tests/test_api_deployment_writes.py::test_a_failed_import_adopts_nothing`,
+     `::test_an_export_with_warnings_waits_for_confirmation_and_writes_nothing`,
+     `::test_a_new_warning_after_the_confirmation_exports_nothing`).
 
 2. **Subprocess env injection** (`NextflowManager._build_nextflow_env`). When
    `config['offline_mode']` is true:
@@ -1938,11 +2096,11 @@ Three concerns:
    conda+pre-warm) export without a resolvable local pipeline checkout is
    blocked in the GUI (it silently produced a bundle with zero images); the
    pre-export readiness gate checks the runtime for the SELECTED engine
-   (`pipeline_profile` override); `finalize_import` pushes
-   `result["imported_config"]` into `app-config` and reloads the live
-   WatchlistManager (the running app used to keep the pre-import config until
-   restart); `verify_bundle` has a GUI button; the wizard single-step callback
-   is `background=True`; readiness enforces the real Nextflow floor
+   (`pipeline_profile` override); the adoption of an import
+   (`adopt_imported_bundle`) hands `result["imported_config"]` to the
+   configuration service and the watchlist state to the watchlist service,
+   which every tab then follows (the running app used to keep the pre-import
+   config until restart); `verify_bundle` has a GUI button; readiness enforces the real Nextflow floor
    (`_NEXTFLOW_MIN_VERSION`) plus offline plugins/conda-cache checks. Pinned
    in `tests/test_deployment_gui_fixes.py` and
    `tests/test_readiness_offline_checks.py`. GUI component gotcha: the
@@ -3083,7 +3241,10 @@ kept the watchlist in a state file across restarts and added the Watchlist
 page at `/v2/watchlist` (see "Watchlist System"). Phase 4e (2026-12-04)
 put every preparation through one set of stage entry points under one
 installation lock, kept each stage's last record in a file and added the
-Preparation page at `/v2/preparation` (see "Preparation").
+Preparation page at `/v2/preparation` (see "Preparation"). Phase 4f
+(2026-12-10) made bundle export, verify and import server jobs in the
+app's process and added the Deployment page at `/v2/deployment` (see
+"Offline Deployment"); Dash's Deploy Offline wizard was removed.
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -3110,14 +3271,18 @@ entry fields in `entry_fields.py`) and `state_file.py`; plan 4e:
 `preparation_texts.py`, `preparation_genomes.py` and `preparation_views.py`,
 and the engine's pieces in `core/workflow/preparation_records.py`,
 `preparation_state.py`, `preparation_runs.py`, `core/utils/genome_files.py`,
-`core/taxonomy/live_mappings.py` and `profile_override.py`),
+`core/taxonomy/live_mappings.py` and `profile_override.py`; plan 4f:
+`deployment.py` and `deployment_texts.py`, and the engine's pieces in
+`core/workflow/bundle_children.py`, `bundle_import_marker.py` and
+`bundle_adoption.py`),
 `nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
 `write_guard.py`, `jobs.py`, `run_control.py`, `configuration.py`,
 `exports.py`, `export_registry.py` (plan 4c), `watchlist.py`,
 `watchlist_jobs.py` (plan 4d), `preparation.py`, `preparation_jobs.py`,
-`preparation_words.py` (plan 4e),
+`preparation_words.py` (plan 4e), `deployment.py`, `deployment_jobs.py`
+(plan 4f),
 `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
@@ -3155,7 +3320,9 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/taxonomy/export.html`, `/samples/{sample}/taxonomy/export.html`,
 `/watchlist`, `/watchlist/lists/{list_id}/entries`,
 `/watchlist/download.yaml`, `/watchlist/lookups/{job_id}`,
-`/preparation`, `/preparation/genomes/unrecognised`; and
+`/preparation`, `/preparation/genomes/unrecognised`, `/deployment`,
+`/deployment/defaults`, `/deployment/estimate`, `/deployment/jobs/{job_id}`;
+and
 `POST /run/start`, `POST /run/stop`, `PUT /config`, `POST /config/reset`,
 `POST /config/presets`, `POST /config/presets/{name}/load`,
 `DELETE /config/presets/{name}`, `PUT /config/offline`, `POST /exports`,
@@ -3168,7 +3335,8 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `DELETE /preparation/genomes/{genome_taxid}`, `DELETE /preparation/genomes`,
 `POST /preparation/genomes/import`, `POST /preparation/genomes/import-mapped`,
 `PUT /preparation/profile-override`, `DELETE /preparation/profile-override`,
-`POST /preparation/readiness-check`.
+`POST /preparation/readiness-check`, `POST /deployment/export`,
+`POST /deployment/verify`, `POST /deployment/import`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -3261,6 +3429,16 @@ and `JobManager.cancel_requested`; no event type. Its final fix wave made
 `config.changed` (and the verdict's recomputation) follow a change of the
 taxid mappings or the database profile (`matching_inputs`, B-I1); the
 event's data is unchanged.
+Phase 4f (2026-12-10, Deployment; note
+`docs/audit/react-deployment-phase4f-2026-12-09.md`) added the seven
+deployment routes (four reads, three writes), their models
+(`api/models/deployment.py`), the job kinds `bundle_export` and
+`bundle_verify` (cancellable) and `bundle_import` (cancellable until its
+first write), the query parameter `mode=bundle` of `/config/folders`, the
+guard `require_local_deployment_read`, the start refusal code
+`import_running`, and `JobManager.refuse_cancel` / `cancel_refusal` (the
+cancel route's `not_cancellable` answer carries the job's own sentence);
+no event type.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -4653,8 +4831,8 @@ The API changes only by addition within v1.
   stars), the QC plot export and every changing action of the Preparation
   and Deployment tabs (preparation run, bundle export, mapping
   regeneration, genome imports, downloads, deletes and BLAST builds, the
-  database scan, the profile override, the wizard's changing steps and Run
-  All), the native file and folder pickers, Storage Locations' Open (which
+  database scan, the profile override; the Deploy Offline wizard's changing
+  steps and Run All until plan 4f removed it), the native file and folder pickers, Storage Locations' Open (which
   also opens only a folder the table lists, recomputed on the server), the
   adoption of a checked readiness state into the shared service, and the
   once-per-process start/stop outcome toast (a remote tab leaves it for the
@@ -4669,16 +4847,16 @@ The API changes only by addition within v1.
   up or probe jobs, each with its reason; the "Check Everything" readiness
   worker is not one of them, because it builds a genome manager for the
   page's genome folder, which creates folders and can run makeblastdb, so
-  "Check Everything" and every wizard step, checks included, are refused
-  for such a page, with the C14 toast or alert; its periodic readiness
+  "Check Everything" is refused for such a page, with the C14 toast or alert; its periodic readiness
   comes from the service and starts no job). This holds for a POST crafted
   straight to a worker callback with the request Store's value in the
   body, which the round-3 review reproduced. (2) The user-facing layer:
   each changing job starts from a request Store that a main-process gate
   writes only for a page on this machine
-  (`app/utils/remote_gate.register_request_gate`; the wizard step's MATCH
-  gate `request_wizard_step`, the watchlist's `request_validation` and
-  `handle_upload`), which states the refusal, and every main-process
+  (`app/utils/remote_gate.register_request_gate`, which since plan 4f also
+  takes a `refuse` hook for a main-process refusal other than C14, used by
+  the bundle import's refusal during an analysis; the watchlist's
+  `request_validation` and `handle_upload`), which states the refusal, and every main-process
   finalize that applies a side effect refuses too. The gate disables the button with the request and
   ignores a click from a disabled button (or, for the per-row genome
   download, while its note says one runs), so a second click does not ask
@@ -5020,6 +5198,89 @@ The API changes only by addition within v1.
   (no job, no event). Route budget 20 kB gzip, enforced by `npm run size`.
   Pinned in `frontend/src/preparation/*.test.tsx`,
   `frontend/src/api/jobEnds.test.ts` and `tests/e2e/test_v2_preparation.py`.
+- **The Deployment read routes follow the data-page rules** (plan 4f;
+  `api/deployment.py`, `viewmodels/deployment.py`). `GET /deployment` reads
+  one `hub.snapshot()` and the configuration service's effective
+  configuration and calls `gather_deployment`, which never raises (a failure
+  is `state: error`, "The deployment state could not be read (<Type>).",
+  logged once). It holds the three engines with their availability, Dash's
+  radio label and the platform sentence for this machine (`platform_note`,
+  moved from Dash's `adapt_platform_banner`, which now calls it), the two
+  image platforms, the export or import that holds the lock (`running`,
+  with `busy_sentence`), an interrupted import (`interrupted`, the bundle's
+  file name only), `import_refused`, `export_during_run` and `offline`. It
+  is readable from another computer and names no path
+  (`tests/test_api_deployment.py::test_the_view_names_no_path`); nothing is
+  added to a hub tick (`::test_the_route_adds_nothing_to_the_tick`).
+  `GET /deployment/defaults` (folder `~/Downloads` when it exists, else the
+  home folder; `mobile_lab_bundle.tar.gz`; the configuration's `kraken_db`),
+  `GET /deployment/estimate?engine=&pre_warm=` and
+  `GET /deployment/jobs/{job_id}` name this machine's folders and are
+  loopback-only (`require_local_deployment_read`,
+  `DEPLOYMENT_READ_LOOPBACK_SENTENCE` "Bundle folders and sizes can be read
+  only on the machine running Nanometa Live."). The estimate is memoised
+  (at most 8, least recently used first) on the data folder's realpath, the
+  engine, pre-warm (counted for conda only), the pipeline source text and
+  the stamps (path, mtime_ns, size) of the five bundle source folders, the
+  project's mappings folder, the conda cache and the Nextflow plugins home;
+  a failed estimate is stated and not kept; wired into both reset paths and
+  the cache inventory. `/config/folders?mode=bundle` lists folders and
+  `.tar.gz`/`.tgz` files only. Measured on 2026-12-10 (macOS arm64, 11
+  CPUs, load 2.7 to 3.2) at 129 genomes of 2 MB with three BLAST files
+  each: `GET /deployment` 1.26 to 1.29 ms (median of 20) and 1,596 bytes;
+  the estimate 2.9 to 3.1 ms cold through the view with an empty plugin
+  folder, 18.3 ms cold with this machine's `~/.nextflow/plugins` (254 MB),
+  27 to 29 ms as a process's first request (module import included), and
+  0.05 ms warm (1.2 to 1.3 ms through the route); budget 200 ms per route
+  (`::test_the_routes_answer_within_200_ms`).
+- **The Deployment writes take the write guard and answer within the
+  request** (`api/deployment_jobs.py`, `DeploymentWrites`). Each answers 202
+  `{job}` or 409 `DeploymentRefusal {code, title, detail}` (`invalid`,
+  `exists`, `space`, `prerequisite`, `busy`, `running`, `not_saved` naming
+  the exception's type), never 422 or 500. The route checks before any job:
+  folders absolute, the export folder existing and writable, the file name a
+  plain name ending `.tar.gz` with no separator and no leading dot
+  (`bundle_name_accepted`), an existing file (`exists` unless `replace`),
+  free space at the folder and in the staging folder against the estimate,
+  the container prerequisites (`container_prerequisite`, which Dash's
+  `_container_export_preflight` calls too, R2), and for an import a regular
+  `.tar.gz`/`.tgz` bundle, a Kraken2 folder, free space at the data folder
+  of three times the bundle, and `import_refusal`. One deployment job at a
+  time (`busy`, also while another process holds the preparation lock for
+  an export or import); a verify ignores another process's lock, since it
+  writes nothing. A job outcome names no path (`export_written`,
+  `export_not_started`, `verify_outcome` "Safe to import." / "Importable,
+  with N warnings." / "Would not import: N problems.", `import_outcome`
+  "Imported." / "Imported with N items to act on." / "Not imported."); the
+  detail (`DeploymentDetail`: path and size, warnings, blockers,
+  `needs_confirmation`, action items, `stage_links`, the restart note,
+  adoption notes) is read through the loopback route and at most 50 are
+  kept. Measured (2026-12-10, load 2.7 to 2.8, with the engine replaced by a
+  fake): `POST /deployment/export` 1.8 to 1.9 ms, `verify` 1.3 to 1.6 ms,
+  `import` 1.4 to 1.6 ms, medians of five
+  (`tests/test_api_deployment_writes.py::test_write_routes_answer_within_200_ms`,
+  `::test_every_write_route_takes_the_guard`, `::test_a_lan_peer_changes_nothing`,
+  `::test_a_job_outcome_names_no_path`, `::test_the_detail_is_loopback_only`).
+- **The Deployment page renders what Python sends**
+  (`frontend/src/deployment/`). Export (Dash's Export Bundle card: folder
+  with the folder browser, file name, Replace, engine with its platform
+  sentence, pre-warm for conda only, image platform for docker and
+  singularity only, the estimated size), Verify and Import in one section
+  (they share Dash's two fields, bundle and Kraken2 folder; ruling of Task
+  9), the bundle mode of the folder browser, and an interrupted import or a
+  running export or import stated at the top. Each job's progress, Cancel
+  while `cancellable`, outcome and, on this machine, its details; a
+  confirmation or a bundle with warnings is a caution, blockers and a
+  failed job danger, an import with action items or a non-`info` adoption
+  note a caution. The jobs live in `DeploymentTasksProvider` in the shell,
+  with the request the export sent and its Replace offer, so "Export
+  Incomplete Bundle" and Replace resend that request after a navigation;
+  a job taken up from `GET /jobs` lists its warnings without offering
+  them. An import's end marks the Preparation, Watchlist, Configuration
+  and Deployment pages stale (`PAGE_CHANGING_KINDS`,
+  `CONFIGURATION_CHANGING_KINDS`); an export's or verify's the Deployment
+  page only. Route budget 20 kB gzip, enforced by `npm run size`. Pinned in
+  `frontend/src/deployment/*.test.tsx` and `tests/e2e/test_v2_deployment.py`.
 
 Known limits of Phase 1:
 
@@ -5458,8 +5719,10 @@ Known limits of Phase 4b (2026-12-03, configuration; note
   background jobs at their start (all but the six read-only jobs) and
   main-process callbacks in the callback. Such a page can still run the
   read-only actions (bundle verify, species lookup, branch listing) and
-  reads the service's periodic readiness result; "Check Everything" and
-  the wizard's steps are refused for it. A main-process callback that
+  reads the service's periodic readiness result; "Check Everything" is
+  refused for it (and the wizard's steps were, until plan 4f removed the
+  wizard). A `/v2` page from another computer cannot verify a bundle
+  either: every write route takes the write guard. A main-process callback that
   changes something and is not named in the fence's list of changing
   calls is not checked by the fence.
 - React has no Open Results, no Storage Locations and no results folder in
@@ -5710,9 +5973,8 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   (`GET /preparation/genomes/unrecognised`, R11): a restart forgets them,
   and an archive's staging folder (`<data_dir>/.genome_import_staging/`)
   then stays until the next archive import.
-- Dash's Deploy Offline wizard holds the lock for its whole Run All,
-  export step included (R7): a `/v2` preparation is refused while a wizard
-  export runs, with the busy sentence naming the wizard.
+- (Closed by plan 4f: the wizard was removed.) Dash's Deploy Offline
+  wizard held the lock for its whole Run All, export step included (R7).
 - The Test Download of *E. coli* is in Dash only (D8).
 - Dash's Cancel ends its worker process: the stage it interrupted writes no
   record (its previous record stays), and a `kraken2-inspect` the worker
@@ -5799,6 +6061,83 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   laptop, on Linux, or in Firefox or Safari; the genome fetches,
   `makeblastdb` and `kraken2-inspect` of the browser tests are fakes.
 
+Known limits of Phase 4f (2026-12-10, Deployment; note
+`docs/audit/react-deployment-phase4f-2026-12-09.md`):
+
+- Dash's Cancel of an export or import still ends its worker process (D4
+  in Dash, until Phase 6): no file is left under the bundle's name, but a
+  child process the worker had started (`docker pull`, `apptainer pull`,
+  a pre-warm `nextflow run`) can keep running, and a killed import leaves
+  its marker, which readiness then states. Only the `/v2` Cancel ends the
+  child.
+- A child process of the command line runs in its own session
+  (`run_child`): Ctrl-C ends it (the `KeyboardInterrupt` kills its
+  process group), but closing the terminal (SIGHUP to the CLI) does not;
+  ending it there needs a signal handler in the CLI (ruling of Task 2).
+- A bundle made before the callback-cache fix (`cdc1082f`) carries
+  `cache/run-*` folders, and an import restores them as a stale folder
+  under `<home>/cache/` (no shim). The size estimate still counts
+  `cache/run-*` (an over-count only), and `_CALLBACK_CACHE_RE` repeats the
+  `run-<pid>-<ts>` pattern of `app.py` rather than sharing it.
+- Dash checks the import refusal during an analysis at the import gate
+  only, in the main process (the worker cannot see the backend): a run
+  started between the gate and the worker, or a crafted local POST to the
+  worker, is not refused in Dash. The `/v2` job checks again under the
+  lock. The command line checks only with `--config`, and an import with
+  `--home` elsewhere leaves its marker where the app's readiness does not
+  look.
+- An import's progress reads "Checking the copied files against the
+  bundle..." through the conda relocation, `docker load` and the
+  configuration rebase, which can take minutes. A failed configuration
+  rebase or a missing `main.nf` clears the marker (the copy completed and
+  was checked); only the import's own result states them.
+- `EXPORT_FILE_APPEARED` reads "Export not started" although it can be
+  raised at the rename, after the archive was written (the partial file is
+  removed). A busy refusal is titled "Preparation running" also when the
+  running job is this server's own verify. A failed import's detail still
+  carries its action items, stage links and restart note. A page from
+  another computer shows a job's short outcome and no sentence saying that
+  the details are readable only on the server's machine.
+- The export route reads the size estimate (a cold walk of the bundle's
+  source folders) and probes the Docker daemon in the request thread; on a
+  real installation with a large plugin cache or a slow daemon that can
+  pass the 200 ms budget, which was measured with the engine replaced by a
+  fake. The space checks are advisory: a free-space reading that fails
+  lets the request through, and with no estimate there is no export space
+  check.
+- Job details are held in the server's memory (at most 50): after a
+  restart an ended job's details are gone, and an import interrupted by
+  the restart is stated by its marker only. The server does not wait for
+  an import's copy at shutdown (the job manager's 5 s).
+- `.partial` files left by a killed process (`kill -9`, a power loss) are
+  not swept: the destination folder is the operator's.
+- The estimate memo stamps a local pipeline checkout's path, not its
+  contents. A configuration that cannot be read becomes `{}` in
+  `/deployment/defaults` and `/deployment/estimate`, which then size the
+  environment's data folder.
+- On the page: the engine starts as conda whatever its availability; the
+  export confirmation and the Replace offer stay enabled while another of
+  the page's jobs runs (the server refuses `busy`); the confirmation's
+  controls sit inside a polite live region; `GET /jobs` is read on every
+  `job.done` while the Configuration query is held. Verify shares the
+  Import section rather than having its own (ruling of Task 9).
+- `start` reads the preparation lock record on every `/run/status`
+  request and Dash status render (`import_running`; one file read when no
+  record exists), not in a hub tick.
+- Test gaps: no test asserts that the lock is free during the export's
+  readiness check; the browser test drives Dash's export under the lock
+  through "Export Incomplete Bundle" (the plain Export runs its readiness
+  check in a spawned worker the rig cannot patch); no browser test checks
+  that Dash's background callbacks still answer after a `/v2` export in a
+  full-Dash server (the unit test and the bisection runs of Task 10 do);
+  the LAN-peer browser test's snapshot of the installation includes the
+  live `cache/run-*`; the child test's 2 s bound has about 0.4 s of margin.
+- Nothing was measured with a real `docker pull`, `apptainer pull` or
+  Nextflow pre-warm, with a real Kraken2 database, on the air-gapped rig,
+  on a field laptop, on Linux, or in Firefox or Safari; the browser tests'
+  Nextflow and Kraken2 are fakes, and the round trip was measured on a
+  bundle of about 22 kB (browser) and 20 MB (engine, 129 genomes).
+
 ## Testing
 
 **CI runs on `dev`, and did not until 2026-07-29.** The nanometanf nf-test
@@ -5841,8 +6180,20 @@ The `nanometa` conda env has Dash but neither `pytest-xdist` nor `pytest-cov`,
 so run the plain suite there with `-o addopts=""` and the coverage gate from
 the `nf-core` env, which has both.
 
-9066 tests passed on 2026-12-04 (290 skipped by default, 5 strict xfails
-recording open findings; coverage was ~77% when last measured,
+Two environment notes (2026-12-10). `conda run -n nf-core python -m pytest
+...` can hang in some environments (seen during plan 4f, with xdist and
+without); call the environment's interpreter directly
+(`<miniforge>/envs/nf-core/bin/python -m pytest ...`). And
+`tests/test_readiness_db_location.py::test_local_database_passes` fails
+when `TMPDIR` is under `/Volumes`, because the readiness check reads a
+database there as being on a removable volume; run that file with the
+default `TMPDIR`. (A `TMPDIR` on an exFAT volume also breaks the bundle
+tests that count files, through AppleDouble `._*` sidecars; an APFS volume
+does not.)
+
+9161 tests passed on 2026-12-10 (286 skipped by default, 5 strict xfails
+recording open findings; 9160 with `TMPDIR` under `/Volumes`, where
+`test_local_database_passes` fails as noted above; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
 `pytest.ini` enforces a

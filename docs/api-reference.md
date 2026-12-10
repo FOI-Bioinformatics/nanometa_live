@@ -327,7 +327,9 @@ plan 4b (2026-12-03) the configuration is read and changed through the
 configuration routes (section "Configuration"), and since plan 4d
 (2026-12-04) the watchlist is read and changed through the watchlist routes
 (section "Watchlist"), and since plan 4e (2026-12-04) the machine is
-prepared through the preparation routes (section "Preparation"); every
+prepared through the preparation routes (section "Preparation"), and since
+plan 4f (2026-12-10) bundles are exported, verified and imported through the
+deployment routes (section "Deployment"); every
 write route takes the write guard (section "The write guard"), and the long
 part of a write runs as a job (section "Jobs"). Within v1 the API changes
 only by addition: routes, fields and event types are added, never removed
@@ -425,6 +427,13 @@ The API is served only by the default server. With `--debug` or
 | `PUT /api/v1/preparation/profile-override` | `{taxids_are_ncbi, nomenclature}`: 200 `{sentence}` | (a write) |
 | `DELETE /api/v1/preparation/profile-override` | 200 `{sentence}` | (a write) |
 | `POST /api/v1/preparation/readiness-check` | 202 `{sentence}`; the readiness result follows through `readiness.changed` | (a write) |
+| `GET /api/v1/deployment` | The Deployment page: the engines, the image platforms, what holds the lock, an interrupted import, the refusals that apply now (section "Deployment"); readable from another computer | `job.done`, `config.changed`, `run.status` |
+| `GET /api/v1/deployment/defaults` | `{folder, filename, kraken_db}`: the export folder and name and the Kraken2 folder the page starts from; this machine only | `config.changed` |
+| `GET /api/v1/deployment/estimate` | `?engine=&pre_warm=`: `{bytes, text}`, the bundle's estimated size; this machine only | `job.done` |
+| `GET /api/v1/deployment/jobs/{job_id}` | A deployment job's details (paths, warnings, blockers, action items, notes); this machine only; HTTP 404 with a sentence | `job.done` |
+| `POST /api/v1/deployment/export` | `{folder, filename, engine?, pre_warm?, target_platform?, replace?, accept_warnings?}`: 202 `{job}` (kind `bundle_export`, cancellable), 409 `{code, title, detail}` | (a write) |
+| `POST /api/v1/deployment/verify` | `{bundle, kraken_db?}`: 202 `{job}` (kind `bundle_verify`, cancellable), 409 as above | (a write) |
+| `POST /api/v1/deployment/import` | `{bundle, kraken_db, force?}`: 202 `{job}` (kind `bundle_import`, cancellable until its first write), 409 as above | (a write) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -1297,7 +1306,7 @@ network address passes this check, and every Dash action that changes
 something refuses it in the callback itself ("Change refused" with the
 sentence "Changes can be made only on the machine running Nanometa Live."):
 Start, Stop, the configuration controls, the bundle
-import and export, on-demand validation, Export Results, the QC plot export,
+import, export and verify, on-demand validation, Export Results, the QC plot export,
 watchlist edits and every changing action of the Preparation tab. A page
 from another computer can look but not change anything.
 dash-renderer shows nothing for a
@@ -1362,6 +1371,7 @@ client sends nothing.
 | `readiness_other_config` | info | Readiness is being checked | "The last readiness check describes a different configuration. This configuration is being checked now; start again when the check has finished." |
 | `in_progress` | info (first press), warning (decision) | Please wait / Already in progress | "A start or stop is already in progress." |
 | `in_progress` | info | Analysis running | "An analysis is already running." |
+| `import_running` | warning | Bundle import running | "A bundle import is running; start the analysis after it ends." (plan 4f) |
 | `orphan` | danger | A pipeline from an earlier session is still running | `BackendManager._orphan_message`: names the folder, the Nextflow PID and its start, and "kill <pid>" |
 | `no_folder` | danger | Results folder unknown | "Could not determine the results folder for this run. Set the Run name or the Results folder in the Configuration tab and try again." |
 | `resume_without_record` | danger | Resume not allowed | "This folder has no Nanometa Live run record, so resuming could clobber unrelated data. Choose 'Move existing & start fresh' or cancel." |
@@ -1478,10 +1488,15 @@ A job follows the long part of a write. `JobView` is `{id, kind, state,
 progress_text, outcome_text, started_at, ended_at, cancellable}`: `kind` is
 `start`, `stop`, `export`, (plan 4d) `watchlist_import`,
 `watchlist_verify` or `watchlist_lookup`, or (plan 4e) `preparation`,
-`genome_download` or `genome_import`; `state` is `queued`, `running`, `done`,
+`genome_download` or `genome_import`, or (plan 4f) `bundle_export`,
+`bundle_verify` or `bundle_import`; `state` is `queued`, `running`, `done`,
 `failed` or `cancelled` (plan 4c); `cancellable` is true for a job that
 `POST /jobs/{job_id}/cancel` can ask to stop (an export, a watchlist
-verification and the three preparation kinds are);
+verification, the three preparation kinds, a bundle export and a bundle
+verify are, and a bundle import until it starts to copy: from then on
+`cancellable` is false and the cancel route answers 409 `not_cancellable`
+with the job's own sentence, "Copying into this installation; this step
+cannot be cancelled.");
 `progress_text` is set while it runs ("Starting the pipeline...",
 "Stopping the pipeline; this can take up to 30 seconds."); `outcome_text`
 is the outcome sentence once it ended; `started_at` (submission) and
@@ -1739,6 +1754,99 @@ sentence. A job's outcome names no path. When a job ends, the
 application's mapping collection, database profile and genome list are
 reloaded in its own process, and `job.done` makes the Preparation and
 Watchlist pages read again. No event type was added.
+
+### Deployment
+
+Plan 4f (2026-12-10). A bundle export, verify and import from these routes,
+Dash's Deployment tab or `nanometa-prepare export`, `verify`, `import` and
+`deploy --output` run the same `BundleManager` methods. An export and an
+import take the installation's preparation lock (`what` "Export bundle"
+or "Import bundle"), so they are refused while a preparation, or another
+export or import, runs; a verify writes only to a temporary folder and
+takes none. The Deploy Offline wizard was removed.
+
+`GET /deployment` returns `{state, message, engines, target_platforms,
+running, interrupted, import_refused, export_during_run, offline}`.
+`engines` holds conda, docker and singularity, each with its label,
+whether its runtime was found on this machine, the platform sentence and
+whether pre-warm or the image platform applies; `target_platforms` the
+two image platforms (`linux/amd64`, `linux/arm64`). `running` is the
+export or import that holds the lock (`{holder, what, sentence}`),
+`interrupted` an import that stopped partway (`{bundle, started_at, holder,
+sentence}`, the bundle's file name only), `import_refused` the sentence an
+import is refused with now (an analysis running or starting, or an
+on-demand validation running), else null, and `export_during_run` the
+sentence the page shows before an export during an analysis. It takes no
+guard, is readable from another computer, names no path and adds nothing
+to a hub tick; a failure is `state: error` naming the exception's type.
+
+`GET /deployment/defaults`, `GET /deployment/estimate` and `GET
+/deployment/jobs/{job_id}` name this machine's folders and sizes: they are
+refused with 403 and "Bundle folders and sizes can be read only on the
+machine running Nanometa Live." unless the peer and the `Host` are
+loopback. The estimate counts what the export would copy (genomes, BLAST
+databases, caches, watchlists, mappings, the Nextflow plugins and, for
+conda with pre-warm, the conda cache); it is held for each engine and
+pre-warm until one of those folders changes. The folder browser's `GET
+/config/folders?mode=bundle` lists folders and `.tar.gz`/`.tgz` files.
+
+Writes take the write guard and answer within the request: 202 `{job}` or
+409 `{code, title, detail}`, nothing started. Codes: `invalid` (a body or
+field that cannot be read, a folder that is not absolute or does not
+exist, a file name that is not a plain name ending `.tar.gz`, a bundle
+that is not a regular `.tar.gz` or `.tgz` file), `exists` (a file of the
+bundle's name exists and `replace` is false), `space` (free space below
+the estimate at the destination or in the staging folder, or below three
+times the bundle at the data folder), `prerequisite` (docker or
+singularity without its runtime, or without a local pipeline checkout),
+`busy` (a deployment job runs, or another process holds the lock for an
+export or import; the detail names it), `running` (an import during an
+analysis), `not_saved` (an unexpected exception, its type only). No route
+answers 422 or 500.
+
+| Route | Body | Answer |
+|-------|------|--------|
+| `POST /deployment/export` | `{folder, filename, engine, pre_warm, target_platform, replace, accept_warnings}`; `engine` `conda` (default), `docker` or `singularity` | 202, job `bundle_export` |
+| `POST /deployment/verify` | `{bundle, kraken_db?}` | 202, job `bundle_verify` |
+| `POST /deployment/import` | `{bundle, kraken_db, force}` | 202, job `bundle_import` |
+
+An export writes `.<name>.<random>.partial` in the destination folder and
+renames it to `<name>` only when the archive is complete; a cancel or a
+failure removes the partial file and leaves an existing bundle as it was.
+Cancel also ends a running child process (`docker pull`, `apptainer
+pull`, a pre-warm `nextflow run`) through its process group. Before the
+lock is taken the export runs the readiness check: critical rows end the
+job `done` with "Export not started: N critical problems."; warnings the
+request did not name in `accept_warnings` end it `done` with "Export not
+started: N readiness warnings to confirm." and the warnings in the
+detail's `needs_confirmation`, nothing written. Resending the request with
+those names exports.
+
+An import can be cancelled while it extracts and checks the bundle; at its
+first write into the installation it writes a marker file and is no
+longer cancellable. A marker left by an import that stopped partway is
+`interrupted` in `GET /deployment` and the CRITICAL readiness row "Bundle
+Import"; `POST /run/start` is refused with `import_running` while an
+import holds the lock. A successful import is adopted in the server's
+process (offline mode, the watchlist state, the mappings, the
+configuration, the import records of the index and mapping stages), and
+readiness is checked again. An import whose result is not a success ends
+`failed`.
+
+The outcomes are short sentences with no path: "Bundle written (N MB,
+engine X).", "Bundle written with N warnings; it may be incomplete.",
+"Safe to import.", "Importable, with N warnings.", "Would not import: N
+problems.", "Imported.", "Imported with N items to act on.", "Not
+imported.", and for a cancel "Export cancelled; no bundle was written." or
+"Import cancelled before anything was written.". The details
+(`DeploymentDetail`: `path`, `size_text`, `warnings`, `blockers`,
+`action_items`, `needs_confirmation` `[{name, message}]`, `notes` `[{sentence,
+level}]`, `restart_note`, `stage_links` `[{stage, label}]`, the last for a
+database mismatch, linking the Preparation stages that rebuild the index and
+the mappings) are read through `GET /deployment/jobs/{job_id}`; at most 50
+are kept, in memory. No event type was added; `job.done` makes the
+Deployment page read again, and after an import also the Preparation,
+Watchlist and Configuration pages.
 
 ### Event stream
 
