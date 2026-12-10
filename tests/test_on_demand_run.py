@@ -19,10 +19,12 @@ import pytest
 from nanometa_live.core.config import parameter_mapping as pm
 from nanometa_live.core.utils.genome_manager import GenomeDownloadManager
 from nanometa_live.core.workflow import bundle_children
+from nanometa_live.core.workflow import on_demand_genomes
 from nanometa_live.core.workflow import on_demand_validator as odv
 from nanometa_live.core.workflow import validation_lock as vl
 from nanometa_live.core.workflow.bundle_children import run_child
-from nanometa_live.core.workflow.on_demand_genomes import fetch_genome, genome_of
+from nanometa_live.core.workflow.on_demand_genomes import (
+    fetch_genome, genome_of, on_demand_file)
 from nanometa_live.core.workflow.on_demand_validator import (
     ResultLine, ValidationCancelled, ValidationFailed, ValidationTarget)
 from nanometa_live.core.workflow.preparation_state import (
@@ -71,6 +73,12 @@ class Manager:
     def __init__(self, rig, *, during=None, writes=True):
         self.rig, self.during, self.writes = rig, during, writes
         self.asked, self.holders = [], []
+        self.genomes_dir = rig.data / "genomes"
+
+    def in_folder(self, folder):
+        self.genomes_dir = folder / "genomes"
+        self.genomes_dir.mkdir(parents=True)
+        return self
 
     def download_genomes_batch(self, entries, **_kwargs):
         from nanometa_live.core.utils.genome_manager import genome_cache_taxid
@@ -80,8 +88,13 @@ class Manager:
             self.during()
         if not self.writes:
             return {genome_cache_taxid(e): None for e in entries}
-        return {genome_cache_taxid(e): self.rig.genome(genome_cache_taxid(e))
-                for e in entries}
+        fetched = {}
+        for entry in entries:
+            number = genome_cache_taxid(entry)
+            fetched[number] = self.genomes_dir / f"{number}.fasta"
+            fetched[number].parent.mkdir(parents=True, exist_ok=True)
+            fetched[number].write_text(">g\nACGT\n")
+        return fetched
 
 
 # -- Cancel (V1) ---------------------------------------------------------------
@@ -152,6 +165,13 @@ def test_a_cancel_before_anything_fetches_nothing(rig):
     assert manager.asked == [] and rig.launch() is None
 
 
+def test_a_fetch_that_fails_while_a_cancel_is_asked_is_a_cancel(rig):
+    asked = []
+    manager = Manager(rig, during=lambda: asked.append(1), writes=False)
+    with pytest.raises(ValidationCancelled):
+        rig.validate(manager=manager, cancelled=lambda: bool(asked))
+
+
 def test_a_cancel_writes_no_failure_log(rig):
     rig.genome(263)
     rig.mode("hang")
@@ -202,12 +222,53 @@ def test_what_is_missing_is_named_before_anything_starts(rig, change, words):
     assert manager.asked == [] and rig.launch() is None
 
 
-def test_a_genome_that_is_no_fasta_is_not_launched(rig):
-    (rig.genome(263)).write_text("")
+def test_a_stored_genome_without_a_sequence_is_named(rig):
+    """The batch download answers a file that is there without asking anyone,
+    so nothing was looked up and the sentence must not say so."""
+    entry = {"name": NAME, "taxid": 263, "taxid_ncbi": 263}
+    rig.genome(263).write_text("")
     with pytest.raises(ValidationFailed) as failed:
-        rig.validate(manager=Manager(rig, writes=False))
-    assert "reference genome" in failed.value.sentence
+        rig.validate(ValidationTarget(263, NAME, "blast", entry=entry),
+                     manager=GenomeDownloadManager(cache_dir=str(rig.data),
+                                                   scan=False))
+    assert rig.web.asked == []
+    assert "holds no sequence" in failed.value.sentence
+    _names_no_path(failed.value.sentence, rig)
     assert rig.launch() is None
+
+
+def test_a_log_that_was_not_written_is_not_promised(rig):
+    rig.genome(263)
+    rig.mode("fail")
+    (rig.results / "logs").write_text("a file where the folder belongs")
+    with pytest.raises(ValidationFailed) as failed:
+        rig.validate()
+    assert NAME in failed.value.sentence and "log" not in failed.value.sentence
+
+
+def test_an_environment_that_cannot_be_read_is_a_failure(rig, monkeypatch):
+    rig.genome(263)
+
+    def denied(config):
+        raise PermissionError(13, "Permission denied", "/secret/cache")
+
+    monkeypatch.setattr(odv.NextflowManager, "_build_nextflow_env",
+                        staticmethod(denied))
+    with pytest.raises(ValidationFailed) as failed:
+        rig.validate()
+    _names_no_path(failed.value.sentence, rig)
+    assert "/secret/cache" in rig.failure_logs()[0].read_text()
+
+
+def test_a_data_folder_that_cannot_be_written_is_a_failure(rig, monkeypatch):
+    def denied(*_args):
+        raise PermissionError(13, "Permission denied", "/secret/lock")
+
+    monkeypatch.setattr(on_demand_genomes, "preparation_lock", denied)
+    with pytest.raises(ValidationFailed) as failed:
+        rig.validate(manager=Manager(rig))
+    assert "could not be stored" in failed.value.sentence
+    _names_no_path(failed.value.sentence, rig)
 
 
 def test_a_validation_past_its_time_is_stopped(rig, monkeypatch):
@@ -282,7 +343,7 @@ def test_the_next_launch_runs_no_failed_organism(rig):
     with pytest.raises(ValidationFailed):
         rig.validate()
     rig.mode("ok")
-    rig.genome(1392)
+    rig.genome(1392, "Bacillus anthracis")
     rig.validate(ValidationTarget(1392, "Bacillus anthracis", "blast"))
     assert rig.flag("--taxids_to_validate") == "1392"
 
@@ -354,7 +415,7 @@ def test_a_genome_prepared_under_the_entrys_own_number_is_found(rig):
     """An entry without an NCBI number is prepared under the number the
     preparation gave it, which is not the reads' taxid."""
     entry = {"name": "Novel agent", "taxid": 2_000_000_123}
-    genome = rig.genome(2_000_000_123)
+    genome = rig.genome(2_000_000_123, "Novel agent")
     target = ValidationTarget(4009999, "Novel agent", "blast", entry=entry)
     assert genome_of(target, rig.data / "genomes",
                      taxids_are_ncbi=False) == genome
@@ -377,50 +438,41 @@ def test_the_genome_list_names_the_reads_taxid(rig):
     assert rig.flag("--taxids_to_validate") == "4005020"
 
 
-def _metadata(rig, number, name):
-    (rig.data / "genome_metadata.json").write_text(json.dumps(
-        {str(number): {"taxid": number, "species_name": name,
-                       "accession": "GCF_1", "source": "gtdb",
-                       "kingdom": "Bacteria"}}))
-
-
 @pytest.mark.parametrize("ncbi", [False, True])
-def test_another_organisms_genome_under_the_same_number_is_refused(
+def test_another_organisms_genome_under_the_same_number_is_not_used(
         rig, asked, ncbi):
     """Node 1392 of a database can be *B. subtilis* while ``1392.fasta`` is
     the *B. anthracis* genome the preparation stored under its NCBI number.
     A grafted node carries such a number in an NCBI-numbered database too."""
-    rig.genome(1392)
-    _metadata(rig, 1392, "Bacillus anthracis")
+    anthracis = rig.genome(1392, "Bacillus anthracis")
     row = ValidationTarget(1392, "Bacillus subtilis", "blast")
     genomes = rig.data / "genomes"
     assert genome_of(row, genomes, taxids_are_ncbi=ncbi) is None
     own = ValidationTarget(1392, "Bacillus_A anthracis", "blast")
     assert genome_of(own, genomes, taxids_are_ncbi=ncbi) is not None
 
-    with pytest.raises(ValidationFailed) as failed:
-        rig.validate(row, taxids_are_ncbi=ncbi, manager=(
-            GenomeDownloadManager(cache_dir=str(rig.data), scan=False)))
-    assert "another organism" in failed.value.sentence
-    _names_no_path(failed.value.sentence, rig)
-    assert rig.launch() is None
+    before = anthracis.read_bytes()
+    rig.validate(row, taxids_are_ncbi=ncbi, manager=(
+        GenomeDownloadManager(cache_dir=str(rig.data), scan=False)))
+    assert rig.launch()["genomes"] == {
+        "1392": str(on_demand_file(row, genomes))}
+    assert anthracis.read_bytes() == before
 
 
-def test_a_stored_genome_of_an_unwatched_row_is_used(rig):
-    """With its own name, and when no name was recorded for the file."""
-    genome = rig.genome(263)
+def test_the_shared_genome_of_an_unwatched_row_needs_its_name(rig):
+    """Without a recorded name nothing says whose genome the file is."""
+    genome = rig.genome(263, None)
     row = ValidationTarget(263, "Francisella tularensis", "blast")
     genomes = rig.data / "genomes"
-    assert genome_of(row, genomes, taxids_are_ncbi=True) == genome
-    _metadata(rig, 263, "Francisella tularensis")
+    assert genome_of(row, genomes, taxids_are_ncbi=True) is None
+    rig.genome(263, "Francisella tularensis")
     assert genome_of(row, genomes, taxids_are_ncbi=True) == genome
 
 
 def test_a_renamed_watched_entry_keeps_its_genome_on_an_ncbi_database(rig):
     """The entry's number is NCBI's there, so a genome stored under the
     organism's earlier name is still its genome."""
-    genome = rig.genome(5207)
-    _metadata(rig, 5207, "Filobasidiella neoformans")
+    genome = rig.genome(5207, "Filobasidiella neoformans")
     entry = {"taxid": 5207, "taxid_ncbi": 5207, "db_taxid": 4005100,
              "name": "Cryptococcus neoformans"}
     target = ValidationTarget(4005100, "Cryptococcus neoformans", "blast",
@@ -482,7 +534,7 @@ def test_a_database_only_taxid_is_never_sent_to_ncbi(rig, asked, target, ncbi):
     (rig.data / "genomes").mkdir()
     path = fetch_genome(target, manager, taxids_are_ncbi=ncbi,
                         data_dir=rig.data, holder="v2")
-    assert path == rig.data / "genomes" / f"{target.taxid}.fasta"
+    assert path == on_demand_file(target, rig.data / "genomes")
     assert _ncbi_numbers(asked) == []
     assert ("fetch_gtdb_accession", (target.name,)) in asked
 
@@ -492,6 +544,7 @@ def test_an_unwatched_organism_not_found_by_name_starts_nothing(
     def no_hit(self, name, **_kwargs):
         asked.append(("fetch_gtdb_accession", (name,)))
     monkeypatch.setattr(GenomeDownloadManager, "fetch_gtdb_accession", no_hit)
+    (rig.data / "genomes").mkdir()
     row = ValidationTarget(4007169, "Francisella tularensis", "blast")
     with pytest.raises(ValidationFailed) as failed:
         rig.validate(row, taxids_are_ncbi=True, manager=(
@@ -503,6 +556,8 @@ def test_an_unwatched_organism_not_found_by_name_starts_nothing(
     assert _ncbi_numbers(asked) == []
     assert ("fetch_gtdb_accession", (row.name,)) in asked
     assert rig.launch() is None
+    # The folder the fetch used is gone again.
+    assert list((rig.data / "genomes" / "on_demand").iterdir()) == []
 
 
 def test_a_watched_entry_is_asked_for_by_its_ncbi_number(rig, asked):
@@ -642,10 +697,7 @@ def test_files_published_a_moment_ago_are_read(rig, monkeypatch):
 
     def run_and_publish(cmd, **kwargs):
         done = real(cmd, **kwargs)
-        blast = rig.results / "validation" / "blast"
-        blast.mkdir(parents=True)
-        (blast / "barcode01_taxid263.blast.tsv").write_text(
-            "read1\tNZ_1\t98.0\t500\t0\t0\t1\t500\t1\t500\t1e-50\t900\n")
+        rig.blast_result("barcode01", 263)
         return done
 
     monkeypatch.setattr(odv, "run_child", run_and_publish)
@@ -664,12 +716,7 @@ def test_no_result_is_an_outcome_without_lines(rig):
 def test_only_the_methods_asked_for_are_in_the_outcome(rig):
     rig.genome(263)
     rig.mode("empty")
-    coverage = rig.results / "validation" / "minimap2"
-    coverage.mkdir(parents=True)
-    (coverage / "barcode01_taxid263.minimap2_stats.json").write_text(json.dumps({
-        "sample_id": "barcode01", "taxid": 263, "total_reads": 50,
-        "mapped_reads": 45, "hit_rate": 0.9, "avg_identity": 0.0,
-        "avg_coverage": 0.9, "avg_mapq": 60.0}))
+    rig.minimap2_result("barcode01", 263)
     assert rig.validate().results == ()
     for method in ("minimap2", "both"):
         (line,) = rig.validate(ValidationTarget(263, NAME, method)).results

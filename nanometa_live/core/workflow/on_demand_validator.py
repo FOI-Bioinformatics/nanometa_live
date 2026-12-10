@@ -10,7 +10,8 @@ nanometanf's ``--validation_only`` entry over the run's own results folder:
 3. Nextflow runs with ``-resume`` in the main run's launch and work folder,
    as a child process that a cancel ends with everything it started;
 4. the results the pipeline published into ``<results>/validation/`` are read
-   back. This module keeps no figures of its own.
+   back, without those of a check that failed in this launch
+   (``on_demand_failures``). This module keeps no figures of its own.
 
 The caller holds the installation's validation lock (``validation_lock``)
 for the whole call. ``validate`` returns a ``ValidationOutcome``, or raises
@@ -24,7 +25,7 @@ import subprocess
 import time
 import traceback
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from nanometa_live.core.taxonomy.database_profile import load_profile_for_db
 from nanometa_live.core.utils.loader_utils import _is_file_settled
@@ -35,8 +36,10 @@ from nanometa_live.core.workflow.nextflow_manager import (
     NextflowManager,
     parse_pipeline_source,
 )
+from nanometa_live.core.workflow.on_demand_failures import (
+    failed_checks, marker_stamps)
 from nanometa_live.core.workflow.on_demand_genomes import (
-    fetch_genome, genome_of)
+    fetch_genome, genome_of, offline_sentence)
 from nanometa_live.core.workflow.on_demand_helpers import (
     _validation_timeout_seconds,
     resolve_launch_context,
@@ -45,6 +48,7 @@ from nanometa_live.core.workflow.on_demand_helpers import (
 )
 from nanometa_live.core.workflow.validation_lock import HeldValidation
 from nanometa_live.core.workflow.validation_models import (
+    FailedPart,
     ResultLine,
     ValidationCancelled,
     ValidationFailed,
@@ -53,6 +57,7 @@ from nanometa_live.core.workflow.validation_models import (
 )
 
 __all__ = [
+    "FailedPart",
     "OnDemandValidator",
     "ResultLine",
     "ValidationCancelled",
@@ -74,24 +79,22 @@ NO_PIPELINE = (
 NO_READS = (
     "The reads of this run were not found: it kept no classified reads, and "
     "the folder with the original reads is not set or cannot be read.")
-OFFLINE_GENOME = (
-    "No reference genome of {name} is stored on this machine, and offline "
-    "mode fetches none. Import one on the Watchlist & Preparation page and "
-    "try again.")
 NOT_WRITTEN = (
     "The validation could not be prepared: a file could not be written. "
     "Check the free disk space and the log of the application.")
+#: Added to the sentence of a failure whose log was written.
 _SEE_LOG = " The log is in the logs folder of the results."
 NO_ENVIRONMENT = (
-    "The pipeline could not be started: its environment is not complete."
-    + _SEE_LOG)
-NO_NEXTFLOW = "Nextflow was not found on this machine." + _SEE_LOG
-NOT_STARTED = "The pipeline could not be started." + _SEE_LOG
-PIPELINE_FAILED = "The pipeline run for {name} failed." + _SEE_LOG
+    "The pipeline could not be started: its environment is not complete.")
+NO_NEXTFLOW = "Nextflow was not found on this machine."
+NOT_STARTED = "The pipeline could not be started."
+PIPELINE_FAILED = "The pipeline run for {name} failed."
+CHECK_FAILED = (
+    "The pipeline ran, and the check itself failed for {name}, so there is "
+    "no new result.")
 TIMED_OUT = (
     "The validation of {name} did not finish within {minutes} minutes and "
-    "was stopped. A longer limit is set with validation_timeout_minutes."
-    + _SEE_LOG)
+    "was stopped. A longer limit is set with validation_timeout_minutes.")
 UNREADABLE = (
     "The validation finished, and its results could not be read ({error}).")
 
@@ -189,7 +192,7 @@ class OnDemandValidator:
             raise ValidationFailed(NO_PIPELINE)
         reads_dir = self._reads_dir()
         _stop_if(cancelled)
-        genome = self._genome(target, config, held, say)
+        genome = self._genome(target, config, held, cancelled, say)
         _stop_if(cancelled)
 
         context = resolve_launch_context(config)
@@ -206,12 +209,25 @@ class OnDemandValidator:
         cmd = self._command(source, config, target.method, work_dir=work_dir,
                             reads_dir=reads_dir, genome_list=list_path,
                             taxids=sorted(genomes, key=int))
+        before = marker_stamps(self.results_dir)
         say(RUNNING)
         self._run(cmd, launch_dir, target, config, held, cancelled)
-        pathogen_genomes_store.add_taxid_to_pathogen_genomes(
-            self.validation_dir, target.taxid, genome)
         say(READING)
-        return self._outcome(target)
+        failed, details = failed_checks(self.results_dir, target.taxid, before)
+        outcome = self._outcome(target, failed)
+        if outcome.results:
+            pathogen_genomes_store.add_taxid_to_pathogen_genomes(
+                self.validation_dir, target.taxid, genome)
+        elif failed:
+            raise self._failed(cmd, launch_dir,
+                               CHECK_FAILED.format(name=target.name), details)
+        return outcome
+
+    def _failed(self, cmd: List[str], launch_dir: Path, sentence: str,
+                detail: str) -> ValidationFailed:
+        """The failure of a launch, with its log written."""
+        written = write_failure_log(self.results_dir, cmd, launch_dir, detail)
+        return ValidationFailed(sentence + (_SEE_LOG if written else ""))
 
     def _reads_dir(self) -> Path:
         """The folder named as ``--reads_dir``.
@@ -231,7 +247,8 @@ class OnDemandValidator:
         return self.input_dir
 
     def _genome(self, target: ValidationTarget, config: Dict[str, Any],
-                held: HeldValidation, say: Callable[[str], None]) -> Path:
+                held: HeldValidation, cancelled: Callable[[], bool],
+                say: Callable[[str], None]) -> Path:
         """The organism's genome file, fetched when it is missing."""
         ncbi = self._taxids_are_ncbi
         if ncbi is None:
@@ -244,13 +261,18 @@ class OnDemandValidator:
         if not config.get("offline_mode"):
             manager = self._genome_manager or self._shared_manager()
         if manager is None or manager.offline_mode:
-            raise ValidationFailed(OFFLINE_GENOME.format(name=target.name))
+            raise ValidationFailed(offline_sentence(
+                target, self.genomes_dir, taxids_are_ncbi=ncbi))
         from nanometa_live.core.utils.paths import NanometaPaths
         say(FETCHING.format(name=target.name))
-        return fetch_genome(
-            target, manager, taxids_are_ncbi=ncbi,
-            data_dir=Path(NanometaPaths.from_config(config).data_dir),
-            holder=held.holder)
+        try:
+            return fetch_genome(
+                target, manager, taxids_are_ncbi=ncbi,
+                data_dir=Path(NanometaPaths.from_config(config).data_dir),
+                holder=held.holder)
+        except ValidationFailed:
+            _stop_if(cancelled)   # a cancel asked for meanwhile comes first
+            raise
 
     def _shared_manager(self) -> Any:
         """The application's genome manager, which carries its offline mode;
@@ -292,14 +314,13 @@ class OnDemandValidator:
              cancelled: Callable[[], bool]) -> None:
         """Run the pipeline to a successful end, or raise."""
         def failed(sentence: str, detail: str) -> ValidationFailed:
-            write_failure_log(self.results_dir, cmd, launch_dir, detail)
-            return ValidationFailed(sentence)
+            return self._failed(cmd, launch_dir, sentence, detail)
 
         try:
             # Every offline guarantee of a pipeline run is in this
             # environment; it refuses when a configured cache is missing.
             env = NextflowManager._build_nextflow_env(config)
-        except RuntimeError as exc:
+        except (RuntimeError, OSError) as exc:
             raise failed(NO_ENVIRONMENT,
                          f"environment setup failed: {exc}\n") from None
 
@@ -337,8 +358,10 @@ class OnDemandValidator:
                 f"--- stdout ---\n{done.stdout or ''}\n"
                 f"--- stderr ---\n{done.stderr or ''}\n")
 
-    def _outcome(self, target: ValidationTarget) -> ValidationOutcome:
-        """What the pipeline published for the organism, every sample.
+    def _outcome(self, target: ValidationTarget,
+                 failed: Tuple[FailedPart, ...]) -> ValidationOutcome:
+        """What the pipeline published for the organism, every sample, but
+        for the checks in ``failed``: their files are an earlier check's.
 
         Read with a parser of its own that takes the pipeline's files only: a
         record an earlier version saved beside them stands in for the
@@ -358,16 +381,19 @@ class OnDemandValidator:
                 UNREADABLE.format(error=type(exc).__name__)) from None
         wanted = {"blast": ("blast", "both"), "minimap2": ("minimap2", "both"),
                   "both": ("blast", "minimap2", "both")}[target.method]
+        stale = {(part.sample, method) for part in failed
+                 for method in (part.method, "both")}
         lines = [
             ResultLine(
                 sample=r.sample_id, method=r.validation_method,
                 status=r.status_display, validated=int(r.validated_reads),
                 total=int(r.total_reads) or None,
                 identity=float(r.percent_identity_mean) or None)
-            for r in found if r.validation_method in wanted]
+            for r in found if r.validation_method in wanted
+            and (r.sample_id, r.validation_method) not in stale]
         lines.sort(key=lambda line: (line.sample, line.method))
         return ValidationOutcome(target.taxid, target.name, target.method,
-                                 tuple(lines))
+                                 tuple(lines), failed)
 
     def _let_files_settle(self, taxid: int) -> None:
         """Wait out the stability window of the organism's newest hit files.

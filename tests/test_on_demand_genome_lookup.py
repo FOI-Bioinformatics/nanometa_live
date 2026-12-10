@@ -1,5 +1,5 @@
-"""Which genome the lookup of an on-demand validation accepts (plan 4g
-Task 7, ruling R15).
+"""Which genome the lookup of an on-demand validation accepts, and where it is
+kept (plan 4g Task 7, rulings R15 and R16).
 
 A validation against another organism's genome is worse than none, so what
 NCBI or GTDB answers is used only when it carries the organism's name. The
@@ -13,7 +13,9 @@ import sys
 import pytest
 
 from nanometa_live.core.utils.genome_manager import GenomeDownloadManager
-from nanometa_live.core.workflow.on_demand_genomes import fetch_genome
+from nanometa_live.core.workflow.bundle_manager import BundleManager
+from nanometa_live.core.workflow.on_demand_genomes import (
+    fetch_genome, genome_of, on_demand_file)
 from nanometa_live.core.workflow.on_demand_validator import (
     ValidationFailed, ValidationTarget)
 from tests.on_demand_rig import Rig
@@ -70,16 +72,16 @@ def _metadata(rig):
 
 def _nothing_is_stored(rig, stored):
     assert stored == {} and _metadata(rig) == {}
-    assert list((rig.data / "genomes").iterdir()) == []
+    assert [p for p in (rig.data / "genomes").rglob("*") if p.is_file()] == []
 
 
 def test_an_unwatched_virus_is_found_through_ncbi_by_its_name(rig, stored):
     rig.web.ncbi = {VIRUS.name: (186538, "Zaire ebolavirus", "Viruses")}
     path = _fetch(rig, VIRUS)
-    assert path == rig.data / "genomes" / "4009001.fasta"
-    # Fetched by the number the name led to, stored under the row's own.
+    assert path == on_demand_file(VIRUS, rig.data / "genomes")
+    assert path.read_text() == ">g\nACGT\n"
+    # Fetched by the number the name led to.
     assert stored == {4009001: 186538}
-    assert _metadata(rig)["4009001"]["species_name"] == "Zaire ebolavirus"
     assert rig.web.numbers() == {186538}
 
 
@@ -137,8 +139,8 @@ def test_the_row_with_the_very_name_goes_before_a_suffixed_one(rig, stored):
 
 
 def test_a_watched_entrys_gtdb_row_is_compared_too(rig, stored):
-    """Its number and name are the entry's; an answer for another species is
-    neither used nor left under the entry's number."""
+    """An answer for another species is neither used nor left under the
+    entry's number."""
     entry = {"name": "Francisella tularensis", "db_taxid": 4007169}
     target = ValidationTarget(4007169, "Francisella tularensis", "blast",
                               entry=entry)
@@ -146,9 +148,6 @@ def test_a_watched_entrys_gtdb_row_is_compared_too(rig, stored):
     with pytest.raises(ValidationFailed, match="could be fetched"):
         _fetch(rig, target)
     _nothing_is_stored(rig, stored)
-    # A watched entry's name is not looked up at NCBI: it carries its number.
-    assert rig.web.names("ncbi") == []
-
     rig.web.gtdb = [("GCF_2.1", "Francisella tularensis")]
     _fetch(rig, target)
     assert stored == {4007169: "GCF_2.1"}
@@ -164,3 +163,161 @@ def test_the_preparations_search_takes_the_first_row_as_before(rig, stored):
     manager.download_genomes_batch([{"db_taxid": 4007169,
                                      "name": "Francisella tularensis"}])
     assert stored == {4007169: "GCF_1.1"}
+
+
+def test_ncbi_is_asked_without_gtdbs_letters(rig, stored):
+    """No NCBI record has the name "Bacillus_A anthracis"."""
+    rig.web.ncbi = {"Bacillus anthracis": (1392, "Bacillus anthracis",
+                                           "Viruses")}   # fetched by number
+    _fetch(rig, ValidationTarget(4005020, "Bacillus_A anthracis", "blast"))
+    assert stored == {4005020: 1392}
+    assert rig.web.names("ncbi") == ['"Bacillus anthracis"[Scientific Name]']
+
+
+def test_a_watched_entry_without_an_ncbi_number_is_found_by_its_name(
+        rig, stored):
+    rig.web.ncbi = {VIRUS.name: (186538, "Zaire ebolavirus", "Viruses")}
+    for number, entry in (
+            (4009001, {"name": VIRUS.name, "db_taxid": 4009001}),
+            (2_000_000_123, {"name": VIRUS.name, "taxid": 2_000_000_123})):
+        path = _fetch(rig, ValidationTarget(4009001, VIRUS.name, "blast",
+                                            entry=entry))
+        assert path == rig.data / "genomes" / f"{number}.fasta"
+        assert stored.pop(number) == 186538
+        path.unlink()
+
+
+def test_a_watched_entrys_own_ncbi_number_is_not_looked_up(rig, stored):
+    rig.web.gtdb = [("GCF_2.1", "Francisella tularensis")]
+    entry = {"name": ROW.name, "taxid": 263, "taxid_ncbi": 263}
+    with pytest.raises(ValidationFailed):
+        _fetch(rig, ValidationTarget(263, ROW.name, "blast", entry=entry))
+    assert rig.web.names("ncbi") == [] and rig.web.numbers() == {263}
+
+
+# -- Where the genome is kept (R16) --------------------------------------------
+
+SUBTILIS = ValidationTarget(1392, "Bacillus subtilis", "blast")
+#: As a shipped list holds it: without the database's number.
+ANTHRAX = {"name": "Bacillus anthracis", "taxid": 1392, "taxid_ncbi": 1392}
+WATCHED = ValidationTarget(20345, "Bacillus anthracis", "blast", entry=ANTHRAX)
+
+
+@pytest.mark.parametrize("ncbi", [False, True])
+@pytest.mark.parametrize("order", [(SUBTILIS, WATCHED), (WATCHED, SUBTILIS)])
+def test_two_organisms_of_one_number_keep_a_genome_each(
+        rig, stored, monkeypatch, ncbi, order):
+    """Node 1392 of a database with its own numbers is *B. subtilis*; the
+    watched *B. anthracis* is prepared under its NCBI number 1392 and its
+    reads are counted at node 20345."""
+    monkeypatch.setattr(GenomeDownloadManager, "get_kingdoms_batch",
+                        lambda self, taxids: dict.fromkeys(taxids, "Bacteria"))
+    rig.web.gtdb = [("GCF_SUBTILIS", "Bacillus subtilis"),
+                    ("GCF_ANTHRACIS", "Bacillus_A anthracis")]
+    genomes = rig.data / "genomes"
+    manager = GenomeDownloadManager(cache_dir=str(rig.data), scan=False)
+    launched = {}
+    for target in order:
+        rig.validate(target, manager=manager, taxids_are_ncbi=ncbi)
+        path = rig.launch()["genomes"][str(target.taxid)]
+        launched[target.name] = (path, stored.pop(1392))
+    assert launched == {
+        "Bacillus subtilis": (
+            str(on_demand_file(SUBTILIS, genomes)), "GCF_SUBTILIS"),
+        "Bacillus anthracis": (str(genomes / "1392.fasta"), "GCF_ANTHRACIS")}
+    assert _metadata(rig)["1392"]["species_name"] == "Bacillus anthracis"
+
+
+def test_the_preparation_does_not_take_an_unwatched_rows_genome(
+        rig, stored, monkeypatch):
+    monkeypatch.setattr(GenomeDownloadManager, "get_kingdoms_batch",
+                        lambda self, taxids: dict.fromkeys(taxids, "Bacteria"))
+    rig.web.gtdb = [("GCF_SUBTILIS", "Bacillus subtilis")]
+    manager = GenomeDownloadManager(cache_dir=str(rig.data), scan=False)
+    rig.validate(SUBTILIS, manager=manager, taxids_are_ncbi=False)
+    assert not manager.has_genome(1392)
+    assert manager.get_missing_genomes([ANTHRAX]) == [ANTHRAX]
+    rig.web.gtdb = [("GCF_ANTHRACIS", "Bacillus_A anthracis")]
+    fetched = manager.download_genomes_batch([ANTHRAX])
+    assert fetched == {1392: manager.genomes_dir / "1392.fasta"}
+    assert stored == {1392: "GCF_ANTHRACIS"}
+
+
+def test_a_kept_genome_is_used_again_and_belongs_to_its_name(rig, stored):
+    rig.web.gtdb = [("GCF_5.1", "Escherichia coli"),
+                    ("GCF_6.1", "Escherichia coli_E")]
+    genomes = rig.data / "genomes"
+    files = []
+    for name in ("Escherichia coli", "Escherichia coli_E"):
+        target = ValidationTarget(4000562, name, "blast")
+        files.append(_fetch(rig, target))
+        assert files[-1].name.startswith("4000562_escherichia-coli")
+        assert genome_of(target, genomes, taxids_are_ncbi=True) == files[-1]
+    assert files[0] != files[1]
+    assert genome_of(ValidationTarget(4000562, "Shigella sonnei", "blast"),
+                     genomes, taxids_are_ncbi=True) is None
+    assert genome_of(ValidationTarget(4000563, "Escherichia coli", "blast"),
+                     genomes, taxids_are_ncbi=True) is None
+
+
+def test_a_name_of_any_script_or_length_gives_a_file_name(rig):
+    genomes = rig.data / "genomes"
+    names = ["../../x", "\u5927\u80a0\u83cc", "a" * 300, "A/B (x)", "a b x"]
+    files = {on_demand_file(ValidationTarget(7, n, "blast"), genomes)
+             for n in names}
+    assert len(files) == len(names)
+    assert all(f.parent == genomes / "on_demand" and len(f.name) < 100
+               for f in files)
+
+
+def test_a_watched_number_holding_another_organism_is_refused(rig, stored):
+    """A file an earlier version, or another database's preparation, left
+    under the number this entry is prepared under."""
+    rig.genome(1392, "Bacillus subtilis")
+    with pytest.raises(ValidationFailed, match="belongs to another organism"):
+        rig.validate(WATCHED, taxids_are_ncbi=False, manager=(
+            GenomeDownloadManager(cache_dir=str(rig.data), scan=False)))
+    assert rig.launch() is None
+
+
+@pytest.mark.parametrize("recorded", ["Unknown (taxid 1392)", "Asellus"])
+def test_an_imported_genome_of_a_watched_entry_is_used(rig, recorded):
+    """The name recorded for an import is looked up from its number, which on
+    a database with its own numbers is another organism's or nobody's."""
+    genome = rig.genome(1392, recorded, source="manual",
+                        is_representative=False)
+    assert genome_of(WATCHED, rig.data / "genomes",
+                     taxids_are_ncbi=False) == genome
+
+
+def test_the_shared_caches_readers_pass_the_folder_over(
+        rig, stored, tmp_path, monkeypatch):
+    """The scan, the count, Delete All, an import from a genomes folder and
+    the leftover sweep take files only; a bundle carries the folder."""
+    rig.web.gtdb = [("GCF_2.1", "Francisella tularensis")]
+    kept = _fetch(rig, ROW)
+    monkeypatch.setattr(GenomeDownloadManager, "build_blast_db",
+                        lambda self, taxid: pytest.fail("a BLAST build"))
+    manager = GenomeDownloadManager(cache_dir=str(rig.data))     # scans
+    assert manager.get_all_genomes() == []
+    assert manager.delete_all_genomes() == 0
+    other = GenomeDownloadManager(cache_dir=str(tmp_path / "other"))
+    assert other.import_genomes_from_directory(
+        str(rig.data / "genomes")) == (0, [])
+    assert kept.is_file()
+
+    bundle, home = tmp_path / "b.tar.gz", tmp_path / "field"
+    BundleManager().export_bundle(str(bundle), config={"kraken_db": ""},
+                                  nanometa_home=str(rig.data))
+    assert BundleManager().import_bundle(
+        str(bundle), kraken_db_path="",
+        nanometa_home=str(home))["success"]
+    assert genome_of(ROW, home / "genomes", taxids_are_ncbi=True).name == kept.name
+
+
+def test_a_fetch_folder_left_by_a_killed_process_is_removed(rig, stored):
+    rig.web.gtdb = [("GCF_2.1", "Francisella tularensis")]
+    left = rig.data / "genomes" / "on_demand" / ".fetch-dead" / "genomes"
+    left.mkdir(parents=True)
+    kept = _fetch(rig, ROW)
+    assert list(kept.parent.iterdir()) == [kept]

@@ -36,65 +36,44 @@ LAUNCH_FILENAME = "pathogen_genomes.launch.json"
 
 
 def load_pathogen_genomes(validation_dir: Path) -> Dict[str, str]:
-    """Read the cumulative pathogen_genomes mapping (taxid -> genome FASTA
-    path) if it exists. On the FIRST call (no cumulative file yet) the
-    mapping is seeded from the main run's launch copy at
-    ``<results>/pipeline_input/pathogen_genomes.json``.
+    """The cumulative mapping (taxid -> genome FASTA path) together with the
+    main run's launch copy, ``<results>/pipeline_input/pathogen_genomes.json``.
 
-    The seed matters because nanometanf's AGGREGATE_VALIDATION_RESULTS
-    rebuilds ``validation/validation_results.json`` over exactly the taxids
-    in the file it is handed: starting from an empty on-demand mapping made
-    the first on-demand call SHRINK the aggregate to its single taxid,
-    dropping every main-run validation from the exported raw file
-    (2026-08-18). Seed entries whose genome no longer exists are dropped --
-    the pipeline fails on a pathogen_genomes path it cannot stage."""
-    path = validation_dir / PATHOGEN_GENOMES_FILENAME
+    nanometanf's AGGREGATE_VALIDATION_RESULTS rebuilds
+    ``validation/validation_results.json`` over exactly the taxids in the
+    file it is handed, so a list without the main run's organisms drops their
+    results from the aggregate (2026-08-18). The main run's list is read
+    every time, not only the first: a Continue can have added organisms since.
+    For an organism in both, the cumulative entry counts while its genome
+    exists. A main-run entry whose genome is gone is left out (the pipeline
+    fails on a path it cannot stage), and a damaged file reads as empty."""
+    mapping = {}
+    main_run = _read_mapping(
+        validation_dir.parent / "pipeline_input" / PATHOGEN_GENOMES_FILENAME)
+    for taxid, path in main_run.items():
+        if Path(path).is_file():
+            mapping[taxid] = path
+        else:
+            logger.warning("Main-run pathogen_genomes entry %s dropped: "
+                           "genome missing at %s", taxid, path)
+    cumulative = _read_mapping(validation_dir / PATHOGEN_GENOMES_FILENAME)
+    for taxid, path in cumulative.items():
+        if taxid not in mapping or Path(path).is_file():
+            mapping[taxid] = path
+    return mapping
+
+
+def _read_mapping(path: Path) -> Dict[str, str]:
+    """A genome list file, or empty when it is missing or damaged."""
     if not path.exists():
-        return _seed_from_pipeline_input(validation_dir)
+        return {}
     try:
-        with open(path) as f:
-            data = json.load(f)
+        data = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            return {}
+            raise ValueError("not a mapping")
         return {str(k): str(v) for k, v in data.items()}
-    except (json.JSONDecodeError, OSError, ValueError) as e:
-        logger.warning(f"pathogen_genomes.json unreadable, starting fresh: {e}")
-        return {}
-
-
-def _seed_from_pipeline_input(validation_dir: Path) -> Dict[str, str]:
-    """Return the main run's pathogen_genomes mapping, or empty.
-
-    ``validation_dir`` is ``<results>/on_demand_validation``; the launch copy
-    the main pipeline actually validated with is
-    ``<results>/pipeline_input/pathogen_genomes.json``."""
-    seed_path = (
-        validation_dir.parent / "pipeline_input" / PATHOGEN_GENOMES_FILENAME
-    )
-    if not seed_path.exists():
-        return {}
-    try:
-        with open(seed_path) as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            return {}
-        mapping = {}
-        for k, v in data.items():
-            if Path(str(v)).is_file():
-                mapping[str(k)] = str(v)
-            else:
-                logger.warning(
-                    "Seed pathogen_genomes entry %s dropped: genome missing "
-                    "at %s", k, v,
-                )
-        if mapping:
-            logger.info(
-                "Seeded on-demand pathogen_genomes from the main run "
-                f"({len(mapping)} taxid(s))"
-            )
-        return mapping
-    except (json.JSONDecodeError, OSError, ValueError) as e:
-        logger.warning(f"Main-run pathogen_genomes.json unreadable: {e}")
+    except (OSError, ValueError) as e:
+        logger.warning("Genome list %s unreadable and left out: %s", path, e)
         return {}
 
 
@@ -146,8 +125,7 @@ def write_launch_list(
     """Write the list one launch is handed: the cumulative list, which is not
     changed, plus ``taxid``. Returns its path and the mapping.
 
-    A listed genome that has been deleted since is left out, as it is from
-    the seed: the pipeline stops on a path it cannot stage. Raises
+    A listed genome that has been deleted since is left out: the pipeline stops on a path it cannot stage. Raises
     ``OSError`` when the list cannot be written.
     """
     with locked_pathogen_genomes_file(validation_dir):

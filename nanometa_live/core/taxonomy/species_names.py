@@ -19,9 +19,14 @@ def _folded(name: Any) -> str:
     return " ".join(str(name or "").casefold().split())
 
 
+def without_suffixes(name: Any) -> str:
+    """A name without GTDB's suffixes, as NCBI writes it."""
+    return " ".join(_GTDB_SUFFIX.sub("", str(name or "")).split())
+
+
 def plain_name(name: Any) -> str:
     """A name without GTDB's suffixes, for comparing organisms."""
-    return _folded(_GTDB_SUFFIX.sub("", str(name or "")))
+    return _folded(without_suffixes(name))
 
 
 def same_species(one: Any, other: Any) -> bool:

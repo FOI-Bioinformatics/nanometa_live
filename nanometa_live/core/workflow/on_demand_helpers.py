@@ -70,7 +70,7 @@ def resolve_launch_context(
 
 def write_failure_log(
     results_dir: Path, cmd: List[str], launch_dir: Path, detail: str
-) -> None:
+) -> bool:
     """Persist a failed launch's full context to ``<results>/logs/``.
 
     The GUI error message tells the operator to check that directory --
@@ -78,7 +78,8 @@ def write_failure_log(
     worker whose logger output reaches no file the operator (or a debugger)
     can find, so without this file a failed launch is undiagnosable: the
     2026-08-18 release check burned an hour on exactly that. Best effort by
-    design; never raises.
+    design; never raises. Returns whether the file was written, so a sentence
+    does not point at one that is not there.
     """
     try:
         log_dir = results_dir / "logs"
@@ -91,8 +92,10 @@ def write_failure_log(
             f"{detail}"
         )
         logger.error(f"Launch details written to {log_path}")
-    except OSError as write_err:  # pragma: no cover - best effort
+        return True
+    except OSError as write_err:
         logger.warning(f"Could not write on-demand failure log: {write_err}")
+        return False
 
 
 def _genome_file_looks_valid(path: Path) -> bool:

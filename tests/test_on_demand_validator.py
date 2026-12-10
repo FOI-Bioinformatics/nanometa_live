@@ -72,6 +72,43 @@ class TestLaunchList:
             "1": str(one), "2": str(two)}
         assert cumulative.read_bytes() == before
 
+    def _seeded(self, tmp_path, main, cumulative):
+        folder = tmp_path / "on_demand_validation"
+        folder.mkdir()
+        (tmp_path / "pipeline_input").mkdir()
+        files = {}
+        for name in ("a", "b", "new"):
+            files[name] = tmp_path / f"{name}.fasta"
+            files[name].write_text(">x\nACGT\n")
+        (tmp_path / "pipeline_input" / "pathogen_genomes.json").write_text(
+            json.dumps({k: str(files[v]) for k, v in main.items()}))
+        (folder / "pathogen_genomes.json").write_text(
+            cumulative if isinstance(cumulative, str) else
+            json.dumps({k: str(files.get(v, tmp_path / "gone.fasta"))
+                        for k, v in cumulative.items()}))
+        return folder, files
+
+    def test_what_a_later_run_added_is_in_the_next_launch(self, tmp_path):
+        """The main run's list grows with a Continue after the first
+        on-demand validation; the pipeline's aggregate holds only what a
+        launch names."""
+        folder, files = self._seeded(
+            tmp_path, {"1": "a", "2": "a"}, {"1": "b", "3": "b"})
+        _, mapping = store.write_launch_list(folder, 4, files["new"])
+        assert mapping == {"1": str(files["b"]), "2": str(files["a"]),
+                           "3": str(files["b"]), "4": str(files["new"])}
+
+    def test_a_deleted_genome_gives_way_to_the_runs_own(self, tmp_path):
+        folder, files = self._seeded(tmp_path, {"1": "a"}, {"1": "gone"})
+        _, mapping = store.write_launch_list(folder, 4, files["new"])
+        assert mapping == {"1": str(files["a"]), "4": str(files["new"])}
+
+    def test_a_damaged_list_is_rebuilt_from_the_run(self, tmp_path):
+        folder, files = self._seeded(tmp_path, {"1": "a"}, "{ not json")
+        store.add_taxid_to_pathogen_genomes(folder, 4, files["new"])
+        assert json.loads((folder / "pathogen_genomes.json").read_text()) == {
+            "1": str(files["a"]), "4": str(files["new"])}
+
 
 class TestLaunchArgvResolvesThePipelineSource:
     """Field audit 2026-10-28, H4: the on-demand launcher placed the config
@@ -81,7 +118,7 @@ class TestLaunchArgvResolvesThePipelineSource:
 
     def _argv(self, tmp_path, monkeypatch, source):
         rig = Rig(tmp_path, monkeypatch)
-        rig.genome(1392)
+        rig.genome(1392, "Bacillus anthracis")
         rig.config["pipeline_source"] = source
         from nanometa_live.core.workflow.on_demand_validator import (
             ValidationTarget)

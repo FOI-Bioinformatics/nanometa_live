@@ -41,13 +41,23 @@ class ResultLine:
 
 
 @dataclass(frozen=True)
+class FailedPart:
+    """One sample's check by one method ("blast" or "minimap2") that the
+    pipeline failed and went on without."""
+    sample: str
+    method: str
+
+
+@dataclass(frozen=True)
 class ValidationOutcome:
     """A validation that ran to its end. ``results`` is empty when the
-    pipeline gave no result for the organism."""
+    pipeline gave no result for the organism. A pair in ``failed`` has no
+    line in ``results``: what is on disk for it is an earlier check's."""
     taxid: int
     name: str
     method: str
     results: Tuple[ResultLine, ...]
+    failed: Tuple[FailedPart, ...] = ()
 
 
 class ValidationCancelled(Exception):

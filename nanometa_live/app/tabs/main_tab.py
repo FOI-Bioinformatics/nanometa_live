@@ -63,6 +63,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     filter_detected_species,  # noqa: F401  (re-exported)
     get_all_watchlist_with_detection,  # noqa: F401  (re-exported)
     build_organism_export,
+    failed_parts_sentence,
     line_figures,
     outcome_line,
     render_validation_results_card,
@@ -1113,12 +1114,17 @@ def register_main_callbacks(app: Dash):
             summary = (f"Validation complete: {line.validated:,} of {total} "
                        f"reads validated in {line.sample}")
             add_log(summary, "success")
+            not_checked = failed_parts_sentence(outcome)
+            if not_checked:
+                add_log(not_checked, "warning")
             figures = line_figures(line)
             updated_results = dict(existing_results or {})
             if figures is not None:
                 updated_results[str(taxid)] = validation_store_entry(figures, taxid, name)
             return (
-                100, "Validation complete!" if figures else summary, log_entries,
+                100, " ".join(filter(None, (
+                    "Validation complete!" if figures else summary,
+                    not_checked))), log_entries,
                 render_validation_results_card(figures) if figures else [],
                 {"display": "block" if figures else "none"},
                 {"display": "none"}, {"display": "none"}, {"display": "inline-block"},

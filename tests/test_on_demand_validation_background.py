@@ -10,6 +10,7 @@ callback is registered background, and its success/failure/no-data branches.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -24,7 +25,7 @@ from nanometa_live.app.tabs.main_tab_helpers import (
     validation_store_entry,
 )
 from nanometa_live.core.workflow.on_demand_validator import (
-    ResultLine, ValidationCancelled, ValidationFailed, ValidationOutcome,
+    FailedPart, ResultLine, ValidationCancelled, ValidationFailed, ValidationOutcome,
     ValidationTarget)
 
 
@@ -123,6 +124,17 @@ class TestOnDemandValidationCallback:
         assert target == ValidationTarget(562, "E. coli", "blast")
         assert asked["held"].holder == "dash"
         assert asked["cancelled"] == asked["held"].cancel_asked
+
+    def test_a_failed_check_is_stated_beside_the_result(self, app, tmp_path):
+        """The sample in view is the one that failed; what is shown is
+        another's, and must not pass for it."""
+        out, _ = self._run(
+            app, tmp_path, sample="barcode01",
+            return_value=replace(_outcome(("barcode02", 92, 100)),
+                                 failed=(FailedPart("barcode01", "blast"),)))
+        for text in (out[1], str(out[2])):
+            assert "failed" in text and "barcode01 (BLAST)" in text
+        assert "in barcode02" in str(out[2])
 
     def test_the_engines_steps_are_streamed(self, app, tmp_path):
         progress = MagicMock()

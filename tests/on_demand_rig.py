@@ -11,12 +11,17 @@ what ``FAKE_NEXTFLOW_MODE`` says:
 - ``hang`` starts a child of its own and waits;
 - ``stubborn`` does the same and ignores SIGTERM, as its child does.
 
+A task the pipeline ignored (``Rig.ignores``) leaves the marker that
+nanometanf's ``nanometanf_lost_input_marker.sh`` writes, in any mode.
+
 No test of these reaches the network: ``Rig.web`` answers every HTTP request
 of the process, as NCBI and GTDB would.
 """
 
 import json
+import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlsplit
@@ -54,6 +59,17 @@ if mode == "fail":
     print("stdout of the run")
     print("the pipeline broke", file=sys.stderr)
     sys.exit(1)
+for n, (stage, sample, taxid) in enumerate(
+        json.loads(os.environ.get("FAKE_NEXTFLOW_IGNORED", "[]"))):
+    markers = Path(given("--outdir")) / "pipeline_info" / "lost_inputs"
+    markers.mkdir(parents=True, exist_ok=True)
+    work = f"{given('-work-dir')}/ab/{os.getpid()}{n}"
+    files = [f"{work}/{sample}_taxid{taxid}.fastq.gz"] if taxid else []
+    (markers / f"{stage}.{sample}.{os.getpid()}{n}.json").write_text(json.dumps({
+        "stage": stage, "process": f"VALIDATION_ONLY:VALIDATION:{stage}",
+        "sample": sample, "batch_id": "", "attempt": 1, "exit_status": 1,
+        "input_files": files, "work_dir": work,
+        "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}))
 if mode == "ok":
     method = given("--validation_method")
     entries = {}
@@ -183,11 +199,45 @@ class Rig:
     def mode(self, name: str) -> None:
         self.monkeypatch.setenv("FAKE_NEXTFLOW_MODE", name)
 
-    def genome(self, number: int, name: str = "x") -> Path:
+    def ignores(self, *tasks) -> None:
+        """The (stage, sample, taxid) of the tasks that fail and are ignored."""
+        self.monkeypatch.setenv("FAKE_NEXTFLOW_IGNORED", json.dumps(tasks))
+
+    def genome(self, number: int, name: Optional[str] = "Francisella tularensis",
+               **record) -> Path:
+        """A genome in the shared cache, recorded as the preparation records
+        one it fetched for ``name``; None records nothing."""
         path = self.data / "genomes" / f"{number}.fasta"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f">{name}\nACGTACGT\n")
+        if name is not None:
+            metadata = self.data / "genome_metadata.json"
+            held = json.loads(metadata.read_text()) if metadata.exists() else {}
+            held[str(number)] = {
+                "taxid": number, "species_name": name, "accession": "GCF_1",
+                "source": "gtdb", "kingdom": "Bacteria",
+                "fasta_path": str(path), **record}
+            metadata.write_text(json.dumps(held))
         return path
+
+    def blast_result(self, sample: str, taxid: int, age_s: float = 0) -> None:
+        """A BLAST result of the pair on disk, ``age_s`` old."""
+        path = (self.results / "validation" / "blast"
+                / f"{sample}_taxid{taxid}.blast.tsv")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "read1\tNZ_1\t98.0\t500\t0\t0\t1\t500\t1\t500\t1e-50\t900\n")
+        then = time.time() - age_s
+        os.utime(path, (then, then))
+
+    def minimap2_result(self, sample: str, taxid: int) -> None:
+        path = (self.results / "validation" / "minimap2"
+                / f"{sample}_taxid{taxid}.minimap2_stats.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "sample_id": sample, "taxid": taxid, "total_reads": 50,
+            "mapped_reads": 45, "hit_rate": 0.9, "avg_identity": 0.0,
+            "avg_coverage": 0.9, "avg_mapq": 60.0}))
 
     def classified(self, sample: str = "barcode01") -> None:
         (self.results / "kraken2" / f"{sample}.kraken2.classified.fastq.gz"

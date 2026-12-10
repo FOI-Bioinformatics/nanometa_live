@@ -359,6 +359,14 @@ class GenomeDownloadManager:
         if scan:
             self._scan_existing_genomes()
 
+    def in_folder(self, folder: Path) -> "GenomeDownloadManager":
+        """A manager with this one's offline mode that keeps its genomes and
+        metadata under ``folder``: for a genome that must not enter the
+        shared cache."""
+        (Path(folder) / "genomes").mkdir(parents=True, exist_ok=True)
+        return type(self)(cache_dir=str(folder), scan=False,
+                          offline_mode=self.offline_mode)
+
     def _resolve_species_name(self, taxid: int) -> Tuple[str, str]:
         """
         Resolve species name and kingdom for a taxid using NCBI API.
