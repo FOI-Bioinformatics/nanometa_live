@@ -4,12 +4,21 @@
     "cards": [
       {
         "abundance_pct": 15.84,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100001,
         "common_name": "Tularemia",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100001
+        },
         "name": "Francisella tularensis",
         "reads": 5400,
         "recommendation": "Contact your safety officer immediately",

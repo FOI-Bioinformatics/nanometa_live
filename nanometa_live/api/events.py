@@ -3,7 +3,8 @@
 import asyncio
 from typing import AsyncIterator, Awaitable, Callable, Optional
 
-from nanometa_live.api.hub import Event, StateHub
+from nanometa_live.api.event_types import Event
+from nanometa_live.api.hub import StateHub
 
 
 async def event_stream(

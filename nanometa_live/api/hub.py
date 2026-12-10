@@ -27,6 +27,7 @@ import time
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from nanometa_live.api.event_types import ACKNOWLEDGED_EVENT, Event
 from nanometa_live.api.jobs import JOB_EVENT_TYPES
 from nanometa_live.api.models import SampleView, VerdictView
 from nanometa_live.api.subscription import Subscription
@@ -59,30 +60,6 @@ from nanometa_live.viewmodels.verdict import VerdictResult, server_verdict
 _now = time.perf_counter      # the tick's cost; a name the tests can replace
 
 logger = logging.getLogger(__name__)
-
-
-#: Every event type the hub publishes or a stream makes. ``Event`` refuses any
-#: other type, so a new one cannot be emitted without being added here. The
-#: browser clients (``app/assets/sse_client.js`` and
-#: ``frontend/src/api/events.ts``) list the same types and drop any other;
-#: ``tests/test_frontend_contract.py`` compares the three lists.
-HUB_EVENT_TYPES = frozenset({
-    "hello", "run.status", "results.changed", "config.changed",
-    "samples.changed", "verdict.changed", "readiness.changed", "resync",
-    "heartbeat",
-}) | JOB_EVENT_TYPES
-
-
-@dataclass(frozen=True)
-class Event:
-    id: int
-    type: str   # one of HUB_EVENT_TYPES
-    data: dict
-
-    def __post_init__(self):
-        if self.type not in HUB_EVENT_TYPES:
-            raise ValueError(f"unknown event type {self.type!r}; add it to HUB_EVENT_TYPES "
-                             "and to both browser clients")
 
 
 @dataclass(frozen=True)
@@ -669,15 +646,26 @@ class StateHub:
         """Publish ``job.progress`` or ``job.done`` for ``job_id`` to all.
 
         The job publish path, called from a job's thread (``JobManager``),
-        never from the tick. The id is stamped and the event published under
-        the tick lock, as a tick's events are, so it waits for a tick in
-        progress and every subscriber receives events in the order of their
-        ids. The data names the job; clients read no payload.
+        never from the tick. The data names the job; clients read no payload.
         """
         if type not in JOB_EVENT_TYPES:
             raise ValueError(f"{type!r} is not a job event type")
+        return self._publish_outside_tick(type, {"job_id": job_id})
+
+    def publish_acknowledged(self) -> Event:
+        """Publish ``alerts.acknowledged`` to all (``api/acknowledgements.py``;
+        never from the tick)."""
+        return self._publish_outside_tick(ACKNOWLEDGED_EVENT, {})
+
+    def _publish_outside_tick(self, type: str, data: dict) -> Event:
+        """Stamp and publish an event made by another thread than the tick's.
+
+        Both happen under the tick lock, as a tick's events do, so this waits
+        for a tick in progress and every subscriber receives events in the
+        order of their ids.
+        """
         with self._tick_lock:
-            event = self.make_event(type, {"job_id": job_id})
+            event = self.make_event(type, data)
             self._publish([event])
         return event
 

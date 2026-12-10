@@ -16,11 +16,34 @@ export interface paths {
          * @description The alert panel held beside the verdict, of the same epoch.
          *
          *     A failure to build it is reported in ``panel.error``, not as an
-         *     HTTP error.
+         *     HTTP error. Each card's ``acknowledgement`` is read from the run's
+         *     log when the response is made, so it can be newer than the epoch.
          */
         get: operations["alerts_api_v1_alerts_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Alert Acknowledge
+         * @description Record that the operator has seen an ACTION REQUIRED alert, in the
+         *     run's ``logs/alert_acknowledgements.tsv``. No verdict, card or count
+         *     changes.
+         */
+        post: operations["alert_acknowledge_api_v1_alerts_acknowledge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -465,7 +488,8 @@ export interface paths {
          *     service's ``watchlist_version``.
          *     job.progress and job.done are published when a job's progress text or
          *     outcome changed (data ``{"job_id": ...}``); a client refetches the
-         *     job from ``GET /jobs/{job_id}``.
+         *     job from ``GET /jobs/{job_id}``. alerts.acknowledged is published
+         *     when an alert was acknowledged (data ``{}``); no result changed.
          *
          *     Events published by the hub (a tick's and a job's) arrive in the
          *     order they were made; ``hello``, ``heartbeat`` and ``resync`` are
@@ -2029,6 +2053,51 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AckChanged
+         * @description 200 from ``POST /alerts/acknowledge``: the acknowledgement is on disk,
+         *     by this request or, as ``sentence`` then says, by an earlier one.
+         */
+        AckChanged: {
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * AckRefusal
+         * @description 409 from ``POST /alerts/acknowledge``: nothing was recorded.
+         *
+         *     ``invalid``: the request could not be read. ``folder_changed``: the page
+         *     showed another results folder. ``not_an_alert``: the entry has no ACTION
+         *     REQUIRED hit in the current results. ``starting``: an analysis is
+         *     starting. ``not_recorded``: the line could not be written; ``detail``
+         *     names the exception's type only.
+         */
+        AckRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "invalid" | "folder_changed" | "not_an_alert" | "not_recorded" | "starting";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AckStateView
+         * @description What an alert states of its acknowledgement: ``can`` offers a button
+         *     with the label ``button``; ``text`` says when it was acknowledged and at
+         *     how many reads, or that this could not be read, null when there is
+         *     nothing to state. It changes nothing else of the alert.
+         */
+        AckStateView: {
+            /** Button */
+            button: string | null;
+            /** Can */
+            can: boolean;
+            /** Text */
+            text: string | null;
+        };
+        /**
          * AlertCardView
          * @description One alert card.
          *
@@ -2045,11 +2114,15 @@ export interface components {
          *     ``confidence_label`` and ``confidence_detail`` are the read-support
          *     words of the Dash cards (``read_support_label`` and
          *     ``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in
-         *     lower case), null where ``confidence`` is null.
+         *     lower case), null where ``confidence`` is null. ``entry`` names the
+         *     card's watchlist entry to ``POST /alerts/acknowledge`` (with ``reads``);
+         *     ``acknowledgement`` is what the card states of one, null on a card below
+         *     ACTION REQUIRED, which offers none.
          */
         AlertCardView: {
             /** Abundance Pct */
             abundance_pct: number;
+            acknowledgement: components["schemas"]["AckStateView"] | null;
             /** Ambiguous With */
             ambiguous_with: string[];
             /** Attribution Taxid */
@@ -2062,6 +2135,7 @@ export interface components {
             confidence_detail: string | null;
             /** Confidence Label */
             confidence_label: string | null;
+            entry: components["schemas"]["EntryRef"] | null;
             /** Name */
             name: string;
             /** Reads */
@@ -2902,6 +2976,23 @@ export interface components {
             value: string;
         };
         /**
+         * EntryRef
+         * @description The watchlist entry an alert is of, as ``POST /alerts/acknowledge``
+         *     names it: return both numbers as they were received.
+         *
+         *     ``taxid`` is the entry's NCBI taxid and ``db_taxid`` its node in the
+         *     loaded database, each null when the entry has none. ``taxid`` is the
+         *     number the watchlist keys the entry by, so for an entry without an NCBI
+         *     taxid it can be a synthetic one, which no taxonomy service knows: it is
+         *     for this request, not for display or a link.
+         */
+        EntryRef: {
+            /** Db Taxid */
+            db_taxid: number | null;
+            /** Taxid */
+            taxid: number | null;
+        };
+        /**
          * ExportDefaults
          * @description What the export dialog opens with.
          */
@@ -3311,8 +3402,20 @@ export interface components {
          *     its taxid), "organism" (an Organisms row, by its report taxid) or
          *     "watched" (a watched card, by its entry key). ``sample`` is the sample
          *     the reads are of ("All Samples": the aggregate).
+         *
+         *     ``entry`` is the watchlist entry the report is of (null for an organism
+         *     on no watchlist and for a report that could not be built) and
+         *     ``acknowledgement`` what its alert states of one, null when the entry is
+         *     not among the hits that put the verdict in ACTION REQUIRED; a hit no card
+         *     shows has both. ``alert_reads`` is set with it: the reads the alert
+         *     counts, over all samples, which an acknowledgement made from the report
+         *     names (``report.reads`` are those of ``sample``).
          */
         PathogenReportResponse: {
+            acknowledgement: components["schemas"]["AckStateView"] | null;
+            /** Alert Reads */
+            alert_reads: number | null;
+            entry: components["schemas"]["EntryRef"] | null;
             /** Epoch */
             epoch: number;
             /**
@@ -5429,8 +5532,15 @@ export interface components {
             /** Status Filters */
             status_filters: components["schemas"]["ValidationChoiceView"][];
         };
-        /** VerdictResponse */
+        /**
+         * VerdictResponse
+         * @description The verdict, and beside it the line on how many of its alerts are
+         *     acknowledged: ``acknowledgements``, set under ACTION REQUIRED only. The
+         *     verdict does not depend on it.
+         */
         VerdictResponse: {
+            /** Acknowledgements */
+            acknowledgements: string | null;
             /** Epoch */
             epoch: number;
             /** Results Dir */
@@ -5967,6 +6077,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertsResponse"];
+                };
+            };
+        };
+    };
+    alert_acknowledge_api_v1_alerts_acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The alert as the page showed it */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The card's or the report's entry, unchanged */
+                    entry: {
+                        db_taxid: number | null;
+                        taxid: number | null;
+                    };
+                    /** @description The card's reads, or the report's alert_reads */
+                    reads: number;
+                    /** @description The response's results_dir */
+                    results_dir: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckRefusal"];
                 };
             };
         };

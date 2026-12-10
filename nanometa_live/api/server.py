@@ -19,6 +19,7 @@ from uvicorn.config import STARTUP_FAILURE
 from fastapi import FastAPI
 
 from nanometa_live import web
+from nanometa_live.api.acknowledgements import announce_acknowledgements
 from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.jobs import JobManager
@@ -53,13 +54,11 @@ def build_asgi_app(dash_app, backend_manager,
     ``source_name`` is the name of the file ``--config`` read, which the
     Configuration page states as the configuration's source.
 
-    Registers the configuration service (``install_config_service``) so the
-    Dash callbacks reach the one configuration of the process. The hub reads the process's
-    readiness service (``get_readiness_service``), the one the Dash
-    readiness callbacks use. The hub's thread and the service's probe
-    thread are started by the lifespan on server startup, not here; the hub
-    is stopped on shutdown, and the probe thread is a daemon. The job
-    manager is made here and shut down by the lifespan before the hub.
+    Registers the configuration service (``install_config_service``), the one
+    configuration of the process, for the Dash callbacks. The hub reads the
+    process's readiness service, as those callbacks do. The lifespan starts
+    the hub's thread, the service's probe thread (a daemon) and the announcing
+    of acknowledgements, and shuts down the job manager before the hub.
 
     Registers the watchlist service (``install_watchlist_service``) with the
     raw boot configuration, ``watchlist`` block included: it loads the
@@ -97,6 +96,7 @@ def build_asgi_app(dash_app, backend_manager,
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         hub.start()
+        stop_announcing = announce_acknowledgements(hub)
         readiness.ensure_started()
         try:
             readiness.submit(config_service.effective_config())
@@ -111,6 +111,7 @@ def build_asgi_app(dash_app, backend_manager,
             # preparation) is cancelled, so it ends its child processes and
             # removes what it wrote (waited for at most 15 s; others 5 s).
             jobs.shutdown()
+            stop_announcing()
             hub.stop()
 
     api = create_api(backend_manager, config_service, hub, lifespan=lifespan,

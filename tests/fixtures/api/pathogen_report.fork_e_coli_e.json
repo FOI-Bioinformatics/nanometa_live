@@ -1,4 +1,10 @@
 {
+  "acknowledgement": null,
+  "alert_reads": null,
+  "entry": {
+    "db_taxid": 4000558,
+    "taxid": 562
+  },
   "epoch": 7,
   "opened_from": "watched",
   "report": {

@@ -41,7 +41,8 @@
     var URL_PATH = '/api/v1/events';
     var TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
                  'samples.changed', 'verdict.changed', 'readiness.changed',
-                 'resync', 'heartbeat', 'job.progress', 'job.done'];
+                 'resync', 'heartbeat', 'job.progress', 'job.done',
+                 'alerts.acknowledged'];
     // Event types that cause a refresh. A heartbeat only keeps the stream
     // alive. readiness.changed is forwarded on the channel for other clients
     // of the stream and causes no refresh here: the Dash readiness Stores
@@ -55,6 +56,8 @@
     // reaches Dash as run.status. job.done marks the tab's job-announced
     // Store (ANNOUNCE below), which makes the preparation follow gate
     // compare two file stamps.
+    // alerts.acknowledged is forwarded and causes no refresh: no result
+    // changed, and a write to sse-tick would walk the results tree.
     var REFRESH = {
         'hello': true, 'run.status': true, 'results.changed': true,
         'samples.changed': true, 'verdict.changed': true, 'resync': true

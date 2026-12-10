@@ -209,8 +209,15 @@ setTimeout(function () {
 '''
 
 
+def test_an_acknowledgement_is_forwarded_but_is_not_a_refresh():
+    # A React tab of the same browser may not hold the stream. No result
+    # changed, so nothing walks the results tree for it.
+    assert "alerts.acknowledged" in _js_list("TYPES")
+    assert "alerts.acknowledged" not in _js_list("REFRESH")
+
+
 @pytest.mark.parametrize("event_type,ticks", [
-    ("config.changed", 0), ("verdict.changed", 1)])
+    ("config.changed", 0), ("alerts.acknowledged", 0), ("verdict.changed", 1)])
 def test_the_holder_relays_an_event_and_bumps_only_for_a_refresh(
         tmp_path, event_type, ticks):
     # The tab holding the stream posts every listed type on the channel;

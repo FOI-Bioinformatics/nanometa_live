@@ -13,6 +13,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import TypeAdapter, ValidationError
 
 import nanometa_live
+from nanometa_live.api.acknowledgements import (
+    add_acknowledge_routes, panel_view, verdict_line)
 from nanometa_live.api.configuration import add_configuration_routes
 from nanometa_live.api.dashboard import (
     add_dashboard_routes, add_report_routes)
@@ -35,7 +37,6 @@ from nanometa_live.api.validation_coverage import add_validation_coverage_routes
 from nanometa_live.api.watchlist import add_watchlist_routes
 from nanometa_live.api.watchlist_jobs import add_watchlist_job_routes
 from nanometa_live.api.models import (
-    AlertPanelView,
     AlertSamplesResponse,
     AlertSampleView,
     AlertsResponse,
@@ -199,7 +200,7 @@ def _add_snapshot_routes(router: APIRouter, hub: StateHub) -> None:
         snap = hub.snapshot()
         return VerdictResponse(
             epoch=snap.epoch, results_dir=snap.results_dir,
-            verdict=snap.verdict)
+            verdict=snap.verdict, acknowledgements=verdict_line(snap))
 
     @router.get("/samples", response_model=SamplesResponse)
     def samples() -> SamplesResponse:
@@ -227,12 +228,13 @@ def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:
         """The alert panel held beside the verdict, of the same epoch.
 
         A failure to build it is reported in ``panel.error``, not as an
-        HTTP error.
+        HTTP error. Each card's ``acknowledgement`` is read from the run's
+        log when the response is made, so it can be newer than the epoch.
         """
         snap = hub.snapshot()
         return AlertsResponse(
             epoch=snap.epoch, results_dir=snap.results_dir,
-            panel=AlertPanelView.from_panel(snap.alerts))
+            panel=panel_view(snap))
 
     @router.get("/alerts/{taxid}/samples", response_model=AlertSamplesResponse,
                 responses={404: {"description": "No shown card has this "
@@ -406,6 +408,7 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
     add_run_control_routes(router, control)
     _add_snapshot_routes(router, hub)
     _add_alert_routes(router, hub)
+    add_acknowledge_routes(router, hub, backend_manager)
     _add_job_routes(router, jobs)
     add_export_job_routes(router, hub, config_service, jobs)
     add_watchlist_job_routes(router, config_service, jobs)
@@ -433,7 +436,8 @@ def create_api(backend_manager, config_service: ConfigService, hub: StateHub,
         service's ``watchlist_version``.
         job.progress and job.done are published when a job's progress text or
         outcome changed (data ``{"job_id": ...}``); a client refetches the
-        job from ``GET /jobs/{job_id}``.
+        job from ``GET /jobs/{job_id}``. alerts.acknowledged is published
+        when an alert was acknowledged (data ``{}``); no result changed.
 
         Events published by the hub (a tick's and a job's) arrive in the
         order they were made; ``hello``, ``heartbeat`` and ``resync`` are

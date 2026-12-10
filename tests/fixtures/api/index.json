@@ -1,9 +1,23 @@
 {
+  "acknowledge_changed": [
+    "already",
+    "recorded"
+  ],
+  "acknowledge_refusal": [
+    "folder_changed",
+    "invalid",
+    "not_an_alert",
+    "not_recorded",
+    "starting"
+  ],
   "alerts": [
+    "acknowledged",
+    "acknowledgements_unreadable",
     "attribution_error",
     "capped_129",
     "empty",
     "mixed_tiers",
+    "more_reads_since",
     "one_critical",
     "panel_error",
     "validated",
@@ -173,6 +187,7 @@
     "watched_detected_and_not"
   ],
   "pathogen_report": [
+    "alert_acknowledged",
     "alert_one_sample",
     "alert_with_negative_control",
     "below_threshold_watched",
@@ -388,6 +403,8 @@
   ],
   "verdict": [
     "action_required",
+    "action_required_acknowledged",
+    "action_required_acknowledgements_unreadable",
     "action_required_ambiguous",
     "action_required_attribution_failed",
     "action_required_many",

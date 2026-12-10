@@ -20,7 +20,7 @@ export const STREAM_URL = '/api/v1/events'
 export const POLL_INTERVAL_MS = 10_000
 export const EVENT_TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
   'samples.changed', 'verdict.changed', 'readiness.changed', 'resync', 'heartbeat',
-  'job.progress', 'job.done'] as const
+  'job.progress', 'job.done', 'alerts.acknowledged'] as const
 export type StreamEventType = (typeof EVENT_TYPES)[number]
 
 /** The query keys each event type makes stale; 'all' means every query. */
@@ -85,6 +85,9 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // asks GET /jobs which job ended and marks the two pages stale only for a
   // kind that can change them (jobEnds.ts), not after an export or a lookup.
   'job.done': [keys.jobsAll, keys.runStatus],
+  // An alert was acknowledged, in either interface: the three queries that
+  // state it. No count, card or verdict changed.
+  'alerts.acknowledged': [keys.verdict, keys.alerts, keys.reportAll],
 }
 
 const KNOWN: ReadonlySet<unknown> = new Set(EVENT_TYPES)

@@ -8,12 +8,19 @@ rows and the full count; the per-sample route returns every row of one card.
 
 import os
 import time
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
+
 pytestmark = pytest.mark.unit
+
+#: No acknowledgement: what ``AlertPanelView.from_panel`` joins to the panel.
+_NO_LOG = {"log": EMPTY_LOG,
+           "now": datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)}
 
 _REPORT = (
     " 10.00\t100\t100\tU\t0\tunclassified\n"
@@ -373,8 +380,8 @@ def test_a_card_carries_the_badge_words_the_dash_card_shows(tier):
     summary = {"status": "confirmed", "identity": 97.2, "method": "blast",
                "n_validated": 2, "n_samples": 3, "n_best": 2}
     card = replace(_card_with(summary), tier=tier)
-    view = AlertPanelView.from_panel(replace(EMPTY_ALERT_PANEL, cards=(card,),
-                                             critical_count=1))
+    view = AlertPanelView.from_panel(
+        replace(EMPTY_ALERT_PANEL, cards=(card,), critical_count=1), **_NO_LOG)
     validation = view.cards[0].validation
     # Every tier's Dash card calls _validation_badge with show_identity left
     # at its default, so each tier shows the same words.
@@ -393,8 +400,8 @@ def test_a_summary_without_a_badge_is_sent_as_no_validation():
     cards = (_card_with({"status": "no_data", "identity": 0.0, "method": "",
                          "n_validated": 0, "n_samples": 1}),
              _card_with(None))
-    view = AlertPanelView.from_panel(replace(EMPTY_ALERT_PANEL, cards=cards,
-                                             critical_count=2))
+    view = AlertPanelView.from_panel(
+        replace(EMPTY_ALERT_PANEL, cards=cards, critical_count=2), **_NO_LOG)
     assert [c.validation for c in view.cards] == [None, None]
 
 
@@ -408,7 +415,8 @@ def _view_of(card):
     from nanometa_live.api.models import AlertPanelView
     from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
     return AlertPanelView.from_panel(replace(
-        EMPTY_ALERT_PANEL, cards=(card,), critical_count=1)).cards[0]
+        EMPTY_ALERT_PANEL, cards=(card,), critical_count=1),
+        **_NO_LOG).cards[0]
 
 
 @pytest.mark.parametrize("confidence,label", [

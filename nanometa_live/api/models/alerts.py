@@ -1,12 +1,15 @@
 """The alert panel responses."""
 
+from datetime import datetime
 from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from nanometa_live.api.models.acknowledgements import AckStateView, EntryRef
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_TOOLTIP, read_support_label)
 from nanometa_live.core.utils.sample_labels import display_sample_name
+from nanometa_live.core.workflow.acknowledgements import AckLog
 from nanometa_live.viewmodels.alerts import (
     AlertCard, AlertPanel, AlertSample, Tier, validation_badge_text)
 
@@ -76,7 +79,10 @@ class AlertCardView(BaseModel):
     ``confidence_label`` and ``confidence_detail`` are the read-support
     words of the Dash cards (``read_support_label`` and
     ``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in
-    lower case), null where ``confidence`` is null.
+    lower case), null where ``confidence`` is null. ``entry`` names the
+    card's watchlist entry to ``POST /alerts/acknowledge`` (with ``reads``);
+    ``acknowledgement`` is what the card states of one, null on a card below
+    ACTION REQUIRED, which offers none.
     """
     tier: Tier
     name: str
@@ -94,9 +100,12 @@ class AlertCardView(BaseModel):
     validation: Optional[AlertValidationView]
     ambiguous_with: List[str]
     report_key: Optional[int]
+    entry: Optional[EntryRef]
+    acknowledgement: Optional[AckStateView]
 
     @classmethod
-    def from_card(cls, c: AlertCard) -> "AlertCardView":
+    def from_card(cls, c: AlertCard, acknowledgement: Optional[AckStateView]
+                  ) -> "AlertCardView":
         return cls(
             tier=c.tier, name=c.name, common_name=c.common_name,
             taxid=c.taxid, reads=c.reads, abundance_pct=c.abundance_pct,
@@ -113,6 +122,8 @@ class AlertCardView(BaseModel):
             validation=AlertValidationView.from_summary(c.validation),
             ambiguous_with=list(c.ambiguous_with),
             report_key=c.report_key,
+            entry=EntryRef.from_identity(c.identity),
+            acknowledgement=acknowledgement,
         )
 
 
@@ -135,9 +146,14 @@ class AlertPanelView(BaseModel):
     error: Optional[str]
 
     @classmethod
-    def from_panel(cls, panel: AlertPanel) -> "AlertPanelView":
+    def from_panel(cls, panel: AlertPanel, *, log: AckLog,
+                   now: datetime) -> "AlertPanelView":
+        """The panel with what the run's ``log`` says of each alert at
+        ``now``."""
         return cls(
-            cards=[AlertCardView.from_card(c) for c in panel.cards],
+            cards=[AlertCardView.from_card(
+                c, AckStateView.for_entry(panel, c.identity, log, now))
+                for c in panel.cards],
             total=panel.total,
             critical_count=panel.critical_count,
             high_count=panel.high_count,

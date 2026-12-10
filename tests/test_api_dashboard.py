@@ -579,6 +579,11 @@ def test_the_hub_module_does_not_import_the_dashboard_routes():
     assert out == ["False"]
 
 
+#: Fields a response carries beside the view, under another name: the entry
+#: the report is of is ``PathogenReportResponse.entry``.
+_BESIDE_THE_VIEW = {"PathogenReport": {"identity"}}
+
+
 @pytest.mark.parametrize("module, dc_name, model_name", [
     ("dashboard", "DashboardView", "DashboardViewModel"),
     ("dashboard", "QualityCard", "QualityCardView"),
@@ -595,7 +600,9 @@ def test_models_carry_exactly_the_dataclass_fields(module, dc_name,
     from nanometa_live.api import models
     vm = importlib.import_module(f"nanometa_live.viewmodels.{module}")
     dc_fields = {f.name for f in dataclasses.fields(getattr(vm, dc_name))}
-    assert dc_fields == set(getattr(models, model_name).model_fields)
+    beside = _BESIDE_THE_VIEW.get(dc_name, set())
+    assert beside <= dc_fields
+    assert dc_fields - beside == set(getattr(models, model_name).model_fields)
 
 
 def test_the_same_failure_is_logged_once(tree_client, caplog):

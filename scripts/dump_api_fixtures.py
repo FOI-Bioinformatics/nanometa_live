@@ -35,6 +35,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 from unittest.mock import patch
@@ -49,7 +50,10 @@ READINESS_COMPUTED_AT = 1790000000.0
 #: ``SamplesResponse.server_time`` of the sample fixtures; each sample's
 #: ``last_data_at`` is this minus an age chosen to fall in each age band.
 SAMPLES_SERVER_TIME = 1790000000.0
-GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
+#: When the acknowledgement fixtures are read (the day of the server time).
+ACK_NOW = datetime(2026, 9, 21, 15, 0, tzinfo=timezone.utc)
+GROUPS = ("verdict", "alerts", "acknowledge_changed", "acknowledge_refusal",
+          "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
@@ -280,16 +284,51 @@ def verdict_cases() -> Dict[str, Case]:
     }
 
 
-def verdict_response(result) -> Dict[str, Any]:
+def ack_log(*acknowledged: Tuple[Any, int], error: Optional[str] = None):
+    """A run's log with one line per (``ActionHit``, reads), each made at
+    14:32 on the fixtures' day (``ACK_NOW``); ``error`` for one that could
+    not be read."""
+    from nanometa_live.core.workflow.acknowledgements import (
+        AckLog, Acknowledgement)
+    return AckLog(records=tuple(
+        Acknowledgement(time=ACK_NOW.replace(hour=14, minute=32),
+                        name=h.name, taxid=h.identity[0],
+                        db_taxid=h.identity[1], threat_level=h.threat_level,
+                        reads=reads, made_in="v2")
+        for h, reads in acknowledged), skipped=0, error=error)
+
+
+def _panel_of_hits(result):
+    from nanometa_live.viewmodels.alerts import build_alert_panel
+    return build_alert_panel([dict(h) for h in result.dangerous or ()], {},
+                             None)
+
+
+def verdict_response(result, log=None) -> Dict[str, Any]:
+    """``log``: the run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import VerdictResponse, VerdictView
+    from nanometa_live.viewmodels.acknowledgements import summary_line
+    view = VerdictView.from_result(result)
+    line = (summary_line(_panel_of_hits(result), log or ack_log())
+            if view.state == "ACTION_REQUIRED" else None)
     return VerdictResponse(
-        epoch=EPOCH, results_dir=RESULTS_DIR,
-        verdict=VerdictView.from_result(result)).model_dump(mode="json")
+        epoch=EPOCH, results_dir=RESULTS_DIR, verdict=view,
+        acknowledgements=line).model_dump(mode="json")
 
 
 def verdict_fixtures(root: Path) -> Dict[str, dict]:
-    return {f"verdict.{name}": verdict_response(gather(case, root)[0])
-            for name, case in verdict_cases().items()}
+    out = {f"verdict.{name}": verdict_response(gather(case, root)[0])
+           for name, case in verdict_cases().items()}
+    # What the verdict states of its acknowledgements; "action_required" has
+    # none yet.
+    result = gather(_many_case(), root)[0]
+    first, second, third = _panel_of_hits(result).action_hits[:3]
+    out["verdict.action_required_acknowledged"] = verdict_response(
+        result, ack_log((first, first.reads), (second, second.reads),
+                        (third, third.reads - 1)))
+    out["verdict.action_required_acknowledgements_unreadable"] = (
+        verdict_response(result, ack_log(error="PermissionError")))
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -345,11 +384,13 @@ def _raise_build_error(*args: Any, **kwargs: Any):
     raise ValueError("a hit has no threat level")
 
 
-def alerts_response(panel) -> Dict[str, Any]:
+def alerts_response(panel, log=None) -> Dict[str, Any]:
+    """``log``: the run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import AlertPanelView, AlertsResponse
     return AlertsResponse(
         epoch=EPOCH, results_dir=RESULTS_DIR,
-        panel=AlertPanelView.from_panel(panel)).model_dump(mode="json")
+        panel=AlertPanelView.from_panel(
+            panel, log=log or ack_log(), now=ACK_NOW)).model_dump(mode="json")
 
 
 def _mixed_case() -> Case:
@@ -413,7 +454,63 @@ def alert_fixtures(root: Path) -> Dict[str, dict]:
     add("capped_129", _capped_case())
     add("panel_error", _mixed_case(), fail="build")
     add("attribution_error", _mixed_case(), fail="attribution")
+
+    # One panel with each thing a card states of an acknowledgement: one
+    # acknowledged, one with more reads since, one below ACTION REQUIRED.
+    # "mixed_tiers" has none acknowledged.
+    panel, _ = alert_panel_for(_mixed_case(), root, name="acknowledged")
+    critical, high = panel.action_hits
+    out["alerts.acknowledged"] = alerts_response(panel, ack_log(
+        (critical, critical.reads), (high, high.reads)))
+    out["alerts.more_reads_since"] = alerts_response(panel, ack_log(
+        (critical, critical.reads), (high, high.reads - 160)))
+    out["alerts.acknowledgements_unreadable"] = alerts_response(
+        panel, ack_log(error="PermissionError"))
     return out
+
+
+def acknowledge_fixtures() -> Dict[str, dict]:
+    """The answers of ``POST /alerts/acknowledge``: 200
+    (``acknowledge_changed``) and each 409 (``acknowledge_refusal``), in the
+    sentences ``acknowledge`` gives."""
+    import errno
+
+    from nanometa_live.api.acknowledgements import NOT_RECORDED
+    from nanometa_live.api.models import AckChanged, AckRefusal
+    from nanometa_live.core.workflow import acknowledgements as store
+    from nanometa_live.viewmodels import acknowledgements as va
+    from nanometa_live.viewmodels.alerts import build_alert_panel
+
+    hits = _mixed_case().dangerous
+    panel = build_alert_panel([dict(h) for h in hits], {}, None)
+    hit = panel.action_hits[0]
+    below = next(c for c in panel.cards if c.identity not in
+                 {h.identity for h in panel.action_hits})
+
+    def answer(folder: str, **changed: Any):
+        asked = dict(results_dir=folder, shown_dir=folder,
+                     identity=hit.identity, reads=hit.reads, panel=panel,
+                     made_in="v2")
+        return va.acknowledge(**{**asked, **changed})
+
+    def full(*args: Any, **kwargs: Any):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with tempfile.TemporaryDirectory(prefix="nm-fixtures-") as folder, \
+            patch.object(va, "logger"):
+        outcomes = [
+            answer(folder), answer(folder),
+            answer(folder, identity=None),
+            answer(folder, shown_dir=RESULTS_DIR),
+            answer(folder, identity=below.identity),
+            va.starting_refusal({"starting": True})]
+        with patch.object(store, "_write", full):
+            outcomes.append(answer(folder, reads=hit.reads + 1))
+    return {
+        f"acknowledge_{'changed' if o.ok else 'refusal'}.{o.code}": (
+            AckChanged(sentence=o.sentence) if o.ok else
+            AckRefusal(code=o.code, title=NOT_RECORDED, detail=o.sentence)
+        ).model_dump(mode="json") for o in outcomes}
 
 
 # --------------------------------------------------------------------------- #
@@ -1501,14 +1598,24 @@ _FORK_REPORTS = {"barcode01": ([(4000549, "Escherichia coli", 100),
                                 (4000553, "Escherichia coli_F", 11)], 1000)}
 
 
-def report_body(report, opened_from: str,
-                sample: Optional[str] = None) -> Dict[str, Any]:
+def report_body(report, opened_from: str, sample: Optional[str] = None,
+                *, panel=None, log=None) -> Dict[str, Any]:
+    """``panel``: the alert panel the report was read against; ``log``: the
+    run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import (
-        PathogenReportResponse, PathogenReportView)
+        AckStateView, EntryRef, PathogenReportResponse, PathogenReportView)
+    from nanometa_live.viewmodels.acknowledgements import hit_of
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    panel = panel or EMPTY_ALERT_PANEL
+    hit = hit_of(panel, report.identity)
     return PathogenReportResponse(
         epoch=EPOCH, results_dir=RESULTS_DIR, opened_from=opened_from,
         sample=sample or "All Samples",
-        report=PathogenReportView.from_report(report)
+        report=PathogenReportView.from_report(report),
+        entry=EntryRef.from_identity(report.identity),
+        acknowledgement=AckStateView.for_entry(
+            panel, report.identity, log or ack_log(), ACK_NOW),
+        alert_reads=hit.reads if hit else None,
     ).model_dump(mode="json")
 
 
@@ -1545,8 +1652,8 @@ class _Opener:
         card = next(c for c in self.panel.cards if c.name == name)
         return card.attribution_taxid or card.taxid
 
-    def body(self, key: int, opened_from: str,
-             sample: Optional[str] = None) -> Dict[str, Any]:
+    def body(self, key: int, opened_from: str, sample: Optional[str] = None,
+             log=None) -> Dict[str, Any]:
         from nanometa_live.viewmodels import pathogen_report
         with patch.object(pathogen_report.time, "time", lambda: MADE_AT):
             report = pathogen_report.gather_pathogen_report(
@@ -1554,7 +1661,8 @@ class _Opener:
                 sample=sample, snapshot_alerts=self.panel,
                 opened_from=opened_from)
         assert report is not None, (key, opened_from)
-        return report_body(report, opened_from, sample)
+        return report_body(report, opened_from, sample, panel=self.panel,
+                           log=log)
 
 
 def _ncbi_reports(root: Path) -> Dict[str, dict]:
@@ -1569,6 +1677,8 @@ def _ncbi_reports(root: Path) -> Dict[str, dict]:
         return {
             "alert_with_negative_control": o.body(tularensis, "alert"),
             "alert_one_sample": o.body(tularensis, "alert", "barcode02"),
+            "alert_acknowledged": o.body(tularensis, "alert", log=ack_log(
+                *((h, h.reads) for h in o.panel.action_hits))),
             "below_threshold_watched": o.body(
                 o.entry_key("Bacillus anthracis"), "watched"),
             "watched_not_detected": o.body(
@@ -3823,6 +3933,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures: Dict[str, dict] = {}
         fixtures.update(verdict_fixtures(root))
         fixtures.update(alert_fixtures(root))
+        fixtures.update(acknowledge_fixtures())
         fixtures.update(run_status_fixtures(root))
         fixtures.update(sample_fixtures())
         fixtures.update(readiness_fixtures(root))

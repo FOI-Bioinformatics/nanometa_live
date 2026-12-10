@@ -1,12 +1,105 @@
 {
   "components": {
     "schemas": {
+      "AckChanged": {
+        "description": "200 from ``POST /alerts/acknowledge``: the acknowledgement is on disk,\nby this request or, as ``sentence`` then says, by an earlier one.",
+        "properties": {
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sentence"
+        ],
+        "title": "AckChanged",
+        "type": "object"
+      },
+      "AckRefusal": {
+        "description": "409 from ``POST /alerts/acknowledge``: nothing was recorded.\n\n``invalid``: the request could not be read. ``folder_changed``: the page\nshowed another results folder. ``not_an_alert``: the entry has no ACTION\nREQUIRED hit in the current results. ``starting``: an analysis is\nstarting. ``not_recorded``: the line could not be written; ``detail``\nnames the exception's type only.",
+        "properties": {
+          "code": {
+            "enum": [
+              "invalid",
+              "folder_changed",
+              "not_an_alert",
+              "not_recorded",
+              "starting"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "detail"
+        ],
+        "title": "AckRefusal",
+        "type": "object"
+      },
+      "AckStateView": {
+        "description": "What an alert states of its acknowledgement: ``can`` offers a button\nwith the label ``button``; ``text`` says when it was acknowledged and at\nhow many reads, or that this could not be read, null when there is\nnothing to state. It changes nothing else of the alert.",
+        "properties": {
+          "button": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Button"
+          },
+          "can": {
+            "title": "Can",
+            "type": "boolean"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "can",
+          "text",
+          "button"
+        ],
+        "title": "AckStateView",
+        "type": "object"
+      },
       "AlertCardView": {
-        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``report_key`` is the number the card's report and its\nother controls are opened by (``GET /alerts/{taxid}/report``): unique\nacross the panel and the only field that request matches a card by;\nnull when the card offers no report control. ``validation`` is null\nwhen the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").\n``confidence_label`` and ``confidence_detail`` are the read-support\nwords of the Dash cards (``read_support_label`` and\n``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in\nlower case), null where ``confidence`` is null.",
+        "description": "One alert card.\n\n``samples`` holds the first ``ALERT_CARD_SAMPLES_INLINE`` rows in the\nattribution order (reads, descending); ``sample_count`` counts all of\nthem. ``attribution_taxid`` is the key of ``GET /alerts/{taxid}/samples``\nand is null when the card has no samples or shares its key with an\nearlier card. ``report_key`` is the number the card's report and its\nother controls are opened by (``GET /alerts/{taxid}/report``): unique\nacross the panel and the only field that request matches a card by;\nnull when the card offers no report control. ``validation`` is null\nwhen the card shows no validation\nbadge: validation never ran, or its status has none (\"no_data\").\n``confidence_label`` and ``confidence_detail`` are the read-support\nwords of the Dash cards (``read_support_label`` and\n``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in\nlower case), null where ``confidence`` is null. ``entry`` names the\ncard's watchlist entry to ``POST /alerts/acknowledge`` (with ``reads``);\n``acknowledgement`` is what the card states of one, null on a card below\nACTION REQUIRED, which offers none.",
         "properties": {
           "abundance_pct": {
             "title": "Abundance Pct",
             "type": "number"
+          },
+          "acknowledgement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AckStateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ambiguous_with": {
             "items": {
@@ -62,6 +155,16 @@
               }
             ],
             "title": "Confidence Label"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -151,7 +254,9 @@
           "attribution_taxid",
           "validation",
           "ambiguous_with",
-          "report_key"
+          "report_key",
+          "entry",
+          "acknowledgement"
         ],
         "title": "AlertCardView",
         "type": "object"
@@ -2227,6 +2332,39 @@
         "title": "DeploymentTargetPlatformView",
         "type": "object"
       },
+      "EntryRef": {
+        "description": "The watchlist entry an alert is of, as ``POST /alerts/acknowledge``\nnames it: return both numbers as they were received.\n\n``taxid`` is the entry's NCBI taxid and ``db_taxid`` its node in the\nloaded database, each null when the entry has none. ``taxid`` is the\nnumber the watchlist keys the entry by, so for an entry without an NCBI\ntaxid it can be a synthetic one, which no taxonomy service knows: it is\nfor this request, not for display or a link.",
+        "properties": {
+          "db_taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Db Taxid"
+          },
+          "taxid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taxid"
+          }
+        },
+        "required": [
+          "taxid",
+          "db_taxid"
+        ],
+        "title": "EntryRef",
+        "type": "object"
+      },
       "ExportDefaults": {
         "description": "What the export dialog opens with.",
         "properties": {
@@ -3239,8 +3377,39 @@
         "type": "object"
       },
       "PathogenReportResponse": {
-        "description": "A report and the control that opened it: \"alert\" (an alert card, by\nits taxid), \"organism\" (an Organisms row, by its report taxid) or\n\"watched\" (a watched card, by its entry key). ``sample`` is the sample\nthe reads are of (\"All Samples\": the aggregate).",
+        "description": "A report and the control that opened it: \"alert\" (an alert card, by\nits taxid), \"organism\" (an Organisms row, by its report taxid) or\n\"watched\" (a watched card, by its entry key). ``sample`` is the sample\nthe reads are of (\"All Samples\": the aggregate).\n\n``entry`` is the watchlist entry the report is of (null for an organism\non no watchlist and for a report that could not be built) and\n``acknowledgement`` what its alert states of one, null when the entry is\nnot among the hits that put the verdict in ACTION REQUIRED; a hit no card\nshows has both. ``alert_reads`` is set with it: the reads the alert\ncounts, over all samples, which an acknowledgement made from the report\nnames (``report.reads`` are those of ``sample``).",
         "properties": {
+          "acknowledgement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AckStateView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "alert_reads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Reads"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "epoch": {
             "title": "Epoch",
             "type": "integer"
@@ -3271,7 +3440,10 @@
           "results_dir",
           "opened_from",
           "sample",
-          "report"
+          "report",
+          "entry",
+          "acknowledgement",
+          "alert_reads"
         ],
         "title": "PathogenReportResponse",
         "type": "object"
@@ -8802,7 +8974,19 @@
         "type": "object"
       },
       "VerdictResponse": {
+        "description": "The verdict, and beside it the line on how many of its alerts are\nacknowledged: ``acknowledgements``, set under ACTION REQUIRED only. The\nverdict does not depend on it.",
         "properties": {
+          "acknowledgements": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledgements"
+          },
           "epoch": {
             "title": "Epoch",
             "type": "integer"
@@ -8818,7 +9002,8 @@
         "required": [
           "epoch",
           "results_dir",
-          "verdict"
+          "verdict",
+          "acknowledgements"
         ],
         "title": "VerdictResponse",
         "type": "object"
@@ -10177,7 +10362,7 @@
   "paths": {
     "/api/v1/alerts": {
       "get": {
-        "description": "The alert panel held beside the verdict, of the same epoch.\n\nA failure to build it is reported in ``panel.error``, not as an\nHTTP error.",
+        "description": "The alert panel held beside the verdict, of the same epoch.\n\nA failure to build it is reported in ``panel.error``, not as an\nHTTP error. Each card's ``acknowledgement`` is read from the run's\nlog when the response is made, so it can be newer than the epoch.",
         "operationId": "alerts_api_v1_alerts_get",
         "responses": {
           "200": {
@@ -10192,6 +10377,93 @@
           }
         },
         "summary": "Alerts"
+      }
+    },
+    "/api/v1/alerts/acknowledge": {
+      "post": {
+        "description": "Record that the operator has seen an ACTION REQUIRED alert, in the\nrun's ``logs/alert_acknowledgements.tsv``. No verdict, card or count\nchanges.",
+        "operationId": "alert_acknowledge_api_v1_alerts_acknowledge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "entry": {
+                    "description": "The card's or the report's entry, unchanged",
+                    "properties": {
+                      "db_taxid": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
+                      "taxid": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "taxid",
+                      "db_taxid"
+                    ],
+                    "type": "object"
+                  },
+                  "reads": {
+                    "description": "The card's reads, or the report's alert_reads",
+                    "type": "integer"
+                  },
+                  "results_dir": {
+                    "description": "The response's results_dir",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "results_dir",
+                  "entry",
+                  "reads"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "description": "The alert as the page showed it",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteRefusalView"
+                }
+              }
+            },
+            "description": "Refused by the write guard"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckRefusal"
+                }
+              }
+            },
+            "description": "Refused; nothing was recorded"
+          }
+        },
+        "summary": "Alert Acknowledge"
       }
     },
     "/api/v1/alerts/{taxid}/report": {
@@ -11347,7 +11619,7 @@
     },
     "/api/v1/events": {
       "get": {
-        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the watchlist changed,\nwhich can change what a page shows without changing the verdict; its\ndata carries the configuration's ``version`` and the watchlist\nservice's ``watchlist_version``.\njob.progress and job.done are published when a job's progress text or\noutcome changed (data ``{\"job_id\": ...}``); a client refetches the\njob from ``GET /jobs/{job_id}``.\n\nEvents published by the hub (a tick's and a job's) arrive in the\norder they were made; ``hello``, ``heartbeat`` and ``resync`` are\nmade by a stream for its own client and their ids interleave with\nthe hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
+        "description": "Server-sent events: hello, changes, heartbeat.\n\nThe change events are run.status, results.changed, config.changed,\nsamples.changed, verdict.changed and readiness.changed. config.changed\nis published when the configuration or the watchlist changed,\nwhich can change what a page shows without changing the verdict; its\ndata carries the configuration's ``version`` and the watchlist\nservice's ``watchlist_version``.\njob.progress and job.done are published when a job's progress text or\noutcome changed (data ``{\"job_id\": ...}``); a client refetches the\njob from ``GET /jobs/{job_id}``. alerts.acknowledged is published\nwhen an alert was acknowledged (data ``{}``); no result changed.\n\nEvents published by the hub (a tick's and a job's) arrive in the\norder they were made; ``hello``, ``heartbeat`` and ``resync`` are\nmade by a stream for its own client and their ids interleave with\nthe hub's, so ids serve for\nde-duplication and logging only. Missed events are not replayed: a\nclient that reconnects receives ``hello`` and should refetch what it\nshows.",
         "operationId": "events_api_v1_events_get",
         "responses": {
           "200": {

@@ -6,6 +6,9 @@ type Schemas = components['schemas']
 type Bodies = {
   verdict: Schemas['VerdictResponse']
   alerts: Schemas['AlertsResponse']
+  // The answers of POST /alerts/acknowledge: 200 (changed) and 409 (refusal).
+  acknowledge_changed: Schemas['AckChanged']
+  acknowledge_refusal: Schemas['AckRefusal']
   run_status: Schemas['RunStatusResponse']
   samples: Schemas['SamplesResponse']
   readiness: Schemas['ReadinessResponse']

@@ -1,4 +1,14 @@
 {
+  "acknowledgement": {
+    "button": "Acknowledge",
+    "can": true,
+    "text": null
+  },
+  "alert_reads": 100,
+  "entry": {
+    "db_taxid": 4000549,
+    "taxid": 562
+  },
   "epoch": 7,
   "opened_from": "alert",
   "report": {

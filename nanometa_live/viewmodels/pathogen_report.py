@@ -202,6 +202,9 @@ class PathogenReport:
     validation never ran. ``tone`` is the dialog's colour (``_tone``):
     ``alarm``, ``warning`` or ``neutral``; the threat level is stated in
     words only. ``generated_at`` is when this report was built.
+    ``identity`` is the watchlist entry the report is of, which an
+    acknowledgement names (``viewmodels/acknowledgements.hit_of`` finds its
+    alert); None for an organism on no watchlist and in the ``error`` state.
     """
     state: str
     taxid: Optional[int]
@@ -237,6 +240,7 @@ class PathogenReport:
     generated_at_text: str
     entry_key: Optional[int] = None
     read_support_tooltip: str = READ_SUPPORT_TOOLTIP
+    identity: Optional[EntryIdentity] = None
 
 
 def reference_links(ncbi_taxid: Optional[int] = None,
@@ -577,7 +581,8 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
                                       main_dir),
         generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
-            GENERATED_AT_FORMAT))
+            GENERATED_AT_FORMAT),
+        identity=_opened_identity(opening))
 
 
 def _error_report(taxid: Optional[int], reason: str, generated_at: float,

@@ -15,7 +15,7 @@ import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, List, Optional
+from typing import Any, Callable, List, Mapping, Optional
 
 from nanometa_live.core.workflow.acknowledgements import (
     MADE_IN, Acknowledgement, AckLog, append_unless_recorded, latest,
@@ -24,6 +24,7 @@ from nanometa_live.core.workflow.acknowledgements import (
 from nanometa_live.viewmodels.alerts import (
     ActionHit, AlertPanel, EntryIdentity,
 )
+from nanometa_live.viewmodels.preparation_texts import analysis_starting
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ LOG_UNREADABLE = "The acknowledgements could not be read"
 FOLDER_CHANGED = ("Not recorded: this page showed another results folder. "
                   "Reload it and look at the alert again.")
 NOT_UNDERSTOOD = "Not recorded: the request could not be read."
+STARTING = ("Not recorded: an analysis is starting. Look at the alert again "
+            "when it runs.")
 
 #: More reads than any run counts; a larger number is not a count a card
 #: showed, and would hide every later rise.
@@ -58,8 +61,8 @@ class AckOutcome:
     """The answer to one Acknowledge.
 
     ``code`` is ``recorded``, ``already`` (both ``ok``), ``folder_changed``,
-    ``not_an_alert``, ``not_recorded`` or ``invalid``. ``sentence`` names no
-    path.
+    ``not_an_alert``, ``not_recorded``, ``invalid`` or ``starting``
+    (``starting_refusal``). ``sentence`` names no path.
     """
     ok: bool
     code: str
@@ -69,6 +72,13 @@ class AckOutcome:
 # --------------------------------------------------------------------------- #
 # What is shown
 # --------------------------------------------------------------------------- #
+
+def hit_of(panel: AlertPanel,
+           identity: Optional[EntryIdentity]) -> Optional[ActionHit]:
+    """The ACTION REQUIRED hit of the entry with exactly this identity, one
+    the card cap hides included; None when it has none."""
+    return next((h for h in panel.action_hits if h.identity == identity), None)
+
 
 def _latest_for(hit: ActionHit, log: AckLog) -> Optional[Acknowledgement]:
     taxid, db_taxid = hit.identity
@@ -198,7 +208,7 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
     # organism shown, which the operator has not looked at, and the request
     # carries no name to tell them apart; after a taxid was filled in, the
     # page reads the alert again.
-    hit = next((h for h in panel.action_hits if h.identity == requested), None)
+    hit = hit_of(panel, requested)
     if hit is None:
         name = next((card.name for card in panel.cards
                      if card.identity == requested), None)
@@ -221,6 +231,23 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
     _announce()
     return AckOutcome(True, "recorded",
                       f"Acknowledged {hit.name} at {reads:,} reads.")
+
+
+def starting_refusal(*statuses: Optional[Mapping[str, Any]]
+                     ) -> Optional[AckOutcome]:
+    """The refusal while an analysis starts, or None.
+
+    A start can archive the folder's results, its log with them, so an
+    acknowledgement made meanwhile could be moved away with the earlier run
+    or begin the new run's log. Dash and the API ask this before
+    ``acknowledge``, each with the backend's status as it is now and with the
+    status read together with the panel: a start that ended since then still
+    refuses, because that panel is of the results before it. A stop in
+    progress refuses nothing.
+    """
+    if any(analysis_starting(status) for status in statuses):
+        return AckOutcome(False, "starting", STARTING)
+    return None
 
 
 def acknowledge(*, results_dir: str, shown_dir: Any, identity: Any,

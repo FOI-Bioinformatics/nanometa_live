@@ -7,6 +7,8 @@ in an environment that lacks pydantic. Every model is importable from
 ``nanometa_live.api.models``.
 """
 
+from nanometa_live.api.models.acknowledgements import (
+    AckChanged, AckRefusal, AckRefusalCode, AckStateView, EntryRef)
 from nanometa_live.api.models.alerts import (
     ALERT_CARD_SAMPLES_INLINE, AlertCardView, AlertPanelView,
     AlertSamplesResponse, AlertSampleView, AlertsResponse,
@@ -75,6 +77,7 @@ from nanometa_live.api.models.verdict import (
     PathogenAttributionView, VerdictResponse, VerdictView)
 
 __all__ = [
+    "AckChanged", "AckRefusal", "AckRefusalCode", "AckStateView", "EntryRef",
     "ALERT_CARD_SAMPLES_INLINE", "AlertCardView", "AlertPanelView",
     "AlertSamplesResponse", "AlertSampleView", "AlertsResponse",
     "AlertValidationView", "BadgeLevel", "DashboardResponse",

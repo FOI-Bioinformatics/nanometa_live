@@ -6,6 +6,7 @@ from typing import List, Literal, Optional, get_args
 
 from pydantic import BaseModel
 
+from nanometa_live.api.models.acknowledgements import AckStateView, EntryRef
 from nanometa_live.api.models.organisms import ReadSupport
 from nanometa_live.viewmodels.dashboard import DashboardView
 from nanometa_live.viewmodels.notices import NoticeList
@@ -228,9 +229,20 @@ class PathogenReportResponse(BaseModel):
     """A report and the control that opened it: "alert" (an alert card, by
     its taxid), "organism" (an Organisms row, by its report taxid) or
     "watched" (a watched card, by its entry key). ``sample`` is the sample
-    the reads are of ("All Samples": the aggregate)."""
+    the reads are of ("All Samples": the aggregate).
+
+    ``entry`` is the watchlist entry the report is of (null for an organism
+    on no watchlist and for a report that could not be built) and
+    ``acknowledgement`` what its alert states of one, null when the entry is
+    not among the hits that put the verdict in ACTION REQUIRED; a hit no card
+    shows has both. ``alert_reads`` is set with it: the reads the alert
+    counts, over all samples, which an acknowledgement made from the report
+    names (``report.reads`` are those of ``sample``)."""
     epoch: int
     results_dir: str
     opened_from: OpenedFrom
     sample: str
     report: PathogenReportView
+    entry: Optional[EntryRef]
+    acknowledgement: Optional[AckStateView]
+    alert_reads: Optional[int]

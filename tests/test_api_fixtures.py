@@ -26,7 +26,8 @@ from dump_api_fixtures import (  # noqa: E402
     EPOCH, GROUPS, RESULTS_DIR, build_fixtures, expected_files)
 
 from nanometa_live.api.models import (  # noqa: E402
-    AlertsResponse, DashboardResponse, DashboardState, NoticeLevel,
+    AckChanged, AckRefusal, AckRefusalCode, AlertsResponse,
+    DashboardResponse, DashboardState, NoticeLevel,
     NoticesResponse, OrganismsResponse, OrganismsState,
     PathogenReportResponse, QcChartsResponse, QcResponse, QcTableResponse,
     QualityLevel, ReadinessResponse, ReportState, ReportsResponse,
@@ -52,6 +53,8 @@ from nanometa_live.viewmodels.run import RunState  # noqa: E402
 from nanometa_live.viewmodels.verdict import Tone, VerdictState  # noqa: E402
 
 MODELS = {"verdict": VerdictResponse, "alerts": AlertsResponse,
+          "acknowledge_changed": AckChanged,
+          "acknowledge_refusal": AckRefusal,
           "run_status": RunStatusResponse, "samples": SamplesResponse,
           "readiness": ReadinessResponse, "organisms": OrganismsResponse,
           "dashboard": DashboardResponse,
@@ -120,7 +123,9 @@ def test_the_required_fixture_names_exist(built):
     assert {n for n in built if not n.startswith("verdict.")} >= {
         f"alerts.{n}" for n in ("empty", "one_critical", "mixed_tiers",
                                  "validated", "validation_pending",
-                                 "capped_129", "panel_error")} | {
+                                 "capped_129", "panel_error",
+                                 "acknowledged", "more_reads_since",
+                                 "acknowledgements_unreadable")} | {
         f"run_status.{n}" for n in (
             "standby", "starting", "running_batch", "running_realtime",
             "error", "complete_with_skipped_tasks", "stopped_operator",
@@ -146,6 +151,33 @@ def test_every_tier_and_every_tone_appears():
     assert tiers == set(get_args(Tier))
     tones = {b["verdict"]["tone"] for b in _on_disk("verdict").values()}
     assert tones == set(get_args(Tone))
+
+
+def test_every_acknowledge_answer_has_a_fixture():
+    assert set(_on_disk("acknowledge_changed")) == {
+        "acknowledge_changed.recorded", "acknowledge_changed.already"}
+    assert {b["code"] for b in _on_disk("acknowledge_refusal").values()} == \
+        set(get_args(AckRefusalCode))
+
+
+def test_the_alert_fixtures_hold_each_thing_a_card_states_of_an_acknowledgement():
+    def states(name):
+        cards = _on_disk("alerts")[f"alerts.{name}"]["panel"]["cards"]
+        return {c["tier"]: c["acknowledgement"] for c in cards}
+
+    none_yet = {"can": True, "text": None, "button": "Acknowledge"}
+    assert states("mixed_tiers") == {
+        "critical": none_yet, "high": none_yet, "watched": None}
+    done = states("acknowledged")
+    assert done["critical"] == {
+        "can": False, "text": "Acknowledged 14:32 at 5,400 reads",
+        "button": None}
+    assert states("more_reads_since")["high"] == {
+        "can": True, "text": "Acknowledged 14:32 at 640 reads; now 800",
+        "button": "Acknowledge again"}
+    unreadable = states("acknowledgements_unreadable")
+    assert unreadable["critical"]["can"] is False
+    assert unreadable["critical"]["text"]
 
 
 def test_every_watchlist_refusal_code_has_a_fixture():
@@ -201,6 +233,8 @@ _PRESETS_GROUP = "config_presets"
 #: The export answers (``POST /exports``, ``GET /exports/defaults``): decided
 #: from the request and the folders, not served from a hub snapshot.
 _EXPORTS_GROUP = "exports"
+#: The answers of ``POST /alerts/acknowledge``: no epoch.
+_ACKNOWLEDGE_GROUPS = ("acknowledge_changed", "acknowledge_refusal")
 #: The Watchlist page, one list (``GET /watchlist``,
 #: ``GET /watchlist/lists/{id}/entries``) and the write routes' answers: read
 #: from or made by the watchlist service, not from a hub snapshot, so no
@@ -231,6 +265,7 @@ def test_bodies_carry_the_fixed_epoch_and_results_dir():
     for name, body in bodies.items():
         if name.split(".")[0] in (_RULE_GROUP, _JOB_GROUP, _PRESETS_GROUP,
                                   _EXPORTS_GROUP, *_WATCHLIST_GROUPS,
+                                  *_ACKNOWLEDGE_GROUPS,
                                   _PREPARATION_GROUP,
                                   *_PREPARATION_WRITE_GROUPS,
                                   *_DEPLOYMENT_GROUPS,
