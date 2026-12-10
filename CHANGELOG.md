@@ -56,8 +56,15 @@ and on-demand validation).
   used 30), and every other organism of the run was checked again with them and
   its result replaced. The run's own settings are used, and the dialog says so
   when the configuration has changed since.
-- **A failed confirmation check is no longer listed as lost input in the
-  report** (plan 4g): no read is missing from any count because of it.
+- **A failed confirmation check is no longer said to take reads out of the
+  counts** (plan 4g). The report listed it as lost input and, with every other
+  failed task, as reads absent from every count; the verdict banner said the
+  same. The report now names such a task on its own and says that the counts are
+  not affected.
+- **`/v2` no longer sends you to the Dash interface for what it has itself**
+  (plan 4g): the readiness panel links to the Preparation page, the Watchlist
+  page names its two stages for a missing taxonomy index, and the line "More of
+  the dashboard is in the current interface" is gone.
 - **A run lock left behind no longer blocks a results folder** when it belongs
   to another user's application that is gone, or when the number of its
   pipeline has been given to another program since (plan 4g).

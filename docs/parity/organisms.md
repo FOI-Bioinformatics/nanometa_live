@@ -196,8 +196,8 @@ Each is pinned in `tests/test_organisms_dual_rendering.py` unless another test i
   ..."), a declared negative control ("This sample is declared a negative control.") and a
   watchlist that failed to load ("The watchlist could not be loaded: ..."); with the last,
   the empty-watchlist words are not shown. Dash renders no notes.
-- The empty-watchlist guidance (ORG-12) reads "Add species to the watchlist in the
-  Watchlist tab of the current interface." Dash's sentence names a "Watchlist & Preparation"
+- The empty-watchlist guidance (ORG-12) reads "Add species on the Watchlist page,
+  or with the star of an organism." Dash's sentence names a "Watchlist & Preparation"
   tab that this interface does not have.
 - Cards in the Top Organisms section are headings one level below the section's heading
   (h3 under h2); Dash uses h4 (Task 11).

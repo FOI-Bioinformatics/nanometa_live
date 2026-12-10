@@ -165,6 +165,14 @@ docs/parity/` finds only the list of statuses in `README.md`.
 - **Dash's banner said "pending confirmatory validation" above a validated alert**
   (`2a9759ec`; older than this plan): it read a Store that is filled later and
   follows the selected sample. It now asks the results, as the API does.
+- **A failed confirmation check was said to take reads out of every count**, in the
+  report's clause on failed tasks and in the verdict's (older than this plan). One
+  function (`core/export/run_status.split_failed_tasks`) tells the tasks of the
+  validation subworkflow apart; the report names them and says that the counts are not
+  affected.
+- **`/v2` sent people to the Dash interface for what it has**: the readiness panel,
+  the Watchlist page's sentence on a missing taxonomy index and the Dashboard's last
+  line.
 - **Dash's header said "Ready" beside an enabled Start** before anything was checked
   (`1cc0e2f4`; older than this plan). It was the layout's text only.
 - An edited annotation reaches an open Dash Organisms tab (`b94ff24d`); the hint of
@@ -245,6 +253,12 @@ After the star's question (R32, 2026-12-10): whole Python suite 9742 passed, 0 f
 Frontend: 1035 tests passed, typecheck, lint, build, `check:api` and `size` clean
 (initial JavaScript 204.7 kB). Browser tests `test_v2_watch_star`,
 `test_v2_acknowledge` and `test_dash_page_load`, `-n 0`: 11 passed (167 s).
+
+After the texts on failed checks and on the Dash interface (2026-12-10): whole Python
+suite 9748 passed, 0 failed, 307 skipped, 5 xfailed (166 s, load about 16); frontend
+1035 passed and its other checks clean; browser tests `test_v2_watch_star`,
+`test_v2_offline_and_access`, `test_v2_watchlist` and `test_v2_dashboard`, `-n 0`: 32
+passed (275 s).
 
 ## Open questions for the project owner
 
@@ -372,7 +386,10 @@ sections that are not there yet. From the whole-branch review:
   runs). It is the lost-render limit of plan 3c.
 - The notices of `/v2` stack in the fixed top of the page until they are closed:
   with three of them 325 of 800 px at 1400 px wide, 528 of 844 px at 390 px.
-- The exported report still says of any failed task of the run that its reads are
-  absent from every count; for a failed confirmation check during the run that is
-  not so.
+- Texts of `/v2` that keep Dash's names for places it divides otherwise: "Watchlist &
+  Preparation" (two pages here) and "the Configuration / Validation / Organisms tab".
+  They are Dash's sentences or shared with Dash, and every place they name exists in
+  `/v2`.
+- The report and the verdict still say of a failed assembly task that its reads are
+  absent from the counts; an assembly takes none out either.
 
