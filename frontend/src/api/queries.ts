@@ -2,8 +2,9 @@
 // stale (staleTime Infinity) by ConnectionProvider: on a stream event, and
 // every POLL_INTERVAL_MS while the page has no stream and the server answers.
 // The queries carry no refetchInterval of their own, except where nothing
-// announces a change (the run status while `controls.start.recheck`, the
-// Preparation and the Deployment page). A refetch keeps the
+// announces a change (the run status while `controls.start.recheck`, whether a
+// validation is possible while its `recheck`, the Preparation and the
+// Deployment page). A refetch keeps the
 // previous answer on screen: that is TanStack Query's behaviour for a refetch
 // on the same key, and keepPreviousData is deliberately not used, because it
 // would show one organism's samples under another's taxid while a new key loads.
@@ -277,6 +278,42 @@ export function useDeploymentJobDetail(id: string | null, enabled: boolean) {
     retry: (failures: number, error: Error) => !isGone(error) && notRefused(failures, error),
     queryKey: keys.deploymentJob(id ?? ''),
     queryFn: id !== null && enabled ? () => api.deploymentJob(id) : skipToken,
+  })
+}
+
+/** How often the offer of a validation is read again while its reason ends without an event. */
+export const VALIDATION_OFFER_RECHECK_MS = 10_000
+
+/**
+ * Whether an organism can be validated now (GET /validation/on-demand), read
+ * afresh each time it is `enabled` (its dialog opens). Its events mark it
+ * stale; while the server says that the reason it gives ends without one
+ * (`recheck`: what another process runs), a visible page asks again every
+ * VALIDATION_OFFER_RECHECK_MS.
+ */
+export function useValidationOffer(enabled: boolean) {
+  return useQuery({
+    ...shared,
+    ...askedEachTime,
+    queryKey: keys.validationOffer,
+    queryFn: api.validationOffer,
+    enabled,
+    refetchInterval: (query) => (query.state.data?.recheck === true ? VALIDATION_OFFER_RECHECK_MS : false),
+    refetchIntervalInBackground: false,
+  })
+}
+
+/**
+ * What a finished validation said (GET /validation/on-demand/jobs/{id}), read
+ * once its job has ended with an outcome (`enabled`). A 404 (the server no
+ * longer holds it) is not retried: the page then states the job's own outcome.
+ */
+export function useValidationOutcome(jobId: string | null, enabled: boolean) {
+  return useQuery({
+    ...shared,
+    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    queryKey: keys.validationOutcome(jobId ?? ''),
+    queryFn: jobId !== null && enabled ? () => api.validationOutcome(jobId) : skipToken,
   })
 }
 

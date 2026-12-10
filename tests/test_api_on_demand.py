@@ -419,7 +419,8 @@ def test_the_job_validates_and_states_its_outcome(rig, tmp_path):
     ended = _ended(rig, job["id"])
     assert ended["state"] == "done", ended
     result = _result(rig, job["id"])
-    assert set(result) == {"sentence", "level", "taxid", "sample", "method"}
+    assert set(result) == {"sentence", "level", "taxid", "sample", "method",
+                           "result_key"}
     assert result["sentence"] == ended["outcome_text"]
     assert (result["taxid"], result["sample"], result["method"]) == (
         263, "barcode02", "both")
@@ -432,6 +433,25 @@ def test_the_job_validates_and_states_its_outcome(rig, tmp_path):
     # Nothing of the reference data changed.
     rig.after.assert_not_called()
     assert rig.readiness.rechecks == []
+
+
+@pytest.mark.parametrize("method, route, rows", [
+    ("blast", "validation", lambda body: body["view"]["rows"]),
+    ("both", "validation", lambda body: body["view"]["rows"]),
+    ("minimap2", "validation/coverage",
+     lambda body: body["section"]["cards"])])
+def test_the_result_names_its_row_on_the_validation_page(rig, method, route,
+                                                         rows):
+    """``result_key`` is the ``key`` of the row that states the result, so a
+    link can select it."""
+    rig.engine.genome(263)
+    result = _result(rig, _ended(rig, _started(
+        rig.validate(sample="barcode02", method=method))["id"])["id"])
+    rig.hub.tick()
+    shown = rows(rig.get(f"/samples/barcode02/{route}").json())
+    assert result["result_key"] in [row["key"] for row in shown]
+    (row,) = [r for r in shown if r["key"] == result["result_key"]]
+    assert (row["sample_id"], row["taxid"]) == ("barcode02", 263)
 
 
 def test_the_organisms_page_holds_the_result_after_the_next_tick(rig):
@@ -650,7 +670,8 @@ def test_a_validation_without_a_result_is_a_caution(rig):
     ended = _ended(rig, job["id"])
     assert ended["state"] == "done"
     result = _result(rig, job["id"])
-    assert (result["level"], result["sample"]) == ("warning", None)
+    assert (result["level"], result["sample"], result["result_key"]) == (
+        "warning", None, None)
     assert result["sentence"] == ended["outcome_text"] == \
         words.NO_RESULT.format(name=NAME)
 

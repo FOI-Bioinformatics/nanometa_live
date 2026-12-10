@@ -305,6 +305,19 @@ describe('INVALIDATES', () => {
     }
   })
 
+  it('what can change whether a validation is possible marks the offer stale', () => {
+    for (const type of ['run.status', 'job.done', 'config.changed'] as const) {
+      expect(marks(type, keys.validationOffer), type).toBe(true)
+    }
+    // Its own prefix: the results of every page do not read it again, nor a finished validation's answer.
+    for (const type of ['results.changed', 'job.progress', 'heartbeat'] as const) {
+      expect(marks(type, keys.validationOffer), type).toBe(false)
+    }
+    for (const type of EVENT_TYPES.filter((t) => INVALIDATES[t] !== 'all')) {
+      expect(marks(type, keys.validationOutcome('v1')), type).toBe(false)
+    }
+  })
+
   it('config.changed marks the Preparation page and the Watchlist page stale; job.done leaves them to the kind check', () => {
     // The configuration names the database and the watchlist which genomes
     // count. A job's end changes them only for some kinds (a preparation, a

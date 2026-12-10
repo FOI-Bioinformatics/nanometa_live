@@ -55,6 +55,47 @@ export const WORDS = {
   /** The card's control that opens the Pathogen Report. */
   // dash: nanometa_live/app/components/organism_components.py
   details: 'Details',
+  /** The card's control that opens the validation dialog. */
+  // dash: nanometa_live/app/components/organism_components.py
+  validate: 'Validate',
+
+  /** The on-demand validation's dialog. The organism a template names is the server's or the card's. */
+  // dash: nanometa_live/app/layouts/main_layout.py
+  validateTitle: 'On-Demand BLAST Validation',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  validateMethod: 'Validation Method:',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  validateStart: 'Start Validation',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  validateCancel: 'Cancel validation',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  validateClose: 'Close',
+  // dash: nanometa_live/app/layouts/main_layout.py
+  validateLeaves: 'Closing this dialog leaves the validation running.',
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateTaxid: (taxid: number) => `Taxid: ${taxid}`,
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateReads: (reads: string) => `${reads} reads`,
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateSample: (sample: string) => `Sample: ${sample}`,
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateReady: 'Ready to start validation. Click \'Start Validation\' to begin.',
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateStarting: 'Starting the validation...',
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateRunning: (organism: string) => `An on-demand validation of ${organism} is running. One validation runs at a time.`,
+  /** One taken up from another tab, until the server has named its organism. */
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateRunningUnnamed: 'An on-demand validation is starting or ending.',
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateCancelling: 'Cancelling...',
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  leftRunningTitle: 'Validation still running',
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  leftRunning: (organism: string) => `The validation of ${organism} continues. Press Validate on an organism to see it or to cancel it.`,
+  /** The name of the notices on the page. */
+  // dash: nanometa_live/app/tabs/on_demand_dialog.py
+  validateNotices: 'On-demand validation',
 
   /** The overflow controls and the nouns they name. */
   // dash: nanometa_live/app/tabs/organisms_render.py
@@ -219,4 +260,16 @@ export const OWN_WORDS = {
   unknownSample: 'No such sample in the current results.',
   // The server answers 404 for a sample it does not hold; the way back.
   showAllSamples: 'Show All Samples',
+  // Whether a validation is possible could not be read; Dash reads it in process.
+  validateOfferError: 'Whether a validation is possible could not be read from the server.',
+  validateTryAgain: 'Try again',
+  // A validation this server's jobs do not hold (Dash's, or an earlier session's), named by the sentence above it.
+  // Dash says the same of one started here ("cancel it there"), in the sentence that names its organism.
+  validateNotHere: 'It was not started from this interface, so it cannot be cancelled here.',
+  // The outcome's link. Dash's sentence ("The result is on the Validation tab.") names the tab without leading to it.
+  validateResult: 'Show the result on the Validation page',
+  // The same where no one result is to be shown.
+  validatePage: 'Open the Validation page',
+  // No answer, or an answer that is neither a job nor a refusal; Dash starts the validation in process.
+  validateRequestFailed: 'The request could not be completed. A validation that runs is shown here.',
 }

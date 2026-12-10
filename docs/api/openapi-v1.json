@@ -3066,7 +3066,7 @@
         "type": "object"
       },
       "OnDemandResult": {
-        "description": "What a finished validation said. ``level``: ``info`` when every check\nit states confirmed the organism, else ``warning`` (a weaker result, a\ncheck that failed, or no result). ``taxid`` (the one the organism's reads\nare counted under), ``sample`` and ``method`` name the result on the\nValidation page; ``sample`` is null without a result.",
+        "description": "What a finished validation said. ``level``: ``info`` when every check\nit states confirmed the organism, else ``warning`` (a weaker result, a\ncheck that failed, or no result). ``taxid`` (the one the organism's reads\nare counted under), ``sample`` and ``method`` name the result stated and\n``result_key`` its row on the Validation page (in the Genome Coverage\nsection when ``method`` is ``minimap2``); ``sample`` and ``result_key``\nare null without a result.",
         "properties": {
           "level": {
             "enum": [
@@ -3084,6 +3084,17 @@
             ],
             "title": "Method",
             "type": "string"
+          },
+          "result_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Key"
           },
           "sample": {
             "anyOf": [
@@ -3110,7 +3121,8 @@
           "level",
           "taxid",
           "sample",
-          "method"
+          "method",
+          "result_key"
         ],
         "title": "OnDemandResult",
         "type": "object"
@@ -3130,7 +3142,7 @@
         "type": "object"
       },
       "OnDemandView": {
-        "description": "Whether an organism can be validated now; ``reason`` says why not.\nFor which organisms it is offered is ``can_validate`` of the Organisms\nrows, and a reason about one organism (its genome) is given when it is\nasked for. ``running`` is the validation that runs, else null.",
+        "description": "Whether an organism can be validated now; ``reason`` says why not.\nFor which organisms it is offered is ``can_validate`` of the Organisms\nrows, and a reason about one organism (its genome) is given when it is\nasked for. ``running`` is the validation that runs, else null.\n``recheck``: the reason ends without an event (a validation, a bundle\nimport or an analysis of another process), so the page has to ask\nagain.",
         "properties": {
           "available": {
             "title": "Available",
@@ -3154,6 +3166,10 @@
             ],
             "title": "Reason"
           },
+          "recheck": {
+            "title": "Recheck",
+            "type": "boolean"
+          },
           "running": {
             "anyOf": [
               {
@@ -3169,7 +3185,8 @@
           "available",
           "reason",
           "methods",
-          "running"
+          "running",
+          "recheck"
         ],
         "title": "OnDemandView",
         "type": "object"
@@ -15564,7 +15581,7 @@
     },
     "/api/v1/validation/on-demand": {
       "get": {
-        "description": "Whether an organism can be validated now and why not, the methods\non offer, and the validation that runs. What can change it is\nannounced by ``run.status``, ``config.changed`` and ``job.done``; a\nvalidation or an import of another process is announced by no\nevent.",
+        "description": "Whether an organism can be validated now and why not, the methods\non offer, and the validation that runs. What can change it is\nannounced by ``run.status``, ``config.changed`` and ``job.done``, but\nwhat another process runs by no event: while ``recheck`` is true the\npage asks again.",
         "operationId": "on_demand_offer_api_v1_validation_on_demand_get",
         "responses": {
           "200": {

@@ -54,9 +54,9 @@ def add_on_demand_routes(router: APIRouter, hub, config_service: ConfigService,
     def on_demand_offer() -> AsciiJSONResponse:
         """Whether an organism can be validated now and why not, the methods
         on offer, and the validation that runs. What can change it is
-        announced by ``run.status``, ``config.changed`` and ``job.done``; a
-        validation or an import of another process is announced by no
-        event."""
+        announced by ``run.status``, ``config.changed`` and ``job.done``, but
+        what another process runs by no event: while ``recheck`` is true the
+        page asks again."""
         try:
             snap = hub.snapshot()
             offer = gather_on_demand(writes.config_of(snap), snap.status,

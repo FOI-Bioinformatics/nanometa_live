@@ -10,11 +10,13 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
 from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
 from nanometa_live.core.workflow.preparation_state import preparation_lock
+from nanometa_live.core.workflow.run_lock import open_locked
 from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.core.workflow.validation_models import (
     FailedPart, ResultLine, ValidationOutcome, ValidationTarget)
@@ -116,7 +118,6 @@ def test_each_refusal_has_its_own_sentence_and_names_no_path(run, tmp_path):
 def test_an_analysis_of_another_application_refuses_too(run):
     """Its lock on the results folder is read: this process's status says
     nothing about it."""
-    from nanometa_live.core.workflow.run_lock import open_locked
     with open_locked(run["results_output_directory"]):
         assert _refusal(run).code == "running"
     assert _refusal(run) is None
@@ -196,6 +197,30 @@ def test_the_offer_states_the_first_reason_and_who_runs(run):
 def _busy_sentence(name):
     from nanometa_live.core.workflow.validation_lock import VALIDATION_RUNNING
     return VALIDATION_RUNNING.format(organism=name)
+
+
+def test_the_offer_says_when_its_reason_ends_without_an_event(run):
+    """Read again by the page then, as ``controls.start.recheck`` is (R13).
+    This application's own analysis and validation announce their end."""
+    def recheck(status=None, own=None, **changed):
+        return on_demand.gather_on_demand(
+            dict(run, **changed), status or {}, own=own).recheck
+    data, results = Path(run["data_dir"]), run["results_output_directory"]
+    assert not recheck() and not recheck({"running": True})
+    assert not recheck({"running": True, "starting": True})
+    assert not recheck(own=NAME) and not recheck(pipeline_source="")
+    with validation_lock(data, holder="dash", organism=NAME):
+        assert recheck()
+    with preparation_lock(data, "cli", IMPORT_WHAT):
+        assert recheck()
+    with open_locked(results):
+        assert recheck()
+        assert not recheck({"running": True})
+    assert not recheck()
+    with patch.object(on_demand, "read_orphan_run",
+                      return_value={"nextflow_pid": 1}):
+        assert recheck()
+    assert on_demand.unread_offer(OSError()).recheck
 
 
 def test_the_offer_reads_the_running_validation_once(run, monkeypatch):

@@ -1760,9 +1760,9 @@ export interface paths {
          * On Demand Offer
          * @description Whether an organism can be validated now and why not, the methods
          *     on offer, and the validation that runs. What can change it is
-         *     announced by ``run.status``, ``config.changed`` and ``job.done``; a
-         *     validation or an import of another process is announced by no
-         *     event.
+         *     announced by ``run.status``, ``config.changed`` and ``job.done``, but
+         *     what another process runs by no event: while ``recheck`` is true the
+         *     page asks again.
          */
         get: operations["on_demand_offer_api_v1_validation_on_demand_get"];
         put?: never;
@@ -3371,8 +3371,10 @@ export interface components {
          * @description What a finished validation said. ``level``: ``info`` when every check
          *     it states confirmed the organism, else ``warning`` (a weaker result, a
          *     check that failed, or no result). ``taxid`` (the one the organism's reads
-         *     are counted under), ``sample`` and ``method`` name the result on the
-         *     Validation page; ``sample`` is null without a result.
+         *     are counted under), ``sample`` and ``method`` name the result stated and
+         *     ``result_key`` its row on the Validation page (in the Genome Coverage
+         *     section when ``method`` is ``minimap2``); ``sample`` and ``result_key``
+         *     are null without a result.
          */
         OnDemandResult: {
             /**
@@ -3385,6 +3387,8 @@ export interface components {
              * @enum {string}
              */
             method: "blast" | "minimap2" | "both";
+            /** Result Key */
+            result_key: string | null;
             /** Sample */
             sample: string | null;
             /** Sentence */
@@ -3406,6 +3410,9 @@ export interface components {
          *     For which organisms it is offered is ``can_validate`` of the Organisms
          *     rows, and a reason about one organism (its genome) is given when it is
          *     asked for. ``running`` is the validation that runs, else null.
+         *     ``recheck``: the reason ends without an event (a validation, a bundle
+         *     import or an analysis of another process), so the page has to ask
+         *     again.
          */
         OnDemandView: {
             /** Available */
@@ -3414,6 +3421,8 @@ export interface components {
             methods: components["schemas"]["OnDemandMethodView"][];
             /** Reason */
             reason: string | null;
+            /** Recheck */
+            recheck: boolean;
             running: components["schemas"]["OnDemandRunningView"] | null;
         };
         /**

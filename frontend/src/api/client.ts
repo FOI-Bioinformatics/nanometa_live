@@ -95,6 +95,18 @@ export type DeploymentRefusal = Schemas['DeploymentRefusal']
 export type DeploymentJobStarted = Schemas['DeploymentJobStarted']
 export type DeploymentDetail = Schemas['DeploymentDetail']
 export type DeploymentStageLink = Schemas['DeploymentStageLink']
+export type OnDemandView = Schemas['OnDemandView']
+export type OnDemandJobStarted = Schemas['OnDemandJobStarted']
+export type OnDemandRefusal = Schemas['OnDemandRefusal']
+export type OnDemandResult = Schemas['OnDemandResult']
+/** The answer of POST /organisms/{taxid}/validate: 202 with the job, or 409 with why none was started. */
+export type OnDemandJobAnswer = WriteAnswer<OnDemandJobStarted | OnDemandRefusal>
+/** What it sends: the sample in view (null: all samples) and the method; a watched card names its entry too (R20). */
+export interface OnDemandRequest {
+  sample: string | null
+  method: OnDemandResult['method']
+  entry_id?: string
+}
 /** A containerization engine of a bundle. */
 export type DeploymentEngine = DeploymentEngineView['engine']
 /** The answer of a Deployment route that starts a job: 202 with the job, or 409 with why none was started. */
@@ -556,6 +568,13 @@ export const api = {
   /** Undefined sample means All Samples. */
   organisms: (sample: string | undefined) =>
     get<OrganismsResponse>(sample === undefined ? '/organisms' : `/samples/${encodeURIComponent(sample)}/organisms`),
+  /** Whether an organism can be validated now and why not, the methods, and the validation that runs. */
+  validationOffer: () => get<OnDemandView>('/validation/on-demand'),
+  /** Validate the organism whose reads are counted under `taxid`. */
+  organismValidate: (taxid: number, request: OnDemandRequest) =>
+    post<OnDemandJobStarted | OnDemandRefusal>(`/organisms/${encodeURIComponent(taxid)}/validate`, request),
+  /** What a finished validation said; 404 when the server holds no result of this job. */
+  validationOutcome: (jobId: string) => get<OnDemandResult>(`/validation/on-demand/jobs/${encodeURIComponent(jobId)}`),
   /** Undefined sample means All Samples. */
   dashboard: (sample: string | undefined) =>
     get<DashboardResponse>(sample === undefined ? '/dashboard' : `/samples/${encodeURIComponent(sample)}/dashboard`),

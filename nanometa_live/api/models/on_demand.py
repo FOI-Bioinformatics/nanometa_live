@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from nanometa_live.api.jobs import JobView
 from nanometa_live.viewmodels.on_demand import (
     OnDemandOffer, OutcomeWords, RunRefusal)
+from nanometa_live.viewmodels.validation import row_key
 
 OnDemandMethod = Literal["blast", "minimap2", "both"]
 OnDemandRefusalCode = Literal[
@@ -36,11 +37,15 @@ class OnDemandView(BaseModel):
     """Whether an organism can be validated now; ``reason`` says why not.
     For which organisms it is offered is ``can_validate`` of the Organisms
     rows, and a reason about one organism (its genome) is given when it is
-    asked for. ``running`` is the validation that runs, else null."""
+    asked for. ``running`` is the validation that runs, else null.
+    ``recheck``: the reason ends without an event (a validation, a bundle
+    import or an analysis of another process), so the page has to ask
+    again."""
     available: bool
     reason: Optional[str]
     methods: List[OnDemandMethodView]
     running: Optional[OnDemandRunningView]
+    recheck: bool
 
     @classmethod
     def from_offer(cls, offer: OnDemandOffer) -> "OnDemandView":
@@ -50,7 +55,8 @@ class OnDemandView(BaseModel):
                                         detail=m.detail)
                      for m in offer.methods],
             running=(OnDemandRunningView(organism=offer.running)
-                     if offer.running else None))
+                     if offer.running else None),
+            recheck=offer.recheck)
 
 
 class OnDemandJobStarted(BaseModel):
@@ -84,15 +90,20 @@ class OnDemandResult(BaseModel):
     """What a finished validation said. ``level``: ``info`` when every check
     it states confirmed the organism, else ``warning`` (a weaker result, a
     check that failed, or no result). ``taxid`` (the one the organism's reads
-    are counted under), ``sample`` and ``method`` name the result on the
-    Validation page; ``sample`` is null without a result."""
+    are counted under), ``sample`` and ``method`` name the result stated and
+    ``result_key`` its row on the Validation page (in the Genome Coverage
+    section when ``method`` is ``minimap2``); ``sample`` and ``result_key``
+    are null without a result."""
     sentence: str
     level: Literal["info", "warning"]
     taxid: int
     sample: Optional[str]
     method: OnDemandMethod
+    result_key: Optional[str]
 
     @classmethod
     def from_words(cls, taxid: int, words: OutcomeWords) -> "OnDemandResult":
         return cls(sentence=words.sentence, level=words.level, taxid=taxid,
-                   sample=words.sample, method=words.method)
+                   sample=words.sample, method=words.method,
+                   result_key=(None if words.sample is None else
+                               row_key(words.sample, taxid, words.method)))

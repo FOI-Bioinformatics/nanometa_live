@@ -7,6 +7,7 @@ import { ValidationBadge } from '../components/ValidationBadge'
 import type { Opening } from '../report/opening'
 import { useReportOpener } from '../report/opener'
 import { readSupportStyle, toneStyle } from '../theme/tone'
+import { targetKey, useValidateOpener, type ValidateTarget } from './validationTasks'
 import { WORDS } from './words'
 import './organisms.css'
 
@@ -30,7 +31,8 @@ function isWatched(row: Watched | Organism): row is Watched {
  * green or red, they are told apart by word and icon. Inside a ReportHost a
  * Details control opens the Pathogen Report: a watched card by its
  * `entry_key` (none when the manager holds no such entry), a report row by its
- * taxid. A list item named by
+ * taxid. Validate, where the server says the organism can be validated,
+ * opens the validation dialog. A list item named by
  * the organism, whose heading is an h4 under a subheading (`level` 4) or an h3 directly under a section's h2 (`level` 3).
  */
 export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism; view: CardView; level?: 3 | 4 }) {
@@ -45,6 +47,8 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
   const width = detected ? Math.min(100, Math.max(0, row.abundance)) : 0
   const openReport = useReportOpener()
   const opening = reportOpening(row)
+  const openValidation = useValidateOpener()
+  const target = validateTarget(row)
   return (
     <li
       aria-labelledby={nameId}
@@ -109,8 +113,28 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
           {WORDS.details}
         </button>
       ) : null}
+      {openValidation !== null && target !== null ? (
+        <button
+          type="button"
+          className="nm-report-control-button nm-org-report"
+          aria-describedby={nameId}
+          data-validate={targetKey(target)}
+          onClick={() => openValidation(target)}
+        >
+          {WORDS.validate}
+        </button>
+      ) : null}
     </li>
   )
+}
+
+/** What a card's Validate asks for: the number its reads are counted under, and a watched card's entry (R20). */
+function validateTarget(row: Watched | Organism): ValidateTarget | null {
+  if (!row.can_validate) return null
+  const { name, reads } = row
+  if (!isWatched(row)) return { taxid: row.taxid, name, reads }
+  if (row.counted_taxid === undefined || row.counted_taxid === null) return null
+  return { taxid: row.counted_taxid, entryId: row.entry_id ?? undefined, name, reads }
 }
 
 /** What a card's Details opens: a watched card's entry, or a report row's taxid. */

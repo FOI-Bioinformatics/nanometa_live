@@ -5,16 +5,22 @@
 // about 132 kB, each time. So on job.done the connection asks GET /jobs which
 // jobs have ended, and marks stale only the pages the kinds that ended since
 // the last look can change: the Preparation page and the Watchlist page
-// (PAGE_CHANGING_KINDS), the Configuration page (CONFIGURATION_CHANGING_KINDS)
-// and the Deployment page (DEPLOYMENT_KINDS). A job this tab follows reads
+// (PAGE_CHANGING_KINDS), the Configuration page (CONFIGURATION_CHANGING_KINDS),
+// the Deployment page (DEPLOYMENT_KINDS) and the pages that show a validation's
+// result (VALIDATION_KINDS). A job this tab follows reads
 // its page again when it ends anyway (useFollowedJob); this covers a job
 // another tab started.
 
 import type { QueryClient } from '@tanstack/react-query'
 
 import { api } from './client'
-import { CONFIGURATION_CHANGING_KINDS, DEPLOYMENT_KINDS, PAGE_CHANGING_KINDS } from './jobKinds'
+import { CONFIGURATION_CHANGING_KINDS, DEPLOYMENT_KINDS, PAGE_CHANGING_KINDS, VALIDATION_KINDS } from './jobKinds'
 import { keys } from './keys'
+
+/** Where the result of an on-demand validation is shown. */
+export const VALIDATION_RESULT_PAGES: readonly (readonly unknown[])[] = [
+  keys.organismsAll, keys.validationAll, keys.validationCoverageDetailAll, keys.alerts, keys.reportAll,
+]
 
 /** The pages a job of `kind` can change, by their query prefixes. */
 function pagesChangedBy(kind: string): readonly (readonly unknown[])[] {
@@ -22,10 +28,14 @@ function pagesChangedBy(kind: string): readonly (readonly unknown[])[] {
   if (PAGE_CHANGING_KINDS.has(kind)) pages.push(keys.preparationAll, keys.watchlistAll)
   if (CONFIGURATION_CHANGING_KINDS.has(kind)) pages.push(keys.configAll)
   if (DEPLOYMENT_KINDS.has(kind)) pages.push(keys.deploymentAll)
+  if (VALIDATION_KINDS.has(kind)) pages.push(...VALIDATION_RESULT_PAGES)
   return pages
 }
 
-const PAGES = [keys.preparationAll, keys.watchlistAll, keys.configAll, keys.deploymentAll] as const
+// Without the alerts and the Pathogen Report: a validation's result also
+// arrives as results.changed, so they need no look at the jobs of their own.
+const PAGES = [keys.preparationAll, keys.watchlistAll, keys.configAll, keys.deploymentAll,
+  keys.organismsAll, keys.validationAll] as const
 
 /**
  * The handler of job.done for one connection. GET /jobs is read only while a

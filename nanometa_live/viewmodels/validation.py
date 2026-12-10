@@ -429,14 +429,20 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
     )
 
 
+def row_key(sample: str, taxid: int, method: str) -> str:
+    """The ``key`` of the row that states this result, also in the Genome
+    Coverage section (the URL of the Validation page selects a row by it)."""
+    return (f"{sample}|{taxid}|"
+            f"{'minimap2' if method == 'minimap2' else 'blast'}")
+
+
 def build_rows(dicts: Sequence[Mapping[str, Any]], names: Mapping[int, str]):
     """The view's rows of the parser's slim result dicts, named from ``names``
     (``watchlist_names``); keys are unique per (sample, taxid, method class)."""
     rows, seen = [], {}
     for d in dicts:
-        method = d.get("validation_method", "blast")
-        base = (f"{d.get('sample_id', '')}|{d.get('taxid', 0)}|"
-                f"{'minimap2' if method == 'minimap2' else 'blast'}")
+        base = row_key(d.get("sample_id", ""), d.get("taxid", 0),
+                       d.get("validation_method", "blast"))
         n = seen.get(base, 0) + 1
         seen[base] = n
         rows.append(_row(d, names, base if n == 1 else f"{base}#{n}"))

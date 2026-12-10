@@ -31,6 +31,7 @@ import { FixedNow } from '../components/serverClock'
 import { AcknowledgeContext } from '../dashboard/acknowledge'
 import { ExportFollowContext } from '../dashboard/exportContext'
 import { DeploymentTasksContext } from '../deployment/tasksContext'
+import { ValidateOpener, ValidationTasksContext } from '../organisms/validationTasks'
 import { PreparationTasksContext } from '../preparation/tasksContext'
 import { ReportOpener } from '../report/opener'
 import { RunContext } from '../run/context'
@@ -46,7 +47,8 @@ import { WatchlistTasksContext } from '../watchlist/tasksContext'
  * context of the source and fails for one that is missing here.
  */
 const SHELL_CONTEXTS = [ReportOpener, AcknowledgeContext, ExportFollowContext, RunContext, OfflineContext,
-  WatchlistTasksContext, PreparationTasksContext, DeploymentTasksContext] as unknown as Context<null>[]
+  WatchlistTasksContext, PreparationTasksContext, DeploymentTasksContext,
+  ValidateOpener, ValidationTasksContext] as unknown as Context<null>[]
 
 function WithoutShell({ children }: { children: ReactNode }) {
   return SHELL_CONTEXTS.reduce((inner, Shell) => <Shell.Provider value={null}>{inner}</Shell.Provider>, <>{children}</>)

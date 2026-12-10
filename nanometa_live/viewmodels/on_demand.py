@@ -349,11 +349,27 @@ METHODS: Tuple[MethodChoice, ...] = (
 @dataclass(frozen=True)
 class OnDemandOffer:
     """Whether a validation is possible now, with the reason when not;
-    ``running`` is the organism of the one that runs."""
+    ``running`` is the organism of the one that runs. ``recheck``: the reason
+    ends without an event, so whoever shows it has to ask again."""
     available: bool
     reason: Optional[str]
     methods: Tuple[MethodChoice, ...]
     running: Optional[str]
+    recheck: bool
+
+
+def _ends_unannounced(refused: Optional[RunRefusal],
+                      status: Optional[Mapping[str, Any]],
+                      own: Optional[str]) -> bool:
+    """Whether the refusal comes from a lock, which another process can hold:
+    its release is announced by no event. This application's own analysis and
+    validation announce their end."""
+    if refused is None:
+        return False
+    if refused.code == "running":
+        return not analysis_active(status)
+    return (refused.code in ("orphan", "import_running")
+            or (refused.code == "busy" and own is None))
 
 
 def gather_on_demand(config: Optional[Mapping[str, Any]],
@@ -367,13 +383,14 @@ def gather_on_demand(config: Optional[Mapping[str, Any]],
     return OnDemandOffer(
         available=refused is None,
         reason=refused.sentence if refused else None, methods=METHODS,
-        running=running)
+        running=running, recheck=_ends_unannounced(refused, status, own))
 
 
 def unread_offer(exc: BaseException) -> OnDemandOffer:
-    """The offer when it could not be read; ``exc`` is named by its type."""
+    """The offer when it could not be read; ``exc`` is named by its type. No
+    event says that it can be read again."""
     return OnDemandOffer(False, READ_FAILED.format(kind=type(exc).__name__),
-                         METHODS, None)
+                         METHODS, None, True)
 
 
 # --------------------------------------------------------------------------- #

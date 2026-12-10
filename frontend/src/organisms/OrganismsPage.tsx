@@ -15,6 +15,7 @@ import { OrganismFilters } from './OrganismFilters'
 import { OrganismNotes, OrganismSummary } from './OrganismSummary'
 import { OrganismTable } from './OrganismTable'
 import { TopOrganisms } from './TopOrganisms'
+import { OrganismValidation } from './ValidateDialog'
 import { useOrganismFilters } from './useOrganismFilters'
 import { WatchedBanner } from './WatchedBanner'
 import { WatchedSection } from './WatchedSection'
@@ -27,7 +28,8 @@ import './organisms.css'
  * the response holds, so a change of filter makes no request. The sections
  * follow the order of the current interface, with the view's notes first
  * and the help card last. A card's Details opens the Pathogen Report (the
- * shell holds the dialog).
+ * shell holds the dialog), its Validate the validation dialog, which is this
+ * page's (OrganismValidation); the validation itself is the shell's.
  */
 export function OrganismsPage() {
   const [sample] = useSelectedSample()
@@ -44,6 +46,7 @@ export function OrganismsPage() {
           {(data, stale) => <OrganismsLoaded data={data} sample={sample} stale={stale} />}
         </QueryFrame>
       )}
+      <OrganismValidation />
     </div>
   )
 }
