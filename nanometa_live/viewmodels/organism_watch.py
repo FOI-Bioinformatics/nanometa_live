@@ -6,10 +6,10 @@ which is no entry's id, so which entry it is has to be decided here; a
 watched card names its own entry and does not come this way. The change
 itself is the watchlist service's (``core/watchlist/service.py``).
 
-A press never lowers an alarm (ruling R26). An entry that is switched on or
-added takes the row from the one that counts it, with that one's threat level
-and alert threshold: so the verdict's own matching is asked which entry that
-is, and nothing that would alarm less is put in its place.
+A press never lowers the row's alarm (ruling R26): an entry that is switched
+on or added takes the row from the one that counts it, so the verdict's own
+matching is asked which one that is, and nothing that would alarm less is put
+in its place.
 """
 
 from __future__ import annotations
@@ -32,7 +32,9 @@ THREAT_LEVEL, ALERT_THRESHOLD = "moderate", 10
 
 #: The title under which Dash states what a star changed.
 CHANGED_TITLE = "Watchlist changed"
-ALREADY_WATCHED = "{name} is already on the watchlist."
+ALREADY_WATCHED = (
+    "{name} is on the watchlist already and counts this row; nothing was "
+    "changed.")
 NOT_WATCHED = "{name} is not on the watchlist; nothing was changed."
 SHARED_NODE = (
     "{names} are counted under the same taxid, so nothing was changed. "
@@ -41,16 +43,13 @@ COUNTED_BY_NAME = (
     "The watched organism {names} counts this row, but the row's taxid is "
     "not recorded for it, so nothing was changed. Switch it off on its own "
     "card.")
-COUNTED_ALREADY = (
-    "{name} is on the watchlist and counts this row in the alerts; nothing "
-    "was changed.")
 SEVERAL_OFF = (
     "{names} are switched off and each could be this row, so nothing was "
     "changed. Switch on the one meant on the Watchlist page.")
 ALARMS_LESS = (
     "{name} is switched off and would alarm less than {counting}, which "
-    "counts this row in the alerts, so nothing was changed. Edit {name} on "
-    "the Watchlist page, then switch it on.")
+    "counts this row in the alerts, so nothing was changed. It can be "
+    "switched on on the Watchlist page.")
 ON_FOR_THE_ROW = "{name} is on; the reads of this row are counted there."
 ADDED_WITH_LEVEL = "Added: {name}, with the threat level of {related}."
 ABOVE_SPECIES = (
@@ -60,29 +59,45 @@ ABOVE_SPECIES = (
 #: The lowest score at which the verdict counts a row for an entry, and the
 #: lowest that is the entry's own name, an alternative one or a GTDB form of
 #: it (``taxonomy_matcher``); between them only the first two words, or a
-#: part of the name, agree.
-COUNTED_SCORE, NAME_SCORE = 0.7, 0.9
+#: part of the name, agree. ``OWN`` is added for an entry that the row is by
+#: its number.
+COUNTED_SCORE, NAME_SCORE, OWN = 0.7, 0.9, 2
 
 #: The threat levels, the most severe first.
 _SEVERITY = ("critical", "high", "moderate", "low")
 
 #: (stable id, entry)
 Held = Tuple[str, object]
+#: (score, (stable id, entry))
+Scored = Tuple[float, Held]
 
 
-def _entries_of_taxid(held: Sequence[Held], taxid: int) -> List[Held]:
-    """The entries that a row with this database taxid is: those whose node
-    in the database it is, and on a database whose taxids are NCBI's those
-    with this NCBI taxid that name no node (*E. coli_E*, 562 with a node of
-    its own, is not the row 562). Elsewhere the NCBI taxid says nothing: the
-    GTDB row 1392 is not *B. anthracis*. Entries switched off count."""
+def _scored(held: Sequence[Held], taxid: int, name: str) -> List[Scored]:
+    """The entries that count the row, or would if they were on, each with
+    its score: the verdict's name matcher's, and ``OWN`` more where the row's
+    number is the entry's node in the database, or on a database whose taxids
+    are NCBI's the NCBI taxid of an entry that names no node (*E. coli_E*,
+    562 with a node of its own, is not the row 562). Elsewhere the NCBI taxid
+    says nothing: the GTDB row 1392 is not *B. anthracis*."""
+    matcher = get_taxonomy_matcher()
+    variants = database_profile.loaded_database_generates_gtdb_variants()
     ncbi = database_profile.loaded_database_taxids_are_ncbi()
-    found = []
+    scored = []
     for entry_id, entry in held:
+        _found, score = matcher.match_row_indexed(
+            name, matcher.build_entry_index(
+                [entry], generates_gtdb_variants=variants))
         if (entry_node(entry.db_taxid, entry.taxid) == taxid
                 or (ncbi and not entry.db_taxid and entry.taxid == taxid)):
-            found.append((entry_id, entry))
-    return found
+            score += OWN
+        if score >= COUNTED_SCORE:
+            scored.append((score, (entry_id, entry)))
+    return scored
+
+
+def _best(scored: Sequence[Scored]) -> List[Held]:
+    top = max((score for score, _pair in scored), default=0)
+    return [pair for score, pair in scored if score == top]
 
 
 def _counting(manager, taxid: int, name: str) -> Optional[Dict[str, Any]]:
@@ -92,36 +107,6 @@ def _counting(manager, taxid: int, name: str) -> Optional[Dict[str, Any]]:
     above, _below = manager.check_organisms_with_mapping_split(
         [row], taxid_mapping.get_mapping_collection())
     return above[0] if above else None
-
-
-def _scored(held: Sequence[Held], name: str) -> List[Tuple[float, Held]]:
-    """The entries that the verdict's name matcher would count a row of this
-    name for, switched on or not, each with its score."""
-    matcher = get_taxonomy_matcher()
-    variants = database_profile.loaded_database_generates_gtdb_variants()
-    scored = []
-    for entry_id, entry in held:
-        index = matcher.build_entry_index(
-            [entry], generates_gtdb_variants=variants)
-        found, score = matcher.match_row_indexed(name, index)
-        if found and score >= COUNTED_SCORE:
-            scored.append((score, (entry_id, entry)))
-    return scored
-
-
-def _best(scored: Sequence[Tuple[float, Held]]) -> List[Held]:
-    top = max((score for score, _pair in scored), default=0)
-    return [pair for score, pair in scored if score == top]
-
-
-def _could_be(scored: Sequence[Tuple[float, Held]], taxid: int
-              ) -> List[Tuple[float, Held]]:
-    """Those that could be the row itself. One whose own node is another
-    taxid has to carry the row's name in some form: *E. coli_E* is not
-    *E. coli*, though the first two words agree."""
-    return [(score, (i, entry)) for score, (i, entry) in scored
-            if score >= NAME_SCORE
-            or entry_node(entry.db_taxid, entry.taxid) in (None, taxid)]
 
 
 def _severity(level: str) -> int:
@@ -160,46 +145,58 @@ def _unchanged(service, sentence: str, code: str = OK) -> WatchlistOutcome:
                             changed=False)
 
 
-def _switch_on_or_add(service, held: Sequence[Held], own: Sequence[Held],
-                      counting: Optional[Dict[str, Any]], *, taxid: int,
-                      name: str, known: str) -> WatchlistOutcome:
-    """Switch the switched-off entry on that the row is, or add the row as a
-    custom species. ``own`` are the entries of its taxid, none of them on,
-    ``counting`` is the alert of the entry that counts it now, if any, and
-    ``known`` its name, empty where that is made up."""
-    alike = _scored(held, known)
-    off = _could_be([pair for pair in alike if not pair[1][1].enabled], taxid)
-    choice = (_best([pair for pair in off if pair[1] in own]) or own
-              or _best(off))
-    if len(choice) > 1:
-        return _unchanged(service, SEVERAL_OFF.format(names=_names(choice)), INVALID)
-    if choice:
-        entry_id, entry = choice[0]
-        if counting and (
-                _severity(entry.threat_level.value)
-                > _severity(counting["threat_level"])
-                or entry.alert_threshold > counting["threshold"]):
-            return _unchanged(service, ALARMS_LESS.format(
-                name=entry.name, counting=counting["name"]), INVALID)
-        outcome = service.set_entries_enabled([entry_id], True)
-        its_card = own or any(pair[0] == entry_id and score >= NAME_SCORE
-                              for score, pair in off)
-        if outcome.ok and not its_card:
-            return replace(outcome,
-                           sentence=ON_FOR_THE_ROW.format(name=entry.name))
-        return outcome
+def _switch_off(service, scored: Sequence[Scored], name: str,
+                counted_by: Sequence[str]) -> WatchlistOutcome:
+    """Switch off the one entry that is certainly the row, by its number."""
+    on = [(score, pair) for score, pair in scored if pair[1].enabled]
+    own = [pair for score, pair in on if score >= OWN]
+    if len(own) > 1:
+        return _unchanged(service, SHARED_NODE.format(names=_names(own)), INVALID)
+    if own:
+        return service.set_entries_enabled([own[0][0]], False)
+    by_name = list(counted_by) or [
+        entry.name for _i, entry in _best(
+            [item for item in on if item[0] >= NAME_SCORE])]
+    if by_name:
+        return _unchanged(service, COUNTED_BY_NAME.format(
+            names=_joined(by_name)), INVALID)
+    return _unchanged(service, NOT_WATCHED.format(name=name))
+
+
+def _switch_on(service, pair: Held, its_card: bool,
+               counting: Optional[Dict[str, Any]]) -> WatchlistOutcome:
+    """Switch an entry on, unless the row would alarm less for it than for
+    the entry that counts it now (``counting``, its alert)."""
+    entry_id, entry = pair
+    if counting and (_severity(entry.threat_level.value)
+                     > _severity(counting["threat_level"])
+                     or entry.alert_threshold > counting["threshold"]):
+        return _unchanged(service, ALARMS_LESS.format(
+            name=entry.name, counting=counting["name"]), INVALID)
+    outcome = service.set_entries_enabled([entry_id], True)
+    if outcome.ok and not its_card:
+        return replace(outcome, sentence=ON_FOR_THE_ROW.format(name=entry.name))
+    return outcome
+
+
+def _add(service, taxid: int, name: str, related: Sequence[Held],
+         counting: Optional[Dict[str, Any]]) -> WatchlistOutcome:
+    """Add the row as a custom species, recorded by its NCBI taxid on a
+    database whose taxids are NCBI's and by its database taxid elsewhere,
+    with the alarm of the entries it is related to."""
+    alarm, taken_from = _alarm_of(related, counting)
     ncbi = database_profile.loaded_database_taxids_are_ncbi()
-    alarm, related = _alarm_of(_best(alike), counting)
     species = {"name": name, **alarm, "enabled": True,
                "taxid" if ncbi else "db_taxid": taxid}
-    if any(entry.taxid == taxid for _i, entry in held):
+    if any(entry.taxid == taxid
+           for entry in service.manager.get_all_entries().values()):
         # An entry with this NCBI taxid and another node: without a node of
         # its own the species would be merged into that entry.
         species["db_taxid"] = taxid
     outcome = service.add_custom(species)
-    if outcome.ok and related is not None:
+    if outcome.ok and taken_from is not None:
         return replace(outcome, sentence=ADDED_WITH_LEVEL.format(
-            name=name, related=related))
+            name=name, related=taken_from))
     return outcome
 
 
@@ -209,54 +206,48 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     or take it off: the state asked for, never a flip.
 
     ``counted_by`` names the watched cards that count the row, where the
-    caller has the Organisms view; ``rank`` is the row's, None when it is
-    not known. A row that is watched already stays as it is. Otherwise the
-    switched-off entry it is, by its taxid or by the verdict's name matching,
-    is switched on. A species row that a switched-on entry counts in the
-    alerts is left to it; a subspecies is an organism of its own beside its
-    species. A row that no entry is becomes a custom species, recorded by its
-    NCBI taxid on a database whose taxids are NCBI's and by its database
-    taxid elsewhere, with the alarm of the entry related to it by name, if
-    any. One above species rank is refused, because the verdict reads no such
-    row. Only an entry that is certainly the row is switched on or off: not
-    one of several, and none is switched off that counts the row by name
-    alone.
+    caller has the Organisms view; ``rank`` is the row's, None when the
+    report was not read and the name is made up.
+
+    On: every entry, switched on or not, is scored once (``_scored``: the
+    row's number first, then the verdict's name matching) and the best one is
+    the row's. If that one is on, the row is counted already; where one that
+    is on and one that is off score the same, the one that is on is taken. If
+    it is off, it is switched on, unless the row would then alarm less than
+    it does; several that score the same are named and none is switched on.
+    Without any, the row is added as a custom species. A part of the name is enough
+    for a species row only: a subspecies is an organism of its own beside its
+    species, and is added with that one's threat level and threshold. A row
+    above species rank that no entry on the watchlist counts is refused,
+    because the verdict reads no such row.
+
+    Off: only the entry that is certainly the row is switched off, not one of
+    several and not one that counts it by name alone.
     """
     service = get_watchlist_service()
     if service is None:
         return WatchlistOutcome(False, NOT_SAVED, NO_SERVICE_SENTENCE, "")
     service.refresh_if_changed()
-
-    held = [(entry_id, entry) for entry_id, (_key, entry)
-            in service.manager.entries_by_id().items()]
-    own = _entries_of_taxid(held, taxid)
-    on = [(i, entry) for i, entry in own if entry.enabled]
-    # Without a rank the report was not read and the name is made up.
     known = name if rank else ""
-    counting = (_counting(service.manager, taxid, known)
-                if not on and (rank is None or is_species_rank(rank)) else None)
-    by_name = list(counted_by) or (
-        [counting["name"]] if counting
-        and counting["match_score"] >= NAME_SCORE else [])
-
+    scored = _scored([(entry_id, entry) for entry_id, (_key, entry)
+                      in service.manager.entries_by_id().items()], taxid, known)
     if not watched:
-        if len(on) > 1:
-            return _unchanged(service, SHARED_NODE.format(names=_names(on)), INVALID)
-        if on:
-            return service.set_entries_enabled([on[0][0]], False)
-        if by_name:
-            return _unchanged(service, COUNTED_BY_NAME.format(names=_joined(by_name)),
-                              INVALID)
-        return _unchanged(service, NOT_WATCHED.format(name=name))
+        return _switch_off(service, scored, name, counted_by)
 
-    if on or counted_by:
-        return _unchanged(service, ALREADY_WATCHED.format(name=name))
+    least = COUNTED_SCORE if rank == "S" else NAME_SCORE
+    top = max((score for score, _pair in scored), default=0)
+    best = _best(scored) if top >= least else []
+    on = list(counted_by) or [e.name for _i, e in best if e.enabled]
+    if on:
+        return _unchanged(service, ALREADY_WATCHED.format(name=on[0]))
     if rank is not None and not is_species_rank(rank):
         word = rank_plain_label(rank).lower()
         article = "an" if word[:1] in "aeiou" else "a"
         return _unchanged(service, ABOVE_SPECIES.format(
             name=name, rank=f"{article} {word}"), INVALID)
-    if counting and rank == "S" and not own:
-        return _unchanged(service, COUNTED_ALREADY.format(name=counting["name"]))
-    return _switch_on_or_add(service, held, own, counting, taxid=taxid,
-                             name=name, known=known)
+    if len(best) > 1:
+        return _unchanged(service, SEVERAL_OFF.format(names=_names(best)), INVALID)
+    counting = _counting(service.manager, taxid, known)
+    if best:
+        return _switch_on(service, best[0], top >= NAME_SCORE, counting)
+    return _add(service, taxid, name, _best(scored), counting)

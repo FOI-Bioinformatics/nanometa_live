@@ -285,7 +285,8 @@ def test_a_row_that_an_entry_counts_by_a_looser_form_is_not_added(rig, profile):
     assert _verdict(rig) == "ACTION_REQUIRED"
 
 
-# kind: (the report's rows, the critical entry, its node in the mapping)
+# kind: (the report's rows, the critical entry, its node in the mapping and,
+# for some, a genus entry that is on and counts the row by a part of its name)
 NEVER_LOWER = {
     "suffix": ([("S", 4005020, "Bacillus_A anthracis", 8)],
                {"name": "Bacillus anthracis", "taxid": 1392}, 4005020),
@@ -302,6 +303,16 @@ NEVER_LOWER = {
         [("S1", 4002001, "Examplea fictiva subsp. minor", 8),
          ("S", 4002000, "Examplea fictiva", 9)],
         {"name": "Examplea fictiva", "taxid": 999001}, 4002000),
+    # The row's number is the entry's only by a mapping (its other node
+    # stands for an entry written for another database).
+    "genus_on": ([("S", 782, "Rickettsia prowazekii", 8)],
+                 {"name": "Rickettsia prowazekii", "taxid": 782}, 782,
+                 {"name": "Rickettsia", "taxid": 780}),
+    "genus_on_another_databases_node": (
+        [("S", 3052480, "Orthohantavirus hantanense", 8)],
+        {"name": "Orthohantavirus hantanense", "taxid": 3052480,
+         "db_taxid": 77}, 3052480,
+        {"name": "Orthohantavirus", "taxid": 1980442}),
 }
 
 
@@ -320,11 +331,13 @@ def test_a_press_never_lowers_an_alarm(rig, profile, monkeypatch, kind, mapping)
     """Ruling R26: pressed on the row while the entry is on, and after the
     entry was switched off, twice each. The entry alarms from 3 reads and the
     row holds 8, so the default threshold of 10 would lower it as well."""
-    rows, entry, node = NEVER_LOWER[kind]
+    rows, entry, node, *genus = NEVER_LOWER[kind]
     _load(monkeypatch, profile, mapping, entry, node)
     _report(rig, *rows, ("S", 4009000, "Ficta communis", 1000))
     _add(threat_level="critical", alert_threshold=3, action_required="Call",
          **entry)
+    for other in genus:
+        _add(threat_level="moderate", alert_threshold=3, **other)
     alarmed = not (kind == "mapped" and mapping != "loaded")
     assert (_verdict(rig) == "ACTION_REQUIRED") is alarmed
     row = rows[0][1]
@@ -339,9 +352,10 @@ def test_a_press_never_lowers_an_alarm(rig, profile, monkeypatch, kind, mapping)
     press()
     for held in list(_entries().values()):
         # The rest stay on, so that the results are still screened.
-        if held.enabled and held.name != "Francisella tularensis":
+        if held.enabled and held.name not in (
+                "Francisella tularensis", *(g["name"] for g in genus)):
             _switch(held.name, False)
-    assert _verdict(rig) == "ALL_CLEAR"
+    assert _verdict(rig) == ("MONITORING" if genus else "ALL_CLEAR")
     press()
     press()
 
@@ -360,11 +374,14 @@ def test_a_species_of_another_node_that_an_entry_counts_is_not_added(
     assert get_watchlist_service().state().custom == custom
 
 
+@pytest.mark.parametrize("mapped", [True, False])
 @pytest.mark.parametrize("on", [True, False])
 def test_an_added_species_takes_the_level_of_the_related_entry(
-        rig, profile, on):
+        rig, profile, on, mapped):
+    """A subspecies is an organism of its own beside its species, whether
+    that is on or off and whatever node it is mapped to."""
     rows, entry, node = NEVER_LOWER["subspecies"]
-    profile("gtdb", {entry["taxid"]: node})
+    profile("gtdb", {entry["taxid"]: node} if mapped else {})
     _report(rig, *rows)
     _add(threat_level="critical", alert_threshold=3, action_required="Call",
          **entry)
@@ -379,18 +396,18 @@ def test_an_added_species_takes_the_level_of_the_related_entry(
     assert _entries()["Examplea fictiva"].enabled is on
 
 
-def test_a_species_switched_on_for_its_subspecies_says_where_the_reads_go(
-        rig, profile):
-    """Without a mapping the species is the entry that would count the row;
-    its card does not, so the row's star stays as it is."""
-    rows, entry, _node = NEVER_LOWER["subspecies"]
-    profile("gtdb")
-    _report(rig, *rows)
-    _add(threat_level="critical", **entry)
-    _switch(entry["name"], False)
-    body = _changed(_star(rig, rows[0][1], True))
+@pytest.mark.parametrize("mapped", [True, False])
+def test_an_entry_switched_on_for_another_row_says_where_the_reads_go(
+        rig, profile, mapped):
+    """The verdict counts Escherichia coli_D for E. coli and its card does
+    not, so the row's star stays as it is."""
+    profile("gtdb", {562: 4000001} if mapped else {})
+    _report(rig, ("S", 4000010, "Escherichia coli_D", 1200))
+    _add(name=COLI, taxid=562, threat_level="critical")
+    _switch(COLI, False)
+    body = _changed(_star(rig, 4000010, True))
     assert body["sentence"] == (
-        "Examplea fictiva is on; the reads of this row are counted there.")
+        f"{COLI} is on; the reads of this row are counted there.")
 
 
 def test_an_entry_below_the_one_that_counts_the_row_is_not_switched_on(
