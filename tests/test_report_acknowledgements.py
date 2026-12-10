@@ -235,6 +235,20 @@ def test_a_record_of_an_organism_no_longer_detected_is_still_listed(
             ] == [0, None]
 
 
+def test_an_organism_taken_off_the_watchlist_is_said_to_be(results, tmp_path):
+    """Its reads are not in the report; the row says "--", the note why."""
+    for name, taxid in (("Bacillus anthracis", 1392), ("Yersinia pestis", 632)):
+        append(results, _ack(name=name, taxid=taxid))
+    append(results, _ack(name="Yersinia pestis", taxid=632, reads=2000))
+    append(results, _ack())
+    html, summary = _export(results, tmp_path / "out", _input(
+        _entry("Francisella tularensis", 263)))
+    note = ("No longer on the watchlist when this report was made: Bacillus "
+            "anthracis, Yersinia pestis.")
+    assert note in _section(html)
+    assert note in summary["alert_acknowledgements"]["note"]
+
+
 @pytest.mark.parametrize("watchlist", [
     WatchlistInput(None, "OSError: no such file"), WatchlistInput({}, None)])
 def test_an_unscreened_report_lists_the_records_and_names_nobody(
@@ -274,7 +288,7 @@ def test_a_damaged_line_is_counted_in_the_note(results, damaged, note):
     with open(results / ACK_FILE, "a", encoding="utf-8") as handle:
         handle.write("2026-01-15T14:32\tcut off\n" * damaged)
     section = acknowledgement_section(str(results), [_SCREENED], alerts=(), now=NOW)
-    assert section.note == note
+    assert section.note.startswith(note)
     assert len(section.rows) == 1
 
 

@@ -26,6 +26,9 @@ NOT_DETERMINED = ("Which alerts the Dashboard showed could not be determined, "
                   "so no organism is named as not acknowledged.")
 NOTHING_SCREENED = ("This report screened no organisms, so it cannot say "
                     "which alerts were not acknowledged.")
+#: Why a record has no reads of this report.
+NO_LONGER_WATCHED = ("No longer on the watchlist when this report was made: "
+                     "{names}.")
 
 
 @dataclass(frozen=True)
@@ -125,6 +128,11 @@ def _is_alert_of(alert: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
             or row["name"] in (alert.get("ambiguous_with") or ()))
 
 
+def _unwatched_notes(rows: Sequence[AckRow]) -> List[str]:
+    names = dict.fromkeys(row.name for row in rows if row.reads_now is None)
+    return [NO_LONGER_WATCHED.format(names=", ".join(names))] if names else []
+
+
 def _skipped_notes(skipped: int) -> List[str]:
     if not skipped:
         return []
@@ -160,18 +168,19 @@ def acknowledgement_section(results_dir: str,
     if not (hits or alerts is None or log.records or log.skipped
             or any(map(_high_priority, watched_results))):
         return None
+    rows = tuple(AckRow(
+        name=ack.name, time=ack.time.astimezone(), reads_then=ack.reads,
+        reads_now=_reads_now(ack, watched_results), made_in=ack.made_in)
+        for ack in log.records)
     notes = _skipped_notes(log.skipped)
     if not watched_results:
         notes.append(NOTHING_SCREENED)
-    elif alerts is None:
-        notes.append(NOT_DETERMINED)
     else:
-        notes += _no_alert_notes(watched_results, alerts, hits, log)
+        notes += _unwatched_notes(rows)
+        notes += ([NOT_DETERMINED] if alerts is None else
+                  _no_alert_notes(watched_results, alerts, hits, log))
     return AckSection(
-        rows=tuple(AckRow(
-            name=ack.name, time=ack.time.astimezone(), reads_then=ack.reads,
-            reads_now=_reads_now(ack, watched_results), made_in=ack.made_in)
-            for ack in log.records),
+        rows=rows,
         missing=tuple(_alert_name(hit) for hit in hits
                       if latest(log, **_identity(hit)) is None),
         note=" ".join(notes) or None, read_at=read_at)
