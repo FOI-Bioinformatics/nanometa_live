@@ -156,8 +156,11 @@ def create_header(title="Nanometa Live", *, new_interface_link: bool = False):
                     html.Div(
                         id="readiness-indicator",
                         children=[
+                            # What is true before the first check has
+                            # answered: render_readiness_badge(None). It said
+                            # "Ready" here, whatever the checks then found.
                             dbc.Badge(
-                                [html.I(className="bi bi-check-circle-fill me-1"), "Ready"],
+                                [html.I(className="bi bi-hourglass-split me-1"), "Checking..."],
                                 id="readiness-badge",
                                 color="secondary",
                                 className="me-2 align-self-center",
@@ -206,6 +209,8 @@ def create_header(title="Nanometa Live", *, new_interface_link: bool = False):
                         color="primary",
                         size="lg",
                         className="me-2",
+                        # Until update_control_button has read the checks.
+                        disabled=True,
                         title="Begin analysing DNA samples for organisms of interest",
                     ),
                 ], className="d-flex justify-content-end align-items-center")
