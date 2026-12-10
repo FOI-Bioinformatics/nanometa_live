@@ -2,13 +2,17 @@
 and 14, planning ruling P1): a bundle export, verify and import as jobs.
 
 - ``bundle_export`` (``POST /deployment/export``): the route checks the
-  request, the folder, the file name, an existing file, the free space at
-  the folder and in the staging area and the engine's prerequisites. The
-  job's first phase is the readiness check for the selected engine,
-  without the lock: critical problems, or warnings the request did not
-  confirm by name (``accept_warnings``), end it with nothing written.
-  Otherwise it exports under the installation's preparation lock as
-  ``v2``. Cancellable; a cancel leaves no bundle.
+  request, the folder, the file name and an existing file, and answers
+  within the request. The job's first phase, without the lock, checks the
+  free space at the folder and in the staging area (the size estimate
+  walks the bundle's sources) and the engine's prerequisites (a local
+  pipeline checkout; ``docker info``, up to 30 s), then runs the readiness
+  check for the selected engine: a shortfall (its sentence in the
+  details' ``refusal``), critical problems or warnings the request did not
+  confirm by name (``accept_warnings``) end it ``done`` with nothing
+  written. Otherwise it exports under the installation's preparation lock
+  as ``v2``. Cancellable; a cancel leaves no bundle, and a server that
+  stops cancels it (``JobManager.shutdown``).
 - ``bundle_verify`` (``POST /deployment/verify``): reads the bundle in a
   temporary folder and writes nothing; it takes no lock. Cancellable.
 - ``bundle_import`` (``POST /deployment/import``): the route checks the
@@ -126,6 +130,7 @@ class _Detail:
     notes: List[Dict[str, str]] = field(default_factory=list)
     restart_note: Optional[str] = None
     stage_links: List[Dict[str, str]] = field(default_factory=list)
+    refusal: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -359,44 +364,61 @@ class DeploymentWrites:
             "action_items": list(held.action_items),
             "needs_confirmation": list(held.needs_confirmation),
             "notes": list(held.notes), "restart_note": held.restart_note,
-            "stage_links": list(held.stage_links)})
+            "stage_links": list(held.stage_links), "refusal": held.refusal})
 
     # --- export ----------------------------------------------------------- #
 
     def start_export(self, body: Optional[Dict[str, Any]]) -> Answer:
+        """Checks only what answers at once (the body, the folder, the file
+        name, an existing file, a running deployment job or a holder of the
+        lock); the size estimate's walk and the Docker probe (``docker
+        info``, up to 30 s) are the job's first phase (plan 4f final review,
+        I2)."""
         request = export_request(body)
         if (request.output.exists() or request.output.is_symlink()) \
                 and not request.replace:
             raise _Refusal("exists", texts.FILE_EXISTS.format(
                 name=request.filename))
         config, _status = self._state()
-        self._check_export_space(config, request)
-        sentence = texts.container_prerequisite(request.engine, config,
-                                                request.pre_warm)
-        if sentence is not None:
-            raise _Refusal("prerequisite", sentence)
         return self._submit(config, "bundle_export", EXPORT_WHAT,
                             lambda cancel, detail: self._export_job(
                                 config, request, cancel, detail))
 
     @staticmethod
-    def _check_export_space(config: Mapping[str, Any],
-                            request: ExportRequest) -> None:
+    def _export_shortfall(config: Mapping[str, Any], request: ExportRequest
+                          ) -> Optional[Tuple[str, str]]:
+        """``(outcome, sentence)`` when the export cannot be written (not
+        enough free space at the folder or in the staging area, or the
+        engine's prerequisites missing), else None. The outcome names no
+        path; the sentence goes to the details."""
         need = vd.estimate(config, request.engine, request.pre_warm).bytes
-        if not need:
-            return
-        for where, sentence in ((request.folder, texts.NO_SPACE_IN_FOLDER),
-                                (tempfile.gettempdir(),
-                                 texts.NO_SPACE_IN_STAGING)):
-            free = _free_bytes(where)
-            if free is not None and free < need:
-                raise _Refusal("space", sentence.format(
-                    need=bm.human_size(need), free=bm.human_size(free)))
+        if need:
+            for where, sentence in (
+                    (request.folder, texts.NO_SPACE_IN_FOLDER),
+                    (tempfile.gettempdir(), texts.NO_SPACE_IN_STAGING)):
+                free = _free_bytes(where)
+                if free is not None and free < need:
+                    return texts.EXPORT_NO_SPACE, sentence.format(
+                        need=bm.human_size(need), free=bm.human_size(free))
+        sentence = texts.container_prerequisite(request.engine, config,
+                                                request.pre_warm)
+        if sentence is not None:
+            return texts.EXPORT_PREREQUISITE_MISSING, sentence
+        return None
 
     def _export_job(self, config: Mapping[str, Any], request: ExportRequest,
                     cancel: _Cancel, detail: _Detail) -> Callable:
         def run(report: Callable[[str], None]) -> str:
             say = cancel.reporter(report)
+            # First phase, without the lock: free space and prerequisites,
+            # then the readiness check. Nothing is written before the lock.
+            say(texts.CHECKING_EXPORT.format(engine=request.engine))
+            shortfall = self._export_shortfall(config, request)
+            if cancel():
+                raise JobCancelled(texts.EXPORT_CANCELLED)
+            if shortfall is not None:
+                outcome, detail.refusal = shortfall
+                return outcome
             say(texts.CHECKING_READINESS.format(engine=request.engine))
             checked = dict(config, pipeline_profile=request.engine)
             try:

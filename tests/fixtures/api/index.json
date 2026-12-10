@@ -55,6 +55,7 @@
   ],
   "deployment_detail": [
     "export_critical",
+    "export_refused",
     "export_to_confirm",
     "export_written",
     "import_done",
@@ -79,7 +80,6 @@
     "exists",
     "invalid",
     "not_saved",
-    "prerequisite",
     "running",
     "space"
   ],
@@ -108,6 +108,7 @@
     "bundle_export_cancelled",
     "bundle_export_checking",
     "bundle_export_critical",
+    "bundle_export_prerequisite",
     "bundle_export_to_confirm",
     "bundle_export_with_warnings",
     "bundle_export_written",

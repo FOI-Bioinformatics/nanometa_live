@@ -1,13 +1,14 @@
 """The Deployment page's write routes and jobs (plan 4f, Task 7; design
 decisions 1 to 10 and 14; planning ruling P1).
 
-- ``POST /deployment/export`` checks the body, the folder, the file name, an
-  existing file, the free space and the container prerequisites, then
-  starts a cancellable job of kind ``bundle_export``. Its first phase is
-  the readiness check for the selected engine, without the lock: critical
-  problems, or warnings the request did not confirm by name, end it with
-  nothing written; otherwise it exports under the installation's
-  preparation lock as ``v2``.
+- ``POST /deployment/export`` checks the body, the folder, the file name and
+  an existing file, then starts a cancellable job of kind
+  ``bundle_export``. Its first phase, without the lock, checks the free
+  space and the container prerequisites, then runs the readiness check for
+  the selected engine: a shortfall, critical problems, or warnings the
+  request did not confirm by name, end it with nothing written; otherwise
+  it exports under the installation's preparation lock as ``v2``. A server
+  that stops cancels it.
 - ``POST /deployment/verify`` starts a cancellable ``bundle_verify`` job
   (no lock).
 - ``POST /deployment/import`` checks the bundle, the database folder, the
@@ -74,6 +75,8 @@ class FakeBundles:
     calls = []
     export_warnings = []
     export_blocks = False
+    export_appears = False
+    pid_file = None
     verify_result = None
     import_result = None
     import_gate = None
@@ -83,6 +86,7 @@ class FakeBundles:
     @classmethod
     def reset(cls):
         cls.calls, cls.export_warnings, cls.export_blocks = [], [], False
+        cls.export_appears, cls.pid_file = False, None
         cls.verify_result = {"success": True, "warnings": [], "blockers": [],
                              "manifest": {}}
         cls.import_result = None
@@ -103,14 +107,33 @@ class FakeBundles:
         if out.exists() and not replace:
             raise BundleExists(out)
         progress_cb("Staging data directories...")
-        if FakeBundles.export_blocks:
-            run_child(["sleep", "60"], timeout=120, capture_output=True,
-                      cancelled=cancelled)
-        if cancelled():
-            raise BundleCancelled()
+        # As the engine does: a partial archive beside the destination,
+        # removed on any failure or cancel.
+        partial = out.parent / f".{out.name}.0000.partial"
+        partial.write_bytes(b"P")
+        try:
+            if FakeBundles.export_blocks:
+                pid_file = FakeBundles.pid_file or out.parent.parent / "child.pid"
+                run_child(["sh", "-c", f'echo $$ > "{pid_file}"; exec sleep 60'],
+                          timeout=120, capture_output=True,
+                          cancelled=cancelled)
+            if cancelled():
+                raise BundleCancelled()
+            if FakeBundles.export_appears:
+                raise BundleExists(out)        # at the rename
+        except BaseException:
+            partial.unlink(missing_ok=True)
+            raise
+        partial.unlink()
         out.write_bytes(b"B" * (3 * 1024 * 1024))
         return ExportResult(path=out, warnings=list(FakeBundles.export_warnings),
                             manifest={})
+
+    @staticmethod
+    def _resolve_pipeline_checkout(config, override=None):
+        """A local checkout is found: the real ``container_prerequisite``
+        then goes on to the Docker probe."""
+        return Path("/checkout/nanometanf")
 
     def verify_bundle(self, bundle_path, kraken_db_path=None,
                       cancelled=lambda: False):
@@ -457,21 +480,131 @@ def test_an_existing_file_is_refused_and_replace_is_taken(rig, fake):
     assert out.stat().st_size == 3 * 1024 * 1024
 
 
-def test_free_space_and_prerequisites_are_checked_before_a_job(rig, fake):
+REAL_PREREQUISITE = texts.container_prerequisite
+
+
+def test_free_space_and_prerequisites_end_the_job_before_its_readiness_check(
+        rig, fake):
+    """The export's free space and the engine's prerequisites are checked in
+    the job's first phase, not in the request (plan 4f final review, I2): a
+    shortfall ends the job ``done`` with a path-free outcome, its sentence in
+    the details, before the readiness check and with nothing written. The
+    import's space check stays in its route."""
+    big = SimpleNamespace(bytes=50 * 1024 ** 3, text="")
     with patch("nanometa_live.api.deployment_jobs._free_bytes",
-               return_value=10):
-        _refused(rig.write("POST", "/deployment/export", _export_body(rig)),
-                 "space")
+               return_value=10), \
+            patch("nanometa_live.viewmodels.deployment.estimate",
+                  return_value=big):
+        job = _started(rig.write("POST", "/deployment/export",
+                                 _export_body(rig)), "bundle_export")
+        ended = _wait(rig, job["id"])
         _refused(rig.write("POST", "/deployment/import", _import_body(rig)),
                  "space")
+    assert ended["state"] == "done"
+    assert ended["outcome_text"] == texts.EXPORT_NO_SPACE
+    detail = _detail(rig, job["id"])
+    assert detail["refusal"] == texts.NO_SPACE_IN_FOLDER.format(
+        need="50.0 GB", free="10 B")
+    assert detail["path"] is None and detail["blockers"] == []
     with patch.object(texts, "container_prerequisite",
                       return_value=texts.DOCKER_DAEMON_DOWN):
-        body = _refused(rig.write("POST", "/deployment/export",
-                                  _export_body(rig, engine="docker")),
-                        "prerequisite")
-    assert body["title"] == "Cannot export"
-    assert body["detail"] == texts.DOCKER_DAEMON_DOWN
-    assert rig.jobs() == [] and fake.calls == []
+        job = _started(rig.write("POST", "/deployment/export",
+                                 _export_body(rig, engine="docker")),
+                       "bundle_export")
+        ended = _wait(rig, job["id"])
+    assert ended["state"] == "done"
+    assert ended["outcome_text"] == texts.EXPORT_PREREQUISITE_MISSING
+    assert _detail(rig, job["id"])["refusal"] == texts.DOCKER_DAEMON_DOWN
+    assert not fake.readiness.called
+    assert [c for c in fake.calls if c[0] == "export"] == []
+    assert list(_folder(rig).iterdir()) == []
+    assert current_holder(rig.data) is None
+
+
+def test_the_export_route_answers_at_once_while_docker_is_slow(rig, fake):
+    """A Docker daemon that takes seconds to answer ``docker info`` delays
+    the job, never the request: the route answers within 200 ms and the
+    job states the daemon (plan 4f final review, I2)."""
+    probes = []
+
+    def slow_probe():
+        probes.append(time.monotonic())
+        time.sleep(1.5)
+        return False
+
+    with patch.object(texts, "container_prerequisite", REAL_PREREQUISITE), \
+            patch.object(bm, "_docker_daemon_ok", slow_probe):
+        start = time.perf_counter()
+        response = rig.write("POST", "/deployment/export",
+                             _export_body(rig, engine="docker"))
+        elapsed = time.perf_counter() - start
+        job = _started(response, "bundle_export")
+        assert elapsed < 0.2, elapsed
+        ended = _wait(rig, job["id"])
+    assert probes, "the docker probe ran in the job"
+    assert ended["state"] == "done"
+    assert ended["outcome_text"] == texts.EXPORT_PREREQUISITE_MISSING
+    assert _detail(rig, job["id"])["refusal"] == texts.DOCKER_DAEMON_DOWN
+    assert not fake.readiness.called
+    assert list(_folder(rig).iterdir()) == []
+
+
+def test_the_readiness_check_runs_without_the_lock(rig, fake):
+    """The readiness check of the job's first phase holds no lock (a check
+    can take tens of seconds); the export holds it (plan 4f final review,
+    M5)."""
+    seen = []
+
+    def rows(config, engine):
+        seen.append(current_holder(rig.data))
+        return [], []
+
+    fake.readiness.side_effect = rows
+    job = _started(rig.write("POST", "/deployment/export", _export_body(rig)),
+                   "bundle_export")
+    assert _wait(rig, job["id"])["state"] == "done"
+    assert seen == [None]
+    assert fake.holders == [("v2", "Export bundle")]
+
+
+def test_a_file_that_appears_at_the_rename_replaces_nothing(rig, fake):
+    """A file of the bundle's name made by another writer while the export
+    ran: the archive is not renamed over it and the outcome says so (plan
+    4f final review, M1)."""
+    fake.export_appears = True
+    job = _started(rig.write("POST", "/deployment/export", _export_body(rig)),
+                   "bundle_export")
+    ended = _wait(rig, job["id"])
+    assert ended["state"] == "failed"
+    assert ended["outcome_text"] == texts.EXPORT_FILE_APPEARED
+    assert ended["outcome_text"].startswith("Export not written:")
+    assert list(_folder(rig).iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="process groups are POSIX")
+def test_a_server_shutdown_ends_a_running_export_and_leaves_nothing(rig, fake):
+    """The server stops while an export waits on a child process: the
+    shutdown cancels the job, the child is ended, the partial archive is
+    removed and the lock is free (plan 4f final review, I1)."""
+    fake.export_blocks = True
+    fake.pid_file = rig.root / "child.pid"
+    job = _started(rig.write("POST", "/deployment/export", _export_body(rig)),
+                   "bundle_export")
+    assert _until(lambda: fake.pid_file.is_file()
+                  and fake.pid_file.read_text().strip() != "")
+    pid = int(fake.pid_file.read_text())
+    assert [p.name for p in _folder(rig).iterdir()] == [
+        ".field.tar.gz.0000.partial"]
+    start = time.monotonic()
+    rig.app.state.jobs.shutdown()
+    assert time.monotonic() - start < 5.0
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    view = rig.app.state.jobs.get(job["id"])
+    assert view.state == "cancelled"
+    assert view.outcome_text == texts.EXPORT_CANCELLED
+    assert list(_folder(rig).iterdir()) == []
+    assert current_holder(rig.data) is None
 
 
 @pytest.mark.skipif(os.name == "nt", reason="process groups are POSIX")

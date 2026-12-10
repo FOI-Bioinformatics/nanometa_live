@@ -115,7 +115,7 @@ class DeploymentEstimateResponse(BaseModel):
 # -- the write routes (Task 7) ------------------------------------------------
 
 DeploymentRefusalCode = Literal["busy", "running", "invalid", "exists",
-                                "space", "prerequisite", "not_saved"]
+                                "space", "not_saved"]
 DeploymentJobKind = Literal["bundle_export", "bundle_verify", "bundle_import"]
 
 
@@ -128,11 +128,11 @@ class DeploymentRefusal(BaseModel):
     or an on-demand validation runs; ``invalid``: a request that cannot be
     read, or a folder, file name, bundle or database that cannot be used;
     ``exists``: a file of the export's name is in the folder and
-    ``replace`` was false; ``space``: not enough free space at the
-    destination, in the staging area or (an import) in the data folder;
-    ``prerequisite``: the engine needs a local pipeline checkout or a
-    responding Docker daemon; ``not_saved``: the request could not be
-    completed (an exception, by its type only)."""
+    ``replace`` was false; ``space``: an import's bundle needs more free
+    space in the data folder than there is; ``not_saved``: the request
+    could not be completed (an exception, by its type only). An export's
+    free space and its engine's prerequisites are checked by its job (its
+    details' ``refusal``), so that the request answers at once."""
     code: DeploymentRefusalCode
     title: str
     detail: str
@@ -182,7 +182,11 @@ class DeploymentDetail(BaseModel):
     sentences; ``restart_note``: how to start on the imported
     configuration after a restart; ``stage_links``: the Preparation stages
     that rebuild the index and the mappings after an import whose bundled
-    mappings were built for another Kraken2 database (empty otherwise)."""
+    mappings were built for another Kraken2 database (empty otherwise);
+    ``refusal``: why an export stopped before its readiness check (not
+    enough free space at the folder or in the staging area, or the
+    engine's prerequisites: a local pipeline checkout, a responding Docker
+    daemon), or null."""
     kind: DeploymentJobKind
     state: JobState
     path: Optional[str]
@@ -194,3 +198,4 @@ class DeploymentDetail(BaseModel):
     notes: List[DeploymentNote]
     restart_note: Optional[str]
     stage_links: List[DeploymentStageLink]
+    refusal: Optional[str]

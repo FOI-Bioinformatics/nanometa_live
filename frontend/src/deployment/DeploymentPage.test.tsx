@@ -234,6 +234,25 @@ describe('DeploymentPage', () => {
     expect(exportSection().queryByRole('button', { name: WORDS.exportIncomplete })).toBeNull()
   })
 
+  it('an export stopped by a missing prerequisite states why and is not drawn as written', async () => {
+    const refused = fixture('deployment_detail', 'export_refused')
+    const outcome = job('bundle_export_prerequisite', 'e1').outcome_text as string
+    await show(view('default'), {
+      'POST /deployment/export': () => Response.json(started('e1'), { status: 202 }),
+      'GET /jobs/e1': () => Response.json(job('bundle_export_prerequisite', 'e1')),
+      'GET /deployment/jobs/e1': json(refused),
+    })
+    await ready()
+    fireEvent.click(exportButton())
+    await within(exportPolite()).findByText(refused.refusal as string)
+    expect(within(exportPolite()).getByText(WORDS.cannotExport.trim())).toBeInTheDocument()
+    // A caution, as a critical problem is; a written bundle is plain (neutral).
+    const box = within(exportPolite()).getByText(outcome).closest('[data-tone]')
+    expect(box?.getAttribute('data-tone')).toBe('caution')
+    expect(within(exportPolite()).queryByText(OWN_WORDS.bundleFile, { exact: false })).toBeNull()
+    expect(exportSection().queryByRole('button', { name: WORDS.exportIncomplete })).toBeNull()
+  })
+
   it('an exists refusal offers Replace; a busy refusal names who runs', async () => {
     const answers = [
       json(fixture('deployment_refusal', 'exists'), 409),

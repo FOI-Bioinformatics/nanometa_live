@@ -3664,7 +3664,7 @@ DEPLOY_HOME = "/home/operator/.nanometa/data"
 def _deployment_job_views() -> Dict[str, Any]:
     """The deployment jobs of ``GET /jobs`` (no path in any outcome): an
     export checking readiness, waiting for a confirmation, stopped by a
-    critical problem, written, written with warnings and cancelled; a verify
+    critical problem or a missing prerequisite, written, written with warnings and cancelled; a verify
     of each outcome; an import copying, done, with items to act on, not
     imported, cancelled and stopped by an analysis."""
     from nanometa_live.core.workflow.bundle_manager import COPY_NOT_CANCELLABLE
@@ -3681,6 +3681,9 @@ def _deployment_job_views() -> Dict[str, Any]:
         "bundle_export_critical": _job(
             export, "done", cancellable=True,
             outcome=dt.export_not_started(1, 0)),
+        "bundle_export_prerequisite": _job(
+            export, "done", cancellable=True,
+            outcome=dt.EXPORT_PREREQUISITE_MISSING),
         "bundle_export_written": _job(
             export, "done", cancellable=True,
             outcome=dt.export_written(3412.6, "docker", 0)),
@@ -3720,7 +3723,8 @@ def _deployment_job_views() -> Dict[str, Any]:
 def deployment_write_fixtures() -> Dict[str, dict]:
     """The Deployment write routes' answers: one refusal per code, a job
     started of each kind, and the details of an export waiting for a
-    confirmation, a written export, verifies that are safe, importable
+    confirmation, an export stopped by a missing prerequisite, a written
+    export, verifies that are safe, importable
     with warnings and would not import, and imports that completed, have
     items to act on (a database mismatch) and failed."""
     from nanometa_live.api import deployment_jobs as dj
@@ -3740,8 +3744,8 @@ def deployment_write_fixtures() -> Dict[str, dict]:
         "running": dt.IMPORT_DURING_RUN,
         "invalid": dt.NAME_NOT_ACCEPTED,
         "exists": dt.FILE_EXISTS.format(name=dt.DEFAULT_BUNDLE_NAME),
-        "space": dt.NO_SPACE_IN_STAGING.format(need="3.4 GB", free="1.1 GB"),
-        "prerequisite": dt.DOCKER_DAEMON_DOWN,
+        "space": dt.NO_SPACE_TO_IMPORT.format(size="3.4 GB", need="10.2 GB",
+                                              free="1.1 GB"),
         "not_saved": dt.UNEXPECTED.format(kind="PermissionError"),
     }
     for code, detail in details.items():
@@ -3749,7 +3753,7 @@ def deployment_write_fixtures() -> Dict[str, dict]:
             .model_dump(mode="json")
     empty = {"path": None, "size_text": None, "warnings": [], "blockers": [],
              "action_items": [], "needs_confirmation": [], "notes": [],
-             "restart_note": None, "stage_links": []}
+             "restart_note": None, "stage_links": [], "refusal": None}
     mismatch = {"kraken_db_unset": True, "db_hash_mismatch": True}
     cases = {
         "export_to_confirm": dict(empty, kind="bundle_export", state="done",
@@ -3759,6 +3763,8 @@ def deployment_write_fixtures() -> Dict[str, dict]:
             {"name": "Disk Space", "message": "Less than 20 GB free."}]),
         "export_critical": dict(empty, kind="bundle_export", state="done",
                                 blockers=["Kraken2 Database: Not found."]),
+        "export_refused": dict(empty, kind="bundle_export", state="done",
+                               refusal=dt.DOCKER_DAEMON_DOWN),
         "export_written": dict(empty, kind="bundle_export", state="done",
                                path=DEPLOY_BUNDLE, size_text="3.3 GB",
                                warnings=["[conda pre-warm] Pre-warm did not "

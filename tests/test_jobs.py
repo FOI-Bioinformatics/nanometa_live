@@ -313,6 +313,72 @@ def test_shutdown_waits_for_no_job_longer_than_5_s():
         hold.set()
 
 
+def test_shutdown_cancels_a_running_cancellable_job_and_waits_for_it():
+    """A server that stops cancels each running cancellable job and waits
+    for it to remove what it wrote (plan 4f final review, I1); a job that
+    cannot be cancelled is waited for at most ``SHUTDOWN_WAIT_S`` and is not
+    told anything."""
+    from nanometa_live.api import jobs as jobs_mod
+    from nanometa_live.api.jobs import JobCancelled
+    jobs, hub = _manager(workers=3)
+    cleaned, hold = threading.Event(), threading.Event()
+    told = []
+
+    def cooperative(report):
+        try:
+            while True:
+                report("working")
+                time.sleep(0.02)
+        except JobCancelled:
+            time.sleep(0.6)       # longer than the plain wait below
+            cleaned.set()
+            raise
+
+    def stubborn(report):
+        try:
+            hold.wait(30)
+            report("still here")
+        except JobCancelled:
+            told.append(True)
+            raise
+        return "late"
+
+    try:
+        export = jobs.submit("bundle_export", cooperative, cancellable=True)
+        start = jobs.submit("start", stubborn)
+        assert _wait(lambda: _state(jobs, export.id) == "running"
+                     and _state(jobs, start.id) == "running")
+        with patch.object(jobs_mod, "SHUTDOWN_WAIT_S", 0.2):
+            began = time.monotonic()
+            jobs.shutdown()
+            elapsed = time.monotonic() - began
+        assert cleaned.is_set()
+        ended = jobs.get(export.id)
+        assert ended.state == "cancelled"
+        assert ended.outcome_text == jobs_mod.CANCELLED_TEXT
+        assert hub.of(export.id, "job.done")
+        # The plain wait bounds the job that cannot be cancelled; the
+        # cancelled one's wait does not extend it.
+        assert jobs.get(start.id).state == "running"
+        assert elapsed < 3.0
+    finally:
+        hold.set()
+    assert _wait(lambda: _state(jobs, start.id) == "done")
+    assert told == []
+
+
+def test_shutdown_waits_long_enough_for_a_child_process_to_be_killed():
+    """A cancelled bundle job ends its child with SIGTERM and, after
+    ``CHILD_GRACE_S``, SIGKILL, asked every ``POLL_S``; the shutdown's wait
+    for a cancelled job covers that and leaves time to remove the partial
+    file."""
+    from nanometa_live.api import jobs as jobs_mod
+    from nanometa_live.core.workflow import bundle_children as children
+    assert jobs_mod.SHUTDOWN_CANCEL_WAIT_S >= \
+        children.CHILD_GRACE_S + children.POLL_S + 4.0
+    assert jobs_mod.SHUTDOWN_CANCEL_WAIT_S <= 20.0
+
+
 def test_the_quiet_tick_is_unchanged(test_datasets):
     """A job running beside the hub adds nothing to a quiet tick: one
     ``check_data_freshness`` call, no report parse, no event and no call

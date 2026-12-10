@@ -55,10 +55,19 @@ KEEP_S = 600.0
 KEEP_MAX = 50
 #: At most one ``job.progress`` event per job in this many seconds.
 PROGRESS_INTERVAL_S = 0.25
-#: The longest ``shutdown`` waits for running jobs, in seconds. The worker
-#: threads are daemons, so a job still running after it does not keep the
-#: process alive.
+#: The longest ``shutdown`` waits for a running job it did not cancel, in
+#: seconds. The worker threads are daemons, so a job still running after it
+#: does not keep the process alive.
 SHUTDOWN_WAIT_S = 5.0
+#: The longest ``shutdown`` waits for a running cancellable job, which it
+#: cancels first, in seconds. A cancelled bundle export or import ends its
+#: child process with SIGTERM and, after ``bundle_children.CHILD_GRACE_S``
+#: (10 s), SIGKILL; the cancel is seen within ``bundle_children.POLL_S``
+#: (0.5 s), and the job then removes its partial archive and its staging
+#: folder. Fifteen seconds cover that with about 4.5 s for the removal; a
+#: job still running then dies with the process, and a child it started can
+#: outlive it.
+SHUTDOWN_CANCEL_WAIT_S = 15.0
 
 #: The answer of ``GET /jobs/{id}`` for an id the manager does not hold.
 UNKNOWN_JOB = ("This job is not known to the server. A job's outcome is kept "
@@ -154,6 +163,8 @@ class _Job:
     #: Why a cancel is refused, once ``refuse_cancel`` made the job no
     #: longer cancellable; None otherwise.
     cancel_refusal: Optional[str] = None
+    #: The worker thread running the job, while it runs.
+    thread: Optional[threading.Thread] = None
 
 
 class JobManager:
@@ -291,23 +302,43 @@ class JobManager:
             return tuple(j.view for j in jobs[:self._keep_max])
 
     def shutdown(self) -> None:
-        """Stop taking jobs; wait at most ``SHUTDOWN_WAIT_S`` for running ones.
+        """Stop taking jobs, cancel the running cancellable ones and wait.
 
-        A queued job is recorded as failed with ``not_run_text``. No event
-        is published for it: the server is stopping.
+        A queued job is recorded as failed with ``not_run_text``; no event
+        is published for it: the server is stopping. A running job that can
+        be cancelled is cancelled, as ``cancel`` does, so that it ends its
+        child processes and removes what it wrote instead of dying with
+        the process (a bundle export's child process and partial archive,
+        plan 4f final review, I1); it is waited for at most
+        ``SHUTDOWN_CANCEL_WAIT_S``. Any other running job is waited for at
+        most ``SHUTDOWN_WAIT_S``.
         """
         with self._lock:
             if self._stopping:
                 return
             self._stopping = True
+            cancelled_threads = set()
+            cancelled_kinds = []
             for job in self._jobs.values():
                 if job.view.state == "queued":
                     self._end_locked(job, "failed", not_run_text(job.view.kind))
+                elif job.view.state == "running" and job.view.cancellable:
+                    job.cancel_requested = True
+                    cancelled_kinds.append(job.view.kind)
+                    if job.thread is not None:
+                        cancelled_threads.add(job.thread)
             threads = list(self._threads)
+        if cancelled_kinds:
+            logger.info("Server stopping: cancelled the running job(s) %s",
+                        ", ".join(sorted(cancelled_kinds)))
         for _ in threads:
             self._queue.put(None)
-        deadline = time.monotonic() + SHUTDOWN_WAIT_S
+        now = time.monotonic()
+        plain_deadline = now + SHUTDOWN_WAIT_S
+        cancel_deadline = now + SHUTDOWN_CANCEL_WAIT_S
         for thread in threads:
+            deadline = (cancel_deadline if thread in cancelled_threads
+                        else plain_deadline)
             thread.join(max(0.0, deadline - time.monotonic()))
         still = sum(t.is_alive() for t in threads)
         if still:
@@ -354,6 +385,7 @@ class JobManager:
                 return
             job.view = replace(job.view, state="running")
             job.last_progress_at = self._clock()
+            job.thread = threading.current_thread()
             fn, kind = job.fn, job.view.kind
         self._emit("job.progress", job_id, only_while_running=True)
 
@@ -446,6 +478,7 @@ class JobManager:
             job.trailing.cancel()
             job.trailing = None
         job.fn = None
+        job.thread = None
         job.ended_at = self._clock()
         job.view = replace(job.view, state=state, outcome_text=outcome,
                            ended_at=self._iso(self._wall_clock()))

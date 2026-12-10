@@ -1,5 +1,0 @@
-{
-  "code": "prerequisite",
-  "detail": "Docker is installed but its daemon is not responding, so no image can be pulled. Start Docker (Desktop/engine) and retry.",
-  "title": "Cannot export"
-}

@@ -134,8 +134,7 @@ ESTIMATE_FAILED = "The size could not be estimated ({kind})."
 # -- the container prerequisites of an export (one definition for Dash and
 #    the ``/v2`` route; plan 4f, ruling R2) -----------------------------------
 
-#: Dash's bold lead before a prerequisite sentence; the ``/v2`` refusal's
-#: title.
+#: Dash's bold lead before a prerequisite sentence.
 CANNOT_EXPORT = "Cannot export"
 CHECKOUT_REQUIRED = (
     "a local nanometanf checkout is required to {what}, but pipeline_source "
@@ -198,7 +197,6 @@ REFUSAL_TITLES = {
     "invalid": "Request refused",
     "exists": "File exists",
     "space": "Not enough free space",
-    "prerequisite": CANNOT_EXPORT,
     "not_saved": "Not done",
 }
 
@@ -259,6 +257,8 @@ def bundle_name_accepted(name: Any) -> bool:
 #: What holds the lock while a verify runs (it takes no lock, but one
 #: deployment job runs at a time).
 VERIFY_WHAT = "Verify bundle"
+CHECKING_EXPORT = ("Checking the free space and the {engine} engine's "
+                   "prerequisites...")
 CHECKING_READINESS = "Checking readiness for the {engine} engine..."
 VERIFYING = "Verifying the bundle..."
 IMPORT_WAITING = "Starting the import..."
@@ -285,9 +285,19 @@ def export_not_started(critical: int, warnings: int) -> str:
             "to confirm.")
 
 
+#: The outcomes of an export stopped in its first phase (plan 4f final
+#: review, I2); the sentence that says why (``NO_SPACE_IN_FOLDER``,
+#: ``NO_SPACE_IN_STAGING``, ``container_prerequisite``) is in the job's
+#: details, because a prerequisite's sentence can name the pipeline source.
+EXPORT_NO_SPACE = "Export not started: not enough free space."
+EXPORT_PREREQUISITE_MISSING = ("Export not started: the selected engine's "
+                               "prerequisites are not met.")
 EXPORT_CANCELLED = "Export cancelled; no bundle was written."
-EXPORT_FILE_APPEARED = ("Export not started: a file of that name appeared in "
-                        "the export folder.")
+#: Raised before the export or at its rename, after the archive was
+#: written (the partial file is then removed).
+EXPORT_FILE_APPEARED = ("Export not written: a file of that name appeared in "
+                        "the export folder while it ran; nothing was "
+                        "replaced.")
 READINESS_CHECK_FAILED = "Export not started: the readiness check failed ({kind})."
 VERIFY_CANCELLED = "Verify cancelled."
 

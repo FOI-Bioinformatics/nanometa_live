@@ -1769,7 +1769,7 @@
         "type": "object"
       },
       "DeploymentDetail": {
-        "description": "A deployment job's details, on this machine only (paths of this\nmachine). ``path``: the bundle written (export) or read (verify,\nimport); ``size_text``: the written bundle's size; ``warnings``: the\nexport's, the verify's (without its blockers) or the import's;\n``blockers``: the export's critical readiness problems (\"name:\nmessage\") or what would stop an import; ``action_items``: the setup an\nimport left to do; ``needs_confirmation``: every readiness warning of\nan export that waits for a confirmation; ``notes``: the adoption's\nsentences; ``restart_note``: how to start on the imported\nconfiguration after a restart; ``stage_links``: the Preparation stages\nthat rebuild the index and the mappings after an import whose bundled\nmappings were built for another Kraken2 database (empty otherwise).",
+        "description": "A deployment job's details, on this machine only (paths of this\nmachine). ``path``: the bundle written (export) or read (verify,\nimport); ``size_text``: the written bundle's size; ``warnings``: the\nexport's, the verify's (without its blockers) or the import's;\n``blockers``: the export's critical readiness problems (\"name:\nmessage\") or what would stop an import; ``action_items``: the setup an\nimport left to do; ``needs_confirmation``: every readiness warning of\nan export that waits for a confirmation; ``notes``: the adoption's\nsentences; ``restart_note``: how to start on the imported\nconfiguration after a restart; ``stage_links``: the Preparation stages\nthat rebuild the index and the mappings after an import whose bundled\nmappings were built for another Kraken2 database (empty otherwise);\n``refusal``: why an export stopped before its readiness check (not\nenough free space at the folder or in the staging area, or the\nengine's prerequisites: a local pipeline checkout, a responding Docker\ndaemon), or null.",
         "properties": {
           "action_items": {
             "items": {
@@ -1818,6 +1818,17 @@
               }
             ],
             "title": "Path"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal"
           },
           "restart_note": {
             "anyOf": [
@@ -1878,7 +1889,8 @@
           "needs_confirmation",
           "notes",
           "restart_note",
-          "stage_links"
+          "stage_links",
+          "refusal"
         ],
         "title": "DeploymentDetail",
         "type": "object"
@@ -2025,7 +2037,7 @@
         "type": "object"
       },
       "DeploymentRefusal": {
-        "description": "409 from a Deployment write route: nothing was started.\n\n``busy``: a deployment job of this server runs, or another preparation\nholds the installation's lock (``detail`` names where it was started\nand what runs); ``running``: an import while an analysis starts or runs\nor an on-demand validation runs; ``invalid``: a request that cannot be\nread, or a folder, file name, bundle or database that cannot be used;\n``exists``: a file of the export's name is in the folder and\n``replace`` was false; ``space``: not enough free space at the\ndestination, in the staging area or (an import) in the data folder;\n``prerequisite``: the engine needs a local pipeline checkout or a\nresponding Docker daemon; ``not_saved``: the request could not be\ncompleted (an exception, by its type only).",
+        "description": "409 from a Deployment write route: nothing was started.\n\n``busy``: a deployment job of this server runs, or another preparation\nholds the installation's lock (``detail`` names where it was started\nand what runs); ``running``: an import while an analysis starts or runs\nor an on-demand validation runs; ``invalid``: a request that cannot be\nread, or a folder, file name, bundle or database that cannot be used;\n``exists``: a file of the export's name is in the folder and\n``replace`` was false; ``space``: an import's bundle needs more free\nspace in the data folder than there is; ``not_saved``: the request\ncould not be completed (an exception, by its type only). An export's\nfree space and its engine's prerequisites are checked by its job (its\ndetails' ``refusal``), so that the request answers at once.",
         "properties": {
           "code": {
             "enum": [
@@ -2034,7 +2046,6 @@
               "invalid",
               "exists",
               "space",
-              "prerequisite",
               "not_saved"
             ],
             "title": "Code",

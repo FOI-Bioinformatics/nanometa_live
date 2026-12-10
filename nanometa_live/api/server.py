@@ -106,8 +106,10 @@ def build_asgi_app(dash_app, backend_manager,
         try:
             yield
         finally:
-            # Jobs first: a job's last event still reaches the hub, which
-            # is stopped after them (at most SHUTDOWN_WAIT_S).
+            # Jobs first: a job's last event still reaches the hub, stopped
+            # after them. A running cancellable job (a bundle export, a
+            # preparation) is cancelled, so it ends its child processes and
+            # removes what it wrote (waited for at most 15 s; others 5 s).
             jobs.shutdown()
             hub.stop()
 

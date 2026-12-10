@@ -1,8 +1,9 @@
 // What the export section's live regions show (JobRegions): the request's
 // answer (a refusal with its Replace offer), the job's progress with Cancel,
 // and its end with, on this machine, its details: the written bundle's file,
-// size and warnings, the critical problems, or the readiness warnings that
-// wait for a confirmation.
+// size and warnings, why the export stopped before its readiness check (not
+// enough free space, or the engine's prerequisites), the critical problems,
+// or the readiness warnings that wait for a confirmation.
 // A confirmation is not a success: it is drawn as a caution and offers
 // Dash's "I understand the bundle is incomplete" and "Export Incomplete
 // Bundle" (the spec's "Export anyway"), which send the warnings' names.
@@ -49,6 +50,10 @@ function Confirmation({ detail, waiting, onConfirm }: {
 function Details({ detail, waiting, onConfirm }: {
   detail: DeploymentDetail; waiting: boolean; onConfirm?: (names: string[]) => void
 }): ReactNode {
+  if (detail.refusal !== null) {
+    // Dash's alert: "Cannot export: <sentence>".
+    return <p className="nm-dep-line"><strong>{WORDS.cannotExport.trim()}</strong> {detail.refusal}</p>
+  }
   if (detail.needs_confirmation.length > 0) {
     return <Confirmation detail={detail} waiting={waiting} onConfirm={onConfirm} />
   }
@@ -83,15 +88,16 @@ function Details({ detail, waiting, onConfirm }: {
 
 /**
  * The level of an ended export. Failed is a danger; cancelled information;
- * done is a caution when it waits for a confirmation, was refused for
- * critical problems or wrote a bundle with warnings, plain when it wrote a
- * bundle without, and information while its details are not read (on
- * another computer, the short outcome alone).
+ * done is a danger when it stopped for free space, a prerequisite or
+ * critical problems, a caution when it waits for a confirmation or wrote a
+ * bundle with warnings, plain when it wrote a bundle without, and
+ * information while its details are not read (on another computer, the
+ * short outcome alone).
  */
 function endLevel(job: JobView, detail: DeploymentDetail | undefined): string {
   if (job.state === 'failed') return 'danger'
   if (job.state !== 'done' || detail === undefined) return 'info'
-  if (detail.blockers.length > 0) return 'danger'
+  if (detail.refusal !== null || detail.blockers.length > 0) return 'danger'
   if (detail.needs_confirmation.length > 0 || detail.warnings.length > 0) return 'warning'
   return 'success'
 }
