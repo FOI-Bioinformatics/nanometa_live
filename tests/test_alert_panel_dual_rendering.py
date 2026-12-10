@@ -203,7 +203,8 @@ def _titles(component):
 def test_each_card_shows_its_own_values():
     with patch.object(dashboard_helpers, "_load_validation_lookup",
                       lambda main_dir: _DISTINCT_VALIDATION):
-        panel = build_alert_panel(_DISTINCT_HITS, _DISTINCT_SAMPLES, "/x")
+        panel = build_alert_panel(_DISTINCT_HITS, _DISTINCT_SAMPLES, "/x",
+                                  {"blast_validation": True})
     content, _style = render_alert_panel(panel, EMPTY_LOG)
     cards = _card_components(content)
     assert sorted(cards) == sorted(_EXPECTED_CARDS)

@@ -6,12 +6,14 @@ nanometanf output, supporting both aggregate JSON and legacy tabular formats.
 """
 
 import json
-import re
 import logging
 import os
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+from nanometa_live.core.parsers.blast_stats import parse_blast_stats_json
+from nanometa_live.core.parsers.pair_files import (
+    Pair, PairFile, newer_than_aggregate, pair_files)
+from nanometa_live.core.taxonomy.validation_taxids import validation_taxids
 from nanometa_live.core.utils.sample_detector import resolve_analysis_directory
 from nanometa_live.core.utils.validation_levels import validation_level
 
@@ -63,33 +65,6 @@ def load_validation_data(
     return [r.to_dict() for r in results]
 
 
-#: One result file of a (sample, taxid) pair. The bare number is the legacy
-#: naming; nanometanf writes ``_taxid<number>``.
-_PAIR_FILE_RE = {
-    "blast": re.compile(r"^(.+)_(?:taxid)?(\d+)\.blast\.tsv$"),
-    "minimap2": re.compile(r"^(.+)_(?:taxid)?(\d+)\.minimap2_stats\.json$"),
-}
-
-
-def _pair_files(folder: str, method: str, sample: Optional[str]
-                ) -> Dict[int, List[Tuple[str, str]]]:
-    """{taxid: (sample, path) pairs} of the method's result files in
-    ``folder``, of one sample or of all (None). One directory listing: two
-    globs per watchlist entry enumerated the whole folder each time
-    (round 3)."""
-    index: Dict[int, List[Tuple[str, str]]] = {}
-    try:
-        names = os.listdir(folder)
-    except OSError:
-        return index
-    for name in sorted(names):
-        m = _PAIR_FILE_RE[method].match(name)
-        if m and sample in (None, m.group(1)):
-            index.setdefault(int(m.group(2)), []).append(
-                (m.group(1), os.path.join(folder, name)))
-    return index
-
-
 def load_blast_validation_data(
     main_dir: str,
     watchlist: List[Dict[str, Any]],
@@ -104,14 +79,16 @@ def load_blast_validation_data(
     validation made on demand publishes there like the run itself. For all
     samples together the sample with the most reads checked stands for the
     organism. A watched organism (``watchlist``: ``taxid``, ``db_taxid``)
-    without a result reads "no_data" once BLAST has run, under its database
-    taxid and, where the loaded database's taxids are NCBI's
-    (``taxids_are_ncbi``), under its NCBI taxid.
+    without a result reads "no_data" once BLAST has run, under the taxids a
+    result of its own could stand under (``validation_taxids``;
+    ``taxids_are_ncbi`` says whether the loaded database's taxids are
+    NCBI's).
 
     Each result holds ``total_reads``, ``validated_reads``,
     ``validation_rate`` (percent), ``status`` (``validated``, ``partial``,
     ``failed``, ``no_data``) and, for a minimap2 check, the same under
-    ``minimap2_*`` names.
+    ``minimap2_*`` names; ``blast_file_time`` and ``minimap2_file_time`` are
+    when the method's own result file was written, where there is one.
 
     Cached (round 3): the standard mtime-cache idiom (epoch fast-path within
     one poll, path fingerprint across polls) makes an unchanged tick a
@@ -127,9 +104,11 @@ def load_blast_validation_data(
     )
 
     main_dir = resolve_analysis_directory(main_dir)
-    watched = tuple(sorted(
-        c for c in (_candidate_taxids(entry, taxids_are_ncbi)
-                    for entry in watchlist) if c))
+    nodes = {int(e["db_taxid"]) for e in watchlist if e.get("db_taxid")}
+    watched = tuple(sorted(c for c in (validation_taxids(
+        counted=None, node=e.get("db_taxid"), ncbi=e.get("taxid"),
+        taxids_are_ncbi=taxids_are_ncbi, others=nodes)
+        for e in watchlist) if c))
     cache_key = f"blastval:{main_dir}:{sample}:{hash(watched)}"
     # The on-disk fallback's denominator is the sample's Kraken2 clade count,
     # so the entry depends on that sample's reports too: a report that
@@ -166,20 +145,6 @@ def _clade_reads(row) -> int:
     return 0
 
 
-def _candidate_taxids(entry: Dict[str, Any],
-                      taxids_are_ncbi: bool) -> Tuple[int, ...]:
-    """The report taxids a watched entry can stand under: its database taxid,
-    then its NCBI taxid where the database's taxids are NCBI's. On any other
-    database that number may be another organism's node (*B. anthracis* is
-    4005020 on a grafted database and 1392 at NCBI). A synthetic number is
-    no report's taxid."""
-    numbers = [entry.get("db_taxid")]
-    if taxids_are_ncbi:
-        numbers.append(entry.get("taxid"))
-    return tuple(dict.fromkeys(
-        int(n) for n in numbers if is_real_ncbi_taxid(n)))
-
-
 def _number(entry: Dict[str, Any], key: str) -> float:
     """The entry's figure; a JSON null and an absent field are 0."""
     return float(entry.get(key) or 0)
@@ -199,6 +164,10 @@ def _minimap2_fields(entry: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
             entry, "minimap2_identity" if prefix else "avg_identity"),
         "minimap2_avg_mapq": _number(entry, "avg_mapq"),
         "minimap2_status": status or validation_level(rate, True),
+        # Its share is of the reads this check was given.
+        "minimap2_total_reads": int(_number(
+            entry, "kraken_reads" if "kraken_reads" in entry
+            else "total_reads")),
     }
 
 
@@ -224,75 +193,122 @@ def _aggregate_result(entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _aggregate_results(main_dir: str, sample: Optional[str]
-                       ) -> Dict[int, Tuple[str, Dict[str, Any]]]:
-    """{taxid: (sample, result)} of the aggregate the pipeline wrote; for all
-    samples (None) the sample with the most reads of the organism checked."""
-    found: Dict[int, Tuple[str, Dict[str, Any]]] = {}
+                       ) -> Tuple[Optional[str], Dict[Pair, Dict[str, Any]]]:
+    """The aggregate the pipeline wrote, None when there is none, and what it
+    holds of ``sample`` or of all samples (None)."""
+    found: Dict[Pair, Dict[str, Any]] = {}
     for folder in ("validation", "blast_validation"):
         path = os.path.join(main_dir, folder, "validation_results.json")
         try:
             with open(path, "r") as f:
                 data = json.load(f)
             for sample_id, by_taxid in data.get("results", {}).items():
-                if sample not in (None, sample_id):
-                    continue
-                for number, entry in by_taxid.items():
-                    taxid, result = int(number), _aggregate_result(entry)
-                    held = found.get(taxid)
-                    if held is None or (result["total_reads"]
-                                        > held[1]["total_reads"]):
-                        found[taxid] = (sample_id, result)
-            break
+                if sample in (None, sample_id):
+                    for number, entry in by_taxid.items():
+                        found[sample_id, int(number)] = _aggregate_result(entry)
+            return path, found
         except OSError:
             continue  # not written, or removed meanwhile
         except (ValueError, KeyError, TypeError, AttributeError) as e:
             logging.warning("Unexpected content in the validation results "
                             "%s: %s", path, e)
-    return found
+            return path, found
+    return None, found
 
 
-def _validated_reads(paths: List[str]) -> int:
-    """The distinct reads with a hit in the BLAST files ``paths``."""
-    reads = set()
-    for path in paths:
-        try:
-            with open(path, "r") as f:
-                reads.update(line.strip().split("\t", 1)[0]
-                             for line in f if line.strip())
-        except OSError:
-            continue  # File was deleted or inaccessible
-        except UnicodeDecodeError as e:
-            logging.warning("BLAST file is not valid text %s: %s", path, e)
-    return len(reads)
+def _hit_reads(path: str) -> int:
+    """The distinct reads with a hit in the BLAST file ``path``."""
+    try:
+        with open(path, "r") as f:
+            return len({line.strip().split("\t", 1)[0]
+                        for line in f if line.strip()})
+    except OSError:
+        pass  # File was deleted or inaccessible
+    except UnicodeDecodeError as e:
+        logging.warning("BLAST file is not valid text %s: %s", path, e)
+    return 0
 
 
-def _blast_file_result(paths: List[str], total_reads: int) -> Dict[str, Any]:
-    """A BLAST result from its hit files alone. The rate is clamped: a read
+def _blast_file_result(file: PairFile, clade_reads: Callable[[], int]
+                       ) -> Dict[str, Any]:
+    """A BLAST result from the pair's own files: the figures the pipeline
+    wrote beside the hits or, without them, the reads with a hit of the
+    reads Kraken2 assigned (``clade_reads``). That rate is clamped: a read
     set extracted from a superset of the denominator (an older report, a
     wider clade) must never read as more than fully validated."""
-    validated = _validated_reads(paths)
-    rate = (min(validated / total_reads * 100, 100.0) if total_reads > 0
-            else 0.0)
-    return {"total_reads": total_reads, "validated_reads": validated,
+    stats = parse_blast_stats_json(file.stats) if file.stats else None
+    if stats is not None and stats.get("blast_hits") is not None:
+        return _aggregate_result({**stats, "kraken_reads": stats.get(
+            "total_reads"), "validation_method": "blast"})
+    total, validated = clade_reads(), _hit_reads(file.path)
+    rate = min(validated / total * 100, 100.0) if total > 0 else 0.0
+    return {"total_reads": total, "validated_reads": validated,
             "validation_rate": round(rate, 1),
             "status": validation_level(rate, True)}
 
 
-def _minimap2_stats(files: List[Tuple[str, str]], sample: Optional[str]
-                    ) -> Optional[Dict[str, Any]]:
-    """The stats file of ``sample``'s check, or of the check of most reads
-    when no sample is given; None when there is none that can be read."""
-    best = None
-    for path in (path for name, path in files if sample in (None, name)):
-        try:
-            with open(path, "r") as f:
-                stats = json.load(f)
-            if best is None or (_number(stats, "total_reads")
-                                > _number(best, "total_reads")):
-                best = stats
-        except (OSError, ValueError, TypeError, AttributeError) as e:
-            logging.warning("Unreadable minimap2 stats %s: %s", path, e)
-    return best
+def _minimap2_file_result(file: PairFile, held: Dict[str, Any]
+                          ) -> Dict[str, Any]:
+    """The minimap2 half of a result from the pair's stats file, empty when
+    it cannot be read. ``held`` is what is known of the pair: without a
+    BLAST check the organism's reads are the ones this check was given."""
+    try:
+        with open(file.path, "r") as f:
+            fields = _minimap2_fields(json.load(f))
+    except (OSError, ValueError, TypeError, AttributeError) as e:
+        logging.warning("Unreadable minimap2 stats %s: %s", file.path, e)
+        return {}
+    if held.get("status", "no_data") == "no_data":
+        fields["total_reads"] = fields["minimap2_total_reads"]
+    return fields
+
+
+#: A pair without a BLAST check; a minimap2 check is added to it.
+_NO_BLAST = {"total_reads": 0, "validated_reads": 0, "validation_rate": 0.0,
+             "status": "no_data"}
+
+
+def _pair_results(main_dir: str, sample: Optional[str],
+                  blast_dir: Optional[str]) -> Dict[Pair, Dict[str, Any]]:
+    """The newest result of every pair, per method: the aggregate's, or the
+    pair's own file where that is newer (``newer_than_aggregate``) or the
+    aggregate holds none of the method. The aggregate holds only the method
+    of the last validation, so a check with BLAST alone leaves the run's
+    minimap2 result in its own file, and the other way round."""
+    # Import here to avoid circular imports
+    from nanometa_live.core.utils.classification_loaders import load_kraken_data
+
+    aggregate, results = _aggregate_results(main_dir, sample)
+    frames: Dict[str, Any] = {}
+
+    def clade_reads(of: str, taxid: int) -> int:
+        if of not in frames:
+            frames[of] = load_kraken_data(main_dir, of)
+        frame = frames[of]
+        if frame is None or frame.empty:
+            return 0
+        row = frame[frame["taxid"] == taxid]
+        return 0 if row.empty else _clade_reads(row.iloc[0])
+
+    for method, folder in (
+            ("blast", blast_dir),
+            ("minimap2", os.path.join(main_dir, "validation", "minimap2"))):
+        files = pair_files(folder, method, sample) if folder else {}
+        newer = newer_than_aggregate(files, aggregate)
+        for pair, file in files.items():
+            held = results.get(pair, {})
+            checked = (held.get("status", "no_data") != "no_data"
+                       if method == "blast"
+                       else "minimap2_validated_reads" in held)
+            if pair in newer or not checked:
+                own = (_blast_file_result(file, lambda: clade_reads(*pair))
+                       if method == "blast"
+                       else _minimap2_file_result(file, held))
+                if own:
+                    held = results[pair] = {**_NO_BLAST, **held, **own}
+            if held:
+                held[f"{method}_file_time"] = file.written
+    return results
 
 
 def _load_blast_validation_data_uncached(
@@ -301,65 +317,22 @@ def _load_blast_validation_data_uncached(
     sample: Optional[str] = None
 ) -> Dict[int, Dict[str, Any]]:
     """``load_blast_validation_data``, read from the pipeline's files.
-
-    ``watched`` holds the report taxids of each watched entry. The aggregate
-    and the per-pair files SUPPLEMENT each other per taxid and method: the
-    aggregate holds only the method of the last validation, so a check with
-    BLAST alone leaves the run's minimap2 result in its own file, and the
-    other way round. Returning the first non-empty source whole hid genuine
-    results (audit 2026-08-16, finding L14; live test 2026-11-24).
-    """
-    # Import here to avoid circular imports
-    from nanometa_live.core.utils.classification_loaders import load_kraken_data
-
-    one = None if sample in (None, "All Samples") else sample
-    chosen = _aggregate_results(main_dir, one)
-    results = {taxid: result for taxid, (_, result) in chosen.items()}
-
+    ``watched`` holds the report taxids of each watched entry."""
     # nanometanf publishes to validation/blast/; the others are legacy names.
     blast_dir = next(
         (folder for folder in (
             os.path.join(main_dir, "validation", "blast"),
             os.path.join(main_dir, "blast_validation"),
             os.path.join(main_dir, "blast")) if os.path.exists(folder)), None)
-    if blast_dir is not None:
-        # An entry without a BLAST measurement (status no_data: a minimap2
-        # check) must not hide the hit files on disk.
-        unread = {taxid: [path for _, path in files] for taxid, files
-                  in _pair_files(blast_dir, "blast", one).items()
-                  if results.get(taxid, {}).get("status", "no_data") == "no_data"}
-        frame = load_kraken_data(main_dir, sample) if unread else None
-        for taxid, paths in unread.items():
-            row = (frame[frame["taxid"] == taxid] if frame is not None
-                   and not frame.empty else None)
-            total = (_clade_reads(row.iloc[0])
-                     if row is not None and not row.empty else 0)
-            results[taxid] = {**results.get(taxid, {}),
-                              **_blast_file_result(paths, total)}
-
-    for taxid, files in _pair_files(
-            os.path.join(main_dir, "validation", "minimap2"), "minimap2",
-            one).items():
-        result = results.get(taxid)
-        if result is not None and "minimap2_validated_reads" in result:
-            continue
-        stats = _minimap2_stats(
-            files, chosen[taxid][0] if taxid in chosen else one)
-        if stats is None:
-            continue
-        total = int(_number(stats, "total_reads"))
-        if result is None:
-            result = results[taxid] = {
-                "total_reads": total, "validated_reads": 0,
-                "validation_rate": 0.0, "status": "no_data"}
-        # Its share is of the reads this check was given, not of BLAST's.
-        result.update(_minimap2_fields(stats), minimap2_total_reads=total)
-
+    results: Dict[int, Dict[str, Any]] = {}
+    for (_, taxid), result in _pair_results(
+            main_dir, None if sample in (None, "All Samples") else sample,
+            blast_dir).items():
+        held = results.get(taxid)
+        if held is None or result["total_reads"] > held["total_reads"]:
+            results[taxid] = result
     if blast_dir is not None:
         for taxids in watched:
             if not any(taxid in results for taxid in taxids):
-                results.update((taxid, {
-                    "total_reads": 0, "validated_reads": 0,
-                    "validation_rate": 0.0, "status": "no_data"})
-                    for taxid in taxids)
+                results.update((taxid, dict(_NO_BLAST)) for taxid in taxids)
     return results

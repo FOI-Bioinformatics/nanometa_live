@@ -59,8 +59,10 @@ class AlertValidationView(BaseModel):
         words = validation_badge_text(summary, show_identity=True)
         if words is None:
             return None
+        # Whether Validate is offered is said in the detail line.
+        shown = {k: v for k, v in summary.items() if k != "can_validate"}
         return cls.model_validate(
-            {**summary, "label": words.label, "detail": words.detail})
+            {**shown, "label": words.label, "detail": words.detail})
 
 
 class AlertCardView(BaseModel):

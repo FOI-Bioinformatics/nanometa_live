@@ -21,8 +21,10 @@ from typing import (
 from nanometa_live.app.utils import organisms_memo
 from nanometa_live.core.config.threat_levels import THREAT_LEVELS
 from nanometa_live.core.taxonomy import database_profile
-from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+from nanometa_live.core.taxonomy.validation_taxids import (
+    entry_node, entry_nodes, validation_taxids)
 from nanometa_live.core.utils.attribution import samples_for_detection
+from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.core.workflow.on_demand_helpers import (
     validation_minimum, validation_offered)
 
@@ -169,8 +171,8 @@ def validation_badge_text(validation: Optional[Mapping[str, Any]], *,
     label names the identity for a confirmed or partial result when
     ``show_identity`` is set and an identity was measured, and the number of
     samples that reached the status shown when not all did. A pending
-    organism's reader is sent to the Validate control unless ``can_validate``
-    says it is not offered for the organism. The detail line
+    organism's reader is sent to the Validate control only where
+    ``can_validate`` says it is offered for the organism. The detail line
     joins the status's explanation, the count of samples with validation
     results and the method with " . ".
     """
@@ -181,7 +183,7 @@ def validation_badge_text(validation: Optional[Mapping[str, Any]], *,
     if words is None:
         return None
     label, explanation = words
-    if status == "pending" and validation.get("can_validate", True):
+    if status == "pending" and validation.get("can_validate"):
         explanation += _VALIDATE_ADVICE
     if show_identity and status in _IDENTITY_STATUSES:
         identity = validation.get("identity") or 0.0
@@ -294,37 +296,21 @@ def _attribution_key(detection: Mapping[str, Any],
         return None
 
 
-def validation_taxids(detection: Mapping[str, Any], *,
-                      taxids_are_ncbi: bool) -> Tuple[int, ...]:
-    """The taxids a detection's validation result can stand under, in order:
-    the report taxid its reads are counted under (``detected_taxid``), which
-    is the one the pipeline names its results by, then the entry's NCBI taxid
-    (``taxid``) where the loaded database's taxids are NCBI's. On any other
-    database that number may be another organism's node. A synthetic number is
-    no report's taxid and is left out. The one rule of the alert panel and
-    the Pathogen Report, in Dash and the API."""
-    numbers = [detection.get("detected_taxid")]
-    if taxids_are_ncbi:
-        numbers.append(detection.get("taxid"))
-    return tuple(dict.fromkeys(
-        int(n) for n in numbers if is_real_ncbi_taxid(n)))
-
-
-def _validation(rows: List[Dict[str, Any]], detection: Mapping[str, Any],
+def _validation(rows: List[Dict[str, Any]], taxids: Sequence[int],
                 lookup: Mapping[Any, Any],
                 can_validate: Optional[bool] = None
                 ) -> Optional[Dict[str, Any]]:
     """The card's validation summary; "pending" when validation ran elsewhere.
 
-    A hit with no validation entry while validation has run for other taxids
-    is shown as pending, so the operator sees the gap rather than nothing;
-    ``can_validate``, when known, says whether its card offers Validate.
+    ``taxids`` are the ones the organism's result can stand under
+    (``validation_taxids``). A hit with no validation entry while validation
+    has run for other taxids is shown as pending, so the operator sees the
+    gap rather than nothing; ``can_validate``, when known, says whether its
+    card offers Validate.
     """
     from nanometa_live.app.tabs.dashboard_helpers import (
         _summarise_validation_for_taxid,
     )
-    taxids = validation_taxids(detection, taxids_are_ncbi=(
-        database_profile.loaded_database_taxids_are_ncbi()))
     summary = _summarise_validation_for_taxid(rows, taxids, lookup)
     if summary is None and lookup:
         summary = {
@@ -337,6 +323,11 @@ def _validation(rows: List[Dict[str, Any]], detection: Mapping[str, Any],
         if can_validate is not None:
             summary["can_validate"] = can_validate
     return summary
+
+
+def watched_nodes() -> FrozenSet[int]:
+    """The active watched entries' own nodes in the loaded database."""
+    return entry_nodes(get_watchlist_manager().get_active_entries().values())
 
 
 def _int_or_none(value: Any) -> Optional[int]:
@@ -434,7 +425,7 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     popovers were 17.8k to 55k Dash components per tick, round-2 audit,
     2026-08-22). ``main_dir`` locates ``validation_results.json`` for the
     validation summaries; ``config`` decides whether a pending card sends
-    its reader to the Validate control (None: not known, and it does).
+    its reader to the Validate control (None: not known, and it does not).
     No argument is modified.
     """
     from nanometa_live.app.tabs.dashboard_helpers import (
@@ -453,6 +444,8 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     shown = dangerous[:ALERT_PANEL_CARD_CAP]
     hidden = dangerous[ALERT_PANEL_CARD_CAP:]
     validation_lookup = _load_validation_lookup(main_dir or "")
+    taxids_are_ncbi = database_profile.loaded_database_taxids_are_ncbi()
+    others = watched_nodes() | taxid_to_samples.keys()
     minimum = validation_minimum(config)
     # One attribution key per card: two entries can share a database node
     # (GTDB folds B. mallei into pseudomallei), and a duplicate key would
@@ -470,8 +463,11 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         can_validate = None if config is None else validation_offered(
             minimum, int(detection.get("reads", 0) or 0), rank="S",
             watched=True)
-        validation = _validation(rows, detection, validation_lookup,
-                                 can_validate)
+        validation = _validation(rows, validation_taxids(
+            counted=detection.get("detected_taxid"),
+            node=entry_node(detection.get("db_taxid"), detection.get("taxid")),
+            ncbi=detection.get("taxid"), taxids_are_ncbi=taxids_are_ncbi,
+            others=others), validation_lookup, can_validate)
         cards.append(_card(detection, rows, attribution_taxid, validation))
     cards = _with_report_keys(cards, shown)
 

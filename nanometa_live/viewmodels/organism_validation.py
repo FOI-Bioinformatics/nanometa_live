@@ -8,6 +8,7 @@ made on demand, when that was. Dash and the HTTP API render these badges;
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
+from nanometa_live.core.parsers.pair_files import PUBLISH_DELAY_S
 from nanometa_live.core.utils.validation_levels import BLAST_LEVEL_LABELS
 from nanometa_live.core.workflow.on_demand_helpers import CheckRecord
 
@@ -117,9 +118,15 @@ class OrganismValidation:
         if check is None or not badges:
             return badges
         made = f"{check.time.astimezone():%Y-%m-%d %H:%M}"
+        # A run continued after the check rewrites its result files; the
+        # figures are then the run's. The check is recorded last, so its own
+        # files are older than the record.
+        until = check.time.timestamp() + PUBLISH_DELAY_S
         return tuple(
             replace(b, detail=f"{b.detail}. Checked on demand {made}.")
             if b.method.lower() in check.methods and b.level != "no_data"
+            and self.results[taxid].get(
+                f"{b.method.lower()}_file_time", 0) <= until
             else b for b in badges)
 
     def measured(self, taxid: int) -> Tuple[ValidationBadge, ...]:

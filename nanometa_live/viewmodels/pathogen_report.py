@@ -71,7 +71,7 @@ import math
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
     SELECT_AGENTS_URL,
@@ -82,6 +82,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 from nanometa_live.app.utils import organisms_memo
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+from nanometa_live.core.taxonomy.validation_taxids import validation_taxids
 from nanometa_live.core.utils import pathogen_database
 from nanometa_live.core.utils.attribution import samples_for_detection
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
@@ -103,6 +104,7 @@ from nanometa_live.viewmodels.alerts import (
     _validation,
     entry_identity,
     validation_badge_text,
+    watched_nodes,
 )
 from nanometa_live.viewmodels.organisms import (
     _ensure_watchlist_loaded,
@@ -112,6 +114,7 @@ from nanometa_live.viewmodels.pathogen_report_opening import (
     OPENED_FROM,
     OpenedFrom,
     Opening,
+    entry_db_taxid,
     open_from_alert,
     open_from_organism,
     open_from_watched,
@@ -310,18 +313,19 @@ def _report_row(main_dir: str, sample: Optional[str],
 
 def _breakdown_rows(main_dir: str, config: Mapping[str, Any],
                     candidates: Sequence[int]
-                    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+                    ) -> Tuple[List[Dict[str, Any]], Optional[str], Set[int]]:
     """Per-sample rows over all samples, with the second look the banner
-    and the cards apply, and None; ``([], reason)`` when the read failed
-    (supplementary detail: the report still opens, and says so)."""
+    and the cards apply, None, and the report taxids found in the samples;
+    ``([], reason, set())`` when the read failed (supplementary detail: the
+    report still opens, and says so)."""
     from nanometa_live.core.utils.sample_detector import get_available_samples
     if not main_dir or not candidates:
-        return [], None
+        return [], None, set()
     try:
         samples = [s for s in get_available_samples(main_dir)
                    if s != "All Samples"]
         if not samples:
-            return [], None
+            return [], None, set()
         taxid_to_samples = organisms_memo.get_per_sample_organisms_cached(
             main_dir, samples, dict(config))
         detections = [{"detected_taxid": t} for t in candidates]
@@ -330,11 +334,11 @@ def _breakdown_rows(main_dir: str, config: Mapping[str, Any],
         for detection in detections:
             found = samples_for_detection(detection, taxid_to_samples)
             if found:
-                return found, None
+                return found, None, set(taxid_to_samples)
     except Exception as exc:
         logger.debug("Pathogen report: samples for %s: %s", candidates, exc)
-        return [], f"{type(exc).__name__}: {str(exc)[:160]}"
-    return [], None
+        return [], f"{type(exc).__name__}: {str(exc)[:160]}", set()
+    return [], None, set()
 
 
 def _card_rows(card: AlertCard) -> List[Dict[str, Any]]:
@@ -373,19 +377,23 @@ def _sample_texts(samples: Sequence[ReportSample]
 
 def _validation_badges(card: Optional[AlertCard],
                        rows: List[Dict[str, Any]], opening: Opening,
-                       row: Mapping[str, Any], main_dir: str,
+                       row: Mapping[str, Any], seen: Set[int], main_dir: str,
                        config: Mapping[str, Any]
                        ) -> Tuple[ValidationBadgeText, ...]:
     """The card's validation badge, or the one its card would show. ``row``
     is the organism's report row in the sample in view, which decides
-    whether its card there offers Validate."""
+    whether its card there offers Validate; ``seen`` the report taxids of
+    the samples."""
     if card is not None:
         summary = card.validation
     else:
         counted = opening.reads_taxids[0] if opening.reads_taxids else None
+        taxids = validation_taxids(
+            counted=counted, node=entry_db_taxid(opening.entry),
+            ncbi=opening.ncbi_taxid, taxids_are_ncbi=taxids_are_ncbi(),
+            others=watched_nodes() | seen)
         summary = _validation(
-            rows, {"detected_taxid": counted, "taxid": opening.ncbi_taxid},
-            _load_validation_lookup(main_dir),
+            rows, taxids, _load_validation_lookup(main_dir),
             validation_offered(
                 validation_minimum(config), row.get("reads") or 0,
                 rank=row.get("rank", ""), watched=opening.entry is not None))
@@ -572,11 +580,12 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     """The report of ``opening`` (may raise)."""
     row = _report_row(main_dir, sample, opening.reads_taxids)
     card = opening.card if opening.card_samples else None
-    unread = None
+    unread, seen = None, set()
     if card is not None:
         rows = _card_rows(card)
     else:
-        rows, unread = _breakdown_rows(main_dir, config, opening.reads_taxids)
+        rows, unread, seen = _breakdown_rows(
+            main_dir, config, opening.reads_taxids)
     samples = _report_samples(rows)
     detected_in, across, total = _sample_texts(samples)
     record = _record(opening, row)
@@ -590,8 +599,8 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
         tone=_tone(opening, panel, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
-        validation=_validation_badges(card, rows, opening, row, main_dir,
-                                      config),
+        validation=_validation_badges(card, rows, opening, row, seen,
+                                      main_dir, config),
         generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
             GENERATED_AT_FORMAT),

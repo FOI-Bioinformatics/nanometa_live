@@ -46,6 +46,8 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy import database_profile
 from nanometa_live.core.taxonomy.ranks import count_organisms_found, rank_plain_label
+from nanometa_live.core.taxonomy.validation_taxids import (
+    entry_node, validation_taxids)
 from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data, sample_has_report_file, unreadable_reports_of,
@@ -61,7 +63,6 @@ from nanometa_live.core.workflow.on_demand_helpers import (
     NO_CHECKS, CheckRecord, on_demand_checks, validation_minimum,
     validation_offered,
 )
-from nanometa_live.viewmodels.alerts import validation_taxids
 from nanometa_live.viewmodels.organism_validation import (
     OrganismValidation, ValidationBadge)
 
@@ -429,7 +430,10 @@ def _organism_rows(frame: pd.DataFrame, watched_taxids: frozenset,
 
 
 def _watched_row(entry: Mapping[str, Any], results: OrganismValidation,
-                 minimum: Optional[int], taxids_are_ncbi: bool) -> WatchedRow:
+                 minimum: Optional[int], taxids_are_ncbi: bool,
+                 others: frozenset) -> WatchedRow:
+    """``others``: the taxids of the report's rows and of the watched
+    entries' own nodes (``validation_taxids``)."""
     detected = bool(entry.get("detected"))
     reads = int(entry.get("reads") or 0)
     abundance = float(entry.get("abundance") or 0.0)
@@ -440,8 +444,8 @@ def _watched_row(entry: Mapping[str, Any], results: OrganismValidation,
     info = threat_level_info(level)
     ncbi = int(entry.get("ncbi_taxid") or taxid or 0)
     badges = results.of(validation_taxids(
-        {"detected_taxid": taxid, "taxid": ncbi},
-        taxids_are_ncbi=taxids_are_ncbi))
+        counted=counted, node=entry.get("db_taxid"), ncbi=ncbi,
+        taxids_are_ncbi=taxids_are_ncbi, others=others))
     return WatchedRow(
         taxid=taxid, ncbi_taxid=ncbi,
         counted_taxid=int(counted) if counted is not None else None,
@@ -593,7 +597,10 @@ def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
     entries = get_all_watchlist_with_detection(
         frame, legacy, entries_snapshot=entries_snapshot, profile=profile)
     minimum = validation_minimum(config)
-    watched = tuple(_watched_row(e, results, minimum, _ncbi_taxids(profile))
+    ncbi = _ncbi_taxids(profile)
+    others = frozenset(e["db_taxid"] for e in entries if e["db_taxid"]) | set(
+        frame["taxid"].tolist())
+    watched = tuple(_watched_row(e, results, minimum, ncbi, others)
                     for e in entries)
     detected = sum(1 for w in watched if w.detected)
     total, rate = _total_reads(frame, sample, aggregate_total_reads)
@@ -632,13 +639,14 @@ def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
     The active entries of the loaded watchlist manager, or of
     ``entries_snapshot`` when the manager is empty (a background worker),
     then any entry of Dash's legacy store list not among them; each as
-    ``{taxid, name, db_taxid}``, the shape ``main_tab`` passed.
+    ``{taxid, name, db_taxid}``, with the node the entry has in the loaded
+    database (``entry_node``).
     """
     active = get_watchlist_manager().get_active_entries()
     if not active and entries_snapshot:
         active = _entries_from_snapshot(entries_snapshot)
     out = [{"taxid": e.taxid, "name": e.name,
-            "db_taxid": getattr(e, "db_taxid", None)}
+            "db_taxid": entry_node(getattr(e, "db_taxid", None), e.taxid)}
            for e in active.values() if e.taxid is not None and e.name]
     seen = {e["taxid"] for e in out}
     for e in watchlist or ():

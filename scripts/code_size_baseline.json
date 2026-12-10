@@ -124,7 +124,6 @@
     "nanometa_live/core/utils/qc_loaders.py::_aggregate_seqkit_batches",
     "nanometa_live/core/utils/qc_loaders.py::_load_seqkit_incremental",
     "nanometa_live/core/utils/qc_loaders.py::load_nanoplot_stats",
-    "nanometa_live/core/utils/validation_loaders.py::_load_blast_validation_data_uncached",
     "nanometa_live/core/watchlist/validation/confidence_scorer.py::ConfidenceScorer.calculate_score",
     "nanometa_live/core/watchlist/validation/match_strategies.py",
     "nanometa_live/core/watchlist/validation/match_strategies.py::CompositeMatchStrategy.find_alternatives",

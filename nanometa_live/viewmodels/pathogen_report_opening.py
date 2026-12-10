@@ -26,7 +26,7 @@ the loaders' caches.
 from dataclasses import dataclass, replace
 from typing import Any, List, Literal, Optional, Tuple
 
-from nanometa_live.core.taxonomy import taxid_mapping
+from nanometa_live.core.taxonomy.validation_taxids import entry_node
 from nanometa_live.core.utils import pathogen_database
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.alerts import (
@@ -81,16 +81,8 @@ def _entry_ncbi(key: Any, entry: Any) -> Optional[int]:
 
 def entry_db_taxid(entry: Any) -> Optional[int]:
     """The entry's database taxid: its own, else the taxid mapping's."""
-    own = _int(getattr(entry, "db_taxid", None))
-    if own:
-        return own
-    try:
-        collection = taxid_mapping.get_mapping_collection()
-        mapping = (collection.mappings.get(int(entry.taxid))
-                   if collection is not None else None)
-        return _int(getattr(mapping, "db_taxid", None))
-    except (TypeError, ValueError, AttributeError):
-        return None
+    return entry_node(getattr(entry, "db_taxid", None),
+                      getattr(entry, "taxid", None))
 
 
 def _entry_by_ncbi(entries, taxid: int, db_taxid: Optional[int] = None):

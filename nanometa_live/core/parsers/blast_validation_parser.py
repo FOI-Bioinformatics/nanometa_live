@@ -43,7 +43,7 @@ import os
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Set, Tuple
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 import pandas as pd
@@ -296,6 +296,14 @@ class ValidationResult:
         if self.status == ValidationStatus.UNCERTAIN:
             return "low"
         return self.status.value
+
+
+def _result_key(result: ValidationResult) -> Tuple[str, int, str]:
+    """(sample, taxid, method class). The GUI blast sub-tab treats every
+    non-minimap2 method as blast, so blast/both/missing are one class."""
+    method = getattr(result, "validation_method", "blast")
+    return (result.sample_id, result.taxid,
+            "minimap2" if method == "minimap2" else "blast")
 
 
 class ValidationParser:
@@ -901,6 +909,8 @@ class ValidationParser:
         aggregate_candidates.append(self.results_dir / 'validation' / 'validation_results.json')
 
         seen_paths = set()
+        newer: Set[Tuple[str, int, str]] = set()
+        outdated: Dict[Tuple[str, int, str], ValidationResult] = {}
         for aggregate_path in aggregate_candidates:
             resolved = str(aggregate_path.resolve()) if aggregate_path.exists() else None
             if not aggregate_path.exists() or resolved in seen_paths:
@@ -910,6 +920,11 @@ class ValidationParser:
                 aggregate_path, sample=sample, taxid=taxid
             )
             if aggregate_results:
+                newer = self._newer_than_aggregate(aggregate_path)
+                outdated = {_result_key(r): r for r in aggregate_results
+                            if _result_key(r) in newer}
+                aggregate_results = [r for r in aggregate_results
+                                     if _result_key(r) not in newer]
                 # The aggregate JSON omits identity range + alignment length;
                 # enrich BLAST results from their blast.tsv when available.
                 self._enrich_blast_identity_range(aggregate_results, skips)
@@ -918,7 +933,9 @@ class ValidationParser:
                 break
 
         # The aggregate JSON is authoritative for the (sample, taxid, method)
-        # tuples it lists, but it can legitimately OMIT BLAST: nanometanf's
+        # tuples it lists, except those whose own file is newer (``outdated``,
+        # core/parsers/pair_files.py).
+        # It can legitimately OMIT BLAST: nanometanf's
         # aggregator keys entries by stats-file glob, so a (sample, taxid) whose
         # blast stats did not reach the aggregator work dir -- or whose blast key
         # was dropped by a realtime cumulative join -- appears as a minimap2-only
@@ -929,15 +946,7 @@ class ValidationParser:
         # this, a minimap2-only aggregate hid on-disk BLAST entirely -- Coverage
         # sub-tab populated, BLAST sub-tab empty (regression in
         # tests/test_blast_validation_parser.py::TestAggregateWinsHidesBlast).
-        def _method_class(method):
-            # The GUI blast sub-tab treats every non-minimap2 method as blast,
-            # so collapse blast/both/missing into one class for dedup.
-            return "minimap2" if method == "minimap2" else "blast"
-
-        seen_keys = {
-            (r.sample_id, r.taxid, _method_class(getattr(r, "validation_method", "blast")))
-            for r in results
-        }
+        seen_keys = {_result_key(r) for r in results}
 
         # Per-(sample, taxid) individual JSON summaries
         json_files = list(self.validation_dir.glob('*_validation.json'))
@@ -949,88 +958,19 @@ class ValidationParser:
                     continue
                 if taxid and result.taxid != taxid:
                     continue
-                key = (result.sample_id, result.taxid,
-                       _method_class(result.validation_method))
+                key = _result_key(result)
                 if key in seen_keys:
                     continue
                 results.append(result)
                 seen_keys.add(key)
 
-        # Per-(sample, taxid) BLAST tabular files (nanometanf *.blast.tsv).
-        # Backfill the Kraken2 denominator from a sibling result for the same
-        # pair (typically the aggregate's minimap2 entry, whose total_reads is
-        # kraken_reads). A blast.tsv alone carries no total, and parsing it
-        # with total_reads=0 leaves the supporting fraction unquantified --
-        # the same pattern as the species-name backfill below.
-        total_reads_by_pair: Dict[Tuple[str, int], int] = {}
-        for r in results:
-            if r.total_reads > 0:
-                total_reads_by_pair.setdefault((r.sample_id, r.taxid), r.total_reads)
-
-        # Per-pair BLAST stats sidecars carry the read count the hits were
-        # measured against; the TSV cannot. Without them a realtime run (no
-        # aggregate yet) gave every BLAST result total_reads=0 and a status of
-        # UNCERTAIN -- "Low Confidence" for perfectly clean evidence.
-        from nanometa_live.core.parsers.blast_stats import (
-            apply_blast_stats, collect_blast_stats,
-        )
+        # Per-(sample, taxid) BLAST tabular files (nanometanf *.blast.tsv), in
         # validation_dir plus nanometanf's validation/blast/ when distinct
         # (finding 7): the publish location is always scanned.
-        blast_dirs = self._blast_tsv_dirs()
-        blast_stats_by_pair: Dict[Tuple[str, int], dict] = {}
-        for blast_dir in blast_dirs:
-            blast_stats_by_pair.update(collect_blast_stats(blast_dir))
-
-        for blast_file in (f for d in blast_dirs for f in d.glob('*.blast.tsv')):
-            # Try to extract sample and taxid from filename
-            # Expected format: sample_taxid.blast.tsv
-            stem = blast_file.stem.replace('_blast', '').replace('.blast', '')
-            parts = stem.rsplit('_', 1)
-
-            if len(parts) >= 2:
-                file_sample = parts[0]
-                taxid_part = parts[1]
-                # nanometanf names files with a 'taxid' prefix, e.g.
-                # barcode01_taxid562.blast.tsv -> taxid_part = "taxid562"
-                if taxid_part.startswith('taxid'):
-                    taxid_part = taxid_part[5:]
-                try:
-                    file_taxid = int(taxid_part)
-                except ValueError:
-                    continue
-
-                # Apply filters
-                if sample and file_sample != sample:
-                    continue
-                if taxid and file_taxid != taxid:
-                    continue
-
-                # Skip only when a BLAST-method result already exists for this
-                # pair (from the aggregate or a JSON summary). A minimap2 entry
-                # for the same pair must NOT block the blast.tsv -- that coarse
-                # (sample, taxid) dedup was the hide-on-disk-BLAST bug.
-                key = (file_sample, file_taxid, "blast")
-                if key in seen_keys:
-                    continue
-
-                # A file still being written undercounts qseqids, so
-                # validated_reads drops and a CONFIRMED organism transiently
-                # flips to UNCERTAIN. Skip it this poll -- the pair appears
-                # one tick later instead, which is invisible (round 3).
-                if not skips.is_stable(str(blast_file)):
-                    continue
-
-                # Parse tabular file
-                result = self.parse_blast_tabular(
-                    blast_file, file_sample, file_taxid,
-                    total_reads=total_reads_by_pair.get(
-                        (file_sample, file_taxid), 0
-                    ),
-                )
-                apply_blast_stats(
-                    result, blast_stats_by_pair.get((file_sample, file_taxid)))
-                results.append(result)
-                seen_keys.add(key)
+        from nanometa_live.core.parsers.blast_stats import collect_blast_results
+        results.extend(collect_blast_results(
+            self._blast_tsv_dirs(), results, seen_keys, newer, skips,
+            self.parse_blast_tabular))
 
         # Surface per-(sample, taxid) minimap2 coverage from individual stats
         # files (core/parsers/minimap2_stats.py): keeps the Coverage tab live
@@ -1038,6 +978,7 @@ class ValidationParser:
         from nanometa_live.core.parsers.minimap2_stats import collect_minimap2_results
         results.extend(collect_minimap2_results(
             self.results_dir, self.validation_dir, sample, taxid, results))
+        self._complete_outdated(results, outdated)
 
         # Backfill species names. A blast.tsv parsed from disk carries only a
         # taxid (parse_blast_tabular has no species column), so a BLAST result
@@ -1067,6 +1008,40 @@ class ValidationParser:
             self._results_cache = list(results)
             self._results_cache_mtime = fingerprint
         return results
+
+    def _newer_than_aggregate(self, aggregate: Path
+                              ) -> Set[Tuple[str, int, str]]:
+        """The keys of the pairs whose own result file is newer than the
+        ``aggregate`` file (``newer_than_aggregate``)."""
+        from nanometa_live.core.parsers.minimap2_stats import minimap2_stats_dirs
+        from nanometa_live.core.parsers.pair_files import (
+            newer_than_aggregate, pair_files)
+        folders = {"blast": self._blast_tsv_dirs(),
+                   "minimap2": minimap2_stats_dirs(
+                       self.results_dir, self.validation_dir)}
+        return {(*pair, method) for method in folders
+                for folder in folders[method]
+                for pair in newer_than_aggregate(
+                    pair_files(folder, method), aggregate)}
+
+    def _complete_outdated(
+        self, results: List[ValidationResult],
+        outdated: Dict[Tuple[str, int, str], ValidationResult],
+    ) -> None:
+        """For each pair the aggregate holds an ``outdated`` result of: name
+        the organism on the newer one, which its own file may not, and
+        nothing else, as every figure and the date are of another check.
+        Where the newer file could not be read this time (it is rewritten for
+        every batch) the result last read stays, else the aggregate's."""
+        if not outdated:
+            return
+        found = {_result_key(r): r for r in results}
+        last = {_result_key(r): r for r in self._results_cache or ()}
+        for key, old in outdated.items():
+            if key in found:
+                found[key].species = found[key].species or old.species
+            else:
+                results.append(last.get(key, old))
 
     def _attach_genome_breadth(self, results) -> None:
         """Fill genome_breadth on coverage results from their PAF, and

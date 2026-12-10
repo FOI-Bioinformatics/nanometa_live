@@ -246,7 +246,8 @@ def record_check(results_dir: Path, target: ValidationTarget,
             if end:
                 fh.seek(end - 1)
                 before = "" if fh.read(1) == b"\n" else "\n"
-            fh.write(f"{before}{line}\n".encode("utf-8"))
+            # A name that is no valid text is recorded with "?" in it.
+            fh.write(f"{before}{line}\n".encode("utf-8", "replace"))
     except OSError as exc:
         logger.warning("The validation of %s could not be recorded: %s",
                        target.name, exc)

@@ -43,7 +43,6 @@
         "taxid": 100001,
         "tier": "critical",
         "validation": {
-          "can_validate": true,
           "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it. . 0 of 2 samples have validation results",
           "identity": 0.0,
           "label": "Pending",

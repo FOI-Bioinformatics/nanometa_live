@@ -9,7 +9,10 @@ offered.
 
 import dataclasses
 import json
+import os
 import re
+import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,8 +24,9 @@ from nanometa_live.core.parsers.blast_validation_parser import (
 from nanometa_live.core.workflow import on_demand_helpers as odh
 from nanometa_live.core.workflow.on_demand_validator import ValidationTarget
 from nanometa_live.viewmodels import organisms as om
+from nanometa_live.core.taxonomy.validation_taxids import validation_taxids
 from nanometa_live.viewmodels.alerts import (
-    build_alert_panel, validation_badge_text, validation_taxids)
+    build_alert_panel, validation_badge_text)
 from nanometa_live.viewmodels.validation import gather_validation
 from nanometa_live.viewmodels.validation_coverage_detail import (
     gather_coverage_detail)
@@ -137,6 +141,44 @@ def test_a_second_check_shows_its_own_figures(rig):
             sample="barcode01")
         assert (one.validated_reads, one.total_reads) == (hits, 200)
     assert _alert_badge(rig)["status"] == "confirmed"
+
+
+def test_a_check_after_a_continue_is_the_newest_result(rig):
+    """A run ended, was continued and stopped: its batches are newer than its
+    aggregate. The check writes a new one, which is newer than both."""
+    _aggregate(rig.results, {"barcode01": {263: (100, 10)}})
+    rig.blast_result("barcode01", 263)
+    backdate(rig.results, age_s=7200)
+    rig.blast_result("barcode01", 263, age_s=3600)
+    (one,) = ValidationParser(str(rig.results)).get_validation_results()
+    assert one.validated_reads == 1
+    rig.publishes(barcode01=(200, 180))
+    rig.validate()
+    (one,) = ValidationParser(str(rig.results)).get_validation_results()
+    assert (one.validated_reads, one.total_reads) == (180, 200)
+    (badge,) = _card_badges(rig, "barcode01")
+    assert badge.detail.startswith("90% verified (180 of 200 reads)")
+
+
+def test_the_note_is_for_the_checks_own_figures(rig):
+    """A Continue rewrites the pair's result after the check; "Checked on
+    demand" would date the run's figures as the check's."""
+    rig.publishes(barcode01=(200, 180))
+    rig.validate()
+    rig.minimap2_result("barcode01", 263)
+    path = rig.results / "on_demand_validation" / "checks.tsv"
+    lines = path.read_text().splitlines()
+    then = (datetime.now().astimezone() - timedelta(hours=1)).isoformat()
+    path.write_text(f"{lines[0]}\n{then}\t{NAME}\t263\tboth\n")
+    os.utime(rig.results / "validation" / "validation_results.json",
+             (time.time() - 3700,) * 2)
+    blast, minimap2 = _card_badges(rig, "barcode01")
+    # BLAST's figures are the check's, minimap2's were written an hour later.
+    assert CHECKED.search(blast.detail)
+    assert minimap2.level == "validated" and not CHECKED.search(minimap2.detail)
+    rig.blast_result("barcode01", 263)
+    blast, _ = _card_badges(rig, "barcode01")
+    assert blast.level != "no_data" and not CHECKED.search(blast.detail)
 
 
 def test_an_old_record_replaces_nothing_and_adds_no_sample_all(rig):
@@ -259,6 +301,13 @@ def test_a_record_that_cannot_be_written_does_not_fail_the_validation(rig, caplo
     assert badge.detail == "90% verified (180 of 200 reads)"
 
 
+def test_a_name_that_is_no_valid_text_does_not_fail_the_validation(rig):
+    """A lone surrogate raised after the pipeline had succeeded."""
+    (rig.results / "on_demand_validation").mkdir()
+    odh.record_check(rig.results, ValidationTarget(263, "F. \ud800x", "blast"))
+    assert odh.on_demand_checks(rig.results)[263].organism == "F. ?x"
+
+
 def test_the_records_are_parsed_once_per_version(rig):
     from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
     from scripts.perf.instrument import reset_caches
@@ -344,14 +393,103 @@ def test_a_result_at_a_colliding_number_is_not_shown(grafted):
 
 @pytest.mark.parametrize("ncbi", [True, False])
 def test_the_taxids_a_result_is_looked_up_by(ncbi):
-    def taxids(**hit):
-        return validation_taxids(hit, taxids_are_ncbi=ncbi)
-    assert taxids(detected_taxid=4005020, taxid=1392) == (
-        (4005020, 1392) if ncbi else (4005020,))
-    assert taxids(detected_taxid=1392, taxid=1392) == (1392,)
+    """The node of the organism, and its NCBI taxid only where that number
+    can be no other organism's (ruling R17)."""
+    def taxids(counted, number, node=None, **known):
+        return validation_taxids(counted=counted, node=node, ncbi=number,
+                                 taxids_are_ncbi=ncbi, **known)
+    # An entry with a node of its own is never looked up by another number.
+    assert taxids(4005020, 1392, 4005020) == (4005020,)
+    assert taxids(None, 1392, 4005020) == (4005020,)
+    assert taxids(1392, 1392, 1392) == (1392,)
+    assert taxids(1392, 1392) == (1392,)
+    # Without one its NCBI taxid is tried on an NCBI database,
+    assert taxids(None, 1392) == ((1392,) if ncbi else ())
+    assert taxids(4005020, 1392) == ((4005020, 1392) if ncbi else (4005020,))
+    # unless the report or the watchlist gives that number to another.
+    assert taxids(4005020, 1392, others={1392}) == (4005020,)
+    assert taxids(None, 1392, others={1392}) == ()
     # A number made for an entry without one is no taxid of any report.
-    assert taxids(detected_taxid=4005020, taxid=2_000_000_123) == (4005020,)
-    assert taxids(detected_taxid=None, taxid=1392) == ((1392,) if ncbi else ())
+    assert taxids(4005020, 2_000_000_123) == (4005020,)
+
+
+#: *E. coli* and its two GTDB parts, three nodes with one NCBI taxid, as the
+#: Bioshield databases hold them.
+FORKS = [WatchedTaxon(562, "Escherichia coli", 0, use_db_taxid=True),
+         WatchedTaxon(4001001, "Escherichia coli_E", 0, ncbi_taxid=562),
+         WatchedTaxon(4001002, "Escherichia coli_F", 0, ncbi_taxid=562)]
+
+
+def _said_of(results, entries, config=None):
+    """{name: (levels on the watched card, alert, report of the card, report
+    of the alert)} of watched ``entries`` with 100 reads each in barcode01;
+    no report of the alert where its card offers none."""
+    from nanometa_live.viewmodels.pathogen_report import gather_pathogen_report
+    config = config or _config(results)
+    panel = build_alert_panel(
+        [_hit(100, w.entry_taxid, w.taxid, name=w.name,
+              db_taxid=w.taxid if w.use_db_taxid or w.ncbi_taxid else None)
+         for w in entries],
+        {w.taxid: _rows(barcode01=100) for w in entries}, str(results), config)
+    cards = {c.name: c for c in om.gather_organisms(
+        config=config, sample="barcode01").watched}
+    said = {}
+    for w, alert in zip(entries, panel.cards):
+        reports = [gather_pathogen_report(
+            config=config, main_dir=str(results), taxid=key,
+            sample="barcode01", snapshot_alerts=shown, opened_from=opened)
+            if key is not None else None for key, shown, opened in (
+                (cards[w.name].entry_key, None, "watched"),
+                (alert.report_key, panel, "alert"))]
+        said[w.name] = (
+            [b.level for b in cards[w.name].validation],
+            validation_badge_text(alert.validation).label,
+            *([b.label for b in r.validation] if r else None for r in reports))
+    return said
+
+
+def test_a_fork_never_shows_its_siblings_result(wm, tmp_path, monkeypatch):
+    """Only node 562 was checked. The cards, alerts and reports of _E and _F
+    read "96% verified" by it (review of Task 8, Important 1)."""
+    results = tmp_path / "results"
+    _report(results, "barcode01", [(100, "S", w.taxid, w.name) for w in FORKS])
+    _aggregate(results, {"barcode01": {562: (100, 96)}})
+    (results / "validation" / "blast").mkdir()
+    backdate(results)
+    _watch(monkeypatch, wm, *FORKS)
+    _ncbi(monkeypatch, True)
+    said = _said_of(results, FORKS)
+    done = "Validated \u00b7 97% identity"
+    assert said["Escherichia coli"] == (["validated"], done, [done], None)
+    for fork in ("Escherichia coli_E", "Escherichia coli_F"):
+        assert said[fork] == (["no_data"], "Pending", ["Pending"], ["Pending"])
+
+
+def test_a_number_of_another_row_or_entry_is_not_borrowed(
+        wm, tmp_path, monkeypatch):
+    """Two entries without a node of their own, whose reads are counted
+    elsewhere: 1392 is another row of the report, 263 the node of another
+    watched entry."""
+    results = tmp_path / "results"
+    _report(results, "barcode01", [
+        (100, "S", 4005020, "Bacillus anthracis"), (50, "S", 1392, "Bacillus alius"),
+        (100, "S", 4005030, NAME)])
+    _aggregate(results, {"barcode01": {1392: (50, 49), 263: (50, 49)}})
+    backdate(results)
+    monkeypatch.setattr(wm, "_watchlist_manager", build_watchlist_manager([
+        {"taxid": 263, "name": NAME, "enabled": True},
+        *watchlist_entries([WatchedTaxon(
+            263, "Francisella alia", 0, ncbi_taxid=9999)])]))
+    _ncbi(monkeypatch, True)
+    (card,) = [c for c in om.gather_organisms(
+        config=_config(results), sample="barcode01").watched if c.name == NAME]
+    assert (card.counted_taxid, card.validation) == (4005030, ())
+    panel = build_alert_panel(
+        [_hit(100, 1392, 4005020, name="Bacillus anthracis", db_taxid=None),
+         _hit(100, 263, 4005030, db_taxid=None)],
+        {4005020: _rows(barcode01=100), 1392: _rows(barcode01=50),
+         4005030: _rows(barcode01=100)}, str(results))
+    assert [c.validation["status"] for c in panel.cards] == ["pending"] * 2
 
 
 # --------------------------------------------------------------------------- #
@@ -428,24 +566,45 @@ def test_where_validate_is_offered(app, wm, tmp_path, monkeypatch, sample):  # n
 
 def test_the_pending_advice_names_a_control_that_exists(grafted):
     """The card said "Click Validate on the Organisms tab", and no watched
-    organism had the button there (V9)."""
-    _aggregate(grafted, {"barcode01": {1392: (50, 49)}})
+    organism had the button there (V9). The alert, and the report of a
+    watched and of an unwatched organism without a card."""
+    from nanometa_live.viewmodels.pathogen_report import gather_pathogen_report
+    _aggregate(grafted, {"barcode01": {77: (50, 49)}})
     backdate(grafted)
     hit = _hit(100, 1392, 4005020, name="Bacillus anthracis")
+
+    def advised(badge):
+        assert badge.label == "Pending"
+        return "Click Validate on the Organisms tab" in badge.detail
 
     def advice(**over):
         config = _config(grafted, **over)
         (card,) = build_alert_panel(
             [hit], {4005020: _rows(barcode01=100)}, str(grafted), config).cards
-        (row,) = om.gather_organisms(config=config, sample="barcode01").watched
-        badge = validation_badge_text(card.validation)
-        assert badge.label == "Pending"
-        return "Click Validate on the Organisms tab" in badge.detail, row.can_validate
+        view = om.gather_organisms(config=config, sample="barcode01")
+        (watched,) = view.watched
+        (other,) = [r for r in view.rows if r.taxid == 1392]
+        reports = [gather_pathogen_report(
+            config=config, main_dir=str(grafted), taxid=key,
+            sample="barcode01", snapshot_alerts=None, opened_from=opened)
+            for key, opened in ((watched.entry_key, "watched"),
+                                (1392, "organism"))]
+        said = [advised(validation_badge_text(card.validation)),
+                *(advised(r.validation[0]) for r in reports)]
+        assert said == [watched.can_validate, watched.can_validate,
+                        other.can_validate]
+        return said
 
-    assert advice() == (True, True)
-    # Where the control is not offered, the card does not send the reader to it.
-    assert advice(min_reads_for_validation=101) == (False, False)
-    assert advice(blast_validation=False) == (False, False)
+    assert advice() == [True, True, True]
+    # Where the control is not offered, nobody is sent to it: 100 reads of
+    # the watched organism, 50 of the other.
+    assert advice(min_reads_for_validation=60) == [True, True, False]
+    assert advice(min_reads_for_validation=101) == [False] * 3
+    assert advice(blast_validation=False) == [False] * 3
+    # Nor where nobody knows whether it is offered.
+    (card,) = build_alert_panel(
+        [hit], {4005020: _rows(barcode01=100)}, str(grafted)).cards
+    assert not advised(validation_badge_text(card.validation))
 
 
 def test_the_view_holds_badges_only_for_rows_with_a_result(grafted):

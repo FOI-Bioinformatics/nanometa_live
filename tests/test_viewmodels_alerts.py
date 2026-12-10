@@ -558,7 +558,7 @@ _BADGE_GOLDEN = [
      "Validation pipeline error; check pipeline logs . 1/1 samples have "
      "validation results . Method: blast"),
     ({"status": "pending", "identity": 0.0, "method": "",
-      "n_validated": 0, "n_samples": 2}, True,
+      "n_validated": 0, "n_samples": 2, "can_validate": True}, True,
      "Pending",
      f"{_PENDING} . 0 of 2 samples have validation results"),
 ]
