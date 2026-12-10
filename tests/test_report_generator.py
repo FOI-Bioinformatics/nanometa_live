@@ -971,11 +971,15 @@ class TestRunStateParity:
     #: Every process of nanometanf's validation subworkflow, as the trace
     #: names them.
     CHECKS = [
-        "EXTRACT_READS_BY_TAXID (barcode01)", "BLASTN_VALIDATION (barcode01_taxid263)",
-        "MINIMAP2_VALIDATION (barcode01_taxid263)", "CONSENSUS_VALIDATION (barcode01)",
-        "AGGREGATE_VALIDATION_RESULTS", "AGGREGATE_VALIDATION_LIVE",
-        "CANONICAL_VALIDATION_WRITER", "MINIMAP2_CUMULATIVE_AGGREGATOR (barcode01)",
-        "BLAST_CUMULATIVE_AGGREGATOR (barcode01)"]
+        "EXTRACT_READS_BY_TAXID (barcode01:taxid263)",
+        "BLASTN_VALIDATION (barcode01:taxid263)",
+        "MINIMAP2_VALIDATION (barcode01:taxid263)",
+        "CONSENSUS_VALIDATION (barcode01:taxid263)",
+        "AGGREGATE_VALIDATION_RESULTS (aggregate)",
+        "AGGREGATE_VALIDATION_LIVE (aggregate)",
+        "CANONICAL_VALIDATION_WRITER (barcode01:taxid263)",
+        "MINIMAP2_CUMULATIVE_AGGREGATOR (barcode01:taxid263:minimap2)",
+        "BLAST_CUMULATIVE_AGGREGATOR (barcode01:taxid263:blast)"]
 
     def test_a_failed_confirmation_check_takes_no_read_out_of_a_count(
             self, batch_output_dir, tmp_path):

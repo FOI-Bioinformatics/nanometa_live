@@ -14,6 +14,8 @@ import json
 import os
 from typing import Any, Dict, List, Mapping, NamedTuple, Optional
 
+from nanometa_live.core.utils.task_names import process_name
+
 RUN_METADATA_FILENAME = ".nanometa.run.json"
 LOCK_FILENAME = ".nanometa.lock"
 
@@ -30,8 +32,7 @@ CONFIRMATION_STAGES = frozenset({
 
 def _is_confirmation(label: str) -> bool:
     """Whether ``label`` (``[WORKFLOW:]PROCESS [(tag)]``) is of one."""
-    process = label.split("(", 1)[0].strip()
-    return process.rsplit(":", 1)[-1] in CONFIRMATION_STAGES
+    return process_name(label) in CONFIRMATION_STAGES
 
 
 class FailedTasks(NamedTuple):

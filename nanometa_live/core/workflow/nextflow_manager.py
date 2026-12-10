@@ -26,6 +26,7 @@ from nanometa_live.core.config.parameter_mapping import (
     pop_launch_warnings,
     validate_nanometanf_params
 )
+from nanometa_live.core.utils import task_names
 from nanometa_live.core.workflow.pipeline_compat import check_pipeline_compatibility
 
 
@@ -1270,13 +1271,7 @@ class NextflowManager:
                 full_name = parts[name_idx] if name_idx < len(parts) else ""
                 status = parts[status_idx] if status_idx < len(parts) else ""
 
-                # Extract the process name (last component before the sample tag)
-                # e.g., "NANOMETANF:QC_ANALYSIS:FASTQC (barcode01)" -> "FASTQC"
-                process_name = full_name
-                if '(' in full_name:
-                    process_name = full_name.split('(')[0].strip()
-                if ':' in process_name:
-                    process_name = process_name.split(':')[-1].strip()
+                process_name = task_names.process_name(full_name)
 
                 # Initialize stage tracking if needed
                 if process_name and process_name not in stage_progress:
@@ -1305,7 +1300,7 @@ class NextflowManager:
                         current_stage = process_name  # Track currently running stage
                 elif status in ("FAILED", "ABORTED"):
                     failed += 1
-                    label = full_name.split(':')[-1].strip() if full_name else process_name
+                    label = task_names.task_label(full_name)
                     if label and label not in failed_tasks:
                         failed_tasks.append(label)
                     if process_name:

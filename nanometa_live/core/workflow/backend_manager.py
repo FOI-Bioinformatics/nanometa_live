@@ -21,6 +21,7 @@ from typing import Dict, Any, Optional, Tuple, IO
 
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
 from nanometa_live.core.workflow import run_lock
+from nanometa_live.core.utils.task_names import task_label
 from nanometa_live.core.workflow.confirmation_settings import (
     CONFIRMATION_SETTING_KEYS)
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
@@ -40,7 +41,7 @@ def _failed_process_names(error_text):
     """
     names = []
     for full in _PROCESS_ERROR_RE.findall(str(error_text or "")):
-        label = full.split(":")[-1].strip()
+        label = task_label(full)
         if label and label not in names:
             names.append(label)
     return names
