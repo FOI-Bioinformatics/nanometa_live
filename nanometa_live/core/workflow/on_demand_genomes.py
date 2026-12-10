@@ -7,10 +7,21 @@ each, and ``fetch_genome`` fetches a missing one the way the preparation does
 (``download_entry`` and the batch download), which keeps the number a genome
 is stored under apart from the number NCBI may be asked about.
 
-A number means an organism only within one numbering. On a database whose
-taxids are not NCBI's, ``1392.fasta`` can be the genome an entry was prepared
-with under its NCBI number while the database's node 1392 is something else,
-so there a file stored for an organism of another name is not used.
+A number means an organism only within one numbering, and nothing tells a
+grafted node of a database from a backbone one. Two rules follow.
+
+The number of a row that is not on the watchlist is never sent to NCBI, on
+any database: its genome is looked up by name only, and what is downloaded is
+the assembly that lookup returned. A watchlist entry is asked about by the
+NCBI taxid it carries.
+
+A stored file is checked by name where its number may be another organism's:
+for a row that is not on the watchlist always, and for a watchlist entry on a
+database whose taxids are not NCBI's, unless the number is the one the
+preparation stores that entry's genome under. A file recorded for an organism
+of another name is then not used (``1392.fasta`` can be the *B. anthracis*
+genome while node 1392 is *B. subtilis*). A synonym counts as another name; a
+file with no recorded name is used.
 """
 
 import json
@@ -36,7 +47,11 @@ FETCH_WHAT = "Download genome for validation"
 
 NO_GENOME = (
     "No reference genome of {name} could be fetched. Import one on the "
-    "Preparation page and try again.")
+    "Watchlist & Preparation page and try again.")
+NOT_FOUND_BY_NAME = (
+    "No reference genome could be found and fetched by the name {name}; an "
+    "organism that is not on the watchlist is looked up by name only. Import "
+    "a genome on the Watchlist & Preparation page and try again.")
 OTHER_GENOME = (
     "The genome stored under this organism's number belongs to another "
     "organism, so {name} was not validated against it.")
@@ -86,7 +101,7 @@ def _look(target: ValidationTarget, genomes_dir: Path, *,
         path = genomes_dir / f"{number}.fasta"
         if not _genome_file_looks_valid(path):
             continue
-        if not own and not taxids_are_ncbi:
+        if not own and not (taxids_are_ncbi and target.entry):
             if stored is None:
                 stored = _stored_names(genomes_dir)
             name = _plain(stored.get(str(number)))
@@ -109,19 +124,14 @@ def genome_of(target: ValidationTarget, genomes_dir: Path, *,
                  taxids_are_ncbi=taxids_are_ncbi)[0]
 
 
-def _request(target: ValidationTarget, *, taxids_are_ncbi: bool) -> Dict[str, Any]:
+def _request(target: ValidationTarget) -> Dict[str, Any]:
     """The batch download's entry for ``target``.
 
-    A number that exists only in the database is given as ``db_taxid``, which
-    names the file and is never asked about: every number of a database whose
-    taxids are not NCBI's, and, in an NCBI-numbered one, a node with a GTDB
-    name, which was grafted in with a number of its own.
+    The number of a row that is not on the watchlist is given as
+    ``db_taxid``, which names the file and is never asked about.
     """
-    if target.entry:
-        return download_entry(target.entry)
-    if taxids_are_ncbi and not _GTDB_SUFFIX.search(target.name):
-        return download_entry({"taxid": target.taxid, "name": target.name})
-    return download_entry({"db_taxid": target.taxid, "name": target.name})
+    return download_entry(
+        target.entry or {"db_taxid": target.taxid, "name": target.name})
 
 
 def fetch_genome(target: ValidationTarget, manager: Any, *,
@@ -133,7 +143,7 @@ def fetch_genome(target: ValidationTarget, manager: Any, *,
     Raises ``ValidationFailed``: with the busy sentence when a preparation
     runs, and otherwise when no usable genome came of it.
     """
-    entry = _request(target, taxids_are_ncbi=taxids_are_ncbi)
+    entry = _request(target)
     try:
         with preparation_lock(data_dir, holder, FETCH_WHAT):
             fetched = manager.download_genomes_batch([entry], max_workers=1)
@@ -150,4 +160,5 @@ def fetch_genome(target: ValidationTarget, manager: Any, *,
             return genome
         if another:
             raise ValidationFailed(OTHER_GENOME.format(name=target.name))
-    raise ValidationFailed(NO_GENOME.format(name=target.name))
+    sentence = NO_GENOME if target.entry else NOT_FOUND_BY_NAME
+    raise ValidationFailed(sentence.format(name=target.name))

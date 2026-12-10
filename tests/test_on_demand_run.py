@@ -384,25 +384,49 @@ def _metadata(rig, number, name):
                        "kingdom": "Bacteria"}}))
 
 
-def test_another_organisms_genome_under_the_same_number_is_refused(rig, asked):
-    """On a database with numbers of its own, node 1392 can be *B. subtilis*
-    while ``1392.fasta`` is the *B. anthracis* genome the preparation stored
-    under its NCBI number."""
+@pytest.mark.parametrize("ncbi", [False, True])
+def test_another_organisms_genome_under_the_same_number_is_refused(
+        rig, asked, ncbi):
+    """Node 1392 of a database can be *B. subtilis* while ``1392.fasta`` is
+    the *B. anthracis* genome the preparation stored under its NCBI number.
+    A grafted node carries such a number in an NCBI-numbered database too."""
     rig.genome(1392)
     _metadata(rig, 1392, "Bacillus anthracis")
     row = ValidationTarget(1392, "Bacillus subtilis", "blast")
     genomes = rig.data / "genomes"
-    assert genome_of(row, genomes, taxids_are_ncbi=False) is None
-    assert genome_of(row, genomes, taxids_are_ncbi=True) is not None
+    assert genome_of(row, genomes, taxids_are_ncbi=ncbi) is None
     own = ValidationTarget(1392, "Bacillus_A anthracis", "blast")
-    assert genome_of(own, genomes, taxids_are_ncbi=False) is not None
+    assert genome_of(own, genomes, taxids_are_ncbi=ncbi) is not None
 
     with pytest.raises(ValidationFailed) as failed:
-        rig.validate(row, taxids_are_ncbi=False, manager=(
+        rig.validate(row, taxids_are_ncbi=ncbi, manager=(
             GenomeDownloadManager(cache_dir=str(rig.data), scan=False)))
     assert "another organism" in failed.value.sentence
     _names_no_path(failed.value.sentence, rig)
     assert rig.launch() is None
+
+
+def test_a_stored_genome_of_an_unwatched_row_is_used(rig):
+    """With its own name, and when no name was recorded for the file."""
+    genome = rig.genome(263)
+    row = ValidationTarget(263, "Francisella tularensis", "blast")
+    genomes = rig.data / "genomes"
+    assert genome_of(row, genomes, taxids_are_ncbi=True) == genome
+    _metadata(rig, 263, "Francisella tularensis")
+    assert genome_of(row, genomes, taxids_are_ncbi=True) == genome
+
+
+def test_a_renamed_watched_entry_keeps_its_genome_on_an_ncbi_database(rig):
+    """The entry's number is NCBI's there, so a genome stored under the
+    organism's earlier name is still its genome."""
+    genome = rig.genome(5207)
+    _metadata(rig, 5207, "Filobasidiella neoformans")
+    entry = {"taxid": 5207, "taxid_ncbi": 5207, "db_taxid": 4005100,
+             "name": "Cryptococcus neoformans"}
+    target = ValidationTarget(4005100, "Cryptococcus neoformans", "blast",
+                              entry=entry)
+    assert genome_of(target, rig.data / "genomes",
+                     taxids_are_ncbi=True) == genome
 
 
 @pytest.fixture
@@ -448,6 +472,10 @@ def _ncbi_numbers(calls):
     # A grafted node of an NCBI-numbered database: only GTDB writes the
     # genus so, and NCBI knows no such name or number.
     (ValidationTarget(4005020, "Bacillus_A anthracis", "blast"), True),
+    # A grafted node whose name does not show it: nothing tells its number
+    # from a backbone one, so no unwatched row's number is asked about.
+    (ValidationTarget(4007169, "Francisella tularensis", "blast"), True),
+    (ValidationTarget(263, "Francisella tularensis", "blast"), True),
 ])
 def test_a_database_only_taxid_is_never_sent_to_ncbi(rig, asked, target, ncbi):
     manager = GenomeDownloadManager(cache_dir=str(rig.data), scan=False)
@@ -457,6 +485,24 @@ def test_a_database_only_taxid_is_never_sent_to_ncbi(rig, asked, target, ncbi):
     assert path == rig.data / "genomes" / f"{target.taxid}.fasta"
     assert _ncbi_numbers(asked) == []
     assert ("fetch_gtdb_accession", (target.name,)) in asked
+
+
+def test_an_unwatched_organism_not_found_by_name_starts_nothing(
+        rig, asked, monkeypatch):
+    def no_hit(self, name):
+        asked.append(("fetch_gtdb_accession", (name,)))
+    monkeypatch.setattr(GenomeDownloadManager, "fetch_gtdb_accession", no_hit)
+    row = ValidationTarget(4007169, "Francisella tularensis", "blast")
+    with pytest.raises(ValidationFailed) as failed:
+        rig.validate(row, taxids_are_ncbi=True, manager=(
+            GenomeDownloadManager(cache_dir=str(rig.data), scan=False)))
+    sentence = failed.value.sentence
+    assert "by the name Francisella tularensis" in sentence
+    assert "Watchlist & Preparation page" in sentence
+    _names_no_path(sentence, rig)
+    assert _ncbi_numbers(asked) == []
+    assert ("fetch_gtdb_accession", (row.name,)) in asked
+    assert rig.launch() is None
 
 
 def test_a_watched_entry_is_asked_for_by_its_ncbi_number(rig, asked):

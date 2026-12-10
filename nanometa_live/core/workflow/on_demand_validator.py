@@ -76,7 +76,8 @@ NO_READS = (
     "the folder with the original reads is not set or cannot be read.")
 OFFLINE_GENOME = (
     "No reference genome of {name} is stored on this machine, and offline "
-    "mode fetches none. Import one on the Preparation page and try again.")
+    "mode fetches none. Import one on the Watchlist & Preparation page and "
+    "try again.")
 NOT_WRITTEN = (
     "The validation could not be prepared: a file could not be written. "
     "Check the free disk space and the log of the application.")
