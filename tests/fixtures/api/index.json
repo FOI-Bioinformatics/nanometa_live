@@ -4,6 +4,7 @@
     "recorded"
   ],
   "acknowledge_refusal": [
+    "alert_changed",
     "folder_changed",
     "invalid",
     "not_an_alert",

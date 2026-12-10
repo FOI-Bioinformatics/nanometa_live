@@ -397,11 +397,13 @@ def test_refusals_state_their_cause_and_name_no_path(rig, tmp_path):
     other = rig.post({"results_dir": str(tmp_path / "another"),
                       "entry": card["entry"], "reads": 1000})
     below = rig.acknowledge(rig.card("Escherichia coli"))
+    earlier_run = rig.acknowledge(card, reads=card["reads"] + 1)
     (rig.results / "logs").write_text("a file where the folder belongs")
     unwritten = rig.acknowledge(card)
-    codes = [r.json()["code"] for r in (other, below, unwritten)]
-    assert codes == ["folder_changed", "not_an_alert", "not_recorded"]
-    for response in (other, below, unwritten):
+    answers = (other, below, earlier_run, unwritten)
+    assert [r.json()["code"] for r in answers] == [
+        "folder_changed", "not_an_alert", "alert_changed", "not_recorded"]
+    for response in answers:
         assert response.status_code == 409
         assert str(tmp_path) not in response.text
 

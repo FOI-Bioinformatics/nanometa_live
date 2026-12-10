@@ -35,6 +35,9 @@ ACKNOWLEDGE_AGAIN = "Acknowledge again"
 NONE_YET = "No alerts acknowledged yet"
 FOLDER_CHANGED = ("Not recorded: this page showed another results folder. "
                   "Reload it and look at the alert again.")
+ALERT_CHANGED = ("Not recorded: {name} has {now:,} reads in the current "
+                 "results, fewer than the {shown:,} this page showed. Look at "
+                 "the alert again.")
 NOT_UNDERSTOOD = "Not recorded: the request could not be read."
 STARTING = ("Not recorded: an analysis is starting. Look at the alert again "
             "when it runs.")
@@ -68,8 +71,8 @@ class AckOutcome:
     """The answer to one Acknowledge.
 
     ``code`` is ``recorded``, ``already`` (both ``ok``), ``folder_changed``,
-    ``not_an_alert``, ``results_unread``, ``not_recorded``, ``invalid`` or
-    ``starting`` (``starting_refusal``). ``sentence`` names no path.
+    ``not_an_alert``, ``alert_changed``, ``results_unread``,
+    ``not_recorded``, ``invalid`` or ``starting`` (``starting_refusal``). ``sentence`` names no path.
     """
     ok: bool
     code: str
@@ -248,6 +251,11 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
             False, "not_an_alert",
             f"Not recorded: {name or 'this organism'} no longer needs action "
             f"in the current results.")
+    if reads > hit.reads:
+        # The page still shows an earlier run of the folder. Recorded, its
+        # figure would count this alert as seen up to that many reads.
+        return AckOutcome(False, "alert_changed", ALERT_CHANGED.format(
+            name=hit.name, now=hit.reads, shown=reads))
 
     taxid, db_taxid = hit.identity
     held = append_unless_recorded(results_dir, Acknowledgement(
@@ -310,7 +318,8 @@ def acknowledge(*, results_dir: str, shown_dir: Any, identity: Any,
     ``ActionHit.identity``) and ``reads`` are what the page showed;
     ``results_dir`` and ``panel`` are the session's. Only a hit with exactly
     that identity is acknowledged. The reads recorded are the ones shown,
-    also when the panel held here is ahead of the page or behind it.
+    also when the alert has more by now; more than it has are refused
+    (``alert_changed``).
     ``verdict_state`` and ``total_reads`` are those of the verdict the panel
     was built from (``VerdictResult``): with no hit they tell results that
     were not read (``results_unread``) from an organism that is no longer an

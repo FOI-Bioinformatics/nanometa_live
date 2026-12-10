@@ -375,25 +375,26 @@ def test_a_listener_that_fails_does_not_fail_the_acknowledgement(results,
     remove()  # removing twice is harmless
     late = []
     va.add_listener(lambda: late.append(1))()
-    assert _acknowledge(results, _panel_of(_hit(reads=9)), reads=2000).ok
+    assert _acknowledge(results, _panel_of(_hit(reads=2000)), reads=2000).ok
     assert heard == [1, 1]
     assert late == []
 
 
-def test_the_recorded_reads_are_the_ones_shown(results, tmp_path):
+def test_the_recorded_reads_are_the_ones_shown(results):
     ahead = _panel_of(_hit(reads=1300))
     assert _acknowledge(results, ahead, reads=1240).code == "recorded"
     assert read_log(results).records[-1].reads == 1240
     assert _state(ahead, results).text.endswith("; now 1,300")
 
-    other = tmp_path / "other"
-    other.mkdir()
-    behind = _panel_of(_hit(reads=1240))
-    assert _acknowledge(str(other), behind, reads=1300).code == "recorded"
-    assert read_log(str(other)).records[-1].reads == 1300
-    state = _state(behind, str(other))
-    assert state.text.endswith(" at 1,300 reads")
-    assert (state.can, state.button) == (False, None)
+
+def test_more_reads_than_the_alert_has_are_refused(results, heard):
+    """A page that still shows an earlier run of the same folder: recorded,
+    its figure would count as seen until this run's alert had passed it."""
+    outcome = _acknowledge(results, _panel_of(_hit(reads=120)), reads=34_096)
+    _refused(outcome, "alert_changed",
+             "Not recorded: Francisella tularensis has 120 reads in the "
+             "current results, fewer than the 34,096 this page showed. Look "
+             "at the alert again.", results, heard)
 
 
 def test_an_older_page_does_not_lower_what_was_acknowledged(results):

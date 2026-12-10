@@ -506,11 +506,14 @@ def acknowledge_fixtures() -> Dict[str, dict]:
             answer(folder, identity=None),
             answer(folder, shown_dir=RESULTS_DIR),
             answer(folder, identity=below.identity),
+            answer(folder, reads=hit.reads + 1),
             answer(folder, panel=EMPTY_ALERT_PANEL, total_reads=None,
                    verdict_state="RESULTS_UNAVAILABLE"),
             va.starting_refusal(None, "start")]
         with patch.object(store, "_write", full):
-            outcomes.append(answer(folder, reads=hit.reads + 1))
+            # A folder of its own: in this one the alert is recorded already.
+            fresh = tempfile.mkdtemp(dir=folder)
+            outcomes.append(answer(fresh, shown_dir=fresh))
     return {
         f"acknowledge_{'changed' if o.ok else 'refusal'}.{o.code}": (
             AckChanged(sentence=o.sentence) if o.ok else

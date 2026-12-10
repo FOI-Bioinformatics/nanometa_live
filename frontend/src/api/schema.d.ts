@@ -2163,7 +2163,8 @@ export interface components {
          *
          *     ``invalid``: the request could not be read. ``folder_changed``: the page
          *     showed another results folder. ``not_an_alert``: the entry has no ACTION
-         *     REQUIRED hit in the current results. ``results_unread``: it has none
+         *     REQUIRED hit in the current results. ``alert_changed``: the page showed
+         *     more reads than the alert has now. ``results_unread``: it has none
          *     because the results could not be read, which says nothing about the
          *     organism. ``starting``: an analysis is starting. ``not_recorded``: the
          *     line could not be written; ``detail`` names the exception's type only.
@@ -2173,7 +2174,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "invalid" | "folder_changed" | "not_an_alert" | "results_unread" | "not_recorded" | "starting";
+            code: "invalid" | "folder_changed" | "not_an_alert" | "alert_changed" | "results_unread" | "not_recorded" | "starting";
             /** Detail */
             detail: string;
             /** Title */
