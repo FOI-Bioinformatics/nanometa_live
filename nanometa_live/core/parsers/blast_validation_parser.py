@@ -48,7 +48,10 @@ from dataclasses import dataclass, field, asdict
 from enum import Enum
 import pandas as pd
 
+from nanometa_live.core.utils import validation_levels
 from nanometa_live.core.utils.loader_utils import StabilitySkips
+from nanometa_live.core.utils.validation_levels import (  # noqa: F401
+    MIN_READS_FOR_CONFIRMED)  # re-exported beside MIN_BREADTH_FOR_CONFIRMED
 
 logger = logging.getLogger(__name__)
 
@@ -151,12 +154,6 @@ class ValidationStatus(Enum):
     NO_DATA = "no_data"          # No validation data available
     FAILED = "failed"            # Validation process failed
 
-
-#: Confirmed validation needs at least this many validated reads, whatever
-#: the percentages say. Mirrors the dashboard's low-read-floor doctrine:
-#: a detection resting on a handful of reads is reported, but not as a
-#: confirmation.
-MIN_READS_FOR_CONFIRMED = 10
 
 #: Minimum fraction of the reference genome a minimap2 result must cover to
 #: be CONFIRMED. Only applied when the breadth is known (a PAF was read) and
@@ -261,8 +258,11 @@ class ValidationResult:
         # pipeline modules is per-READ query coverage (span/qlen, qcovs), not
         # the fraction of the genome covered. Thin support downgrades to
         # PARTIAL -- still evidence, never NO_DATA (2026-08-18 audit).
-        if self.percent_validated >= 80 and self.percent_identity_mean >= 90:
-            if self.validated_reads < MIN_READS_FOR_CONFIRMED:
+        if (self.percent_validated >= validation_levels.VALIDATED_RATE
+                and self.percent_identity_mean
+                >= validation_levels.MIN_IDENTITY_FOR_CONFIRMED):
+            if (self.validated_reads
+                    < validation_levels.MIN_READS_FOR_CONFIRMED):
                 return ValidationStatus.PARTIAL
             # A genome-centric verdict must consider the genome. Measured on
             # the Bioshield run: a real detection covered 98% of the
@@ -275,7 +275,7 @@ class ValidationResult:
                     and not self.coverage_concentrated):
                 return ValidationStatus.PARTIAL
             return ValidationStatus.CONFIRMED
-        if self.percent_validated >= 50:
+        if self.percent_validated >= validation_levels.PARTIAL_RATE:
             return ValidationStatus.PARTIAL
         if self.percent_validated > 0:
             return ValidationStatus.LOW_CONFIDENCE

@@ -23,7 +23,6 @@
     "nanometa_live/app/components/header.py::create_header",
     "nanometa_live/app/components/modern_components.py",
     "nanometa_live/app/components/modern_components.py::WorkflowStepper",
-    "nanometa_live/app/components/organism_components.py",
     "nanometa_live/app/components/organism_components.py::OrganismCard",
     "nanometa_live/app/components/pathogen_alert.py::CriticalPathogenAlert",
     "nanometa_live/app/components/pathogen_alert.py::HighRiskPathogenAlert",

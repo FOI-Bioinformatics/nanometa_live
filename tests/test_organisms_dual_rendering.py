@@ -24,7 +24,7 @@ from nanometa_live.viewmodels import organisms as om
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 from tests.organism_trees import (
     WatchedTaxon, backdate, build_watchlist_manager, watchlist_entries,
-    write_results_tree,
+    write_blast_result, write_results_tree,
 )
 from tests.test_reports_helpers import _all_text, _walk
 
@@ -106,13 +106,10 @@ _BLAST_FRACTIONS = {WATCHED[0].taxid: 0.9, WATCHED[1].taxid: 0.6,
 def _write_tree(root):
     results = write_results_tree(root, ["barcode01", "barcode02"], 300, 40,
                                  10, seed=11, subspecies=60, watched=WATCHED)
-    blast = results / "validation" / "blast"
-    blast.mkdir(parents=True)
     reads = {w.taxid: w.reads for w in WATCHED}
     for taxid, fraction in _BLAST_FRACTIONS.items():
-        n = int(round(reads[taxid] * fraction))
-        (blast / f"barcode01_taxid{taxid}.blast.tsv").write_text(
-            "".join(f"read{i}\tref\t98.0\n" for i in range(n)))
+        write_blast_result(results, "barcode01", taxid, reads[taxid],
+                           int(round(reads[taxid] * fraction)))
     backdate(results)
     return results
 
@@ -523,10 +520,7 @@ def test_a_grafted_watched_organism_shows_its_blast_result(app, wm,
         ("0.00", 0, 0, "U", 0, "unclassified"),
         ("100.00", 100, 0, "R", 1, "root"),
         ("100.00", 100, 100, "S", 4005020, "  Bacillus_A anthracis")])
-    blast = results / "validation" / "blast"
-    blast.mkdir(parents=True)
-    (blast / "barcode01_taxid4005020.blast.tsv").write_text(
-        "".join(f"read{i}\tref\t98.0\n" for i in range(90)))
+    write_blast_result(results, "barcode01", 4005020, 100, 90)
     backdate(results)
     config = {"main_dir": str(results), "blast_validation": True}
     out = _dash(app, config, "barcode01", None, None, None,
@@ -603,29 +597,36 @@ def test_filter_controls_take_the_view_models_defaults_and_limits():
 # Unchanged on the tab
 # --------------------------------------------------------------------------- #
 
-@pytest.mark.parametrize("data", [
-    {"status": "validated", "validation_rate": 92.4, "validated_reads": 924,
-     "total_reads": 1000},
-    {"status": "partial", "validation_rate": 61.0, "validated_reads": 61,
-     "total_reads": 100},
-    {"status": "failed", "validation_rate": 12.0, "validated_reads": 12,
-     "total_reads": 100},
-    {"status": "no_data"},
-    {"status": "partial", "validation_rate": 64.0, "validated_reads": 64,
-     "total_reads": 100, "minimap2_validated_reads": 88,
-     "minimap2_validation_rate": 88.0, "minimap2_avg_mapq": 42.4,
-     "minimap2_status": "confirmed"},
+@pytest.mark.parametrize("data,texts,colours", [
+    ({"status": "validated", "validation_rate": 92.4, "validated_reads": 924,
+      "total_reads": 1000},
+     ["BLAST Verified", "92% verified (924 of 1,000 reads)"], ["success"]),
+    ({"status": "partial", "validation_rate": 61.0, "validated_reads": 61,
+      "total_reads": 100},
+     ["Partial Match", "61% verified (61 of 100 reads)"], ["warning"]),
+    ({"status": "failed", "validation_rate": 12.0, "validated_reads": 12,
+      "total_reads": 100},
+     ["Low Match", "12% verified (12 of 100 reads)"], ["danger"]),
+    ({"status": "no_data"},
+     ["Not Verified", "BLAST validation not available"], ["secondary"]),
+    ({"status": "partial", "validation_rate": 64.0, "validated_reads": 64,
+      "total_reads": 100, "minimap2_validated_reads": 88,
+      "minimap2_validation_rate": 88.0, "minimap2_avg_mapq": 42.4,
+      "minimap2_total_reads": 100, "minimap2_status": "validated"},
+     ["BLAST", "64%", "64% (64/100)", "minimap2", "88%",
+      "88% (88/100) MapQ:42"], ["warning", "warning", "info", "success"]),
 ])
-def test_badges_from_the_view_render_as_the_raw_result_did(data):
-    """The card renders the view's badge records; the components are the
-    ones the raw validation result gave (``_render_validation_badges``)."""
+def test_the_badges_dash_draws(data, texts, colours):
+    """The card renders the view's badge records."""
     import dataclasses
     from nanometa_live.app.components.organism_components import (
-        ValidationBadges, _render_validation_badges)
+        ValidationBadges)
     from nanometa_live.viewmodels.organism_validation import validation_badges
-    badges = [dataclasses.asdict(b) for b in validation_badges(data)]
-    assert str(ValidationBadges(badges)) == str(
-        _render_validation_badges(data))
+    drawn = ValidationBadges([dataclasses.asdict(b)
+                              for b in validation_badges(data)])
+    assert _strings(drawn) == texts
+    assert [n.color for n in _walk(drawn)
+            if isinstance(n, dbc.Badge)] == colours
 
 
 def _validate_ids(component):

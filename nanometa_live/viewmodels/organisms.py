@@ -444,7 +444,7 @@ def _watched_row(entry: Mapping[str, Any], results: OrganismValidation,
     info = threat_level_info(level)
     ncbi = int(entry.get("ncbi_taxid") or taxid or 0)
     badges = results.of(validation_taxids(
-        counted=counted, node=entry.get("db_taxid"), ncbi=ncbi,
+        counted=counted, db_taxid=entry.get("db_taxid"), ncbi=ncbi,
         taxids_are_ncbi=taxids_are_ncbi, others=others))
     return WatchedRow(
         taxid=taxid, ncbi_taxid=ncbi,
@@ -552,6 +552,7 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                          watchlist: Sequence[Mapping[str, Any]],
                          entries_snapshot=None, profile=None, validation=None,
                          checks: Mapping[int, CheckRecord] = NO_CHECKS,
+                         main_dir: str = "",
                          has_output: bool = True,
                          aggregate_total_reads: Optional[int] = None,
                          ) -> OrganismsView:
@@ -561,7 +562,7 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
     ``no_output`` when ``has_output`` is false, else ``not_measured``; a
     frame with rows is ``ok`` whatever ``has_output`` says. ``validation`` is
     ``load_blast_validation_data``'s answer (None when it was not loaded)
-    and ``checks`` ``on_demand_checks``'s.
+    and ``checks`` ``on_demand_checks``'s, both of ``main_dir``.
     ``watchlist`` is Dash's legacy store list (empty for the API); the
     entries come from the loaded watchlist manager, or from
     ``entries_snapshot`` in a background worker; ``profile`` as in
@@ -586,7 +587,7 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                            NOT_MEASURED_MESSAGE, frame=frame, **common)
     return _ok_view(frame, label, results=OrganismValidation(
                         validation if config.get("blast_validation", False)
-                        and validation else {}, checks),
+                        and validation else {}, checks, main_dir),
                     aggregate_total_reads=aggregate_total_reads, **common)
 
 
@@ -749,7 +750,8 @@ def _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
             # was left unread this load: that is not "no output".
             has_output = sample_has_report_file(main_dir, label)
         return build_organisms_view(
-            frame, validation=validation, checks=checks, has_output=has_output,
+            frame, validation=validation, checks=checks, main_dir=main_dir,
+            has_output=has_output,
             aggregate_total_reads=aggregate_total_reads, **common)
     except Exception as exc:
         logger.error("Organisms: loading %s failed: %s", label, exc,

@@ -22,7 +22,7 @@ from nanometa_live.app.utils import organisms_memo
 from nanometa_live.core.config.threat_levels import THREAT_LEVELS
 from nanometa_live.core.taxonomy import database_profile
 from nanometa_live.core.taxonomy.validation_taxids import (
-    entry_node, entry_nodes, validation_taxids)
+    entry_nodes, validation_taxids)
 from nanometa_live.core.utils.attribution import samples_for_detection
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.core.workflow.on_demand_helpers import (
@@ -465,7 +465,7 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
             watched=True)
         validation = _validation(rows, validation_taxids(
             counted=detection.get("detected_taxid"),
-            node=entry_node(detection.get("db_taxid"), detection.get("taxid")),
+            db_taxid=detection.get("db_taxid"),
             ncbi=detection.get("taxid"), taxids_are_ncbi=taxids_are_ncbi,
             others=others), validation_lookup, can_validate)
         cards.append(_card(detection, rows, attribution_taxid, validation))

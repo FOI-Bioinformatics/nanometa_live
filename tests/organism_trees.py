@@ -12,6 +12,7 @@ counts (ties in ``cumul_reads`` are the normal case, as in a real report).
 A 3,100-species report is built in a few milliseconds.
 """
 
+import json
 import os
 import random
 import time
@@ -231,6 +232,30 @@ def write_results_tree(root: os.PathLike, samples: Sequence[str],
     if settled:
         backdate(results)
     return results
+
+
+def write_blast_result(results: os.PathLike, sample: str, taxid: int,
+                       reads: int, hits: int, *, identity: float = 98.0,
+                       stats: bool = True, status: Optional[str] = None
+                       ) -> None:
+    """A pair's BLAST files as BLASTN_VALIDATION publishes them: one hit per
+    confirmed read, and the figures beside them (``stats``). ``status`` is
+    the pipeline's own verdict, by default as it gives it (confirmed from a
+    share of 50%), which the dashboard does not read."""
+    folder = Path(results) / "validation" / "blast"
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = f"{sample}_taxid{taxid}"
+    (folder / f"{stem}.blast.tsv").write_text("".join(
+        f"read{i}\tref\t{identity}\t500\t10\t0\t1\t500\t1\t500\t1e-50\t900"
+        "\t500\t100000\t99\n" for i in range(hits)))
+    if stats:
+        (folder / f"{stem}.blast_stats.json").write_text(json.dumps({
+            "sample_id": sample, "taxid": taxid, "total_reads": reads,
+            "blast_hits": hits, "hit_rate": hits / reads,
+            "avg_identity": identity, "avg_coverage": 0.99,
+            "validation_status": status or (
+                "confirmed" if hits / reads >= 0.5 and hits >= 10
+                else "uncertain")}))
 
 
 def watchlist_entries(watched: Sequence[WatchedTaxon]) -> List[Dict[str, Any]]:

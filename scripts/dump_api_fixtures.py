@@ -889,7 +889,7 @@ def _validation_data() -> Dict[int, Dict[str, Any]]:
                   "minimap2_validation_rate": 0},
         4005020: {"status": "failed", "validation_rate": 12.0,
                   "validated_reads": 22, "total_reads": 180,
-                  "minimap2_status": "rejected",
+                  "minimap2_status": "failed",
                   "minimap2_validated_reads": 18,
                   "minimap2_validation_rate": 10.0,
                   "minimap2_avg_mapq": 17},

@@ -716,7 +716,7 @@ def test_no_result_is_an_outcome_without_lines(rig):
 def test_only_the_methods_asked_for_are_in_the_outcome(rig):
     rig.genome(263)
     rig.mode("empty")
-    rig.minimap2_result("barcode01", 263)
+    rig.minimap2_result("barcode01", 263, identity=0.0)
     assert rig.validate().results == ()
     for method in ("minimap2", "both"):
         (line,) = rig.validate(ValidationTarget(263, NAME, method)).results

@@ -8,16 +8,12 @@ made on demand, when that was. Dash and the HTTP API render these badges;
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
-from nanometa_live.core.parsers.pair_files import PUBLISH_DELAY_S
+from nanometa_live.core.parsers.pair_files import PUBLISH_DELAY_S, written_at
 from nanometa_live.core.utils.validation_levels import BLAST_LEVEL_LABELS
 from nanometa_live.core.workflow.on_demand_helpers import CheckRecord
 
-# Validation badge words, as BlastValidationBadge and ValidationBadge
-# (app/components/organism_components.py) render them.
 _BADGE_LEVELS = ("validated", "partial", "failed", "no_data")
 _BLAST_LABELS = BLAST_LEVEL_LABELS
-_MINIMAP2_STATUS = {"confirmed": "validated", "uncertain": "partial",
-                    "rejected": "failed"}
 
 
 @dataclass(frozen=True)
@@ -44,15 +40,24 @@ def _number(value: Any) -> float:
         return 0.0
 
 
+def _share(rate: Any, total: Any) -> Tuple[str, str]:
+    """The share verified and the reads it is of; "--" for both where the
+    files did not say how many reads were checked."""
+    total = int(_number(total))
+    return (f"{_number(rate):.0f}%", f"{total:,}") if total else ("--", "--")
+
+
 def _blast_only_badge(data: Mapping[str, Any]) -> ValidationBadge:
     status = data.get("status", "no_data")
     level = status if status in _BADGE_LEVELS else "no_data"
     if status == "no_data":
         detail = "BLAST validation not available"
     else:
-        detail = (f"{_number(data.get('validation_rate', 0)):.0f}% verified "
-                  f"({int(_number(data.get('validated_reads', 0))):,} of "
-                  f"{int(_number(data.get('total_reads', 0))):,} reads)")
+        share, total = _share(data.get("validation_rate"),
+                              data.get("total_reads"))
+        detail = (f"{share} verified "
+                  f"({int(_number(data.get('validated_reads'))):,} of "
+                  f"{total} reads)")
     return ValidationBadge(method="BLAST", level=level,
                            label=_BLAST_LABELS[level], detail=detail)
 
@@ -64,12 +69,11 @@ def _method_badge(method: str, status: Any, rate: Any, validated: Any,
     if status == "no_data":
         return ValidationBadge(method=method, level=level, label="N/A",
                                detail=f"{method} validation not available")
-    rate = _number(rate)
-    detail = (f"{rate:.0f}% ({int(_number(validated)):,}/"
-              f"{int(_number(total)):,})")
+    label, total = _share(rate, total)
+    detail = f"{label} ({int(_number(validated)):,}/{total})"
     if method == "minimap2" and _number(avg_mapq) > 0:
         detail += f" MapQ:{_number(avg_mapq):.0f}"
-    return ValidationBadge(method=method, level=level, label=f"{rate:.0f}%",
+    return ValidationBadge(method=method, level=level, label=label,
                            detail=detail)
 
 
@@ -78,22 +82,18 @@ def validation_badges(data: Optional[Mapping[str, Any]]
     """The badges of one organism's validation result.
 
     None or an empty result gives no badge. A result with minimap2 figures
-    gives a BLAST and a minimap2 badge; otherwise one BLAST badge. The
-    texts are those of ``_render_validation_badges`` in
-    ``organism_components``.
+    gives a BLAST and a minimap2 badge; otherwise one BLAST badge.
     """
     if not data:
         return ()
     if data.get("minimap2_validated_reads") is None:
         return (_blast_only_badge(data),)
-    mm2_status = data.get("minimap2_status", "no_data")
-    mm2_status = _MINIMAP2_STATUS.get(mm2_status, mm2_status)
     return (
         _method_badge("BLAST", data.get("status", "no_data"),
                       data.get("validation_rate", 0),
                       data.get("validated_reads", 0),
                       data.get("total_reads", 0)),
-        _method_badge("minimap2", mm2_status,
+        _method_badge("minimap2", data.get("minimap2_status", "no_data"),
                       data.get("minimap2_validation_rate", 0),
                       data.get("minimap2_validated_reads", 0),
                       data.get("minimap2_total_reads",
@@ -106,9 +106,11 @@ def validation_badges(data: Optional[Mapping[str, Any]]
 class OrganismValidation:
     """The validation results of one view, by report taxid
     (``load_blast_validation_data``; empty when confirmation testing is
-    off), and the checks made on demand (``on_demand_checks``)."""
+    off), and the checks made on demand (``on_demand_checks``) in
+    ``main_dir``."""
     results: Mapping[int, Mapping[str, Any]]
     checks: Mapping[int, CheckRecord]
+    main_dir: str = ""
 
     def of(self, taxids: Sequence[int]) -> Tuple[ValidationBadge, ...]:
         """The badges of the first of ``taxids`` with a result."""
@@ -125,8 +127,8 @@ class OrganismValidation:
         return tuple(
             replace(b, detail=f"{b.detail}. Checked on demand {made}.")
             if b.method.lower() in check.methods and b.level != "no_data"
-            and self.results[taxid].get(
-                f"{b.method.lower()}_file_time", 0) <= until
+            and written_at(self.main_dir, self.results[taxid].get("sample", ""),
+                           taxid, b.method.lower()) <= until
             else b for b in badges)
 
     def measured(self, taxid: int) -> Tuple[ValidationBadge, ...]:

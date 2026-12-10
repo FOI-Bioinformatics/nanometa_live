@@ -27,6 +27,7 @@ from tests.organism_trees import (
     report_rows,
     report_text,
     watchlist_entries,
+    write_blast_result,
     write_results_tree,
 )
 
@@ -479,10 +480,8 @@ def _blast_tree(tmp_path, n_validated=90):
         "  0.00\t0\t0\tU\t0\tunclassified\n"
         "100.00\t100\t0\tR\t1\troot\n"
         "100.00\t100\t100\tS\t4005020\t  Bacillus_A anthracis\n")
-    blast = tmp_path / "results" / "validation" / "blast"
-    blast.mkdir(parents=True)
-    (blast / "barcode01_taxid4005020.blast.tsv").write_text(
-        "".join(f"read{i}\tref\t98.0\n" for i in range(n_validated)))
+    write_blast_result(tmp_path / "results", "barcode01", 4005020, 100,
+                       n_validated)
     backdate(tmp_path / "results")
     return tmp_path / "results"
 
@@ -546,53 +545,40 @@ def _validation_badges(data, monkeypatch):
     return view.watched[0].validation
 
 
-def _component_texts(component):
-    """Every string inside a Dash component, depth first."""
-    out = []
-
-    def walk(node):
-        if isinstance(node, str):
-            out.append(node)
-        elif isinstance(node, (list, tuple)):
-            for child in node:
-                walk(child)
-        elif node is not None and hasattr(node, "children"):
-            walk(node.children)
-    walk(component)
-    return out
-
-
-@pytest.mark.parametrize("status,rate", [
-    ("validated", 92.4), ("partial", 61.0), ("failed", 12.0), ("no_data", 0)])
-def test_blast_badge_texts_are_todays(monkeypatch, status, rate):
-    from nanometa_live.app.components.organism_components import (
-        BlastValidationBadge,
-    )
+@pytest.mark.parametrize("status,rate,label,detail", [
+    ("validated", 92.4, "BLAST Verified", "92% verified (1,234 of 2,000 reads)"),
+    ("partial", 61.0, "Partial Match", "61% verified (1,234 of 2,000 reads)"),
+    ("failed", 12.0, "Low Match", "12% verified (1,234 of 2,000 reads)"),
+    ("no_data", 0, "Not Verified", "BLAST validation not available")])
+def test_blast_badge_texts(monkeypatch, status, rate, label, detail):
     data = {"status": status, "validation_rate": rate,
             "validated_reads": 1234, "total_reads": 2000}
-    (badge,) = _validation_badges(data, monkeypatch)
-    assert (badge.method, badge.level) == ("BLAST", status)
-    assert [badge.label, badge.detail] == _component_texts(
-        BlastValidationBadge(data))
+    assert _validation_badges(data, monkeypatch) == (
+        om.ValidationBadge("BLAST", status, label, detail),)
 
 
-@pytest.mark.parametrize("mm2_status,level", [
-    ("confirmed", "validated"), ("uncertain", "partial"),
-    ("rejected", "failed"), ("no_data", "no_data")])
-def test_dual_badge_texts_are_todays(monkeypatch, mm2_status, level):
-    from nanometa_live.app.components.organism_components import (
-        _render_validation_badges,
-    )
+@pytest.mark.parametrize("level,label,detail", [
+    ("validated", "88%", "88% (88/90) MapQ:42"),
+    ("partial", "88%", "88% (88/90) MapQ:42"),
+    ("failed", "88%", "88% (88/90) MapQ:42"),
+    ("no_data", "N/A", "minimap2 validation not available")])
+def test_dual_badge_texts(monkeypatch, level, label, detail):
     data = {"status": "partial", "validation_rate": 64.0,
             "validated_reads": 64, "total_reads": 100,
             "minimap2_validated_reads": 88, "minimap2_validation_rate": 88.0,
-            "minimap2_avg_mapq": 42.4, "minimap2_status": mm2_status}
-    blast, mm2 = _validation_badges(data, monkeypatch)
-    assert (blast.method, blast.level, mm2.method, mm2.level) == (
-        "BLAST", "partial", "minimap2", level)
-    texts = _component_texts(_render_validation_badges(data))
-    assert texts == ["BLAST", blast.label, blast.detail,
-                     "minimap2", mm2.label, mm2.detail]
+            "minimap2_total_reads": 90, "minimap2_avg_mapq": 42.4,
+            "minimap2_status": level}
+    assert _validation_badges(data, monkeypatch) == (
+        om.ValidationBadge("BLAST", "partial", "64%", "64% (64/100)"),
+        om.ValidationBadge("minimap2", level, label, detail))
+
+
+def test_a_total_that_was_not_recorded_is_not_zero(monkeypatch):
+    """"0% verified (90 of 0 reads)"; the Validation page says "of --"."""
+    (badge,) = _validation_badges(
+        {"status": "failed", "validation_rate": 0.0, "validated_reads": 90,
+         "total_reads": 0}, monkeypatch)
+    assert badge.detail == "-- verified (90 of -- reads)"
 
 
 def test_no_badge_without_validation_data(monkeypatch):

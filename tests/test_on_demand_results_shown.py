@@ -14,6 +14,7 @@ import re
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import dash_bootstrap_components as dbc
@@ -396,7 +397,7 @@ def test_the_taxids_a_result_is_looked_up_by(ncbi):
     """The node of the organism, and its NCBI taxid only where that number
     can be no other organism's (ruling R17)."""
     def taxids(counted, number, node=None, **known):
-        return validation_taxids(counted=counted, node=node, ncbi=number,
+        return validation_taxids(counted=counted, db_taxid=node, ncbi=number,
                                  taxids_are_ncbi=ncbi, **known)
     # An entry with a node of its own is never looked up by another number.
     assert taxids(4005020, 1392, 4005020) == (4005020,)
@@ -411,6 +412,30 @@ def test_the_taxids_a_result_is_looked_up_by(ncbi):
     assert taxids(None, 1392, others={1392}) == ()
     # A number made for an entry without one is no taxid of any report.
     assert taxids(4005020, 2_000_000_123) == (4005020,)
+
+
+@pytest.mark.parametrize("ncbi", [True, False])
+def test_a_mapped_node_is_not_tried_beside_the_row_the_reads_are_of(
+        monkeypatch, ncbi):
+    """An entry that names no node has the one the taxid mapping gives. A
+    fork found by name at 4001001 read the result of row 562 by it (re-review
+    of Task 8, residual)."""
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: SimpleNamespace(mappings={562: SimpleNamespace(db_taxid=562),
+                                          1392: SimpleNamespace(db_taxid=4005020)}))
+
+    def taxids(counted, number, node=None):
+        return validation_taxids(
+            counted=counted, db_taxid=node, ncbi=number, taxids_are_ncbi=ncbi,
+            others={562, 4005020, 4001001})
+    assert taxids(4001001, 562) == (4001001,)
+    # Where its reads are counted under that node, or under none, it is the
+    # entry's; a node the entry names is in any case.
+    assert taxids(562, 562) == (562,)
+    assert taxids(None, 1392) == (4005020,)
+    assert taxids(4005020, 1392) == (4005020,)
+    assert taxids(4001001, 562, 4001009) == (4001001, 4001009)
 
 
 #: *E. coli* and its two GTDB parts, three nodes with one NCBI taxid, as the
@@ -502,13 +527,13 @@ def _validate_button(card):
                  and n.id.get("type") == "on-demand-validate"), None)
 
 
-@pytest.mark.parametrize("sample, figures", [
-    ("barcode01", "90% verified (180 of 200 reads)"),
-    ("barcode02", "25% verified (10 of 40 reads)"),
+@pytest.mark.parametrize("sample, label, figures", [
+    ("barcode01", "BLAST Verified", "90% verified (180 of 200 reads)"),
+    ("barcode02", "Low Match", "25% verified (10 of 40 reads)"),
     # The sample with the most reads checked stands for all of them.
-    (None, "90% verified (180 of 200 reads)")])
+    (None, "BLAST Verified", "90% verified (180 of 200 reads)")])
 def test_an_unwatched_row_shows_its_result_in_both_interfaces(
-        app, rig, wm, sample, figures):  # noqa: F811
+        app, rig, wm, sample, label, figures):  # noqa: F811
     """The button was written to show the result and was never handed it (V5)."""
     rig.validate()
     view = _api(_config(rig.results), sample)
@@ -516,7 +541,7 @@ def test_an_unwatched_row_shows_its_result_in_both_interfaces(
     (badge,) = row["validation"]
     assert not row["watched"]
     assert badge["method"] == "BLAST"
-    assert badge["label"] == "BLAST Verified"
+    assert badge["label"] == label
     assert badge["detail"].startswith(figures + ". Checked on demand ")
     out = _dash(app, _config(rig.results), sample, None, 0, 10)
     (card,) = _dash_cards(app, out)

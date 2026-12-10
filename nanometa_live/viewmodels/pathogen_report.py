@@ -114,7 +114,6 @@ from nanometa_live.viewmodels.pathogen_report_opening import (
     OPENED_FROM,
     OpenedFrom,
     Opening,
-    entry_db_taxid,
     open_from_alert,
     open_from_organism,
     open_from_watched,
@@ -389,7 +388,8 @@ def _validation_badges(card: Optional[AlertCard],
     else:
         counted = opening.reads_taxids[0] if opening.reads_taxids else None
         taxids = validation_taxids(
-            counted=counted, node=entry_db_taxid(opening.entry),
+            counted=counted,
+            db_taxid=getattr(opening.entry, "db_taxid", None),
             ncbi=opening.ncbi_taxid, taxids_are_ncbi=taxids_are_ncbi(),
             others=watched_nodes() | seen)
         summary = _validation(

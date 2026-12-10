@@ -254,13 +254,14 @@ class Rig:
         then = time.time() - age_s
         os.utime(path, (then, then))
 
-    def minimap2_result(self, sample: str, taxid: int) -> None:
+    def minimap2_result(self, sample: str, taxid: int,
+                        identity: float = 97.0) -> None:
         path = (self.results / "validation" / "minimap2"
                 / f"{sample}_taxid{taxid}.minimap2_stats.json")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({
             "sample_id": sample, "taxid": taxid, "total_reads": 50,
-            "mapped_reads": 45, "hit_rate": 0.9, "avg_identity": 0.0,
+            "mapped_reads": 45, "hit_rate": 0.9, "avg_identity": identity,
             "avg_coverage": 0.9, "avg_mapq": 60.0}))
 
     def classified(self, sample: str = "barcode01") -> None:

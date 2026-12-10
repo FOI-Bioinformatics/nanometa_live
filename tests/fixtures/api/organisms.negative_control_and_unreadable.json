@@ -32,7 +32,7 @@
     ],
     "top_max": 100,
     "top_min": 5,
-    "validation_legend": "BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%"
+    "validation_legend": "BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%; under 10 verified reads or 90% identity, Partial Match at most"
   },
   "results_dir": "/results/demo",
   "view": {

@@ -8,8 +8,8 @@ in ``validation/validation_results.json``, which lists every pair. The
 aggregate is written once, when a run or an on-demand check ends; a real-time
 run rewrites the pair's own files for every batch. After a Continue the
 aggregate is the older of the two until the session ends, and for good when
-the run is stopped. ``newer_than_aggregate`` is the one rule by which the
-Validation page's parser and the Organisms page's loader decide.
+the run is stopped. ``newer_than_aggregate`` is the rule by which the parser
+(``ValidationParser``), and so every page, decides.
 """
 
 import os
@@ -33,11 +33,9 @@ _RESULT_RE = {
 
 
 class PairFile(NamedTuple):
-    """A pair's result of one method: the file that holds it, the figures
-    beside it (BLAST only; the hit file does not say how many reads were
-    checked) and when it was written."""
+    """A pair's result of one method: the file that holds it and when it was
+    written."""
     path: str
-    stats: Optional[str]
     written: float
 
 
@@ -57,17 +55,34 @@ def pair_files(folder: Union[str, Path], method: str,
         if (match is None or name.startswith("._")
                 or sample not in (None, match.group(1))):
             continue
-        path, stats = os.path.join(folder, name), None
-        if method == "blast":
-            beside = name[:-len(".tsv")] + "_stats.json"
-            stats = os.path.join(folder, beside) if beside in names else None
+        path = os.path.join(folder, name)
+        beside = name[:-len(".tsv")] + "_stats.json"
+        paths = [path] + ([os.path.join(folder, beside)] if
+                          method == "blast" and beside in names else [])
         try:
-            written = min(os.stat(p).st_mtime for p in (path, stats) if p)
+            written = min(os.stat(p).st_mtime for p in paths)
         except OSError:
             continue  # removed meanwhile
-        found[match.group(1), int(match.group(2))] = PairFile(
-            path, stats, written)
+        found[match.group(1), int(match.group(2))] = PairFile(path, written)
     return found
+
+
+def written_at(main_dir: str, sample: str, taxid: int, method: str) -> float:
+    """When the pair's own result file of ``method`` in ``<main_dir>/
+    validation/`` was written, as ``pair_files`` dates it; 0 without one."""
+    stem = os.path.join(main_dir, "validation", method, f"{sample}_taxid{taxid}")
+    if method == "minimap2":
+        return _mtime(stem + ".minimap2_stats.json") or 0.0
+    hits = _mtime(stem + ".blast.tsv")
+    figures = _mtime(stem + ".blast_stats.json")
+    return 0.0 if hits is None else min(hits, figures or hits)
+
+
+def _mtime(path: str) -> Optional[float]:
+    try:
+        return os.stat(path).st_mtime
+    except (OSError, ValueError):
+        return None
 
 
 def newer_than_aggregate(files: Mapping[Pair, PairFile],

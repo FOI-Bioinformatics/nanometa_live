@@ -20,7 +20,7 @@ pytestmark = pytest.mark.callback
 from dash_test_utils import get_callback_fn, make_callback_app
 from nanometa_live.app.tabs.main_tab import register_main_callbacks
 from nanometa_live.app.tabs.main_tab_helpers import (
-    render_validation_results_card,
+    line_figures, render_validation_results_card,
 )
 from nanometa_live.core.workflow.on_demand_validator import (
     FailedPart, ResultLine, ValidationCancelled, ValidationFailed, ValidationOutcome,
@@ -35,9 +35,9 @@ def _outcome(*lines):
         for sample, validated, total in lines))
 
 
-def _result(rate=92.0):
+def _result(rate=92.0, level="validated"):
     return SimpleNamespace(
-        success=True, validation_rate=rate, validated_reads=100,
+        success=True, level=level, validation_rate=rate, validated_reads=100,
         extracted_reads=110, avg_identity=98.5, total_classified_reads=1000,
         error_message="",
     )
@@ -62,9 +62,18 @@ class TestValidationResultHelpers:
         s = str(card)
         assert "92.0%" in s and "Validation Results" in s and "BLAST Verified" in s
 
-    def test_card_badge_degrades_with_rate(self):
-        assert "Partial Match" in str(render_validation_results_card(_result(rate=60.0)))
-        assert "Low Match" in str(render_validation_results_card(_result(rate=10.0)))
+    @pytest.mark.parametrize("status,validated,total,label,colour", [
+        ("confirmed", 92, 100, "BLAST Verified", "success"),
+        ("partial", 60, 100, "Partial Match", "warning"),
+        ("partial", 5, 5, "Partial Match", "warning"),
+        ("low", 10, 100, "Low Match", "danger")])
+    def test_card_badge_is_the_results_status(self, status, validated, total,
+                                              label, colour):
+        """Not its rate: 5 of 5 reads read "BLAST Verified" here and Partial
+        on the Validation page (ruling R19)."""
+        card = str(render_validation_results_card(line_figures(ResultLine(
+            "barcode01", "blast", status, validated, total, 98.0))))
+        assert label in card and f"color='{colour}'" in card
 
 
 class TestOnDemandValidationCallback:

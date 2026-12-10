@@ -145,10 +145,11 @@ def collect_blast_results(
         pair, key = (sample, taxid), (sample, taxid, "blast")
         if key in seen:
             continue
-        # A newer check that confirmed nothing leaves an empty hit file, which
-        # never counts as stable; the figures beside it say it was made.
-        nothing = (key in newer and pair in stats
-                   and not stats[pair].get("blast_hits")
+        # A check that confirmed nothing leaves an empty hit file, which never
+        # counts as stable; the figures beside it say it was made. Waiting for
+        # it showed no result until the aggregate was written, and kept the
+        # parser from remembering any.
+        nothing = (pair in stats and not stats[pair].get("blast_hits")
                    and _is_file_settled(str(tsv)))
         # A file still being written undercounts qseqids, so validated_reads
         # drops and a CONFIRMED organism transiently flips to UNCERTAIN. Skip
