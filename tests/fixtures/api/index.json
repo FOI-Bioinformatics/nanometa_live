@@ -197,6 +197,7 @@
     "busy",
     "import_running",
     "invalid",
+    "lock_unread",
     "no_pipeline",
     "no_reads",
     "offline_genome",

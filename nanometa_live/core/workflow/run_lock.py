@@ -25,9 +25,17 @@ import os
 import time
 from typing import IO, Any, Dict, Optional
 
-from nanometa_live.core.workflow.process_lock import TAKE_ATTEMPTS
+from nanometa_live.core.workflow.process_lock import (
+    TAKE_ATTEMPTS, creation_time)
 
 LOCK_NAME = ".nanometa.lock"
+
+#: Seconds a process may have been created after the creation time recorded
+#: for the pipeline and still be it. On Linux the time moves with a step of
+#: the clock, and a pipeline taken for another program would let a second one
+#: into its folder; a number is given again only after a restart of the
+#: machine, or much later.
+CREATED_LATER_S = 600.0
 
 
 def process_exists(pid: int) -> bool:
@@ -45,6 +53,15 @@ def process_exists(pid: int) -> bool:
         return False
 
 
+def _given_to_another(pid: int, recorded: Any) -> bool:
+    """Whether process ``pid`` was created clearly later than the pipeline
+    recorded under that number; False when either time is not known."""
+    if not isinstance(recorded, (int, float)):
+        return False
+    created = creation_time(pid)
+    return created is not None and created > recorded + CREATED_LATER_S
+
+
 def read_orphan_run(results_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     """A pipeline still running in ``results_dir`` that no live GUI owns.
 
@@ -52,7 +69,8 @@ def read_orphan_run(results_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     ``nextflow_started_at``, ``user``, ``hostname``, ``lock_file``)
     when the lock names a Nextflow PID that is alive and the GUI that
     took the lock is not, or is not this process. None otherwise:
-    no lock, no PID recorded, the pipeline finished, or the lock
+    no lock, no PID recorded, the pipeline finished, its number has been
+    given to another program since (``nextflow_created``), or the lock
     belongs to this very process.
     """
     if not results_dir:
@@ -71,6 +89,8 @@ def read_orphan_run(results_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     except (TypeError, ValueError):
         return None
     if nf_pid <= 0 or not process_exists(nf_pid):
+        return None
+    if _given_to_another(nf_pid, data.get("nextflow_created")):
         return None
     if data.get("pid") == os.getpid():
         return None
@@ -120,6 +140,28 @@ def open_locked(results_dir: str) -> IO:
     raise BlockingIOError(errno.EWOULDBLOCK, "The run lock is held", lock_file)
 
 
+def remove_unwritable_stale(results_dir: str) -> bool:
+    """Remove a lock file this user can read and not write, left in a shared
+    folder by another user's application that is gone. Whether it was
+    removed: not when somebody holds its flock or the recorded process lives.
+    The flock is held meanwhile, so nobody can take the file before it goes.
+    Raises ``OSError`` when the file cannot be read or removed."""
+    lock_file = os.path.join(results_dir, LOCK_NAME)
+    with open(lock_file, "r") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        try:
+            pid = int(json.load(lock)["pid"])
+        except (ValueError, TypeError, KeyError):
+            return False
+        if process_exists(pid) or not is_lock_file(lock, lock_file):
+            return False
+        os.remove(lock_file)
+    return True
+
+
 def flock_held(results_dir: str) -> bool:
     """Whether a run holds the flock of ``results_dir``. Raises ``OSError``
     when the lock file cannot be opened.
@@ -147,12 +189,10 @@ def flock_held(results_dir: str) -> bool:
 def analysis_lock_held(results_dir: Optional[str]) -> bool:
     """Whether an analysis runs in ``results_dir``, or is being launched
     there: the run lock is held, or the Nextflow of an application that is
-    gone still lives. A lock that cannot be read counts as held."""
+    gone still lives. Raises ``OSError`` when the lock cannot be read: it may
+    be held, and the caller says which of the two it is."""
     if not results_dir:
         return False
     if read_orphan_run(results_dir) is not None:
         return True
-    try:
-        return flock_held(results_dir)
-    except OSError:
-        return True
+    return flock_held(results_dir)

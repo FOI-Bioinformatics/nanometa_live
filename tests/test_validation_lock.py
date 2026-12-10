@@ -637,10 +637,11 @@ def test_the_run_locks_probe(tmp_path):
         child.wait()
     assert analysis_lock_held(str(results)) is False
     assert lock.read_text() == left
-    # A lock that cannot be read may be held.
+    # A lock that cannot be read may be held; the caller says which it is.
     lock.chmod(0)
     try:
-        assert analysis_lock_held(str(results)) is True
+        with pytest.raises(PermissionError):
+            analysis_lock_held(str(results))
     finally:
         lock.chmod(0o644)
 

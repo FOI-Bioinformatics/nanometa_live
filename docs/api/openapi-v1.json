@@ -3037,6 +3037,7 @@
               "starting",
               "running",
               "orphan",
+              "lock_unread",
               "import_running",
               "busy",
               "visualization_only",

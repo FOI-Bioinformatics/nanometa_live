@@ -19,6 +19,7 @@ Plain functions; no pydantic and nothing from ``api/`` (Dash imports this).
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
@@ -52,13 +53,15 @@ from nanometa_live.viewmodels.run_control import (
 from nanometa_live.viewmodels.validation import STATUS_WORDS
 from nanometa_live.viewmodels.validation_texts import NOT_MEASURED
 
+logger = logging.getLogger(__name__)
+
 # --------------------------------------------------------------------------- #
 # Refusals
 # --------------------------------------------------------------------------- #
 
 #: The codes of ``refusal``, in the order they are asked.
 REFUSAL_CODES = (
-    "starting", "running", "orphan", "import_running", "busy",
+    "starting", "running", "orphan", "lock_unread", "import_running", "busy",
     "visualization_only", "no_pipeline", "no_reads", "invalid",
     "offline_genome")
 
@@ -66,6 +69,7 @@ TITLES = {
     "starting": "Analysis starting",
     "running": "Analysis running",
     "orphan": ORPHAN_TITLE,
+    "lock_unread": "Run lock not readable",
     "import_running": "Bundle import running",
     "busy": VALIDATION_RUNNING_TITLE,
     "visualization_only": "Not available",
@@ -82,6 +86,9 @@ SENTENCES = {
                  "after it has ended."),
     "running": ("An analysis is running. An organism can be validated after "
                 "it has ended."),
+    "lock_unread": ("Whether an analysis is writing these results could not "
+                    "be read: the results folder's run lock cannot be "
+                    "opened. Nothing is validated until it can."),
     "import_running": ("A bundle import is running; validate the organism "
                        "after it ends."),
     "visualization_only": ("This session only shows existing results "
@@ -198,8 +205,12 @@ def conflict_refusal(config: Mapping[str, Any],
     orphan = read_orphan_run(results_dir)
     if orphan is not None:
         return _refused("orphan", ORPHAN.format(pid=orphan["nextflow_pid"]))
-    if analysis_lock_held(results_dir):
-        return _refused("running")
+    try:
+        if analysis_lock_held(results_dir):
+            return _refused("running")
+    except OSError as exc:
+        logger.warning("The run lock could not be read: %s", exc)
+        return _refused("lock_unread")
     if import_running(_data_dir(config)):
         return _refused("import_running")
     return None
@@ -396,7 +407,7 @@ def _ends_unannounced(refused: Optional[RunRefusal],
         return False
     if refused.code == "running":
         return not analysis_active(status)
-    return (refused.code in ("orphan", "import_running")
+    return (refused.code in ("orphan", "lock_unread", "import_running")
             or (refused.code == "busy" and own is None))
 
 

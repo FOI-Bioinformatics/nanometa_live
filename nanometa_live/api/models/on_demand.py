@@ -15,7 +15,7 @@ from nanometa_live.viewmodels.validation import row_key
 
 OnDemandMethod = Literal["blast", "minimap2", "both"]
 OnDemandRefusalCode = Literal[
-    "starting", "running", "orphan", "import_running", "busy",
+    "starting", "running", "orphan", "lock_unread", "import_running", "busy",
     "visualization_only", "no_pipeline", "no_reads", "invalid",
     "offline_genome", "unexpected"]
 

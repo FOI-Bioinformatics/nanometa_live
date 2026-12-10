@@ -24,6 +24,7 @@ from nanometa_live.core.workflow import run_lock
 from nanometa_live.core.workflow.confirmation_settings import (
     CONFIRMATION_SETTING_KEYS)
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
+from nanometa_live.core.workflow.process_lock import creation_time
 from nanometa_live.core.workflow.transition_outcomes import BackendTransitions
 
 
@@ -276,6 +277,12 @@ class BackendManager(BackendTransitions):
                 if not self._reclaim_stale_lock(lock_file):
                     raise
                 lock = run_lock.open_locked(results_dir)
+            except PermissionError:
+                if not run_lock.remove_unwritable_stale(results_dir):
+                    if run_lock.flock_held(results_dir):
+                        raise BlockingIOError from None
+                    raise
+                lock = run_lock.open_locked(results_dir)
             with self._lock_fields:
                 self._lock_fd = lock
                 self._lock_file_path = lock_file
@@ -370,6 +377,7 @@ class BackendManager(BackendTransitions):
             return
         self._lock_info["nextflow_pid"] = pid
         self._lock_info["nextflow_started_at"] = datetime.now().isoformat()
+        self._lock_info["nextflow_created"] = creation_time(pid)
         self._write_lock_info()
 
     read_orphan_run = staticmethod(run_lock.read_orphan_run)

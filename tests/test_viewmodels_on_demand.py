@@ -16,6 +16,7 @@ import pytest
 
 from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
 from nanometa_live.core.workflow.preparation_state import preparation_lock
+from nanometa_live.core.workflow import run_lock
 from nanometa_live.core.workflow.run_lock import open_locked
 from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.core.workflow.validation_models import (
@@ -84,7 +85,11 @@ def _every_refusal(config):
         found["busy"] = _refusal(config)
     _orphan(config)
     found["orphan"] = _refusal(config)
-    (Path(config["results_output_directory"]) / ".nanometa.lock").unlink()
+    lock = Path(config["results_output_directory"]) / ".nanometa.lock"
+    with patch.object(run_lock, "open", side_effect=PermissionError(13, "x"),
+                      create=True):
+        found["lock_unread"] = _refusal(config)
+    lock.unlink()
     for sample in ("barcode01", "barcode02"):
         _classified(config["results_output_directory"], sample).unlink()
     found["no_reads"] = _refusal(config)
@@ -219,6 +224,8 @@ def test_the_offer_says_when_its_reason_ends_without_an_event(run):
     assert not recheck()
     with patch.object(on_demand, "read_orphan_run",
                       return_value={"nextflow_pid": 1}):
+        assert recheck()
+    with patch.object(on_demand, "analysis_lock_held", side_effect=OSError):
         assert recheck()
     assert on_demand.unread_offer(OSError()).recheck
 

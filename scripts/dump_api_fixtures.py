@@ -4049,7 +4049,8 @@ def _on_demand_refusals(config: Dict[str, Any], genomes: Path
 def on_demand_fixtures(root: Path) -> Dict[str, dict]:
     """``GET /validation/on-demand`` (possible, possible with settings changed
     since the run, refused during an analysis and for want of a pipeline
-    source, another validation running, and unreadable), and the answers of ``POST /organisms/{taxid}/validate`` and
+    source, another validation running, and unreadable), and the answers of
+    ``POST /organisms/{taxid}/validate`` and
     ``GET /validation/on-demand/jobs/{id}``."""
     from nanometa_live.api.models.on_demand import (
         OnDemandJobStarted, OnDemandRefusal, OnDemandResult, OnDemandView)

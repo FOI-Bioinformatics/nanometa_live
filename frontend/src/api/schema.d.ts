@@ -3388,7 +3388,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "starting" | "running" | "orphan" | "import_running" | "busy" | "visualization_only" | "no_pipeline" | "no_reads" | "invalid" | "offline_genome" | "unexpected";
+            code: "starting" | "running" | "orphan" | "lock_unread" | "import_running" | "busy" | "visualization_only" | "no_pipeline" | "no_reads" | "invalid" | "offline_genome" | "unexpected";
             /** Detail */
             detail: string;
             /** Title */

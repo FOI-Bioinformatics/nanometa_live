@@ -11,6 +11,8 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import subprocess
+import sys
 import time
 from unittest.mock import patch
 
@@ -18,6 +20,7 @@ import pytest
 
 from nanometa_live.core.workflow import run_lock
 from nanometa_live.core.workflow.backend_manager import BackendManager
+from nanometa_live.core.workflow.process_lock import creation_time
 
 pytestmark = pytest.mark.unit
 
@@ -186,3 +189,72 @@ def test_a_probe_follows_the_file_that_is_there_now(results, manager):
     with patch.object(run_lock.fcntl, "flock", flock):
         assert run_lock.analysis_lock_held(str(results)) is True
     assert flock.ran
+
+
+# -- a lock file another user left ---------------------------------------------
+
+def _left_by_another_user(results, **record):
+    """A lock file this user can read, not write, in a shared folder."""
+    path = results / ".nanometa.lock"
+    path.write_text(json.dumps(record))
+    path.chmod(0o444)
+    return path
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")
+def test_an_unwritable_lock_of_a_dead_application_does_not_hold_the_folder(
+        results, manager):
+    _left_by_another_user(results, pid=DEAD_PID)
+    backend = manager("a")
+    ok, message = backend._acquire_lock(str(results))
+    assert ok, message
+    _assert_only(backend, results, manager)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write any file")
+def test_an_unwritable_lock_in_use_or_unread_stays(results, manager):
+    path = _left_by_another_user(results, pid=os.getppid())     # it lives
+    assert manager("a")._acquire_lock(str(results))[0] is False
+    path.chmod(0o644)
+    _left_by_another_user(results, pid=DEAD_PID)
+    with open(path) as held:                # the flock outlives its record
+        fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        ok, message = manager("a")._acquire_lock(str(results))
+        assert not ok and "already running" in message
+    path.chmod(0)
+    ok, message = manager("a")._acquire_lock(str(results))
+    assert not ok and message.startswith("Error acquiring lock")
+    assert path.exists()
+
+
+# -- whose pipeline the record names -------------------------------------------
+
+def test_another_program_with_the_pipelines_number_is_no_orphan(
+        results, manager):
+    """After a power loss the number in the lock can be any program's."""
+    path = results / ".nanometa.lock"
+    other = subprocess.Popen([sys.executable, "-c",
+                              "import time; time.sleep(60)"])
+    try:
+        created = creation_time(other.pid)
+        for recorded, orphan in ((created, True), (created - 60, True),
+                                 (created + 86_400, True), (None, True),
+                                 (created - 86_400, False)):
+            path.write_text(json.dumps({
+                "pid": DEAD_PID, "nextflow_pid": other.pid,
+                "nextflow_created": recorded}))
+            found = run_lock.read_orphan_run(str(results))
+            assert (found is not None) is orphan, recorded
+        assert manager("a")._acquire_lock(str(results))[0]
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_the_lock_records_when_its_pipeline_was_created(results, manager):
+    backend = manager("a")
+    assert backend._acquire_lock(str(results))[0]
+    backend._record_nextflow_pid(os.getppid())
+    record = json.loads((results / ".nanometa.lock").read_text())
+    assert record["nextflow_created"] == creation_time(os.getppid())
+    backend._release_lock()
