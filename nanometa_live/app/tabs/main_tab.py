@@ -68,7 +68,7 @@ from nanometa_live.app.callbacks.samples import _dataless_samples
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
 from nanometa_live.viewmodels.organism_watch import (  # noqa: E402
-    set_row_watched)
+    CHANGED_TITLE, set_row_watched)
 from nanometa_live.app.tabs.on_demand_dialog import (  # noqa: E402
     register_on_demand_dialog)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
@@ -557,9 +557,10 @@ def register_main_callbacks(app: Dash):
         if not outcome.ok:
             return no_update, _not_changed(outcome.sentence), no_update
         logging.info(f"Watch star of taxid {taxid}: {outcome.sentence}")
-        # The star does not show a press that changed nothing: say so.
-        said = (no_update if outcome.changed else
-                toast_message(NOT_CHANGED_TITLE, outcome.sentence, "info"))
+        # The star shows neither a press that changed nothing nor which
+        # entry went on, or with which threat level one was added: say it.
+        said = toast_message(CHANGED_TITLE if outcome.changed
+                             else NOT_CHANGED_TITLE, outcome.sentence, "info")
 
         return (_watchlist_store_data(get_watchlist_manager()), said,
                 tab_state(f"star-{taxid}"))

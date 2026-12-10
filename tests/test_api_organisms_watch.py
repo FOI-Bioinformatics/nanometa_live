@@ -285,27 +285,126 @@ def test_a_row_that_an_entry_counts_by_a_looser_form_is_not_added(rig, profile):
     assert _verdict(rig) == "ACTION_REQUIRED"
 
 
-def test_a_subspecies_is_watched_beside_its_species(rig, profile):
-    profile("ncbi")
-    _report(rig, ("S", 263, "Francisella tularensis", 1200),
-            ("S1", 119857, "Francisella tularensis subsp. holarctica", 700))
-    before = _verdict(rig)
-    _changed(_star(rig, 119857, True))
-    assert _entries()["Francisella tularensis subsp. holarctica"].enabled
-    assert _verdict(rig) == before
+# kind: (the report's rows, the critical entry, its node in the mapping)
+NEVER_LOWER = {
+    "suffix": ([("S", 4005020, "Bacillus_A anthracis", 8)],
+               {"name": "Bacillus anthracis", "taxid": 1392}, 4005020),
+    "alternative_name": ([("S", 4007000, "Candidozyma auris", 8)], AURIS,
+                         4007000),
+    "mapped": ([("S", 4005020, "Bacillus_A anthracis", 8)],
+               {"name": "Anthrax bacillus", "taxid": 1392}, 4005020),
+    "mapped_to_another_node": (
+        [("S", 4001001, "Clostridium botulinum_B", 8)],
+        {"name": "Clostridium botulinum", "taxid": 1491}, 4001000),
+    "subspecies": ([("S1", 4002001, "Examplea fictiva subsp. minor", 8)],
+                   {"name": "Examplea fictiva", "taxid": 999001}, 4002000),
+    "subspecies_and_species": (
+        [("S1", 4002001, "Examplea fictiva subsp. minor", 8),
+         ("S", 4002000, "Examplea fictiva", 9)],
+        {"name": "Examplea fictiva", "taxid": 999001}, 4002000),
+}
 
 
-def test_a_subspecies_brings_its_switched_off_species_back(rig, profile):
-    """The entry that would count the row (the matcher's two-word tier)."""
-    profile("ncbi")
-    _report(rig, ("S1", 119857, "Francisella tularensis subsp. holarctica", 700))
-    [entry_id] = [i for i, (_k, e) in get_watchlist_service().manager
-                  .entries_by_id().items() if e.taxid == 263]
-    _changed(rig.write("PUT", "/watchlist/entries/enabled",
-                       {"entry_ids": [entry_id], "enabled": False}))
-    body = _changed(_star(rig, 119857, True))
-    assert body["sentence"] == "Francisella tularensis is on."
-    assert get_watchlist_service().state().custom == []
+def _load(monkeypatch, profile, mapping, entry, node):
+    if mapping == "none":
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+            lambda: None)
+    else:
+        profile("gtdb", {entry["taxid"]: node} if mapping == "loaded" else {})
+
+
+@pytest.mark.parametrize("mapping", ["loaded", "empty", "none"])
+@pytest.mark.parametrize("kind", NEVER_LOWER)
+def test_a_press_never_lowers_an_alarm(rig, profile, monkeypatch, kind, mapping):
+    """Ruling R26: pressed on the row while the entry is on, and after the
+    entry was switched off, twice each. The entry alarms from 3 reads and the
+    row holds 8, so the default threshold of 10 would lower it as well."""
+    rows, entry, node = NEVER_LOWER[kind]
+    _load(monkeypatch, profile, mapping, entry, node)
+    _report(rig, *rows, ("S", 4009000, "Ficta communis", 1000))
+    _add(threat_level="critical", alert_threshold=3, action_required="Call",
+         **entry)
+    alarmed = not (kind == "mapped" and mapping != "loaded")
+    assert (_verdict(rig) == "ACTION_REQUIRED") is alarmed
+    row = rows[0][1]
+    said = []
+
+    def press():
+        said.append(_changed(_star(rig, row, True))["sentence"])
+        if alarmed:
+            assert _verdict(rig) == "ACTION_REQUIRED", said
+
+    press()
+    press()
+    for held in list(_entries().values()):
+        # The rest stay on, so that the results are still screened.
+        if held.enabled and held.name != "Francisella tularensis":
+            _switch(held.name, False)
+    assert _verdict(rig) == "ALL_CLEAR"
+    press()
+    press()
+
+
+@pytest.mark.parametrize("mapping", ["loaded", "none"])
+def test_a_species_of_another_node_that_an_entry_counts_is_not_added(
+        rig, profile, monkeypatch, mapping):
+    """The verdict counts by the name whatever node the entry is mapped to."""
+    rows, entry, node = NEVER_LOWER["mapped_to_another_node"]
+    _load(monkeypatch, profile, mapping, entry, node)
+    _report(rig, *rows)
+    _add(threat_level="critical", **entry)
+    custom = get_watchlist_service().state().custom
+    body = _changed(_star(rig, 4001001, True))
+    assert body["changed"] is False and entry["name"] in body["sentence"]
+    assert get_watchlist_service().state().custom == custom
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_an_added_species_takes_the_level_of_the_related_entry(
+        rig, profile, on):
+    rows, entry, node = NEVER_LOWER["subspecies"]
+    profile("gtdb", {entry["taxid"]: node})
+    _report(rig, *rows)
+    _add(threat_level="critical", alert_threshold=3, action_required="Call",
+         **entry)
+    _switch(entry["name"], on)
+    name = rows[0][2]
+    body = _changed(_star(rig, rows[0][1], True))
+    assert body["sentence"] == (
+        f"Added: {name}, with the threat level of Examplea fictiva.")
+    added = _entries()[name]
+    assert (added.threat_level.value, added.alert_threshold,
+            added.action_required) == ("critical", 3, "Call")
+    assert _entries()["Examplea fictiva"].enabled is on
+
+
+def test_a_species_switched_on_for_its_subspecies_says_where_the_reads_go(
+        rig, profile):
+    """Without a mapping the species is the entry that would count the row;
+    its card does not, so the row's star stays as it is."""
+    rows, entry, _node = NEVER_LOWER["subspecies"]
+    profile("gtdb")
+    _report(rig, *rows)
+    _add(threat_level="critical", **entry)
+    _switch(entry["name"], False)
+    body = _changed(_star(rig, rows[0][1], True))
+    assert body["sentence"] == (
+        "Examplea fictiva is on; the reads of this row are counted there.")
+
+
+def test_an_entry_below_the_one_that_counts_the_row_is_not_switched_on(
+        rig, profile):
+    """Switched on, the moderate entry of the row's own taxid would take it
+    from the critical one."""
+    profile("gtdb")
+    _report(rig, ("S", 4000010, "Escherichia coli_D", 1200))
+    _add(name=COLI, taxid=562, threat_level="critical")
+    _add(name="Escherichia coli_D", taxid=999010, db_taxid=4000010)
+    _switch("Escherichia coli_D", False)
+    assert _verdict(rig) == "ACTION_REQUIRED"
+    detail = _refused(_star(rig, 4000010, True))
+    assert COLI in detail and "Escherichia coli_D" in detail
     assert _verdict(rig) == "ACTION_REQUIRED"
 
 
@@ -378,6 +477,7 @@ def test_a_press_that_changes_nothing_says_so_in_dash(rig, profile, taxid,
         _store, toast, _state = fn([1], [star], [wanted], [],
                                    {"results_output_directory": str(rig.results)}, None)
     assert said in toast["message"] and toast["type"] == "info"
+    assert toast["title"] == "Watchlist not changed"
 
 
 @pytest.mark.parametrize("name", ["ncbi", "gtdb"])
@@ -397,7 +497,9 @@ def test_dash_and_the_route_add_the_same_entry(rig, profile, name):
     config = {"results_output_directory": str(rig.results)}
     with patch.object(main_tab, "ctx", MagicMock(
             triggered_id=star, triggered=[{"value": 1}])):
-        fn([1], [star], ["on"], [], config, None)
+        _store, toast, _state = fn([1], [star], ["on"], [], config, None)
+    assert (toast["title"], toast["message"], toast["type"]) == (
+        "Watchlist changed", f"Added: {COLI}", "info")
     [of_dash] = get_watchlist_service().state().custom
     assert of_dash == of_the_route
 

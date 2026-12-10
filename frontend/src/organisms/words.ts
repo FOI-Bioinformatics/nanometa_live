@@ -230,10 +230,9 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/main_layout.py
   guideClose: 'Close',
 
-  /** A card's star: off, and on. */
+  /** A card's star, off and on. */
   // dash: nanometa_live/app/components/organism_components.py
   watch: 'Watch',
-  // dash: nanometa_live/app/components/organism_components.py
 
   /** The freshness row's per-sample title. */
   // dash: nanometa_live/app/components/freshness_pill.py
