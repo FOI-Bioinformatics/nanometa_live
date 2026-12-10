@@ -18,9 +18,9 @@ read those corrections again (the last sections of the same files). The one of t
 interfaces found no new critical or important fault. The one of the server side
 found one important: a failed check was not recognised by the name a real trace
 gives it, so the report and the banner still said that its reads were missing. It
-also found two cases in which a star did not ask. All three are corrected; that last
-change has had no review of its own when this is written, and the project owner has
-not reviewed the branch.
+also found two cases in which a star did not ask. All three are corrected; the same
+reviewer read that last change and found nothing critical or important. The project
+owner has not reviewed the branch.
 
 ## Outcome
 
