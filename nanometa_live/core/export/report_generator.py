@@ -19,6 +19,7 @@ from nanometa_live.core.config.threat_levels import threat_legend
 from nanometa_live.core.export.acknowledgement_section import (
     acknowledgement_section, summary_of,
 )
+from nanometa_live.core.export.dashboard_alerts import dashboard_alerts
 from nanometa_live.core.export.run_status import (
     read_final_run_status, unreadable_report_rows,
 )
@@ -39,8 +40,8 @@ from nanometa_live.core.export.report_inputs import (  # noqa: F401
     unscreened,
 )
 from nanometa_live.core.export.watchlist_screen import (
-    EntryRowResolver, dashboard_node, order_and_label_by_threat,
-    resolve_mapping_collection, split_negative_controls)
+    EntryRowResolver, order_and_label_by_threat, resolve_mapping_collection,
+    split_negative_controls)
 from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.qc_loaders import get_qc_stats
@@ -90,6 +91,8 @@ class ReportGenerator:
         self._watchlist: Optional[WatchlistInput] = None
         self._progress_cb: Optional[Callable[[int, str], Any]] = None
         self.watchlist_screen_error: Optional[str] = None
+        # The taxid mappings the screen resolved its rows by.
+        self._mappings: Optional[Any] = None
         # Set by the screen when watched entries were active and no Kraken2
         # report was read (S-I1 of the final review of plan 4c).
         self._no_report_read = False
@@ -284,8 +287,8 @@ class ReportGenerator:
             "low_read_floor": self._low_read_floor(),
             "qc_summary": qc_all,
             "watched_results": watched_results,
-            "acknowledgements": acknowledgement_section(
-                self._session_dir, watched_results, now=datetime.now()),
+            "acknowledgements": self._acknowledgements(
+                kraken_all, watched_results),
             "threat_legend": threat_legend(),
             "alerts": alerts,
             "per_sample": per_sample,
@@ -304,6 +307,15 @@ class ReportGenerator:
             # thing -- see core/export/run_status.py.
             **read_final_run_status(self.results_dir),
         }
+
+    def _acknowledgements(self, kraken_all, watched_results):
+        """The section, with the alerts the Dashboard has on this data."""
+        alerts = dashboard_alerts(
+            getattr(self._watchlist, "entries", None), kraken_all,
+            self._mappings) if watched_results else ()
+        return acknowledgement_section(
+            self._session_dir, watched_results, alerts=alerts,
+            now=datetime.now())
 
     def _pipeline_report_links(
         self, include_raw: bool, copied_raw_subdirs: Optional[List[str]],
@@ -535,10 +547,11 @@ class ReportGenerator:
             # One resolver per screen: it carries the taxid mapping and a
             # prebuilt matcher index (see core/export/watchlist_screen.py).
             entries = list(active_entries.values())
+            self._mappings = resolve_mapping_collection(self.config)
             resolver = EntryRowResolver(
                 entries,
                 [kraken_df, *(sample_frames or {}).values()],
-                resolve_mapping_collection(self.config),
+                self._mappings,
             )
 
             for entry in entries:
@@ -610,7 +623,6 @@ class ReportGenerator:
                 "above_threshold": reads >= threshold,
                 "alert_threshold": threshold,
                 "samples": per_sample,
-                **dashboard_node(matched, read_col),
                 **split_negative_controls(per_sample),
             }
         except Exception:

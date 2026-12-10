@@ -240,44 +240,6 @@ def split_negative_controls(
     }
 
 
-#: Why the Dashboard shows no alert for rows the report counts
-#: (``dashboard_node``).
-FEW_READS = "few_reads"
-NOT_A_SPECIES = "not_a_species"
-
-
-def dashboard_node(matched: pd.DataFrame, read_col: str) -> Dict[str, Any]:
-    """The report taxid the Dashboard knows an entry's matched rows by.
-
-    ``detected_taxid`` is the row with the most reads among those the
-    Dashboard matches against the watchlist (``_species_discovery_df``), or
-    among all rows when it matches none; ``no_alert_reason`` then says why.
-    Two entries with one ``detected_taxid`` are one alert there and two rows
-    here. The banner and the table of the report do not read either value,
-    and a failure here leaves both None: it must not cost the screen its row.
-    """
-    unknown = {"detected_taxid": None, "no_alert_reason": None}
-    if matched.empty:
-        return unknown
-    try:
-        from nanometa_live.app.tabs.dashboard_helpers import (
-            _species_discovery_df)
-        from nanometa_live.core.taxonomy.ranks import species_rank_mask
-
-        rows, reason = _species_discovery_df(matched), None
-        if rows.empty:
-            rows = matched
-            reason = (FEW_READS if species_rank_mask(matched).any()
-                      else NOT_A_SPECIES)
-        dominant = rows[read_col].astype(float).to_numpy().argmax()
-        return {"detected_taxid": int(rows["taxid"].iloc[dominant]),
-                "no_alert_reason": reason}
-    except Exception:  # noqa: BLE001 - never at the cost of the detection
-        logger.warning("The Dashboard's node of a watched organism could not "
-                       "be determined for the report", exc_info=True)
-        return unknown
-
-
 def order_and_label_by_threat(watched_results: List[Dict[str, Any]]) -> None:
     """Severity-sort the screen and attach the shared label + meaning.
 

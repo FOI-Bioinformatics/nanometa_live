@@ -34,6 +34,8 @@ pytestmark = pytest.mark.unit
 THEN = datetime(2026, 1, 15, 14, 32, 5).astimezone()
 NOW = datetime(2026, 1, 17, 16, 5, 0).astimezone()
 HEADING = "Alert acknowledgements"
+#: A row of a report that screened an organism and did not find it.
+_SCREENED = {"name": "Brucella melitensis", "taxid": 29459, "detected": False}
 
 _KRAKEN = (
     " 10.00\t1000\t1000\tU\t0\tunclassified\n"
@@ -50,6 +52,19 @@ def _fresh_memo():
     clear_ack_log_memo()
     yield
     clear_ack_log_memo()
+
+
+@pytest.fixture()
+def ncbi_taxids():
+    """The loaded database's taxids are NCBI's, as on a flextaxd build."""
+    from nanometa_live.core.taxonomy.database_profile import DatabaseProfile
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        TaxidMappingCollection, set_mapping_collection)
+    set_mapping_collection(TaxidMappingCollection(
+        database_path="/db", database_hash="h",
+        profile=DatabaseProfile(taxids_are_ncbi=True)))
+    yield
+    set_mapping_collection(None)
 
 
 @pytest.fixture()
@@ -81,6 +96,10 @@ def _watchlist():
         _entry("Escherichia coli", 562, ThreatLevel.MODERATE),
         _entry("Brucella melitensis", 29459),
     )
+    return WatchlistInput({e.taxid: e for e in entries}, None)
+
+
+def _input(*entries):
     return WatchlistInput({e.taxid: e for e in entries}, None)
 
 
@@ -151,7 +170,7 @@ def test_times_are_local_and_always_dated(results):
     made = NOW - timedelta(hours=2)
     append(str(results), _ack(when=made.astimezone(
         timezone(timedelta(hours=-7)))))
-    section = acknowledgement_section(str(results), [], now=NOW)
+    section = acknowledgement_section(str(results), [], alerts=(), now=NOW)
     assert section.rows[0].time == made
     assert section.rows[0].time.utcoffset() == made.utcoffset()
     assert section.read_at == "2026-01-17 16:05"
@@ -175,19 +194,6 @@ def test_unacknowledged_high_priority_organisms_are_named(results, tmp_path):
     html, summary = _export(results, tmp_path / "both")
     assert "Not acknowledged" not in html
     assert summary["alert_acknowledgements"]["missing"] == []
-
-
-def test_a_fork_is_not_acknowledged_by_its_sibling(results):
-    """Two entries share an NCBI taxid; the log's line is about one."""
-    rows = [{"name": name, "taxid": 562, "db_taxid": db, "reads": reads,
-             "detected": True, "above_threshold": True,
-             "threat_level": "high"}
-            for name, db, reads in (("E. coli", 4001, 22),
-                                    ("E. coli_F", 4002, 11))]
-    append(str(results), _ack("E. coli_F", 562, 4002, reads=10))
-    section = acknowledgement_section(str(results), rows, now=NOW)
-    assert [(r.name, r.reads_now) for r in section.rows] == [("E. coli_F", 11)]
-    assert section.missing == ("E. coli",)
 
 
 def test_the_report_rows_carry_the_database_taxid(results, tmp_path):
@@ -240,6 +246,9 @@ def test_an_unscreened_report_lists_the_records_and_names_nobody(
         "1,240", "--"]
     assert "Not acknowledged" not in html
     assert summary["alert_acknowledgements"]["missing"] == []
+    assert summary["alert_acknowledgements"]["note"] == (
+        "This report screened no organisms, so it cannot say which alerts "
+        "were not acknowledged.")
 
 
 # --------------------------------------------------------------------------- #
@@ -264,7 +273,7 @@ def test_a_damaged_line_is_counted_in_the_note(results, damaged, note):
     append(str(results), _ack())
     with open(results / ACK_FILE, "a", encoding="utf-8") as handle:
         handle.write("2026-01-15T14:32\tcut off\n" * damaged)
-    section = acknowledgement_section(str(results), [], now=NOW)
+    section = acknowledgement_section(str(results), [_SCREENED], alerts=(), now=NOW)
     assert section.note == note
     assert len(section.rows) == 1
 
@@ -272,7 +281,7 @@ def test_a_damaged_line_is_counted_in_the_note(results, damaged, note):
 def test_a_log_with_only_damaged_lines_is_stated(results):
     (results / "logs").mkdir()
     (results / ACK_FILE).write_text("2026-01-15T14:32\tcut off\n")
-    section = acknowledgement_section(str(results), [], now=NOW)
+    section = acknowledgement_section(str(results), [], alerts=(), now=NOW)
     assert section.rows == ()
     assert section.note.startswith("1 line of the acknowledgement log")
 
@@ -310,7 +319,7 @@ def test_names_are_escaped(results, tmp_path):
     """A name comes from an imported watchlist."""
     name = "<script>alert(1)</script>"
     append(str(results), _ack(name, 77))
-    entries = {263: _entry("<b>tularensis</b>", 263)}
+    entries = {263: _entry("<b>tularensis</b>", 263, db_taxid=263)}
     html, _ = _export(results, tmp_path / "out", WatchlistInput(entries, None))
     part = html[html.index("<!-- ALERT ACKNOWLEDGEMENTS -->"):
                 html.index("<!-- QC METRICS -->")]
@@ -387,22 +396,25 @@ def _shared_node(results):
 def test_organisms_on_one_database_node_are_named_once(results, tmp_path):
     html, summary = _export(results, tmp_path / "out", _shared_node(results))
     assert "ACTION REQUIRED - 2 high-priority organisms" in _banner(html)
-    assert ("Not acknowledged: Burkholderia mallei or Burkholderia "
-            "pseudomallei" in _section(html))
+    assert ("Not acknowledged: Burkholderia pseudomallei or Burkholderia "
+            "mallei" in _section(html))
     assert summary["alert_acknowledgements"]["missing"] == [
-        "Burkholderia mallei or Burkholderia pseudomallei"]
+        "Burkholderia pseudomallei or Burkholderia mallei"]
 
 
-@pytest.mark.parametrize("name, taxid", [
-    ("Burkholderia mallei", 13373), ("Burkholderia pseudomallei", 28450)])
-def test_one_record_acknowledges_the_whole_node(results, tmp_path, name,
-                                                taxid):
-    """The Dashboard has one alert for the node, under one of the names."""
+@pytest.mark.parametrize("name, taxid, missing", [
+    ("Burkholderia pseudomallei", 28450, []),
+    ("Burkholderia mallei", 13373,
+     ["Burkholderia pseudomallei or Burkholderia mallei"])])
+def test_a_nodes_alert_is_acknowledged_under_the_name_it_has(
+        results, tmp_path, name, taxid, missing):
+    """The Dashboard has one alert for the node, of its leading entry, and
+    shows a record of the other entry on no card."""
     watchlist = _shared_node(results)
     append(str(results), _ack(name, taxid, 28450, reads=400))
-    html, summary = _export(results, tmp_path / "out", watchlist)
-    assert "Not acknowledged" not in html
-    assert summary["alert_acknowledgements"]["missing"] == []
+    _, summary = _export(results, tmp_path / "out", watchlist)
+    assert summary["alert_acknowledgements"]["missing"] == missing
+    assert summary["alert_acknowledgements"]["note"] is None
     assert [r["name"] for r in summary["alert_acknowledgements"]["rows"]] == [
         name]
 
@@ -456,57 +468,146 @@ def test_an_organism_acknowledged_earlier_is_not_in_the_floor_note(
 
 
 def test_a_watched_family_has_no_alert_on_the_dashboard(results, tmp_path):
-    """The Dashboard matches species and subspecies rows only."""
+    """The Dashboard matches species and subspecies rows only. The report
+    does not say why there was no alert: it would be a guess."""
     _rewrite(results, [("F", 11266, "Filoviridae", 800)])
-    entry = _entry("Filoviridae", 11266)
-    html, summary = _export(results, tmp_path / "out",
-                            WatchlistInput({11266: entry}, None))
+    html, summary = _export(results, tmp_path / "out", _input(
+        _entry("Filoviridae", 11266)))
     assert "ACTION REQUIRED" in _banner(html)
     assert "Not acknowledged" not in html
     assert summary["alert_acknowledgements"]["note"] == (
-        "The Dashboard showed no alert for Filoviridae (not a species or "
-        "subspecies), so it could not be acknowledged there.")
+        "The Dashboard showed no alert for Filoviridae, so it could not be "
+        "acknowledged there.")
 
 
-def test_the_organisms_named_are_the_alerts_the_dashboard_has(
+def test_a_genus_alerted_through_its_species_is_named(results, tmp_path):
+    """The Dashboard matches the species row by the genus name in it."""
+    _rewrite(results, [("G", 142786, "Norovirus", 800),
+                       ("S", 262897, "Norovirus GII.4", 300)])
+    watchlist = _input(_entry("Norovirus", 142786, ThreatLevel.HIGH, 10))
+    _, summary = _export(results, tmp_path / "out", watchlist)
+    assert summary["alert_acknowledgements"]["missing"] == ["Norovirus"]
+    assert summary["alert_acknowledgements"]["note"] is None
+
+    append(str(results), _ack("Norovirus", 142786, reads=300))
+    _, summary = _export(results, tmp_path / "acknowledged", watchlist)
+    assert summary["alert_acknowledgements"]["missing"] == []
+
+
+def test_two_forks_are_two_alerts(results, tmp_path, ncbi_taxids):
+    """The entries share NCBI taxid 562, which is a database node as well;
+    both own that row in the report, and each has its own alert."""
+    _rewrite(results, [("S", 562, "Escherichia coli", 3000),
+                       ("S", 4000553, "Escherichia coli_F", 200)])
+    watchlist = WatchlistInput({
+        562: _entry("Escherichia coli", 562, ThreatLevel.HIGH),
+        4000553: _entry("Escherichia coli_F", 562, ThreatLevel.HIGH,
+                        db_taxid=4000553)}, None)
+    _, summary = _export(results, tmp_path / "none", watchlist)
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Escherichia coli", "Escherichia coli_F"]
+
+    append(str(results), _ack("Escherichia coli", 562, reads=3000))
+    _, summary = _export(results, tmp_path / "one", watchlist)
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Escherichia coli_F"]
+    assert summary["alert_acknowledgements"]["note"] is None
+
+
+def test_a_node_led_by_a_moderate_organism_is_not_asked_for(
         results, tmp_path):
-    """The Dashboard's own matching on the same results and watchlist."""
-    from nanometa_live.app.tabs import dashboard_helpers as dh
-    from nanometa_live.core.utils.classification_loaders import (
-        load_kraken_data)
-    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
-
-    entries = dict(_shared_node(results).entries)
-    entries.update({e.taxid: e for e in (
-        _entry("Bacillus anthracis", 1392, threshold=1),
-        _entry("Yersinia pestis", 632), _entry("Filoviridae", 11266))})
-    _rewrite(results, [
-        ("S", 28450, "Burkholderia pseudomallei", 400),
-        ("S", 1392, "Bacillus anthracis", 3),
-        ("S", 632, "Yersinia pestis", 500), ("F", 11266, "Filoviridae", 800)])
-    manager = WatchlistManager()
-    manager._entries, manager._loaded = entries, True
-    organisms = dh._species_df_to_organisms(dh._species_discovery_df(
-        load_kraken_data(str(results), "All Samples")))
-    above, _ = manager.check_organisms_split(organisms)
-    critical, high = dh._classify_dangerous(above)
-
-    html, summary = _export(results, tmp_path / "out",
-                            WatchlistInput(entries, None))
-    assert "ACTION REQUIRED - 5 high-priority organisms" in _banner(html)
-    missing = summary["alert_acknowledgements"]["missing"]
-    assert len(missing) == len(critical + high) == 2
-    for alert in critical + high:
-        assert sum(alert["name"] in name for name in missing) == 1
+    """The node's one alert is moderate, and the Dashboard takes
+    acknowledgements of critical and high alerts only."""
+    _rewrite(results, [("S", 28450, "Burkholderia pseudomallei", 400)])
+    html, summary = _export(results, tmp_path / "out", _input(
+        _entry("High one", 501, ThreatLevel.HIGH, db_taxid=28450),
+        _entry("Moderate one", 500, ThreatLevel.MODERATE, db_taxid=28450)))
+    assert "ACTION REQUIRED" in _banner(html)
+    assert summary["alert_acknowledgements"]["missing"] == []
+    assert summary["alert_acknowledgements"]["note"] == (
+        "The Dashboard showed High one under Moderate one (moderate), which "
+        "cannot be acknowledged there.")
 
 
-def test_a_failure_to_find_the_dashboards_node_keeps_the_detection(
-        results, tmp_path):
-    """An exception in an entry's screen drops the organism from the banner;
-    what only this section needs must not cause one."""
+def test_the_resolved_mappings_decide_the_alerts(results, tmp_path):
+    """A grafted node reached only through the taxid mappings of the
+    database, as a background worker reads them from the file."""
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        MappingConfidence, TaxidMapping, TaxidMappingCollection)
+    collection = TaxidMappingCollection(database_path="/db", database_hash="h")
+    collection.mappings[1392] = TaxidMapping(
+        ncbi_taxid=1392, canonical_name="Bacillus anthracis",
+        db_taxid=4005020, db_name="Grafted node",
+        confidence=MappingConfidence.EXACT, match_score=1.0)
+    _rewrite(results, [("S", 4005020, "Grafted node", 500)])
+    with patch("nanometa_live.core.export.report_generator"
+               ".resolve_mapping_collection", return_value=collection):
+        _, summary = _export(results, tmp_path / "out", _input(
+            _entry("Bacillus anthracis", 1392)))
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Bacillus anthracis"]
+    assert summary["alert_acknowledgements"]["note"] is None
+
+
+def test_the_process_watchlist_is_not_read(results, tmp_path):
+    """The alerts are of the entries the report screens."""
+    with patch("nanometa_live.core.watchlist.watchlist_manager"
+               ".get_watchlist_manager", side_effect=AssertionError("read")):
+        _, summary = _export(results, tmp_path / "out")
+    assert summary["alert_acknowledgements"]["missing"] == [
+        "Francisella tularensis", "Yersinia pestis"]
+
+
+def test_a_failed_matching_names_nobody_and_says_so(results, tmp_path):
+    """Neither the report nor a detection is lost by it."""
+    append(str(results), _ack())
     with patch("nanometa_live.app.tabs.dashboard_helpers"
                "._species_discovery_df", side_effect=KeyError("rank")):
         html, summary = _export(results, tmp_path / "out")
     assert "ACTION REQUIRED - 2 high-priority organisms" in _banner(html)
-    assert summary["alert_acknowledgements"]["missing"] == [
-        "Francisella tularensis", "Yersinia pestis"]
+    assert "Not acknowledged" not in html
+    listed = summary["alert_acknowledgements"]
+    assert listed["missing"] == [] and len(listed["rows"]) == 1
+    assert listed["note"] == (
+        "Which alerts the Dashboard showed could not be determined, so no "
+        "organism is named as not acknowledged.")
+
+
+@pytest.mark.parametrize("mapped", [False, True])
+def test_the_reports_alerts_are_the_dashboards(results, request, mapped):
+    """The detached matching against the one the verdict calls, with the same
+    entries in the process's manager."""
+    from nanometa_live.app.tabs import dashboard_helpers as dh
+    from nanometa_live.core.export.dashboard_alerts import dashboard_alerts
+    from nanometa_live.core.taxonomy.taxid_mapping import (
+        get_mapping_collection)
+    from nanometa_live.core.utils.classification_loaders import (
+        load_kraken_data)
+    from nanometa_live.core.watchlist.watchlist_manager import WatchlistManager
+
+    if mapped:
+        request.getfixturevalue("ncbi_taxids")
+    entries = dict(_shared_node(results).entries)
+    entries.update({key: entry for key, entry in (
+        (562, _entry("Escherichia coli", 562)),
+        (4000553, _entry("Escherichia coli_F", 562, db_taxid=4000553)),
+        (142786, _entry("Norovirus", 142786, ThreatLevel.HIGH)),
+        (2697049, _entry("SARS-CoV-2", 2697049)),
+        (1392, _entry("Bacillus anthracis", 1392, threshold=1000)))})
+    _rewrite(results, [
+        ("S", 28450, "Burkholderia pseudomallei", 400),
+        ("S", 562, "Escherichia coli", 3000),
+        ("S", 4000553, "Escherichia coli_F", 200),
+        ("S", 262897, "Norovirus GII.4", 300),
+        ("S", 2697049, "Betacoronavirus pandemicum", 150),
+        ("S", 4005020, "Bacillus_A anthracis", 500)])
+    frame = load_kraken_data(str(results), "All Samples")
+    live = WatchlistManager()
+    live._entries, live._loaded = dict(entries), True
+    with patch.object(dh, "get_watchlist_manager", return_value=live), \
+            patch.object(dh, "ensure_manager_loaded"):
+        expected, _ = dh._check_pathogens_both(
+            dh._species_df_to_organisms(dh._species_discovery_df(frame)), {})
+    alerts = dashboard_alerts(entries, frame, get_mapping_collection())
+    assert list(alerts) == expected
+    assert len(alerts) == (5 if mapped else 4)  # 2697049 needs its taxid

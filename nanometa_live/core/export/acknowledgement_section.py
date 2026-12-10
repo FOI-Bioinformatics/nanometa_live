@@ -13,9 +13,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from nanometa_live.core.export.watchlist_screen import (
-    FEW_READS, NOT_A_SPECIES,
-)
+from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
 from nanometa_live.core.utils.attribution import PER_SAMPLE_DISCOVERY_FLOOR
 from nanometa_live.core.workflow.acknowledgements import (
     LOG_UNREADABLE, Acknowledgement, AckLog, belongs, latest, read_log,
@@ -24,12 +22,10 @@ from nanometa_live.core.workflow.acknowledgements import (
 #: The levels the template's decision banner counts for ACTION REQUIRED.
 _HIGH_PRIORITY = ("critical", "high")
 
-#: Why the Dashboard shows no alert for a detection the banner counts, in the
-#: words of the note. The floor is the one ``_species_discovery_df`` applies.
-_NO_ALERT = {
-    FEW_READS: f"fewer than {PER_SAMPLE_DISCOVERY_FLOOR} reads",
-    NOT_A_SPECIES: "not a species or subspecies",
-}
+NOT_DETERMINED = ("Which alerts the Dashboard showed could not be determined, "
+                  "so no organism is named as not acknowledged.")
+NOTHING_SCREENED = ("This report screened no organisms, so it cannot say "
+                    "which alerts were not acknowledged.")
 
 
 @dataclass(frozen=True)
@@ -51,11 +47,11 @@ class AckRow:
 class AckSection:
     """The acknowledgements in the order they were made.
 
-    ``missing`` names the organisms the decision banner counts that the
-    Dashboard shows an alert for and that have no acknowledgement; the ones
-    on one database node are one alert, named "X or Y". ``note`` says what of
-    the log could not be read and which organisms the Dashboard shows no
-    alert for; ``read_at`` is when the log was read, in local time.
+    ``missing`` names the Dashboard's ACTION REQUIRED alerts without an
+    acknowledgement, "X or Y" where the database cannot tell two organisms
+    apart. ``note`` says what could not be read or determined, and which
+    organisms of the decision banner had no alert to acknowledge;
+    ``read_at`` is when the log was read, in local time.
     """
     rows: Tuple[AckRow, ...]
     missing: Tuple[str, ...]
@@ -81,51 +77,70 @@ def _high_priority(row: Mapping[str, Any]) -> bool:
                 and row.get("threat_level") in _HIGH_PRIORITY)
 
 
-def _unacknowledged(watched_results: Sequence[Mapping[str, Any]], log: AckLog
-                    ) -> Tuple[Tuple[str, ...], Dict[str, List[str]]]:
-    """The alerts without an acknowledgement, and the detections the
-    Dashboard shows no alert for by the reason why.
+def _alert_name(alert: Mapping[str, Any]) -> str:
+    """The alert's organism, with the others its database node may be."""
+    return " or ".join([alert["name"], *(alert.get("ambiguous_with") or ())])
 
-    Rows with one ``detected_taxid`` are one alert on the Dashboard, under
-    one of their names, so a record of any of them is a record of all.
-    """
-    nodes: Dict[Any, List[Mapping[str, Any]]] = {}
-    for index, row in enumerate(watched_results):
-        if row.get("detected"):
-            node = row.get("detected_taxid")
-            nodes.setdefault(("row", index) if node is None else node,
-                             []).append(row)
-    missing: List[str] = []
-    no_alert: Dict[str, List[str]] = {}
-    for rows in nodes.values():
-        if not any(map(_high_priority, rows)) or any(
-                latest(log, **_identity(row)) for row in rows):
+
+def _no_alert_notes(watched_results: Sequence[Mapping[str, Any]],
+                    alerts: Sequence[Mapping[str, Any]],
+                    hits: Sequence[Mapping[str, Any]], log: AckLog
+                    ) -> List[str]:
+    """Sentences on the organisms the banner counts that had no alert to
+    acknowledge. The reason is given only where it is certain; an organism
+    with a record had an alert when it was made, and is not mentioned."""
+    few: List[str] = []
+    other: List[str] = []
+    notes: List[str] = []
+    for row in filter(_high_priority, watched_results):
+        name = row["name"]
+        if (any(_is_alert_of(hit, row) for hit in hits)
+                or latest(log, **_identity(row))):
             continue
-        name = " or ".join(dict.fromkeys(row["name"] for row in rows))
-        reason = rows[0].get("no_alert_reason")
-        (no_alert.setdefault(reason, []) if reason else missing).append(name)
-    return tuple(missing), no_alert
+        leading = next((a for a in alerts if _is_alert_of(a, row)), None)
+        if leading is not None:
+            notes.append(
+                f"The Dashboard showed {name} under {leading['name']} "
+                f"({leading['threat_level']}), which cannot be acknowledged "
+                f"there.")
+        elif (row.get("reads") or 0) < PER_SAMPLE_DISCOVERY_FLOOR:
+            few.append(name)
+        else:
+            other.append(name)
+    reason = f" (fewer than {PER_SAMPLE_DISCOVERY_FLOOR} reads)"
+    for names, why in ((few, reason), (other, "")):
+        if names:
+            notes.append(
+                f"The Dashboard showed no alert for {', '.join(names)}{why}, "
+                f"so {'it' if len(names) == 1 else 'they'} could not be "
+                f"acknowledged there.")
+    return notes
 
 
-def _note(skipped: int, no_alert: Mapping[str, Sequence[str]]
-          ) -> Optional[str]:
-    parts = []
-    if skipped:
-        lines = "1 line" if skipped == 1 else f"{skipped} lines"
-        parts.append(f"{lines} of the acknowledgement log could not be read.")
-    for reason, names in no_alert.items():
-        parts.append(
-            f"The Dashboard showed no alert for {', '.join(names)} "
-            f"({_NO_ALERT[reason]}), so {'it' if len(names) == 1 else 'they'} "
-            f"could not be acknowledged there.")
-    return " ".join(parts) or None
+def _is_alert_of(alert: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    """Whether the alert is of the row's entry, or names it as one of the
+    organisms its database node may be."""
+    return ((alert.get("taxid"), alert.get("db_taxid"))
+            == (row.get("taxid"), row.get("db_taxid"))
+            or row["name"] in (alert.get("ambiguous_with") or ()))
+
+
+def _skipped_notes(skipped: int) -> List[str]:
+    if not skipped:
+        return []
+    lines = "1 line" if skipped == 1 else f"{skipped} lines"
+    return [f"{lines} of the acknowledgement log could not be read."]
 
 
 def acknowledgement_section(results_dir: str,
                             watched_results: Sequence[Mapping[str, Any]], *,
+                            alerts: Optional[Sequence[Mapping[str, Any]]],
                             now: datetime) -> Optional[AckSection]:
     """The section, or None when there is nothing to state: no high-priority
     detection and nothing in the log.
+
+    ``alerts`` are the Dashboard's on the report's data
+    (``dashboard_alerts``), None when they could not be determined.
 
     ``results_dir`` is the session's results folder as it is, where the
     Dashboard and ``/v2`` write the log; a newer ``analysis_*`` folder below
@@ -141,16 +156,25 @@ def acknowledgement_section(results_dir: str,
     if log.error:
         return AckSection(rows=(), missing=(), note=LOG_UNREADABLE,
                           read_at=read_at)
-    if not (any(map(_high_priority, watched_results)) or log.records
-            or log.skipped):
+    hits = sum(_classify_dangerous(list(alerts or ())), [])
+    if not (hits or alerts is None or log.records or log.skipped
+            or any(map(_high_priority, watched_results))):
         return None
-    missing, no_alert = _unacknowledged(watched_results, log)
+    notes = _skipped_notes(log.skipped)
+    if not watched_results:
+        notes.append(NOTHING_SCREENED)
+    elif alerts is None:
+        notes.append(NOT_DETERMINED)
+    else:
+        notes += _no_alert_notes(watched_results, alerts, hits, log)
     return AckSection(
         rows=tuple(AckRow(
             name=ack.name, time=ack.time.astimezone(), reads_then=ack.reads,
             reads_now=_reads_now(ack, watched_results), made_in=ack.made_in)
             for ack in log.records),
-        missing=missing, note=_note(log.skipped, no_alert), read_at=read_at)
+        missing=tuple(_alert_name(hit) for hit in hits
+                      if latest(log, **_identity(hit)) is None),
+        note=" ".join(notes) or None, read_at=read_at)
 
 
 def summary_of(section: Optional[AckSection]) -> Dict[str, Any]:
