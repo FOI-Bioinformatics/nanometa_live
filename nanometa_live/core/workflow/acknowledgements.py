@@ -51,7 +51,7 @@ MADE_IN = ("v2", "dash")
 _MEMO_MAX = 8
 
 #: Tab and every character a text reader may take for a line end.
-_BREAKS = re.compile("[\t\n\r\x0b\x0c\x1c-\x1e\x85  ]")
+_BREAKS = re.compile("[\t\n\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
 
 Stamp = Tuple[int, int, int]
 
@@ -296,6 +296,10 @@ def _locked(results_dir: str) -> Iterator[int]:
         # a line written here is always read back.
         with _memo_lock:
             _log_memo.pop(os.path.abspath(results_dir), None)
+        # Released before the close: a worker process forked meanwhile holds
+        # the same open file, and would keep the lock until it ends.
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
 
 

@@ -7,6 +7,7 @@ a failing disk is produced where the module calls the operating system.
 """
 
 import errno
+import fcntl
 import os
 import threading
 from datetime import datetime, timedelta, timezone
@@ -36,10 +37,7 @@ NOW = datetime.now().astimezone().replace(
 
 
 @pytest.fixture(autouse=True)
-def _fresh_state(monkeypatch):
-    """An empty memo, and a watchlist no earlier test filled."""
-    from nanometa_live.core.watchlist import watchlist_manager
-    monkeypatch.setattr(watchlist_manager, "_watchlist_manager", None)
+def _fresh_memo():
     store.clear_ack_log_memo()
     yield
     store.clear_ack_log_memo()
@@ -332,6 +330,27 @@ def test_a_line_that_cannot_be_written_is_not_claimed(results, heard,
     assert _acknowledge(results, panel).code == "recorded"
 
 
+def test_a_process_started_during_a_write_does_not_keep_the_lock(results,
+                                                                 monkeypatch):
+    """A forked worker inherits the open file, and with it the lock, unless
+    the lock is released before the close. A duplicate descriptor shares the
+    open file the same way."""
+    inherited = []
+    real = store._write
+
+    def write(fd, ack):
+        inherited.append(os.dup(fd))
+        real(fd, ack)
+
+    monkeypatch.setattr(store, "_write", write)
+    append(results, _ack())
+    try:
+        with open(os.path.join(results, ACK_FILE), "rb") as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(inherited[0])
+
+
 def test_a_results_folder_that_is_gone_is_not_made_again(tmp_path):
     gone = str(tmp_path / "gone")
     outcome = _acknowledge(gone, _panel_of(_hit()))
@@ -433,13 +452,6 @@ def test_an_organism_no_longer_an_alert_is_refused(results, heard):
              "current results.", results, heard)
 
 
-def test_a_dropped_organism_is_named_from_the_watchlist(tree):
-    outcome = _acknowledge(str(tree), EMPTY_ALERT_PANEL)
-    assert outcome.sentence == (
-        "Not recorded: Francisella tularensis no longer needs action in the "
-        "current results.")
-
-
 @pytest.mark.parametrize("change", [
     {"identity": None}, {"identity": "263"}, {"identity": (263,)},
     {"identity": ("263", None)}, {"identity": (True, None)},
@@ -473,30 +485,23 @@ def test_fork_entries_sharing_an_ncbi_taxid_keep_their_own(results):
         "Acknowledged Escherichia coli at 1,240 reads.")
 
 
-def test_a_request_that_could_name_two_organisms_is_refused(results):
-    panel = _panel_of(_hit("Escherichia coli_E", 562, 11),
-                      _hit("Escherichia coli_F", 562, 12))
-    assert _acknowledge(results, panel,
-                        identity=(562, None)).code == "not_an_alert"
-    assert read_log(results).records == ()
-
-
-def test_a_taxid_filled_in_since_the_page_was_drawn_is_accepted(results):
-    panel = _panel_of(_hit(db_taxid=4005020))
-    assert _acknowledge(results, panel).code == "recorded"
-    [record] = read_log(results).records
-    assert (record.taxid, record.db_taxid) == (263, 4005020)
-
-
-def test_a_request_naming_another_watched_organism_takes_no_neighbour(
-        tree, monkeypatch):
-    """The organism the page showed (263, None) is watched but no longer an
-    alert; another entry with the same NCBI taxid is one."""
-    panel = _panel_of(_hit("Francisella tularensis_A", 263, 11))
-    outcome = _acknowledge(str(tree), panel)
-    assert (outcome.code, outcome.sentence) == (
-        "not_an_alert", "Not recorded: Francisella tularensis no longer needs "
-        "action in the current results.")
+@pytest.mark.parametrize("requested,name,held", [
+    ((562, 11), "Escherichia coli", (562, None)),
+    ((562, None), "Escherichia coli_F", (562, 12)),
+    ((None, 12), "Escherichia coli_F", (562, 12)),
+    ((562, 11), "Escherichia coli_F", (562, 12)),
+])
+def test_only_the_exact_entry_is_acknowledged(results, heard, requested, name,
+                                              held):
+    """The organism the page showed is no longer a hit (its entry left the
+    watchlist, say) and a fork entry with its NCBI taxid is one: nothing is
+    written, because the operator has not looked at that organism. A taxid
+    filled in since the page was drawn is refused the same way."""
+    panel = _panel_of(_hit(name, *held))
+    _refused(_acknowledge(results, panel, requested, 22), "not_an_alert",
+             "Not recorded: this organism no longer needs action in the "
+             "current results.", results, heard)
+    assert not os.path.exists(os.path.join(results, ACK_FILE))
 
 
 def test_a_taxid_filled_in_later_keeps_the_acknowledgement():

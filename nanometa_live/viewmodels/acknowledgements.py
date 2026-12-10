@@ -15,15 +15,14 @@ import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Callable, List, Optional, Sequence
+from typing import Any, Callable, List, Optional
 
-from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.core.workflow.acknowledgements import (
-    MADE_IN, Acknowledgement, AckLog, append_unless_recorded, known_db_taxid,
-    known_ncbi_taxid, latest, single_line,
+    MADE_IN, Acknowledgement, AckLog, append_unless_recorded, latest,
+    single_line,
 )
 from nanometa_live.viewmodels.alerts import (
-    ActionHit, AlertPanel, EntryIdentity, entry_identity,
+    ActionHit, AlertPanel, EntryIdentity,
 )
 
 logger = logging.getLogger(__name__)
@@ -181,47 +180,6 @@ def _same_folder(results_dir: Any, shown_dir: str) -> bool:
     return bool(results_dir) and shown == os.path.realpath(results_dir)
 
 
-def _could_be(requested: EntryIdentity, held: EntryIdentity) -> bool:
-    """Whether two identities share a taxid and contradict each other in
-    none: one of them was completed after the other was read."""
-    pairs = [(known(a), known(b)) for known, a, b in zip(
-        (known_ncbi_taxid, known_db_taxid), requested, held)]
-    both = [(a, b) for a, b in pairs if a is not None and b is not None]
-    return bool(both) and all(a == b for a, b in both)
-
-
-def _watched_name(identity: EntryIdentity) -> Optional[str]:
-    """The name of the watchlist entry with exactly this identity."""
-    for entry in get_watchlist_manager().get_all_entries().values():
-        if entry_identity(entry.taxid, entry.db_taxid) == identity:
-            return entry.name or None
-    return None
-
-
-def _shown_name(identity: EntryIdentity, panel: AlertPanel) -> Optional[str]:
-    return (next((card.name for card in panel.cards
-                  if card.identity == identity), None)
-            or _watched_name(identity))
-
-
-def _hit_named(identity: EntryIdentity, hits: Sequence[ActionHit],
-               name: Optional[str]) -> Optional[ActionHit]:
-    """The hit a request names, or None.
-
-    An exact identity first. Otherwise a taxid may have been filled in since
-    the page was drawn: the one hit that agrees with the taxids given is
-    taken, unless ``name`` says another organism holds the requested identity
-    still, or two hits agree (fork entries share an NCBI taxid).
-    """
-    for hit in hits:
-        if hit.identity == identity:
-            return hit
-    if name is not None:
-        return None
-    agreeing = [hit for hit in hits if _could_be(identity, hit.identity)]
-    return agreeing[0] if len(agreeing) == 1 else None
-
-
 def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
                  panel: AlertPanel, made_in: str) -> AckOutcome:
     invalid = AckOutcome(False, "invalid", NOT_UNDERSTOOD)
@@ -236,9 +194,14 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
         return invalid
     if not same:
         return AckOutcome(False, "folder_changed", FOLDER_CHANGED)
-    name = _shown_name(requested, panel)
-    hit = _hit_named(requested, panel.action_hits, name)
+    # The exact entry only. A hit that shares one taxid may be a fork of the
+    # organism shown, which the operator has not looked at, and the request
+    # carries no name to tell them apart; after a taxid was filled in, the
+    # page reads the alert again.
+    hit = next((h for h in panel.action_hits if h.identity == requested), None)
     if hit is None:
+        name = next((card.name for card in panel.cards
+                     if card.identity == requested), None)
         return AckOutcome(
             False, "not_an_alert",
             f"Not recorded: {name or 'this organism'} no longer needs action "
@@ -264,11 +227,12 @@ def acknowledge(*, results_dir: str, shown_dir: Any, identity: Any,
                 reads: Any, panel: AlertPanel, made_in: str) -> AckOutcome:
     """Record that the operator has seen an alert.
 
-    ``shown_dir``, ``identity`` ((NCBI taxid, database taxid), either None)
-    and ``reads`` are what the page showed; ``results_dir`` and ``panel`` are
-    the session's. The reads recorded are the ones shown, also when the panel
-    held here is ahead of the page or behind it. Success is answered only
-    after the line is on disk. Never raises.
+    ``shown_dir``, ``identity`` ((NCBI taxid, database taxid), as the hit's
+    ``ActionHit.identity``) and ``reads`` are what the page showed;
+    ``results_dir`` and ``panel`` are the session's. Only a hit with exactly
+    that identity is acknowledged. The reads recorded are the ones shown,
+    also when the panel held here is ahead of the page or behind it. Success
+    is answered only after the line is on disk. Never raises.
     """
     try:
         return _acknowledge(results_dir, shown_dir, identity, reads, panel,
