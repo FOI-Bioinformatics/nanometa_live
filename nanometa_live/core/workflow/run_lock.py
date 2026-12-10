@@ -18,6 +18,7 @@ folder is not seen. POSIX only (``fcntl``). Dash and the command line import
 this module: no pydantic, nothing from ``api/``.
 """
 
+import errno
 import fcntl
 import json
 import os
@@ -83,18 +84,40 @@ def read_orphan_run(results_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     return record
 
 
-def take_flock(lock: IO) -> None:
-    """Take the exclusive flock on the open lock file, or raise
-    ``BlockingIOError``. Retried briefly (60 ms): a reader's shared probe
-    (``flock_held``) holds the file for a moment, and is not a run."""
+def is_lock_file(lock: IO, lock_file: str) -> bool:
+    """Whether the open file ``lock`` is the one now at ``lock_file``. A
+    release removes the file, and a flock on a removed file excludes nobody."""
+    try:
+        return os.path.samestat(os.fstat(lock.fileno()), os.stat(lock_file))
+    except FileNotFoundError:
+        return False
+
+
+def open_locked(results_dir: str) -> IO:
+    """The lock file of ``results_dir``, created if needed, with its exclusive
+    flock held; ``BlockingIOError`` when a run holds it.
+
+    Tried for a short time (60 ms), because a reader's shared probe
+    (``flock_held``) holds the file for a moment and is not a run. Each
+    attempt opens the file again and keeps it only if it is still the one at
+    the path: a run that ends meanwhile removes its file. The file is not
+    truncated here, so a refused start leaves the holder's record readable."""
+    lock_file = os.path.join(results_dir, LOCK_NAME)
     for attempt in range(TAKE_ATTEMPTS + 1):
+        if attempt:
+            time.sleep(0.01)
+        lock = open(lock_file, "a+")
         try:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return
+            if is_lock_file(lock, lock_file):
+                return lock
         except BlockingIOError:
-            if attempt == TAKE_ATTEMPTS:
-                raise
-            time.sleep(0.01)
+            pass
+        except BaseException:
+            lock.close()
+            raise
+        lock.close()
+    raise BlockingIOError(errno.EWOULDBLOCK, "The run lock is held", lock_file)
 
 
 def flock_held(results_dir: str) -> bool:
@@ -103,17 +126,22 @@ def flock_held(results_dir: str) -> bool:
 
     The lock is probed, not taken: an existing file is opened for reading (no
     file is created), a shared flock is tried and released at once, and the
-    file is not written."""
-    try:
-        with open(os.path.join(results_dir, LOCK_NAME), "r") as probe:
-            try:
-                fcntl.flock(probe.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return True
-            fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
-    except FileNotFoundError:
-        pass
-    return False
+    file is not written. A file that was replaced meanwhile is probed again;
+    one that keeps being replaced is in use."""
+    lock_file = os.path.join(results_dir, LOCK_NAME)
+    for _attempt in range(TAKE_ATTEMPTS + 1):
+        try:
+            with open(lock_file, "r") as probe:
+                try:
+                    fcntl.flock(probe.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+                fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+                if is_lock_file(probe, lock_file):
+                    return False
+        except FileNotFoundError:
+            return False
+    return True
 
 
 def analysis_lock_held(results_dir: Optional[str]) -> bool:

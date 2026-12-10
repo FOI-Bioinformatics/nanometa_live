@@ -23,7 +23,6 @@ from nanometa_live.core.workflow.bundle_import_marker import (
 )
 from nanometa_live.core.workflow.preparation_state import preparation_lock
 from nanometa_live.core.workflow.validation_lock import validation_lock
-from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import (
     ReadinessService,

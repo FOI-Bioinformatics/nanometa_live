@@ -80,6 +80,10 @@ class BackendManager(BackendTransitions):
         # wake from its final sleep after run 2 had taken a new lock and
         # close run 2's descriptor (audit 2026-11-06, finding 12).
         self._lock_generation = 0
+        # The four fields above change together under this lock, so that a
+        # release takes either the whole old lock or nothing of a new one.
+        # Innermost: _release_lock is also called with _status_lock held.
+        self._lock_fields = threading.Lock()
         # Start/stop transitions and their outcomes by id
         # (transition_outcomes.py).
         self._init_transitions()
@@ -262,29 +266,25 @@ class BackendManager(BackendTransitions):
             msg = self._orphan_message(orphan)
             logging.error(msg)
             return False, msg
-        self._reclaim_stale_lock(lock_file)
 
         try:
-            # Open without truncating: 'w' emptied the holder's JSON before
-            # flock could refuse, so a second instance reported an empty
-            # "Lock info". Truncate only once the lock is ours.
-            self._lock_fd = open(lock_file, 'a+')
-
-            # Try to acquire the exclusive lock, without waiting for a run
-            run_lock.take_flock(self._lock_fd)
-            with self._status_lock:
+            try:
+                lock = run_lock.open_locked(results_dir)
+            except BlockingIOError:
+                if not self._reclaim_stale_lock(lock_file):
+                    raise
+                lock = run_lock.open_locked(results_dir)
+            with self._lock_fields:
+                self._lock_fd = lock
                 self._lock_file_path = lock_file
                 self._lock_generation += 1
-
-            # Write lock info for debugging
-            lock_info = {
-                "pid": os.getpid(),
-                "hostname": platform.node(),
-                "user": os.environ.get("USER", "unknown"),
-                "acquired_at": datetime.now().isoformat(),
-                "data_dir": self.data_dir
-            }
-            self._lock_info = lock_info
+                self._lock_info = {
+                    "pid": os.getpid(),
+                    "hostname": platform.node(),
+                    "user": os.environ.get("USER", "unknown"),
+                    "acquired_at": datetime.now().isoformat(),
+                    "data_dir": self.data_dir
+                }
             self._write_lock_info()
 
             logging.info(f"Acquired lock on results directory: {results_dir}")
@@ -294,21 +294,24 @@ class BackendManager(BackendTransitions):
             # Another process has the lock
             error_msg = self._held_lock_message(lock_file)
             logging.error(error_msg)
-            self._lock_fd = None
             return False, error_msg
 
-        except (PermissionError, OSError, ValueError) as e:
+        except (OSError, ValueError) as e:
             logging.exception(f"Error acquiring lock: {e}")
-            if self._lock_fd:
-                self._lock_fd.close()
-                self._lock_fd = None
             return False, f"Error acquiring lock: {e}"
 
     @classmethod
-    def _reclaim_stale_lock(cls, lock_file: str) -> None:
-        """Remove a lock whose GUI is dead (the orphan check ran first)."""
-        if not os.path.exists(lock_file):
-            return
+    def _reclaim_stale_lock(cls, lock_file: str) -> bool:
+        """Remove a held lock file whose GUI is dead (the orphan check ran
+        first): a process that GUI forked can keep its flock. Whether it was
+        removed.
+
+        Asked only after the lock was refused for the time ``open_locked``
+        waits. The file of a dead GUI that nobody holds is taken as it is,
+        and a start that has just taken it has written its own record by
+        then; read before the attempt, the old record made a second start
+        remove the file the first one had locked.
+        """
         try:
             with open(lock_file, 'r') as f:
                 lock_data = json.load(f)
@@ -318,8 +321,10 @@ class BackendManager(BackendTransitions):
                     f"Removing stale lock file (PID {pid} no longer running)"
                 )
                 os.remove(lock_file)
+                return True
         except (json.JSONDecodeError, OSError):
-            pass  # If we cannot read the lock file, proceed to try acquire
+            pass  # If we cannot read the lock file, it stays held
+        return False
 
     @staticmethod
     def _held_lock_message(lock_file: str) -> str:
@@ -340,13 +345,14 @@ class BackendManager(BackendTransitions):
 
     def _write_lock_info(self) -> None:
         """Rewrite the lock file from ``self._lock_info`` (lock held)."""
-        if not self._lock_fd:
+        lock = self._lock_fd        # a release in another thread clears it
+        if not lock:
             return
         try:
-            self._lock_fd.seek(0)
-            self._lock_fd.truncate()
-            self._lock_fd.write(json.dumps(self._lock_info, indent=2))
-            self._lock_fd.flush()
+            lock.seek(0)
+            lock.truncate()
+            lock.write(json.dumps(self._lock_info, indent=2))
+            lock.flush()
         except (OSError, ValueError) as e:
             logging.warning(f"Could not write lock info: {e}")
 
@@ -387,25 +393,28 @@ class BackendManager(BackendTransitions):
         the release is a no-op once a newer lock has been taken: the lock
         then belongs to a later run and is that run's to release.
         """
-        if generation is not None and generation != self._lock_generation:
+        with self._lock_fields:
+            if generation is not None and generation != self._lock_generation:
+                return
+            lock, lock_file = self._lock_fd, self._lock_file_path
+            self._lock_fd = self._lock_file_path = None
+        if not lock:
             return
-        if self._lock_fd:
-            try:
-                fcntl.flock(self._lock_fd.fileno(), fcntl.LOCK_UN)
-                self._lock_fd.close()
-                logging.info("Released lock on results directory")
-            except (OSError, ValueError) as e:
-                logging.warning(f"Error releasing lock: {e}")
-            finally:
-                self._lock_fd = None
-
-        # Clean up lock file
-        if self._lock_file_path and os.path.exists(self._lock_file_path):
-            try:
-                os.remove(self._lock_file_path)
-            except OSError:
-                pass  # File may already be removed
-            self._lock_file_path = None
+        try:
+            # The file goes while its flock is still held: removed after the
+            # unlock, it could be the file another start had just locked. A
+            # file that is not this lock's (removed by hand, and made anew by
+            # another start) stays.
+            if run_lock.is_lock_file(lock, lock_file):
+                os.remove(lock_file)
+        except (OSError, ValueError) as e:
+            logging.warning(f"Error removing lock file: {e}")
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+            logging.info("Released lock on results directory")
+        except (OSError, ValueError) as e:
+            logging.warning(f"Error releasing lock: {e}")
 
     def setup_project(self, config: Dict[str, Any]) -> Tuple[bool, str]:
         """Set up a project with the given configuration."""
