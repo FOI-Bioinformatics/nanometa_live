@@ -22,6 +22,7 @@ from nanometa_live.app.components.organism_components import (
     OrganismSummaryCard,
 )
 from nanometa_live.app.components.modern_components import EmptyStateMessage
+from nanometa_live.app.components.watch_confirm import watch_confirm_dialog
 from nanometa_live.core.taxonomy.ranks import RANK_WORD_CODES, rank_plain_label
 from nanometa_live.core.utils.validation_levels import validation_legend
 
@@ -664,5 +665,6 @@ def create_main_layout():
 
         # On-demand BLAST Validation Modal
         _main_on_demand_validation_modal(),
+        *watch_confirm_dialog(),
 
     ], className="p-4")

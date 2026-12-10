@@ -227,6 +227,21 @@ def _hit_identity(detection: Mapping[str, Any]) -> EntryIdentity:
     return entry_identity(detection.get("taxid"), detection.get("db_taxid"))
 
 
+def raised_alerts(dangerous: Sequence[Mapping[str, Any]]) -> AlertPanel:
+    """The entries behind the verdict's hits, as a panel without cards:
+    ``action_required``, ``above_threshold`` and ``action_hits``. From the
+    hit dicts alone, so nothing is read."""
+    from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
+    hits = list(dangerous)
+    critical, high_risk = _classify_dangerous(hits)
+    return replace(
+        EMPTY_ALERT_PANEL,
+        action_required=frozenset(_hit_identity(d)
+                                  for d in critical + high_risk),
+        above_threshold=frozenset(_hit_identity(d) for d in hits),
+        action_hits=_action_hits(critical + high_risk))
+
+
 def _action_hits(detections: Sequence[Mapping[str, Any]]
                  ) -> Tuple[ActionHit, ...]:
     """The ACTION REQUIRED hits, the first one of each identity, in the order
@@ -513,16 +528,8 @@ def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     whenever the verdict's hits are known; if even that fails the panel
     carries the error only.
     """
-    from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
     try:
-        hits = list(dangerous)
-        critical, high_risk = _classify_dangerous(hits)
-        return replace(
-            EMPTY_ALERT_PANEL, error=error,
-            action_required=frozenset(_hit_identity(d)
-                                      for d in critical + high_risk),
-            above_threshold=frozenset(_hit_identity(d) for d in hits),
-            action_hits=_action_hits(critical + high_risk))
+        return replace(raised_alerts(dangerous), error=error)
     except Exception:  # noqa: BLE001 - the error is what the panel says
         logger.debug("Alert panel identities unavailable", exc_info=True)
         return replace(EMPTY_ALERT_PANEL, error=error)

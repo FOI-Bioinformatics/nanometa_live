@@ -117,8 +117,14 @@ R1 to R4 and R8 order the tasks. The others decide behaviour:
 - R29: an on-demand validation uses the confirmation settings its run recorded,
   not the present configuration's.
 - R30: a star that switches off an organism with a present alert says that the
-  alert is no longer raised. Whether it should ask first is question 3 below.
+  alert is no longer raised.
 - R31: Dash's header claims nothing before the first readiness answer.
+- R32: the star asks before it switches off an organism behind ACTION REQUIRED, in
+  both interfaces. Python decides and words the question; a moderate alert ends with
+  the notice of R30 and no question, because it does not raise ACTION REQUIRED and
+  because a species that a star added is moderate at 10 reads, so undoing a
+  mistaken star would ask every time. The Watchlist page's switches and Disable All
+  do not ask.
 
 ## Parity checklists
 
@@ -152,8 +158,9 @@ docs/parity/` finds only the list of statuses in `README.md`.
   number given to another program after a restart is not taken for it; a validation
   refused because the lock could not be read says so.
 - **The star** (`ab0f04b7`): the documents said that it never lowers an alarm. That
-  holds for switching on only; the text is corrected, and the notice says when an
-  alert ends. The report says why an acknowledged organism has no reads in it
+  holds for switching on only; the text is corrected, the notice says when an alert
+  ends, and the star asks first (R32: one press had turned ACTION REQUIRED into a
+  green ALL CLEAR where no other alert stood). The report says why an acknowledged organism has no reads in it
   (`3de18a6e`).
 - **Dash's banner said "pending confirmatory validation" above a validated alert**
   (`2a9759ec`; older than this plan): it read a Store that is filled later and
@@ -232,9 +239,18 @@ was not kept. Typecheck, lint, build, `check:api` and `size` clean (initial Java
 `test_v2_on_demand`, `test_v2_watch_star`, `test_dash_page_load` and
 `test_v2_run_control`, `-n 0`: 30 passed (345 s, load 4.5 to 9.9).
 
+After the star's question (R32, 2026-12-10): whole Python suite 9742 passed, 0 failed,
+307 skipped, 5 xfailed (183 s, load 8 to 12); a run before it had one failure in
+`tests/test_fingerprint_saturation.py`, which waits for 50 ms and passed alone.
+Frontend: 1035 tests passed, typecheck, lint, build, `check:api` and `size` clean
+(initial JavaScript 204.7 kB). Browser tests `test_v2_watch_star`,
+`test_v2_acknowledge` and `test_dash_page_load`, `-n 0`: 11 passed (167 s).
+
 ## Open questions for the project owner
 
-None of these was changed by this plan, except where stated.
+None of these was changed by this plan, except where stated. Two earlier questions
+are settled: Dash's "Ready" before anything was checked (R31) and the star's question
+before it ends a present alert (R32).
 
 1. **Watched families never reach the verdict, and watched genera only by name.**
    The verdict reads species rows; an Organisms card matches any rank. Observed
@@ -289,15 +305,7 @@ None of these was changed by this plan, except where stated.
    one alert per entry have to be read again, and a subspecies whose own reads are
    below its threshold would no longer alarm through its species, which is a decision
    and not only a correction.
-3. **Should the star ask before it ends a present alert?** One press on the star of
-   *F. tularensis* at 240 reads turns ACTION REQUIRED into a green ALL CLEAR when no
-   other alert stands, in both interfaces. The notice now says "<name> is off. Its
-   alert is no longer raised."; nothing is asked first. Switching an entry off is the
-   operator's right, and the star of the same row switches it on again. Proposed: ask,
-   as Disable All does in `/v2`, but only when the organism has a present alert. Cost:
-   small, half a day for both interfaces with tests. (The earlier question 3, Dash's
-   "Ready" before anything was checked, is settled: see the corrections above.)
-4. **The preparation takes the first row GTDB returns for a name without comparing
+3. **The preparation takes the first row GTDB returns for a name without comparing
    it** (`GenomeDownloadManager.fetch_gtdb_accession`; pinned as it is by
    `tests/test_on_demand_genome_lookup.py::test_the_preparations_search_takes_the_first_row_as_before`).
    If the first row is another species, its genome is stored as the watched
@@ -306,7 +314,7 @@ None of these was changed by this plan, except where stated.
    compare the species. Proposed: the same comparison in the preparation. Cost: small,
    half a day with tests; a name that GTDB spells differently would then read "could
    not be fetched" instead of being taken unchecked.
-5. **A species starred on a hybrid (flextaxd) database is recorded with its grafted
+4. **A species starred on a hybrid (flextaxd) database is recorded with its grafted
    number as its NCBI taxid**, because the database's taxids are, as a whole, NCBI's
    and nothing marks the grafted ones. The preparation then asks NCBI for that number.
    Today the numbers from 4,000,000 upwards are mostly unassigned there, so the fetch

@@ -466,9 +466,13 @@ export const api = {
   /** Switch every entry on or off (Enable All, Disable All). */
   watchlistAllEnabled: (enabled: boolean) =>
     put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { all: true, enabled }),
-  /** Switch these entries, by their stable ids, on or off. */
-  watchlistEntriesEnabled: (entryIds: string[], enabled: boolean) =>
-    put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { entry_ids: entryIds, enabled }),
+  /**
+   * Switch these entries, by their stable ids, on or off. A star says
+   * whether its question was `confirmed` (409 `confirm_alert` asks it);
+   * without it nothing is asked.
+   */
+  watchlistEntriesEnabled: (entryIds: string[], enabled: boolean, confirmed?: boolean) =>
+    put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { entry_ids: entryIds, enabled, confirmed }),
   /** Save an entry's edited fields, with the values the dialog opened with (refused when they changed since). */
   watchlistEntryEdit: (entryId: string, fields: WatchlistEntryValues, opened: WatchlistEntryValues) =>
     put<WatchlistChanged | WatchlistRefusal>(`/watchlist/entries/${encodeURIComponent(entryId)}`, { fields, opened }),
@@ -573,8 +577,8 @@ export const api = {
   /** Validate the organism whose reads are counted under `taxid`. */
   organismValidate: (taxid: number, request: OnDemandRequest) =>
     post<OnDemandJobStarted | OnDemandRefusal>(`/organisms/${encodeURIComponent(taxid)}/validate`, request),
-  /** Put the organism whose reads are counted under `taxid` on the watchlist, or take it off. */
-  organismWatched: (taxid: number, request: { sample: string | null; watched: boolean }) =>
+  /** Put the organism whose reads are counted under `taxid` on the watchlist, or take it off (409 `confirm_alert` asks first). */
+  organismWatched: (taxid: number, request: { sample: string | null; watched: boolean; confirmed?: boolean }) =>
     put<WatchlistChanged | WatchlistRefusal>(`/organisms/${encodeURIComponent(taxid)}/watched`, request),
   /** What a finished validation said; 404 when the server holds no result of this job. */
   validationOutcome: (jobId: string) => get<OnDemandResult>(`/validation/on-demand/jobs/${encodeURIComponent(jobId)}`),

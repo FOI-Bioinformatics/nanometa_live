@@ -10287,7 +10287,8 @@
               "builtin_list",
               "changed_since_opened",
               "not_saved",
-              "file_not_removed"
+              "file_not_removed",
+              "confirm_alert"
             ],
             "title": "Code",
             "type": "string"
@@ -12587,7 +12588,7 @@
     },
     "/api/v1/organisms/{taxid}/watched": {
       "put": {
-        "description": "Put an organism row on the watchlist or take it off. ``taxid`` is\nthe one its reads are counted under in the Organisms view of\n``sample``. One that is on no watchlist becomes a custom species\n(threat level moderate, alert threshold 10); one whose entry is\nswitched off has it switched on. A taxid that several watched\norganisms share, or that is not recorded for the organism that\ncounts the row, switches nothing off (``invalid``): the watched card\nnames its entry.",
+        "description": "Put an organism row on the watchlist or take it off. ``taxid`` is\nthe one its reads are counted under in the Organisms view of\n``sample``. One that is on no watchlist becomes a custom species\n(threat level moderate, alert threshold 10); one whose entry is\nswitched off has it switched on. A taxid that several watched\norganisms share, or that is not recorded for the organism that\ncounts the row, switches nothing off (``invalid``): the watched card\nnames its entry. An organism behind ACTION REQUIRED is switched off\nonly with ``confirmed`` true (else ``confirm_alert``, the\nquestion).",
         "operationId": "organism_watched_api_v1_organisms__taxid__watched_put",
         "parameters": [
           {
@@ -12605,6 +12606,10 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "confirmed": {
+                    "description": "The operator confirmed that an organism with a present alert is switched off; without it such a request is answered with the question (confirm_alert)",
+                    "type": "boolean"
+                  },
                   "sample": {
                     "description": "The sample in view; null or \"All Samples\" for all samples together",
                     "type": [
@@ -12624,7 +12629,7 @@
               }
             }
           },
-          "description": "{sample, watched}",
+          "description": "{sample, watched, confirmed}",
           "required": false
         },
         "responses": {
@@ -16144,6 +16149,10 @@
                     "enum": [
                       true
                     ],
+                    "type": "boolean"
+                  },
+                  "confirmed": {
+                    "description": "Sent by a star, with one entry id: false asks before an organism with a present alert is switched off (confirm_alert), true does it. Without it nothing is asked.",
                     "type": "boolean"
                   },
                   "enabled": {

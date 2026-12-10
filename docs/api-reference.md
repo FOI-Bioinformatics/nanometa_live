@@ -407,7 +407,7 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/watchlist/download.yaml` | The active entries as a v2.0 watchlist file, `watchlist-<YYYY-MM-DD_HH-MM-SS>.yaml`; 409 with a sentence when it cannot be built | (downloaded on request) |
 | `PUT /api/v1/watchlist/lists/{list_id}` | `{enabled}`: switch a list on or off; 200 `{version, sentence}`, 409 `{code, title, detail, current}`, 403 from the write guard | (a write) |
 | `DELETE /api/v1/watchlist/lists/{list_id}` | Delete an operator's custom list (switched off, its file removed); as above | (a write) |
-| `PUT /api/v1/watchlist/entries/enabled` | `{entry_ids, enabled}` or `{all: true, enabled}`; as above | (a write) |
+| `PUT /api/v1/watchlist/entries/enabled` | `{entry_ids, enabled, confirmed?}` or `{all: true, enabled}`; as above | (a write) |
 | `PUT /api/v1/watchlist/entries/{entry_id}` | `{fields, opened}`: an edit; 409 `changed_since_opened` with `current` when the entry changed since the dialog opened | (a write) |
 | `POST /api/v1/watchlist/custom` | Add a custom species; as above | (a write) |
 | `DELETE /api/v1/watchlist/custom/{entry_id}` | Remove a custom species; as above | (a write) |
@@ -438,7 +438,7 @@ The API is served only by the default server. With `--debug` or
 | `GET /api/v1/validation/on-demand` | `{available, reason, methods, running, recheck}`: whether an organism can be validated now (section "On-demand validation"); readable from another computer | `run.status`, `job.done` |
 | `POST /api/v1/organisms/{taxid}/validate` | `{sample, method, entry_id?}`: 202 `{job}` (kind `on_demand_validation`, cancellable), 409 `{code, title, detail}`, 403 from the write guard | (a write) |
 | `GET /api/v1/validation/on-demand/jobs/{job_id}` | What a finished validation said: `{sentence, level, taxid, sample, method, result_key}`; HTTP 404 with a sentence until there is an outcome | `job.done` |
-| `PUT /api/v1/organisms/{taxid}/watched` | `{sample, watched}`: the star of an organism row; 200 `{version, sentence, changed}`, 409 as the watchlist routes, 403 from the write guard | (a write) |
+| `PUT /api/v1/organisms/{taxid}/watched` | `{sample, watched, confirmed?}`: the star of an organism row; 200 `{version, sentence, changed}`, 409 as the watchlist routes, 403 from the write guard | (a write) |
 | `GET /api/v1/events` | Server-sent events (below) | |
 
 Every route is also refetched on `hello` and `resync`. `epoch` counts the
@@ -757,6 +757,15 @@ false` and a sentence, or 409 when it is refused (a row above species rank,
 an entry that would alarm less than the one counting the row now, several
 entries that could be meant). A watched card uses
 `PUT /watchlist/entries/enabled` with its `entry_id`.
+
+Both ask before they end a present alert. A star's request to switch off an
+organism behind ACTION REQUIRED answers 409 with the code `confirm_alert`:
+`title` and `detail` are the question to show, and nothing was changed. The
+same request with `confirmed: true` switches it off, and its sentence says
+that the alert is no longer raised. A moderate alert is not asked about. The
+row's route always asks; `PUT /watchlist/entries/enabled` asks only when the
+request carries `confirmed: false`, which is accepted with one entry id, so
+the Watchlist page's switches and Disable All do not ask.
 
 `filters` states the page's filter defaults and limits as Python holds
 them: `ranks_offered` (`{code, label}`), `default_ranks` (`S`, `G`),
@@ -1761,6 +1770,8 @@ raised) or 409
 is not a finite whole number included), `unknown_entry`, `unknown_list`,
 `not_custom`, `builtin_list`, `changed_since_opened` and `not_saved`;
 `current` (the entry as held) is sent only with `changed_since_opened`.
+`confirm_alert` (title "Switch off an organism with a present alert?") is the
+question that a star asks; see `PUT /organisms/{taxid}/watched`.
 `file_not_removed` (title "Watchlist file not removed") is the one 409
 after which the watchlist changed: `DELETE /watchlist/lists/{list_id}`
 switched the list off (the version moved) and could not delete its file. Toggles carry the state they ask for, so sending

@@ -372,6 +372,7 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
             ok=True, code="ok", sentence=f"{name} done.", version="v-1",
             changed=True)
     service.entry_id_of.return_value = "id-1392"
+    service.manager.entries_by_id.return_value = {"id-1392": (1392, entry)}
     service.key_of.return_value = 1392
     service.custom_keys.return_value = set()
     target = SimpleNamespace(id="mine", source="user", name="Mine", file_path=MagicMock())
@@ -945,6 +946,7 @@ WRITE_CALLS = re.compile(
     r"|\badopt_imported_bundle\("
     r"|\bva\.acknowledge\("
     r"|\bset_row_watched\("
+    r"|\bswitch_entry_off\("
     r"|\bask_cancel\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"

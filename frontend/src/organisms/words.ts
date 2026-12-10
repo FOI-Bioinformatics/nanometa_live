@@ -234,6 +234,12 @@ export const WORDS = {
   // dash: nanometa_live/app/components/organism_components.py
   watch: 'Watch',
 
+  /** The answers to the question before a star ends a present alert. */
+  // dash: nanometa_live/app/components/watch_confirm.py
+  keepWatching: 'Keep watching',
+  // dash: nanometa_live/app/components/watch_confirm.py
+  switchOff: 'Switch off',
+
   /** The freshness row's per-sample title. */
   // dash: nanometa_live/app/components/freshness_pill.py
   sinceLastData: (sample: string, label: string) => `${sample}: ${label} since last data`,

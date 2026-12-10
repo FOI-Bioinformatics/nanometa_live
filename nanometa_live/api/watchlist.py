@@ -43,7 +43,7 @@ event loop and the service called in the thread pool.
 """
 
 import logging
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -196,6 +196,9 @@ BODY_NOT_UNDERSTOOD = ("The request could not be read: its body must be a "
                        "JSON object.")
 ENABLED_NOT_UNDERSTOOD = ('The request could not be read: "enabled" must be '
                           "true or false.")
+CONFIRMED_NOT_UNDERSTOOD = (
+    'The request could not be read: "confirmed" must be true or false, and '
+    "is of one organism.")
 ENTRIES_NOT_UNDERSTOOD = (
     'The request could not be read: it must name the entries either by '
     '"entry_ids", a list of entry ids, or by "all": true, and not both.')
@@ -238,10 +241,13 @@ class _NotUnderstood(Exception):
 Answer = Tuple[int, Any]
 
 
+_TITLES = {ws.FILE_NOT_REMOVED: ws.FILE_NOT_REMOVED_TITLE,
+           ws.CONFIRM_ALERT: ws.CONFIRM_ALERT_TITLE}
+
+
 def _refusal(code: str, detail: str, current=None) -> Answer:
-    title = (ws.FILE_NOT_REMOVED_TITLE if code == ws.FILE_NOT_REMOVED
-             else ws.NOT_CHANGED_TITLE)
-    return 409, WatchlistRefusal(code=code, title=title, detail=detail,
+    return 409, WatchlistRefusal(code=code, title=_TITLES.get(
+        code, ws.NOT_CHANGED_TITLE), detail=detail,
                                  current=current)
 
 
@@ -255,6 +261,15 @@ def _enabled(body: Dict[str, Any]) -> bool:
     flag = body.get("enabled")
     if not isinstance(flag, bool):
         raise _NotUnderstood(ENABLED_NOT_UNDERSTOOD)
+    return flag
+
+
+def _confirmed(body: Mapping[str, Any]) -> bool:
+    """Whether the operator confirmed that an organism with a present alert
+    is switched off; False when the request does not say."""
+    flag = body.get("confirmed", False)
+    if not isinstance(flag, bool):
+        raise _NotUnderstood(CONFIRMED_NOT_UNDERSTOOD)
     return flag
 
 
@@ -302,6 +317,9 @@ def _set_entries(hub, body) -> Answer:
         held = _body(body)
         on = _enabled(held)
         has_ids, has_all = "entry_ids" in held, "all" in held
+        confirmed, asks = _confirmed(held), "confirmed" in held
+        if asks and has_all:
+            raise _NotUnderstood(CONFIRMED_NOT_UNDERSTOOD)
         if has_all and not has_ids:
             if held["all"] is not True:
                 raise _NotUnderstood(ENTRIES_NOT_UNDERSTOOD)
@@ -310,9 +328,12 @@ def _set_entries(hub, body) -> Answer:
         if has_all or not isinstance(ids, list) or not ids or not all(
                 isinstance(i, str) for i in ids):
             raise _NotUnderstood(ENTRIES_NOT_UNDERSTOOD)
+        if asks and len(ids) != 1:
+            raise _NotUnderstood(CONFIRMED_NOT_UNDERSTOOD)
         if len(ids) == 1 and not on:
-            return switch_entry_off(
-                service, ids[0], hub.snapshot().alerts.above_threshold)
+            # A star asks first; the Watchlist page's own switch does not.
+            return switch_entry_off(service, ids[0], hub.snapshot().alerts,
+                                    confirmed=confirmed or not asks)
         return service.set_entries_enabled(ids, on)
     return _answer(operation)
 
@@ -442,6 +463,13 @@ def _add_entry_write_routes(router: APIRouter, hub, write) -> None:
                                   "description": "The entries' stable ids"},
                     "all": {"type": "boolean", "enum": [True],
                             "description": "Every entry, in place of entry_ids"},
+                    "confirmed": {
+                        "type": "boolean",
+                        "description": "Sent by a star, with one entry id: "
+                                       "false asks before an organism with a "
+                                       "present alert is switched off "
+                                       "(confirm_alert), true does it. "
+                                       "Without it nothing is asked."},
                     **_ENABLED},
                     "{entry_ids, enabled} or {all: true, enabled}", ["enabled"]))
     async def watchlist_entries_set(request: Request) -> JSONResponse:

@@ -40,6 +40,9 @@ FILE_NOT_REMOVED = "file_not_removed"
 #: An operation that was asked for nothing the watchlist holds and changed
 #: nothing (``apply_verification`` with no result naming an entry).
 NOTHING_APPLIED = "nothing_applied"
+#: Not done yet: the organism has a present alert, and the sentence asks
+#: whether to switch it off (``viewmodels/organism_watch.switch_entry_off``).
+CONFIRM_ALERT = "confirm_alert"
 
 UNKNOWN_ENTRY_SENTENCE = "No watchlist entry has this id; the watchlist may have changed."
 NOT_CUSTOM_SENTENCE = (
@@ -57,6 +60,8 @@ FILE_NOT_REMOVED_TITLE = "Watchlist file not removed"
 NAME_REQUIRED_SENTENCE = "A species name is required."
 #: The title under which Dash states a refused watchlist change.
 NOT_CHANGED_TITLE = "Watchlist not changed"
+#: The title of the question under ``CONFIRM_ALERT``.
+CONFIRM_ALERT_TITLE = "Switch off an organism with a present alert?"
 NO_SERVICE_SENTENCE = (
     "The watchlist service is not running in this process; nothing was "
     "changed.")
@@ -90,13 +95,15 @@ class WatchlistOutcome:
     """The result of one operation: ``ok``, a ``code`` from the list above,
     a sentence for the operator and the service's version after it.
     ``changed`` is False for an accepted operation that asked for what the
-    watchlist held already."""
+    watchlist held already. ``entry_id`` is the entry that a question
+    (``CONFIRM_ALERT``) is about."""
 
     ok: bool
     code: str
     sentence: str
     version: str
     changed: bool = True
+    entry_id: Optional[str] = None
 
 
 def _never_raises(operation):

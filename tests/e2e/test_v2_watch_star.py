@@ -50,14 +50,26 @@ def _press(page, name: str) -> str:
     return sentence
 
 
+def _ask(page, star):
+    """Press a star whose organism has a present alert: the dialog that asks
+    first, with the focus on "Keep watching" in /v2."""
+    star.click()
+    dialog = page.get_by_role("dialog")
+    _expect()(dialog).to_contain_text(f"{TULARENSIS} has a present alert with ")
+    _expect()(dialog).to_contain_text("its alert is no longer raised")
+    return dialog
+
+
 def _verdict(server) -> str:
     return server.get_json(f"{API}/verdict")["verdict"]["state"]
 
 
 def test_the_star_off_and_on_restores_the_entry_and_the_verdict(on_demand, context):
-    """The star of the critical organism, pressed twice: it leaves the watched
-    section and comes back as the same entry, with its threat level, and the
-    verdict alarms as before. An open Dash tab shows both changes."""
+    """The star of the critical organism asks first, and nothing changes
+    while it asks nor after "Keep watching". Switched off it leaves the
+    watched section, and the next press brings back the same entry, with its
+    threat level; the verdict alarms as before. An open Dash tab shows both
+    changes."""
     server = on_demand.serve(full_dash=True)
     page, dash = context.new_page(), context.new_page()
     expect = _expect()
@@ -68,8 +80,24 @@ def test_the_star_off_and_on_restores_the_entry_and_the_verdict(on_demand, conte
     expect(title).to_have_text("ACTION REQUIRED")
     expect(_star(page, TULARENSIS)).to_have_attribute("aria-pressed", "true")
 
-    _press(page, TULARENSIS)
+    for leave in (lambda d: d.get_by_role("button", name="Keep watching").click(),
+                  lambda _d: page.keyboard.press("Escape")):
+        dialog = _ask(page, _star(page, TULARENSIS))
+        expect(dialog.get_by_role("button", name="Keep watching")).to_be_focused()
+        assert _entries() == before
+        assert _verdict(server) == "ACTION_REQUIRED"
+        leave(dialog)
+        expect(dialog).to_have_count(0)
+        expect(_star(page, TULARENSIS)).to_be_focused()
+    assert _entries() == before
+    expect(title).to_have_text("ACTION REQUIRED")
+
+    _ask(page, _star(page, TULARENSIS)).get_by_role(
+        "button", name="Switch off").click()
+    expect(page.locator(NOTICES)).to_contain_text(
+        f"{TULARENSIS} is off. Its alert is no longer raised.")
     expect(_star(page, TULARENSIS)).to_have_attribute("aria-pressed", "false")
+    expect(_star(page, TULARENSIS)).to_be_focused()
     expect(title).not_to_have_text("ACTION REQUIRED")
     assert _verdict(server) != "ACTION_REQUIRED"
     entry_id, enabled, level = before[TULARENSIS]
@@ -84,6 +112,33 @@ def test_the_star_off_and_on_restores_the_entry_and_the_verdict(on_demand, conte
     assert _service().state().custom == custom       # none was added
     expect(dash.locator(DASH_CARDS)).to_contain_text(
         TULARENSIS, timeout=DASH_FOLLOW_S * 1000)
+
+
+def test_the_star_of_dash_asks_the_same(on_demand, context):
+    server = on_demand.serve(full_dash=True)
+    dash = context.new_page()
+    expect = _expect()
+    _open_dash_organisms(dash, server)
+    before = _entries()
+    star = dash.locator(f"{DASH_CARDS} button[id*='toggle-watch-entry']").first
+    dialog = _ask(dash, star)
+    dialog.get_by_role("button", name="Keep watching").click()
+    expect(dialog).to_have_count(0)
+    assert _entries() == before and _verdict(server) == "ACTION_REQUIRED"
+
+    # Closed without an answer, it asks again.
+    dialog = _ask(dash, star)
+    dash.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    assert _entries() == before
+
+    _ask(dash, star).get_by_role("button", name="Switch off").click()
+    expect(dialog).to_have_count(0)
+    expect(dash.locator("body")).to_contain_text(
+        f"{TULARENSIS} is off. Its alert is no longer raised.")
+    expect(dash.locator(DASH_CARDS)).not_to_contain_text(
+        TULARENSIS, timeout=DASH_FOLLOW_S * 1000)
+    assert not _entries()[TULARENSIS][1]
 
 
 def test_a_species_is_added_by_its_star_and_a_genus_has_none(on_demand, context):

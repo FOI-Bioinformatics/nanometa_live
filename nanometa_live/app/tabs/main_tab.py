@@ -67,10 +67,13 @@ from nanometa_live.app.callbacks.samples import _dataless_samples
 # components.
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
+from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL  # noqa: E402
 from nanometa_live.viewmodels.organism_watch import (  # noqa: E402
-    CHANGED_TITLE, alert_gone, set_row_watched)
+    CHANGED_TITLE, alert_gone, set_row_watched, switch_entry_off)
 from nanometa_live.app.tabs.dashboard_acknowledge import (  # noqa: E402
-    alerting_entries)
+    alerts_now)
+from nanometa_live.app.tabs.watch_confirm import (  # noqa: E402
+    question_of, register_watch_confirm)
 from nanometa_live.app.tabs.on_demand_dialog import (  # noqa: E402
     register_on_demand_dialog)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
@@ -527,6 +530,7 @@ def register_main_callbacks(app: Dash):
         # Bumped after a change, so the Watchlist tab and the worker
         # snapshot (watchlist-entries-snapshot) follow the star.
         Output("watchlist-tab-state", "data", allow_duplicate=True),
+        Output("watch-confirm-question", "data", allow_duplicate=True),
         Input({"type": "toggle-watch", "taxid": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch", "taxid": dash.ALL}, "id"),
@@ -547,7 +551,7 @@ def register_main_callbacks(app: Dash):
         watched, an entry switched off stays off (plan 4d, decision 3).
         """
         if not any(n_clicks_list) or not ctx.triggered:
-            return no_update, no_update, no_update
+            return (no_update,) * 4
 
         # Get the triggered button's taxid
         triggered_id = ctx.triggered_id
@@ -555,25 +559,29 @@ def register_main_callbacks(app: Dash):
         # current clicks: act only on a real click of the triggered star.
         clicked = ctx.triggered[0].get("value")
         if not isinstance(triggered_id, dict) or not clicked:
-            return no_update, no_update, no_update
+            return (no_update,) * 4
 
         taxid = triggered_id.get("taxid")
         wanted = _wanted_state(button_ids, values, triggered_id)
         if taxid is None or wanted is None:
-            return no_update, no_update, no_update
+            return (no_update,) * 4
 
         refused = remote_refusal()
         if refused:
-            return no_update, toast_message(*refused), no_update
+            return no_update, toast_message(*refused), no_update, no_update
 
         ensure_manager_loaded(config)
         # Which entry the row is, and whether it is one, is decided there.
         name, rank = _report_row(config, selected_sample, taxid)
         outcome = set_row_watched(
             taxid=taxid, name=name, rank=rank, watched=wanted,
-            alerting=() if wanted else alerting_entries(config))
+            alerts=EMPTY_ALERT_PANEL if wanted else alerts_now(config))
+        question = question_of(outcome)
+        if question is not None:
+            return no_update, no_update, no_update, question
         if not outcome.ok:
-            return no_update, _not_changed(outcome.sentence), no_update
+            return (no_update, _not_changed(outcome.sentence), no_update,
+                    no_update)
         logging.info(f"Watch star of taxid {taxid}: {outcome.sentence}")
         # The star shows neither a press that changed nothing nor which
         # entry went on, or with which threat level one was added: say it.
@@ -581,7 +589,7 @@ def register_main_callbacks(app: Dash):
                              else NOT_CHANGED_TITLE, outcome.sentence, "info")
 
         return (_watchlist_store_data(get_watchlist_manager()), said,
-                tab_state(f"star-{taxid}"))
+                tab_state(f"star-{taxid}"), no_update)
 
     # The star of a WATCHED card: it names its entry by the manager's key
     # and toggles that entry; it never adds one. Keyed by the card's taxid
@@ -593,6 +601,7 @@ def register_main_callbacks(app: Dash):
         Output("main-watchlist-store", "data", allow_duplicate=True),
         Output("toast-message", "data", allow_duplicate=True),
         Output("watchlist-tab-state", "data", allow_duplicate=True),
+        Output("watch-confirm-question", "data", allow_duplicate=True),
         Input({"type": "toggle-watch-entry", "key": dash.ALL}, "n_clicks"),
         [
             State({"type": "toggle-watch-entry", "key": dash.ALL}, "id"),
@@ -613,34 +622,48 @@ def register_main_callbacks(app: Dash):
         # click of the triggered star.
         clicked = ctx.triggered[0].get("value") if ctx.triggered else None
         if not isinstance(triggered_id, dict) or not clicked:
-            return no_update, no_update, no_update
+            return (no_update,) * 4
         refused = remote_refusal()
         if refused:
-            return no_update, toast_message(*refused), no_update
+            return no_update, toast_message(*refused), no_update, no_update
         manager = get_watchlist_manager()
         ensure_manager_loaded(config)
         service = get_watchlist_service()
         if service is None:
-            return no_update, _not_changed(NO_SERVICE_SENTENCE), no_update
+            return (no_update, _not_changed(NO_SERVICE_SENTENCE), no_update,
+                    no_update)
         key = triggered_id.get("key")
         entry = manager._entries.get(key)
         entry_id = service.entry_id_of(key) if entry is not None else None
         if entry_id is None:
-            return no_update, no_update, no_update
+            return (no_update,) * 4
         new_state = _wanted_state(button_ids, values, triggered_id)
         if new_state is None:
-            return no_update, no_update, no_update
-        gone = None if new_state else alert_gone(entry, alerting_entries(config))
-        outcome = service.set_entries_enabled([entry_id], new_state)
+            return (no_update,) * 4
+        gone = None
+        if new_state:
+            outcome = service.set_entries_enabled([entry_id], True)
+        else:
+            alerts = alerts_now(config)
+            gone = alert_gone(entry, alerts)
+            outcome = switch_entry_off(service, entry_id, alerts,
+                                       confirmed=False)
+        question = question_of(outcome)
+        if question is not None:
+            return no_update, no_update, no_update, question
         if not outcome.ok:
-            return no_update, _not_changed(outcome.sentence), no_update
+            return (no_update, _not_changed(outcome.sentence), no_update,
+                    no_update)
         logging.info(f"Watchlist entry {entry.name} (key: {key}) "
                      f"set to enabled={new_state}")
         # The star shows its own state, not that an alert ended with it.
         said = (toast_message(CHANGED_TITLE, gone, "info")
                 if gone and outcome.changed else no_update)
         return (_watchlist_store_data(manager), said,
-                tab_state(f"star-entry-{key}"))
+                tab_state(f"star-entry-{key}"), no_update)
+
+    # The question before a star ends a present alert (watch_confirm.py).
+    register_watch_confirm(app, _watchlist_store_data)
 
     # Toggle collapse for "Not Detected" watchlist section. The cards are
     # rendered HERE, on open, from the species dicts the results callback

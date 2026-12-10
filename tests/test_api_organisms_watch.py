@@ -46,9 +46,10 @@ def profile(monkeypatch):
     return load
 
 
-def _star(rig, taxid, watched, sample=None, **kwargs):
+def _star(rig, taxid, watched, sample=None, confirmed=None, **kwargs):
+    said = {} if confirmed is None else {"confirmed": confirmed}
     return rig.write("PUT", f"/organisms/{taxid}/watched",
-                     {"sample": sample, "watched": watched}, **kwargs)
+                     {"sample": sample, "watched": watched, **said}, **kwargs)
 
 
 def _changed(response):
@@ -145,18 +146,30 @@ def test_a_switched_off_entry_of_the_rows_name_is_switched_on(rig, profile):
 
 def test_a_rows_own_entry_is_switched_off(rig, profile):
     profile("ncbi")
-    body = _changed(_star(rig, 263, False))
+    body = _changed(_star(rig, 263, False, confirmed=True))
     assert body["sentence"].startswith("Francisella tularensis is off.")
     assert not _entries()["Francisella tularensis"].enabled
 
 
-# -- an entry behind a present alert (ruling R30) ------------------------------
+# -- an entry behind a present alert (rulings R30 and R32) ---------------------
 
+TULARENSIS = "Francisella tularensis"
 GONE = "Francisella tularensis is off. Its alert is no longer raised."
+ASK_TITLE = "Switch off an organism with a present alert?"
+#: The four stars: of a report row and of a watched card, in /v2 and in Dash.
+WAYS = ["row", "card", "dash row", "dash card"]
+
+
+def _asked_with(reads):
+    return (f"{TULARENSIS} has a present alert with {reads:,} reads. If it is "
+            "switched off, its alert is no longer raised and the verdict no "
+            "longer counts it. The other organisms on the watchlist are still "
+            "watched.")
 
 
 def _in_dash(rig, kind, ident, wanted, config=None):
-    """The toast of a star pressed in Dash, or no_update."""
+    """A star pressed in Dash: (toast or no_update, the question's Store
+    value or no_update)."""
     from nanometa_live.app.tabs import main_tab
     from tests.dash_test_utils import get_callback_fn, make_callback_app
     set_config_service(rig.config_service)
@@ -165,33 +178,167 @@ def _in_dash(rig, kind, ident, wanted, config=None):
     star = {"type": kind, **ident}
     with patch.object(main_tab, "ctx", MagicMock(
             triggered_id=star, triggered=[{"value": 1}])):
-        return fn([1], [star], [wanted], [], {
-            "results_output_directory": str(rig.results)}, None)[1]
+        return tuple(fn([1], [star], [wanted], [], {
+            "results_output_directory": str(rig.results)}, None)[i]
+            for i in (1, 3))
 
 
-@pytest.mark.parametrize("way", ["row", "card", "dash row", "dash card"])
-def test_switching_off_the_organism_behind_an_alert_says_so(rig, profile, way):
-    """The alert leaves the Dashboard with it; a present alarm must not end
-    without a word."""
-    profile("ncbi")
-    rig.hub.tick()
-    entry = _entries()["Francisella tularensis"]
-    assert (entry.taxid, entry.db_taxid) in rig.hub.snapshot(
-        ).alerts.above_threshold
-    [card] = rig.cards(263)
-    if way == "row":
-        said = _changed(_star(rig, 263, False))["sentence"]
-    elif way == "card":
-        said = _changed(rig.write("PUT", "/watchlist/entries/enabled", {
-            "entry_ids": [card["entry_id"]], "enabled": False}))["sentence"]
-    else:
+def _answer_in_dash(rig, question, button):
+    """The question's button pressed in Dash: (toast, what the Store of the
+    question then holds)."""
+    from nanometa_live.app.tabs import main_tab, watch_confirm
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    fn = get_callback_fn(make_callback_app(main_tab.register_main_callbacks),
+                         "main-watchlist-store.data", input_contains=button)
+    with patch.object(watch_confirm, "ctx", MagicMock(
+            triggered_id=button, triggered=[{"value": 1}])):
+        answer = fn(1, 1, question, {
+            "results_output_directory": str(rig.results)})
+    return answer[1], answer[3]
+
+
+def _press_off(rig, way, card, confirmed=False):
+    """The star of *F. tularensis* pressed: the answer as (code, title,
+    sentence), code "ok" when it was done; a Dash press also confirms."""
+    if way.startswith("dash"):
         kind, ident = (("toggle-watch", {"taxid": 263}) if way == "dash row"
                        else ("toggle-watch-entry", {"key": card["entry_key"]}))
-        toast = _in_dash(rig, kind, ident, "off")
-        assert (toast["title"], toast["type"]) == ("Watchlist changed", "info")
-        said = toast["message"]
-    assert said == GONE
-    assert not _entries()["Francisella tularensis"].enabled
+        toast, question = _in_dash(rig, kind, ident, "off")
+        if confirmed:
+            toast, after = _answer_in_dash(rig, question, "watch-confirm-off")
+            assert after is None and toast["type"] == "info"
+            return "ok", toast["title"], toast["message"]
+        return "confirm_alert", question["title"], question["question"]
+    said = {"confirmed": True} if confirmed else {}
+    if way == "row":
+        response = rig.write("PUT", "/organisms/263/watched",
+                             {"sample": None, "watched": False, **said})
+    else:
+        response = rig.write("PUT", "/watchlist/entries/enabled", {
+            "entry_ids": [card["entry_id"]], "enabled": False,
+            "confirmed": confirmed})
+    body = response.json()
+    if response.status_code == 200:
+        return "ok", "Watchlist changed", body["sentence"]
+    assert response.status_code == 409, response.text
+    return body["code"], body["title"], body["detail"]
+
+
+def _state_of(rig):
+    rig.hub.tick()
+    verdict = rig.get("/verdict").json()["verdict"]["state"]
+    return verdict, get_watchlist_service().version, _entries()[TULARENSIS].enabled
+
+
+@pytest.mark.parametrize("way", WAYS)
+def test_the_star_asks_before_it_ends_a_present_alert(rig, profile, way):
+    """A present alarm must not end by one press, nor without a word. Until
+    it is confirmed the verdict and the watchlist stay as they are."""
+    profile("ncbi")
+    before = _state_of(rig)
+    assert before[0] == "ACTION_REQUIRED" and before[2]
+    [hit] = [h for h in rig.hub.snapshot().alerts.action_hits
+             if h.name == TULARENSIS]
+    [card] = rig.cards(263)
+    assert _press_off(rig, way, card) == (
+        "confirm_alert", ASK_TITLE, _asked_with(hit.reads))
+    assert _state_of(rig) == before
+
+    assert _press_off(rig, way, card, confirmed=True) == (
+        "ok", "Watchlist changed", GONE)
+    after = _state_of(rig)
+    assert after[0] != "ACTION_REQUIRED" and not after[2]
+
+
+def test_keep_watching_in_dash_changes_nothing(rig, profile):
+    from dash import no_update
+    profile("ncbi")
+    before = _state_of(rig)
+    _toast, question = _in_dash(rig, "toggle-watch", {"taxid": 263}, "off")
+    assert _answer_in_dash(rig, question, "watch-confirm-keep") == (
+        no_update, None)
+    assert _state_of(rig) == before
+
+
+def test_the_question_of_dash_is_drawn_and_closed():
+    from nanometa_live.app.tabs import main_tab
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    fn = get_callback_fn(make_callback_app(main_tab.register_main_callbacks),
+                         "watch-confirm-modal.is_open")
+    assert fn({"title": "T?", "question": "Q.", "entry_id": "x", "id": "1"}
+              ) == (True, "T?", "Q.")
+    assert fn(None)[0] is False
+
+
+@pytest.mark.parametrize("button", ["watch-confirm-off", "watch-confirm-keep"])
+def test_dash_takes_no_confirmation_from_another_computer(rig, profile, button):
+    from nanometa_live.app.tabs import watch_confirm
+    profile("ncbi")
+    before = _state_of(rig)
+    _toast, question = _in_dash(rig, "toggle-watch", {"taxid": 263}, "off")
+    with patch.object(watch_confirm, "remote_refusal",
+                      return_value=("Change refused", "SENTINEL", "warning")):
+        toast, after = _answer_in_dash(rig, question, button)
+    assert after is None and (button.endswith("keep")
+                              or toast["message"] == "SENTINEL")
+    assert _state_of(rig) == before
+
+
+def test_the_watchlist_pages_own_switches_do_not_ask(rig, profile):
+    """The page names the entry it switches off, and Disable All asks by
+    itself; only a star sends ``confirmed``."""
+    profile("ncbi")
+    rig.hub.tick()
+    [card] = rig.cards(263)
+    body = _changed(rig.write("PUT", "/watchlist/entries/enabled", {
+        "entry_ids": [card["entry_id"]], "enabled": False}))
+    assert body["sentence"] == GONE
+    _switch(TULARENSIS, True)
+    _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"all": True, "enabled": False}))
+
+
+def test_a_moderate_alert_ends_with_a_word_and_no_question(rig, profile):
+    """It does not put the verdict in ACTION REQUIRED."""
+    profile("ncbi")
+    _add(name=COLI, taxid=562, threat_level="moderate", alert_threshold=1)
+    rig.hub.tick()
+    assert (562, None) in rig.hub.snapshot().alerts.above_threshold
+    assert _changed(_star(rig, 562, False))["sentence"] == (
+        f"{COLI} is off. Its alert is no longer raised.")
+
+
+def test_an_entry_that_is_off_already_is_not_asked_about(rig, profile):
+    """The alerts held can be one tick older than the watchlist."""
+    profile("ncbi")
+    rig.hub.tick()
+    [card] = rig.cards(263)
+    _switch(TULARENSIS, False)
+    body = _changed(rig.write("PUT", "/watchlist/entries/enabled", {
+        "entry_ids": [card["entry_id"]], "enabled": False,
+        "confirmed": False}))
+    assert body["changed"] is False
+
+
+@pytest.mark.parametrize("extra", [
+    {"confirmed": "yes"}, {"confirmed": None}])
+def test_a_confirmation_that_is_no_boolean_is_refused(rig, extra):
+    [card] = rig.cards(263)
+    _refused(rig.write("PUT", "/organisms/263/watched",
+                       {"sample": None, "watched": False, **extra}))
+    _refused(rig.write("PUT", "/watchlist/entries/enabled", {
+        "entry_ids": [card["entry_id"]], "enabled": False, **extra}))
+    assert _entries()[TULARENSIS].enabled
+
+
+def test_a_question_is_of_one_entry(rig):
+    [card] = rig.cards(263)
+    _refused(rig.write("PUT", "/watchlist/entries/enabled", {
+        "entry_ids": [card["entry_id"], "x" * 20], "enabled": False,
+        "confirmed": False}))
+    _refused(rig.write("PUT", "/watchlist/entries/enabled", {
+        "all": True, "enabled": False, "confirmed": False}))
+    assert _entries()[TULARENSIS].enabled
 
 
 def test_switching_off_an_organism_without_an_alert_says_only_that(rig, profile):
@@ -203,13 +350,13 @@ def test_switching_off_an_organism_without_an_alert_says_only_that(rig, profile)
     _switch(COLI, True)
     [card] = rig.cards(562)
     assert _in_dash(rig, "toggle-watch-entry", {"key": card["entry_key"]},
-                    "off") is no_update
+                    "off") == (no_update, no_update)
     # An alert that could not be asked for does not stop the change.
     _switch(COLI, True)
     with patch("nanometa_live.app.tabs.dashboard_acknowledge.gather_verdict",
                side_effect=OSError("/secret")):
         assert _in_dash(rig, "toggle-watch-entry", {"key": card["entry_key"]},
-                        "off") is no_update
+                        "off") == (no_update, no_update)
     assert not _entries()[COLI].enabled
 
 
@@ -555,7 +702,7 @@ def test_a_press_that_changes_nothing_says_so_in_dash(rig, profile, taxid,
     star = {"type": "toggle-watch", "taxid": taxid}
     with patch.object(main_tab, "ctx", MagicMock(
             triggered_id=star, triggered=[{"value": 1}])):
-        _store, toast, _state = fn([1], [star], [wanted], [],
+        _store, toast, _state, _question = fn([1], [star], [wanted], [],
                                    {"results_output_directory": str(rig.results)}, None)
     assert said in toast["message"] and toast["type"] == "info"
     assert toast["title"] == "Watchlist not changed"
@@ -578,7 +725,7 @@ def test_dash_and_the_route_add_the_same_entry(rig, profile, name):
     config = {"results_output_directory": str(rig.results)}
     with patch.object(main_tab, "ctx", MagicMock(
             triggered_id=star, triggered=[{"value": 1}])):
-        _store, toast, _state = fn([1], [star], ["on"], [], config, None)
+        _store, toast, _state, _question = fn([1], [star], ["on"], [], config, None)
     assert (toast["title"], toast["message"], toast["type"]) == (
         "Watchlist changed", f"Added: {COLI}", "info")
     [of_dash] = get_watchlist_service().state().custom
@@ -638,7 +785,7 @@ def test_the_watch_route_answers_within_200_ms(rig, profile, capsys):
     samples = []
     for attempt in range(7):                # the first is a warm-up
         start = time.perf_counter()
-        _changed(_star(rig, 263, bool(attempt % 2)))
+        _changed(_star(rig, 263, bool(attempt % 2), confirmed=True))
         samples.append((time.perf_counter() - start) * 1000)
     with capsys.disabled():
         print(f"\nload average {os.getloadavg()[0]:.1f}: PUT watched "

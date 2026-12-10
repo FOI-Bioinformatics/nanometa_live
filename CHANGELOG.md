@@ -48,8 +48,9 @@ and on-demand validation).
   the organism on instead of adding a second one, gives an added species the
   threat level of the watched organism it belongs to (it was always moderate),
   and is not offered for a genus or family that no watchlist entry names.
-  Switching off an organism with a present alert now says that the alert is no
-  longer raised; Dash said nothing.
+  Before it switches off an organism behind ACTION REQUIRED it asks, in both
+  interfaces, and the message then says that the alert is no longer raised; one
+  press ended the alarm, and Dash said nothing.
 - **An on-demand validation uses the settings of its run (plan 4g).** It ran
   with the pipeline's defaults (for example mapping quality 10 where the run
   used 30), and every other organism of the run was checked again with them and

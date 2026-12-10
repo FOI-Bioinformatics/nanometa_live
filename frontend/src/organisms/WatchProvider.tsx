@@ -1,14 +1,24 @@
 import { notifyManager, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { api, WRITE_TIMEOUT_MS } from '../api/client'
+import { api, WRITE_TIMEOUT_MS, type WatchlistRefusal } from '../api/client'
 import { keys } from '../api/queries'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { failureOf, noticeOf, type WatchlistNotice } from '../watchlist/outcome'
 import { WatchContext, type WatchRequest } from './watch'
+import { WatchQuestion } from './WatchQuestion'
 
 /** The star whose request is in flight: its button, its organism and the state asked for. */
 interface Pressed { star: HTMLButtonElement; organism: string | undefined; asked: boolean }
+
+/** The server's question before the pressed star ends a present alert, and the request it is of. */
+interface Question { title: string; detail: string; request: WatchRequest; star: Pressed }
+
+function sendRequest(request: WatchRequest, sample: string | null) {
+  const { watched, confirmed } = request
+  return request.kind === 'entry' ? api.watchlistEntriesEnabled([request.entryId], watched, confirmed === true)
+    : api.organismWatched(request.taxid, { sample, watched, confirmed })
+}
 
 /**
  * What takes the focus after the pressed star: itself, or, when the card went
@@ -37,6 +47,8 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   const [sample] = useSelectedSample()
   const [pending, setPending] = useState(false)
   const [notice, setNotice] = useState<WatchlistNotice | null>(null)
+  const [question, setQuestion] = useState<Question | null>(null)
+  const [kept, setKept] = useState<HTMLButtonElement | null>(null)
   const busy = useRef(false)
   const pressed = useRef<Pressed | null>(null)
 
@@ -62,14 +74,29 @@ export function WatchProvider({ children }: { children: ReactNode }) {
     }
   }, [pending])
 
-  const send = useCallback(async (request: WatchRequest) => {
+  // "Keep watching" gives the focus back to the star, once the dialog is gone.
+  useEffect(() => {
+    if (question === null) kept?.focus({ preventScroll: true })
+  }, [kept, question])
+
+  const send = useCallback(async (request: WatchRequest, star: Pressed) => {
     busy.current = true
+    pressed.current = star
     setPending(true)
     setNotice(null)
     try {
-      setNotice(noticeOf(request.kind === 'entry'
-        ? await api.watchlistEntriesEnabled([request.entryId], request.watched)
-        : await api.organismWatched(request.taxid, { sample: sample ?? null, watched: request.watched })))
+      const answer = await sendRequest(request, sample ?? null)
+      const refusal = answer.status === 409 ? answer.body as WatchlistRefusal : null
+      if (refusal?.code === 'confirm_alert') {
+        // Nothing changed: the dialog takes the focus, and gives it back.
+        pressed.current = null
+        setKept(null)
+        setQuestion({ title: refusal.title, detail: refusal.detail, request, star })
+        busy.current = false
+        setPending(false)
+        return
+      }
+      setNotice(noticeOf(answer))
     } catch (error) {
       setNotice(failureOf(error))
     }
@@ -90,11 +117,25 @@ export function WatchProvider({ children }: { children: ReactNode }) {
     pending,
     notice,
     send: (request: WatchRequest, star: HTMLButtonElement) => {
-      if (busy.current) return
-      pressed.current = { star, organism: star.dataset.organism, asked: request.watched }
-      void send(request)
+      if (!busy.current) void send(request, { star, organism: star.dataset.organism, asked: request.watched })
     },
     dismiss: () => setNotice(null),
   }), [pending, notice, send])
-  return <WatchContext.Provider value={value}>{children}</WatchContext.Provider>
+  const keep = ({ star }: Question) => {
+    setQuestion(null)
+    setKept(star.star)
+  }
+  const switchOff = ({ request, star }: Question) => {
+    setQuestion(null)
+    if (!busy.current) void send({ ...request, confirmed: true }, star)
+  }
+  return (
+    <WatchContext.Provider value={value}>
+      {children}
+      {question === null ? null : (
+        <WatchQuestion title={question.title} text={question.detail}
+          onKeep={() => keep(question)} onSwitchOff={() => switchOff(question)} />
+      )}
+    </WatchContext.Provider>
+  )
 }

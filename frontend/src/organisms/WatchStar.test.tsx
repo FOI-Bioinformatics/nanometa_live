@@ -135,18 +135,73 @@ describe('WatchStar', () => {
     await organisms()
     await userEvent.click(star(WATCHED.name)!)
     await waitFor(() => expect(polite()).toHaveTextContent(`${WATCHED.name} is off.`))
-    expect(requests(fetch, ENTRIES).map((r) => r.body)).toEqual([{ entry_ids: [WATCHED.entry_id], enabled: false }])
+    expect(requests(fetch, ENTRIES).map((r) => r.body)).toEqual([{ entry_ids: [WATCHED.entry_id], enabled: false, confirmed: false }])
     await waitFor(() => expect(star(WATCHED.name)).toHaveAttribute('aria-pressed', 'false'))
     await waitFor(() => expect(star(WATCHED.name)).toHaveFocus())
   })
 
-  it('says that an alert ends with the entry switched off', async () => {
+  describe('of an organism with a present alert', () => {
+    const asked = fixture('watchlist_refusal', 'confirm_alert')
     const gone = fixture('watchlist_changed', 'alert_gone')
-    expect(gone.sentence).toMatch(/Its alert is no longer raised/)
-    server({ [ENTRIES]: json(gone) })
-    await organisms()
-    await userEvent.click(star(WATCHED.name)!)
-    await waitFor(() => expect(polite()).toHaveTextContent(gone.sentence))
+    const dialog = () => screen.findByRole('dialog', { name: asked.title })
+    const answer = async (name: string) => userEvent.click(within(await dialog()).getByRole('button', { name }))
+
+    /** The server asks until the request is confirmed. */
+    function asking() {
+      const { now, fetch } = server({
+        [ENTRIES]: (_url, init) => {
+          if (JSON.parse(String(init.body)).confirmed !== true) return Response.json(asked, { status: 409 })
+          now.organisms = withoutWatched()
+          return Response.json(gone)
+        },
+      })
+      return { now, fetch }
+    }
+
+    it('asks first, with the focus on Keep watching', async () => {
+      const { fetch } = asking()
+      await organisms()
+      const before = requests(fetch, READ).length
+      await userEvent.click(star(WATCHED.name)!)
+      expect(await dialog()).toHaveTextContent(asked.detail)
+      await waitFor(() => expect(screen.getByRole('button', { name: WORDS.keepWatching })).toHaveFocus())
+      // A question is not an answer: nothing is announced and nothing is read again.
+      expect(document.querySelector('[data-watch-notices]')).toHaveTextContent('')
+      expect(requests(fetch, READ)).toHaveLength(before)
+      expect(requests(fetch, ENTRIES).map((r) => r.body)).toEqual([
+        { entry_ids: [WATCHED.entry_id], enabled: false, confirmed: false }])
+      expect(await axeViolations(await dialog())).toEqual([])
+    })
+
+    it.each(['button', 'Escape'])('Keep watching (%s) changes nothing and gives the focus back', async (way) => {
+      const { fetch } = asking()
+      await organisms()
+      await userEvent.click(star(WATCHED.name)!)
+      await dialog()
+      await waitFor(() => expect(screen.getByRole('button', { name: WORDS.keepWatching })).toHaveFocus())
+      if (way === 'button') await answer(WORDS.keepWatching)
+      else await userEvent.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() => expect(star(WATCHED.name)).toHaveFocus())
+      expect(star(WATCHED.name)).toHaveAttribute('aria-pressed', 'true')
+      expect(star(WATCHED.name)).toBeEnabled()
+      expect(requests(fetch, ENTRIES)).toHaveLength(1)
+      // The same press asks again.
+      await userEvent.click(star(WATCHED.name)!)
+      await dialog()
+    })
+
+    it('Switch off confirms it, and the answer says that the alert ends', async () => {
+      const { fetch } = asking()
+      await organisms()
+      await userEvent.click(star(WATCHED.name)!)
+      await answer(WORDS.switchOff)
+      await waitFor(() => expect(polite()).toHaveTextContent(gone.sentence))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(requests(fetch, ENTRIES).map((r) => r.body)).toMatchObject([{ confirmed: false }, { confirmed: true }])
+      await waitFor(() => expect(star(WATCHED.name)).toHaveAttribute('aria-pressed', 'false'))
+      await waitFor(() => expect(star(WATCHED.name)).toHaveFocus())
+    })
   })
 
   it('when the card goes, the focus goes to the answer, never to another organism', async () => {

@@ -165,8 +165,12 @@ Detected organisms and classification results:
   moderate with a threshold of 10 reads. Switching a
   species **on** never lowers an alarm: where it would, nothing is changed and a
   message says why. Switching it **off** stops its alerts, also one that is
-  shown now; the message then says that the alert is no longer raised, and the
-  verdict no longer counts the organism. A genus or family has a star only when
+  shown now. If the organism is one of those behind ACTION REQUIRED, the star
+  asks first: it names the organism and its reads, and nothing changes until
+  you choose **Switch off** (**Keep watching** leaves everything as it is).
+  Afterwards the message says that the alert is no longer raised, and the
+  verdict no longer counts the organism. A moderate alert ends with that
+  message and without a question. A genus or family has a star only when
   it is on the watchlist itself, because alerts are raised for species.
 - **Rank filter**: Species, Subspecies, Genus, Family. Subspecies is off by
   default -- see [Subspecies and strains](#subspecies-and-strains)

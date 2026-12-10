@@ -780,7 +780,9 @@ export interface paths {
          *     switched off has it switched on. A taxid that several watched
          *     organisms share, or that is not recorded for the organism that
          *     counts the row, switches nothing off (``invalid``): the watched card
-         *     names its entry.
+         *     names its entry. An organism behind ACTION REQUIRED is switched off
+         *     only with ``confirmed`` true (else ``confirm_alert``, the
+         *     question).
          */
         put: operations["organism_watched_api_v1_organisms__taxid__watched_put"];
         post?: never;
@@ -6179,7 +6181,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved" | "file_not_removed";
+            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved" | "file_not_removed" | "confirm_alert";
             current?: components["schemas"]["WatchlistEntryView"] | null;
             /** Detail */
             detail: string;
@@ -7758,10 +7760,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description {sample, watched} */
+        /** @description {sample, watched, confirmed} */
         requestBody?: {
             content: {
                 "application/json": {
+                    /** @description The operator confirmed that an organism with a present alert is switched off; without it such a request is answered with the question (confirm_alert) */
+                    confirmed?: boolean;
                     /** @description The sample in view; null or "All Samples" for all samples together */
                     sample?: string | null;
                     /** @description The wanted state (never a flip) */
@@ -9860,6 +9864,8 @@ export interface operations {
                      * @enum {boolean}
                      */
                     all?: true;
+                    /** @description Sent by a star, with one entry id: false asks before an organism with a present alert is switched off (confirm_alert), true does it. Without it nothing is asked. */
+                    confirmed?: boolean;
                     /** @description The wanted state (never a flip) */
                     enabled: boolean;
                     /** @description The entries' stable ids */

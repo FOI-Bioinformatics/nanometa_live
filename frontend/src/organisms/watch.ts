@@ -8,12 +8,16 @@ import { createContext, useContext } from 'react'
 
 import type { WatchlistNotice } from '../watchlist/outcome'
 
-/** What a star is of, and what it asks for (a state, never a flip). */
-export type WatchRequest =
+/**
+ * What a star is of, and what it asks for (a state, never a flip).
+ * `confirmed`: the operator answered the server's question, asked before an
+ * organism with a present alert is switched off.
+ */
+export type WatchRequest = { confirmed?: true } & (
   /** A watched card: its watchlist entry, by its stable id. */
   | { kind: 'entry'; entryId: string; watched: boolean }
   /** A report row: the taxid its reads are counted under in the sample in view, which the provider adds. */
-  | { kind: 'row'; taxid: number; watched: boolean }
+  | { kind: 'row'; taxid: number; watched: boolean })
 
 export interface WatchActions {
   /** True from the press until the answer is in and the page was read again; every star waits. */

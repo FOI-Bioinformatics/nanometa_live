@@ -90,6 +90,18 @@ def _click(button, config):
         return fns[0]([1], [star], [button.value], [], config, "barcode01")
 
 
+def _switch_off(question, config):
+    """Answer the star's question (the organism has a present alert)."""
+    from nanometa_live.app.tabs import main_tab, watch_confirm
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    fn = get_callback_fn(make_callback_app(main_tab.register_main_callbacks),
+                         "main-watchlist-store.data",
+                         input_contains="watch-confirm-off")
+    with patch.object(watch_confirm, "ctx",
+                      MagicMock(triggered_id="watch-confirm-off")):
+        return fn(1, None, question, config)
+
+
 def _mapping_collection(profile_name):
     from tests.test_organisms_watched_matches_verdict import PROFILES
     return SimpleNamespace(
@@ -118,7 +130,10 @@ def test_the_star_of_a_watched_card_toggles_its_entry(world, monkeypatch,
                                + [w for w in view.watched if not w.detected])
              if w is card]
     keys_before = set(manager._entries)
-    _click(_star_of(col), _config(results))
+    question = _click(_star_of(col), _config(results))[3]
+    assert manager._entries[1392].enabled is True
+    assert "600 reads" in question["question"]
+    _switch_off(question, _config(results))
     assert set(manager._entries) == keys_before, "an entry was added"
     assert manager._entries[1392].enabled is False
     from nanometa_live.app.tabs import dashboard_helpers

@@ -1,5 +1,5 @@
-"""``PUT /organisms/{taxid}/watched`` ``{sample, watched}``: the Watch star
-of an organism row (plan 4g, Task 13; design decision 21).
+"""``PUT /organisms/{taxid}/watched`` ``{sample, watched, confirmed}``: the
+Watch star of an organism row (plan 4g, Task 13; design decision 21).
 
 The row is found in the Organisms view of the sample in view, as the
 validate route finds it, and named by the sample's report;
@@ -21,7 +21,8 @@ from nanometa_live.api.models.watchlist import WatchlistChanged
 from nanometa_live.api.organisms import (
     organism_of_request, organisms_in_view)
 from nanometa_live.api.watchlist import (
-    _ANSWERS, Answer, _answer, _body_doc, _NotUnderstood, _with_body)
+    _ANSWERS, Answer, _answer, _body_doc, _confirmed, _NotUnderstood,
+    _with_body)
 from nanometa_live.api.write_guard import require_write
 from nanometa_live.core.watchlist.service_outcomes import WatchlistOutcome
 from nanometa_live.viewmodels.on_demand import UNKNOWN_SAMPLE, VIEW_UNREAD
@@ -39,8 +40,13 @@ _BODY = _body_doc({
                "description": "The sample in view; null or \"All Samples\" "
                               "for all samples together"},
     "watched": {"type": "boolean",
-                "description": "The wanted state (never a flip)"}},
-    "{sample, watched}", ["watched"])
+                "description": "The wanted state (never a flip)"},
+    "confirmed": {"type": "boolean",
+                  "description": "The operator confirmed that an organism "
+                                 "with a present alert is switched off; "
+                                 "without it such a request is answered "
+                                 "with the question (confirm_alert)"}},
+    "{sample, watched, confirmed}", ["watched"])
 
 
 def _set_watched(hub, config_service: ConfigService, taxid: str,
@@ -51,6 +57,7 @@ def _set_watched(hub, config_service: ConfigService, taxid: str,
         watched = request.get("watched")
         if organism is None or not isinstance(watched, bool):
             raise _NotUnderstood(NOT_UNDERSTOOD)
+        confirmed = _confirmed(request)
         number, sample = organism
         snap = hub.snapshot()
         view = organisms_in_view(
@@ -68,7 +75,7 @@ def _set_watched(hub, config_service: ConfigService, taxid: str,
                                name=row.name if row else cards[0],
                                rank=row.rank if row else None,
                                watched=watched, counted_by=cards,
-                               alerting=snap.alerts.above_threshold)
+                               alerts=snap.alerts, confirmed=confirmed)
     return _answer(operation)
 
 
@@ -85,6 +92,8 @@ def add_organism_watch_routes(router: APIRouter, hub,
         switched off has it switched on. A taxid that several watched
         organisms share, or that is not recorded for the organism that
         counts the row, switches nothing off (``invalid``): the watched card
-        names its entry."""
+        names its entry. An organism behind ACTION REQUIRED is switched off
+        only with ``confirmed`` true (else ``confirm_alert``, the
+        question)."""
         return await _with_body(request, _set_watched, hub, config_service,
                                 taxid)

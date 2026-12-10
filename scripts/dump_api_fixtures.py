@@ -3273,6 +3273,7 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
     from nanometa_live.core.taxonomy import taxid_mapping
     from nanometa_live.core.watchlist import service as wsvc
     from nanometa_live.core.watchlist.state_file import stable_entry_id
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL, raised_alerts
 
     tularensis = stable_entry_id(263, None, "Francisella tularensis")
     fictiva = stable_entry_id(999991, None, "Examplea fictiva")
@@ -3283,13 +3284,12 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         return model.model_dump(mode="json")
 
     class hub:
-        """A hub whose raised alerts are those of the entries ``alerting``."""
-        alerting: set = set()
+        """A hub whose raised alerts are ``alerts``."""
+        alerts = EMPTY_ALERT_PANEL
 
         @classmethod
         def snapshot(cls):
-            return SimpleNamespace(
-                alerts=SimpleNamespace(above_threshold=cls.alerting))
+            return SimpleNamespace(alerts=cls.alerts)
 
     out: Dict[str, dict] = {}
     with _watchlist_project(root) as service:
@@ -3301,10 +3301,13 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
             aw._set_entries(hub, {"entry_ids": [tularensis],
                                   "enabled": False}), 200)
         aw._set_entries(hub, {"entry_ids": [tularensis], "enabled": True})
-        hub.alerting = {(263, None)}
+        hub.alerts = raised_alerts([{
+            "taxid": 263, "db_taxid": None, "name": "Francisella tularensis",
+            "threat_level": "critical", "reads": 34096}])
+        star = {"entry_ids": [tularensis], "enabled": False}
+        asked = aw._set_entries(hub, {**star, "confirmed": False})
         out["watchlist_changed.alert_gone"] = body(
-            aw._set_entries(hub, {"entry_ids": [tularensis],
-                                  "enabled": False}), 200)
+            aw._set_entries(hub, {**star, "confirmed": True}), 200)
         opened = wsvc.entry_values(
             service.manager.get_all_entries()[service.key_of(tularensis)])
         out["watchlist_changed.edit_saved"] = body(
@@ -3326,6 +3329,7 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
             "file_not_removed": aw._refusal(
                 wsvc.FILE_NOT_REMOVED, wsvc.FILE_NOT_REMOVED_SENTENCE.format(
                     name="Imported list", kind="PermissionError")),
+            "confirm_alert": asked,
         }
         for code, answer in refusals.items():
             out[f"watchlist_refusal.{code}"] = body(answer, 409)
