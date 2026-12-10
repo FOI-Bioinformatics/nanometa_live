@@ -482,7 +482,7 @@ class WatchlistService(WatchlistOperations):
             before_load()
         moved = always_moved or not _same(new, self._state)
         self._load_locked(new, bump=moved)
-        return self._outcome(True, OK, sentence), moved
+        return replace(self._outcome(True, OK, sentence), changed=moved), moved
 
     def _load_locked(self, state: WatchlistState, bump: bool = True) -> List[EntryRef]:
         self._state = _copy(state)

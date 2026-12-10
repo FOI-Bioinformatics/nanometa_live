@@ -53,7 +53,7 @@ def _star(rig, taxid, watched, sample=None, **kwargs):
 def _changed(response):
     assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body) == {"version", "sentence"} and body["sentence"]
+    assert set(body) == {"version", "sentence", "changed"} and body["sentence"]
     return body
 
 
@@ -89,7 +89,7 @@ def _switch(name, on):
 def test_the_star_adds_a_custom_species_once(rig, profile, name):
     profile(name)
     first = _changed(_star(rig, 562, True))
-    assert first["sentence"] == f"Added: {COLI}"
+    assert first["sentence"] == f"Added: {COLI}" and first["changed"] is True
     again = _changed(_star(rig, 562, True))
     assert again["version"] == first["version"]
     [record] = get_watchlist_service().state().custom
@@ -120,6 +120,7 @@ def test_asking_for_the_held_state_changes_nothing(rig, profile):
     off = _changed(_star(rig, 562, False))
     assert on["version"] == off["version"] == service.version == before
     assert service.state() == state
+    assert on["changed"] is off["changed"] is False
     assert "already" in on["sentence"] and "not on" in off["sentence"]
 
 
@@ -207,7 +208,177 @@ def test_a_number_two_watched_organisms_share_is_not_switched_off(rig):
     assert not _entries()[MALLEI].enabled and _entries()[PSEUDOMALLEI].enabled
 
 
+# -- the entry that counts the row when it is on (review of Task 13) ------------
+
+def _report(rig, *rows):
+    """barcode01 holds these ``(rank, taxid, name, reads)`` and nothing else;
+    barcode02's report is removed."""
+    total = sum(r[3] for r in rows)
+    lines = [f"100.00\t{total}\t0\tR\t1\troot"]
+    lines += [f"{100 * reads / total:6.2f}\t{reads}\t{reads}\t{rank}\t{taxid}\t  {name}"
+              for rank, taxid, name, reads in rows]
+    kraken = rig.results / "kraken2"
+    (kraken / "barcode02.kraken2.report.txt").unlink(missing_ok=True)
+    path = kraken / "barcode01.kraken2.report.txt"
+    path.write_text("\n".join(lines) + "\n")
+    then = time.time() - 30
+    os.utime(path, (then, then))
+    rig.hub.tick()
+
+
+def _verdict(rig):
+    rig.hub.tick()
+    return rig.get("/verdict").json()["verdict"]["state"]
+
+
+AURIS = {"name": "Candida auris", "taxid": 498019,
+         "names_alt": ["Candidozyma auris"]}
+CASES = {
+    "suffix": ((4005020, "Bacillus_A anthracis"),
+               {"name": "Bacillus anthracis", "taxid": 1392}, "gtdb", {}),
+    "no_profile": ((4005020, "Bacillus_A anthracis"),
+                   {"name": "Bacillus anthracis", "taxid": 1392}, None, {}),
+    "alternative_name": ((4007000, "Candidozyma auris"), AURIS, "gtdb", {}),
+    "mapped": ((4005020, "Bacillus_A anthracis"),
+               {"name": "Anthrax bacillus", "taxid": 1392}, "gtdb",
+               {1392: 4005020}),
+    # A node that another database gave it says nothing of this one.
+    "another_databases_node": (
+        (4005020, "Bacillus_A anthracis"),
+        {"name": "Bacillus anthracis", "taxid": 1392, "db_taxid": 77},
+        "gtdb", {}),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_off_then_on_brings_the_same_entry_back(rig, profile, case):
+    """Switched off by its card's star and on again by the row's: a moderate
+    species added in its place took the verdict from ACTION REQUIRED to
+    MONITORING."""
+    (node, row), entry, name, mappings = CASES[case]
+    if name is not None:
+        profile(name, mappings)
+    _report(rig, ("S", node, row, 1200))
+    _add(threat_level="critical", alert_threshold=10, **entry)
+    before = get_watchlist_service().state().custom
+    assert _verdict(rig) == "ACTION_REQUIRED"
+    [card] = rig.cards(node)
+    _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"entry_ids": [card["entry_id"]], "enabled": False}))
+    assert _verdict(rig) == "ALL_CLEAR"
+
+    assert _changed(_star(rig, node, True))["sentence"] == f"{entry['name']} is on."
+    assert get_watchlist_service().state().custom == before
+    assert rig.cards(node)[0]["entry_id"] == card["entry_id"]
+    assert _verdict(rig) == "ACTION_REQUIRED"
+
+
+def test_a_row_that_an_entry_counts_by_a_looser_form_is_not_added(rig, profile):
+    """The verdict counts Escherichia coli_D for a watched E. coli, the page
+    does not: a species of the row's exact name would take the row from it."""
+    profile("gtdb")
+    _report(rig, ("S", 4000010, "Escherichia coli_D", 1200))
+    _add(name=COLI, taxid=562, threat_level="critical")
+    assert _verdict(rig) == "ACTION_REQUIRED"
+    body = _changed(_star(rig, 4000010, True))
+    assert COLI in body["sentence"] and body["changed"] is False
+    assert _verdict(rig) == "ACTION_REQUIRED"
+
+
+def test_a_subspecies_is_watched_beside_its_species(rig, profile):
+    profile("ncbi")
+    _report(rig, ("S", 263, "Francisella tularensis", 1200),
+            ("S1", 119857, "Francisella tularensis subsp. holarctica", 700))
+    before = _verdict(rig)
+    _changed(_star(rig, 119857, True))
+    assert _entries()["Francisella tularensis subsp. holarctica"].enabled
+    assert _verdict(rig) == before
+
+
+def test_a_subspecies_brings_its_switched_off_species_back(rig, profile):
+    """The entry that would count the row (the matcher's two-word tier)."""
+    profile("ncbi")
+    _report(rig, ("S1", 119857, "Francisella tularensis subsp. holarctica", 700))
+    [entry_id] = [i for i, (_k, e) in get_watchlist_service().manager
+                  .entries_by_id().items() if e.taxid == 263]
+    _changed(rig.write("PUT", "/watchlist/entries/enabled",
+                       {"entry_ids": [entry_id], "enabled": False}))
+    body = _changed(_star(rig, 119857, True))
+    assert body["sentence"] == "Francisella tularensis is on."
+    assert get_watchlist_service().state().custom == []
+    assert _verdict(rig) == "ACTION_REQUIRED"
+
+
+def test_several_switched_off_entries_are_named_not_guessed(rig, profile):
+    """Neither has the row's name: switching one on would be a guess."""
+    profile("gtdb")
+    for n, name in enumerate(("Alpha one", "Beta two")):
+        _add(name=name, taxid=990001 + n, db_taxid=562)
+        _switch(name, False)
+    before = get_watchlist_service().version
+    detail = _refused(_star(rig, 562, True))
+    assert "Alpha one" in detail and "Beta two" in detail
+    assert get_watchlist_service().version == before
+
+
+# -- ranks the verdict does not read (ruling R25) --------------------------------
+
+@pytest.mark.parametrize("rank, word", [("G", "a genus"), ("F", "a family")])
+def test_a_row_above_species_is_not_watched(rig, profile, rank, word):
+    profile("ncbi")
+    _report(rig, (rank, 1386, "Bacillus", 1200), ("S", 1423, "Bacillus subtilis", 900))
+    before = get_watchlist_service().version
+    detail = _refused(_star(rig, 1386, True))
+    assert detail == (f"Bacillus is {word}; alerts are raised for species "
+                      "only, so it cannot be watched here.")
+    view = rig.get("/organisms").json()["view"]
+    assert view["watch_ranks"] == ["S", "S1", "S2", "S3"]
+    assert {r["rank"] for r in view["rows"]} == {rank, "S"}
+    assert get_watchlist_service().version == before
+
+
+def test_a_genus_that_a_watched_entry_counts_can_be_switched_off(rig, profile):
+    profile("ncbi")
+    _report(rig, ("G", 1386, "Bacillus", 1200), ("S", 1423, "Bacillus subtilis", 900))
+    _add(name="Bacillus", taxid=1386)
+    assert "already" in _changed(_star(rig, 1386, True))["sentence"]
+    _changed(_star(rig, 1386, False))
+    assert not _entries()["Bacillus"].enabled
+
+
+def test_dash_offers_the_star_where_the_route_takes_it():
+    from nanometa_live.app.tabs.organisms_render import (
+        _organism_card_data, card_cols)
+    from nanometa_live.viewmodels.organisms import OrganismRow
+    for rank, watched, offered in (("G", False, False), ("F", False, False),
+                                   ("S", False, True), ("S1", False, True),
+                                   ("G", True, True)):
+        row = OrganismRow(taxid=1386, name="Bacillus", rank=rank, reads=9,
+                          abundance=1.0, abundance_text="1.0%",
+                          read_support="low", watched=watched)
+        [col] = card_cols([_organism_card_data(row)])
+        assert ("toggle-watch" in str(col)) is offered, rank
+
+
 # -- Dash and the route --------------------------------------------------------
+
+@pytest.mark.parametrize("taxid, wanted, said", [
+    (263, "on", "already"), (562, "off", "not on the watchlist")])
+def test_a_press_that_changes_nothing_says_so_in_dash(rig, profile, taxid,
+                                                      wanted, said):
+    from nanometa_live.app.tabs import main_tab
+    from tests.dash_test_utils import get_callback_fn, make_callback_app
+    profile("ncbi")
+    fn = get_callback_fn(make_callback_app(main_tab.register_main_callbacks),
+                         "main-watchlist-store.data",
+                         input_contains="toggle-watch")
+    star = {"type": "toggle-watch", "taxid": taxid}
+    with patch.object(main_tab, "ctx", MagicMock(
+            triggered_id=star, triggered=[{"value": 1}])):
+        _store, toast, _state = fn([1], [star], [wanted], [],
+                                   {"results_output_directory": str(rig.results)}, None)
+    assert said in toast["message"] and toast["type"] == "info"
+
 
 @pytest.mark.parametrize("name", ["ncbi", "gtdb"])
 def test_dash_and_the_route_add_the_same_entry(rig, profile, name):

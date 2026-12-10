@@ -5,8 +5,10 @@ import { OWN_WORDS, WORDS } from './words'
 /**
  * A card's star: a toggle button that asks for the other state of the
  * organism on the watchlist. One element: its star is drawn by the style
- * sheet, the word beside it is Dash's, and its name holds the organism (the
- * stars of all cards read alike). `organism` is the number its reads are
+ * sheet, and its name holds the organism (the stars of all cards read
+ * alike). The word and the name stay as they are, and the state is the
+ * pressed one and the filled star: Dash's other word, "Watching", beside
+ * aria-pressed would state it twice. `organism` is the number its reads are
  * counted under, by which the focus finds it when its card moved. Every star
  * is disabled while one request is unanswered.
  */
@@ -18,7 +20,6 @@ export function WatchStar({ name, organism, request }: {
   const actions = useWatch()
   if (actions === null) return null
   const watched = !request.watched
-  const word = watched ? WORDS.watching : WORDS.watch
   return (
     <button
       type="button"
@@ -26,11 +27,11 @@ export function WatchStar({ name, organism, request }: {
       data-star={watched ? 'filled' : 'empty'}
       data-organism={organism ?? undefined}
       aria-pressed={watched}
-      aria-label={`${word} ${name}`}
+      aria-label={`${WORDS.watch} ${name}`}
       disabled={actions.pending}
       onClick={(event) => actions.send(request, event.currentTarget)}
     >
-      {word}
+      {WORDS.watch}
     </button>
   )
 }

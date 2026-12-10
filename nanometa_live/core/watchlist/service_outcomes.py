@@ -88,12 +88,15 @@ class StartupNote:
 @dataclass(frozen=True)
 class WatchlistOutcome:
     """The result of one operation: ``ok``, a ``code`` from the list above,
-    a sentence for the operator and the service's version after it."""
+    a sentence for the operator and the service's version after it.
+    ``changed`` is False for an accepted operation that asked for what the
+    watchlist held already."""
 
     ok: bool
     code: str
     sentence: str
     version: str
+    changed: bool = True
 
 
 def _never_raises(operation):

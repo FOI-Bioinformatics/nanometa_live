@@ -277,8 +277,9 @@ def _api_fields(row, view, watched):
                     "taxid": f"entry:{row['entry_key']}"},
                    {"type": "toggle-watch-entry", "key": row["entry_key"]})
     else:
-        buttons = ({"type": "organism-view-report", "taxid": row["taxid"]},
-                   {"type": "toggle-watch", "taxid": row["taxid"]})
+        buttons = ({"type": "organism-view-report", "taxid": row["taxid"]},)
+        if watched or row["watched"] or row["rank"] in view["watch_ranks"]:
+            buttons += ({"type": "toggle-watch", "taxid": row["taxid"]},)
     return (row["name"], status, reads, abundance, support, rank, flat,
             threat, buttons)
 

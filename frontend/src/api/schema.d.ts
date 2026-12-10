@@ -3534,6 +3534,8 @@ export interface components {
          *     ``state`` is "ok" or the reason there are no rows; in every other state
          *     ``title`` and ``message`` say why. ``rows`` holds what the filters can
          *     choose from, not what is shown (the page applies the filters).
+         *     ``watch_ranks`` are the ranks alerts are raised for: the Watch star is
+         *     offered for a row of one of them, and for one that is watched.
          */
         OrganismsViewModel: {
             /** Classification Rate */
@@ -3573,6 +3575,8 @@ export interface components {
             total_reads: number | null;
             /** Validation Enabled */
             validation_enabled: boolean;
+            /** Watch Ranks */
+            watch_ranks: string[];
             /** Watched */
             watched: components["schemas"]["WatchedRowView"][];
             watched_banner: components["schemas"]["WatchedBannerView"] | null;
@@ -5895,11 +5899,14 @@ export interface components {
         };
         /**
          * WatchlistChanged
-         * @description 200 from a watchlist write route: the change was made and saved.
-         *     ``version`` is the watchlist service's after it; ``sentence`` says what
-         *     changed.
+         * @description 200 from a watchlist write route: the watchlist is as asked, and
+         *     saved. ``version`` is the watchlist service's after it; ``sentence`` says
+         *     what changed, or with ``changed`` false that the watchlist held this
+         *     already and nothing was changed.
          */
         WatchlistChanged: {
+            /** Changed */
+            changed: boolean;
             /** Sentence */
             sentence: string;
             /** Version */

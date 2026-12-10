@@ -17,7 +17,7 @@ type View = components['schemas']['OrganismsViewModel']
 type Watched = components['schemas']['WatchedRowView']
 type Organism = components['schemas']['OrganismRowView']
 
-export type CardView = Pick<View, 'read_support_labels' | 'read_support_tooltip' | 'rank_labels'>
+export type CardView = Pick<View, 'read_support_labels' | 'read_support_tooltip' | 'rank_labels' | 'watch_ranks'>
 
 function isWatched(row: Watched | Organism): row is Watched {
   return 'detected' in row
@@ -54,7 +54,7 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
   const opening = reportOpening(row)
   const openValidation = useValidateOpener()
   const target = validateTarget(row)
-  const star = useWatch() === null ? null : watchRequest(row)
+  const star = useWatch() === null ? null : watchRequest(row, view)
   return (
     <li
       aria-labelledby={nameId}
@@ -146,9 +146,9 @@ function validateTarget(row: Watched | Organism): Omit<ValidateTarget, 'sample'>
   return { taxid: row.counted_taxid, entryId: row.entry_id ?? undefined, name, reads }
 }
 
-/** What a card's star asks for: its own entry off (two entries can be counted under one number), or a row's organism on. */
-function watchRequest(row: Watched | Organism): WatchRequest | null {
-  if (!isWatched(row)) return { kind: 'row', taxid: row.taxid, watched: true }
+/** What a card's star asks for: its own entry off (two entries can be counted under one number), or a row's organism on, where alerts are raised for its rank (the API's list). */
+function watchRequest(row: Watched | Organism, view: CardView): WatchRequest | null {
+  if (!isWatched(row)) return row.watched || view.watch_ranks.includes(row.rank) ? { kind: 'row', taxid: row.taxid, watched: true } : null
   return row.entry_id === undefined || row.entry_id === null ? null
     : { kind: 'entry', entryId: row.entry_id, watched: false }
 }

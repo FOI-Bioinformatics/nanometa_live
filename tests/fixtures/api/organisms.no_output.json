@@ -63,6 +63,12 @@
     "title": "No Organism Data",
     "total_reads": null,
     "validation_enabled": true,
+    "watch_ranks": [
+      "S",
+      "S1",
+      "S2",
+      "S3"
+    ],
     "watched": [],
     "watched_banner": null,
     "watched_detected": 0,

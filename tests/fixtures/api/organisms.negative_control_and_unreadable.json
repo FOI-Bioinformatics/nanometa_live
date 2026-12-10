@@ -1915,6 +1915,12 @@
     "title": "",
     "total_reads": 733,
     "validation_enabled": true,
+    "watch_ranks": [
+      "S",
+      "S1",
+      "S2",
+      "S3"
+    ],
     "watched": [
       {
         "abundance": 0.82,

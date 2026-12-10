@@ -56,7 +56,7 @@ function server(extra: Routes = {}) {
 
 const main = () => screen.getByRole('main')
 const card = (name: string) => within(main()).getByRole('listitem', { name })
-const star = (name: string) => within(card(name)).queryByRole('button', { name: new RegExp(`^(${WORDS.watch}|${WORDS.watching}) `) })
+const star = (name: string) => within(card(name)).queryByRole('button', { name: `${WORDS.watch} ${name}` })
 const polite = () => screen.getByRole('status', { name: OWN_WORDS.watchNotices })
 const assertive = () => screen.getByRole('alert', { name: OWN_WORDS.watchNotices })
 
@@ -78,9 +78,10 @@ describe('WatchStar', () => {
     server()
     await organisms()
     const on = star(WATCHED.name)!
-    expect(on).toHaveAccessibleName(`${WORDS.watching} ${WATCHED.name}`)
+    expect(on).toHaveAccessibleName(`${WORDS.watch} ${WATCHED.name}`)
     expect(on).toHaveAttribute('aria-pressed', 'true')
-    expect(on).toHaveTextContent(WORDS.watching)
+    // The name and the word stay: aria-pressed alone carries the state.
+    expect(on.textContent).toBe(WORDS.watch)
     const off = star(ROW.name)!
     expect(off).toHaveAccessibleName(`${WORDS.watch} ${ROW.name}`)
     expect(off).toHaveAttribute('aria-pressed', 'false')
@@ -93,7 +94,7 @@ describe('WatchStar', () => {
   })
 
   it('the star sends the state it asks for', async () => {
-    const answer = held(() => Response.json({ version: 'b-2', sentence: `Added: ${ROW.name}` }))
+    const answer = held(() => Response.json({ version: 'b-2', sentence: `Added: ${ROW.name}`, changed: true }))
     const { now, fetch } = server({ [ROW_ROUTE]: answer.handler })
     await organisms()
     await userEvent.click(star(ROW.name)!)
@@ -116,7 +117,7 @@ describe('WatchStar', () => {
 
   it('for all samples together it sends no sample', async () => {
     const { fetch } = server({
-      'GET /organisms': json(one), [ROW_ROUTE]: json({ version: 'b-2', sentence: 'Added.' }),
+      'GET /organisms': json(one), [ROW_ROUTE]: json({ version: 'b-2', sentence: 'Added.', changed: true }),
     })
     await renderApp({ url: '/organisms' })
     await within(main()).findByRole('listitem', { name: ROW.name })
@@ -128,7 +129,7 @@ describe('WatchStar', () => {
     const { now, fetch } = server({
       [ENTRIES]: () => {
         now.organisms = withoutWatched()
-        return Response.json({ version: 'b-2', sentence: `${WATCHED.name} is off.` })
+        return Response.json({ version: 'b-2', sentence: `${WATCHED.name} is off.`, changed: true })
       },
     })
     await organisms()
@@ -147,7 +148,7 @@ describe('WatchStar', () => {
       [ENTRIES]: () => {
         now.organisms = structuredClone(pair)
         now.organisms.view.watched = now.organisms.view.watched.filter((w) => w.entry_id !== WATCHED.entry_id)
-        return Response.json({ version: 'b-2', sentence: `${WATCHED.name} is off.` })
+        return Response.json({ version: 'b-2', sentence: `${WATCHED.name} is off.`, changed: true })
       },
     })
     now.organisms = pair
@@ -165,6 +166,28 @@ describe('WatchStar', () => {
     await organisms()
     expect(star(WATCHED.name)).toBeNull()
     expect(card(WATCHED.name).querySelector('[data-star]')).not.toBeNull()
+  })
+
+  it('a row above species rank has no star', async () => {
+    const { now } = server()
+    now.organisms = structuredClone(one)
+    now.organisms.view.rows.find((r) => r.taxid === ROW.taxid)!.rank = 'G'
+    await organisms()
+    expect(star(ROW.name)).toBeNull()
+    expect(star(WATCHED.name)).not.toBeNull()
+  })
+
+  it('an answer that changed nothing is told apart from a change', async () => {
+    const answer = { version: 'b-1', sentence: 'SENTINEL already', changed: false }
+    server({ [ROW_ROUTE]: () => Response.json(answer) })
+    await organisms()
+    await userEvent.click(star(ROW.name)!)
+    await waitFor(() => expect(polite()).toHaveTextContent('SENTINEL already'))
+    expect(polite().querySelector('.tabler-icon-info-circle')).not.toBeNull()
+    answer.changed = true
+    await waitFor(() => expect(star(ROW.name)).toBeEnabled())
+    await userEvent.click(star(ROW.name)!)
+    await waitFor(() => expect(polite().querySelector('.tabler-icon-circle-check')).not.toBeNull())
   })
 
   it('a refusal says why, keeps the state and reads the page again', async () => {

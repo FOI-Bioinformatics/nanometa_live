@@ -109,19 +109,21 @@ def _watchlist_store_data(manager):
             for entry in manager.get_active_entries().values()]
 
 
-def _row_name(config, selected_sample, taxid):
-    """The report row's name in the sample in view, or one made of its taxid
-    when the report cannot be read or holds no such row."""
+def _report_row(config, selected_sample, taxid):
+    """The report row's name and rank in the sample in view, or a name made
+    of its taxid and None when the report cannot be read or holds no such
+    row."""
     try:
         main_dir = resolve_outdir_for_fingerprint(config)
         kraken_df = load_kraken_data(main_dir, selected_sample)
         if not kraken_df.empty:
             match = kraken_df[kraken_df['taxid'] == taxid]
             if not match.empty:
-                return match.iloc[0]['name'].strip()
+                row = match.iloc[0]
+                return row['name'].strip(), str(row['rank']).strip()
     except Exception as e:
         logging.warning(f"Could not load species name for taxid {taxid}: {e}")
-    return f"Species (taxid: {taxid})"
+    return f"Species (taxid: {taxid})", None
 
 
 def register_main_callbacks(app: Dash):
@@ -549,14 +551,17 @@ def register_main_callbacks(app: Dash):
 
         ensure_manager_loaded(config)
         # Which entry the row is, and whether it is one, is decided there.
-        outcome = set_row_watched(
-            taxid=taxid, name=_row_name(config, selected_sample, taxid),
-            watched=wanted)
+        name, rank = _report_row(config, selected_sample, taxid)
+        outcome = set_row_watched(taxid=taxid, name=name, rank=rank,
+                                  watched=wanted)
         if not outcome.ok:
             return no_update, _not_changed(outcome.sentence), no_update
         logging.info(f"Watch star of taxid {taxid}: {outcome.sentence}")
+        # The star does not show a press that changed nothing: say so.
+        said = (no_update if outcome.changed else
+                toast_message(NOT_CHANGED_TITLE, outcome.sentence, "info"))
 
-        return (_watchlist_store_data(get_watchlist_manager()), no_update,
+        return (_watchlist_store_data(get_watchlist_manager()), said,
                 tab_state(f"star-{taxid}"))
 
     # The star of a WATCHED card: it names its entry by the manager's key

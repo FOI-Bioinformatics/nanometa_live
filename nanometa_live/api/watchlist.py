@@ -284,7 +284,8 @@ def _answer(operation: Callable[[Any], Any], entry_id: Optional[str] = None
         return _refusal(ws.NOT_SAVED, NOT_SAVED.format(kind=type(exc).__name__))
     if outcome.ok:
         return 200, WatchlistChanged(version=outcome.version,
-                                     sentence=outcome.sentence)
+                                     sentence=outcome.sentence,
+                                     changed=outcome.changed)
     current = None
     if outcome.code == ws.CHANGED_SINCE_OPENED and entry_id is not None:
         current = _current(service, entry_id)

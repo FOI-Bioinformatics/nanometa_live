@@ -45,7 +45,8 @@ from nanometa_live.app.utils.callback_helpers import get_classification_stats
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy import database_profile
-from nanometa_live.core.taxonomy.ranks import count_organisms_found, rank_plain_label
+from nanometa_live.core.taxonomy.ranks import (
+    SPECIES_RANKS, count_organisms_found, is_species_rank, rank_plain_label)
 from nanometa_live.core.taxonomy.validation_taxids import (
     entry_node, validation_taxids)
 from nanometa_live.core.utils.attribution import is_negative_control
@@ -137,6 +138,13 @@ class OrganismRow:
     #: validation is possible right now is not part of it.
     can_validate: bool = False
 
+    @property
+    def can_watch(self) -> bool:
+        """Whether the card offers the Watch star: a row above species rank
+        that no watched entry counts has none, because the verdict reads
+        species rows only."""
+        return self.watched or is_species_rank(self.rank)
+
 
 @dataclass(frozen=True)
 class WatchedRow:
@@ -212,6 +220,8 @@ class OrganismsView:
     not_detected_caveat: Optional[str]
     notes: Tuple[str, ...]
     rank_labels: Dict[str, str]
+    #: The ranks the Watch star is offered for (``OrganismRow.can_watch``).
+    watch_ranks: Tuple[str, ...]
     read_support_labels: Dict[str, str]
     read_support_tooltip: str
     validation_enabled: bool
@@ -524,6 +534,7 @@ def _base_view(sample: str, state: str, title: str, message: str, *,
         watched_banner=None, not_detected_caveat=None,
         notes=_notes(frame, sample, config),
         rank_labels={c: rank_plain_label(c) for c in _RANK_LABEL_CODES},
+        watch_ranks=tuple(sorted(SPECIES_RANKS)),
         read_support_labels=dict(_READ_SUPPORT_WORDS),
         read_support_tooltip=READ_SUPPORT_TOOLTIP,
         validation_enabled=bool(config.get("blast_validation", False)))

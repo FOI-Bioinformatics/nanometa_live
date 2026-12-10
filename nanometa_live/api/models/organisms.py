@@ -112,6 +112,8 @@ class OrganismsViewModel(BaseModel):
     ``state`` is "ok" or the reason there are no rows; in every other state
     ``title`` and ``message`` say why. ``rows`` holds what the filters can
     choose from, not what is shown (the page applies the filters).
+    ``watch_ranks`` are the ranks alerts are raised for: the Watch star is
+    offered for a row of one of them, and for one that is watched.
     """
     sample: str
     state: OrganismsState
@@ -129,6 +131,7 @@ class OrganismsViewModel(BaseModel):
     not_detected_caveat: Optional[str]
     notes: List[str]
     rank_labels: Dict[str, str]
+    watch_ranks: List[str]
     read_support_labels: Dict[str, str]
     read_support_tooltip: str
     validation_enabled: bool
@@ -150,6 +153,7 @@ class OrganismsViewModel(BaseModel):
                             if v.watched_banner else None),
             not_detected_caveat=v.not_detected_caveat,
             notes=list(v.notes), rank_labels=dict(v.rank_labels),
+            watch_ranks=list(v.watch_ranks),
             read_support_labels=dict(v.read_support_labels),
             read_support_tooltip=v.read_support_tooltip,
             validation_enabled=v.validation_enabled,

@@ -92,6 +92,7 @@ def card_cols(card_dicts):
         annotation=card.get("annotation", ""),
         threat_level=card.get("threat_level"),
         show_validate_button=card.get("show_validate", False),
+        show_watch_button=card.get("show_watch", True),
         entry_id=card.get("entry_id"),
     ), md=6, lg=4, className="mb-3") for card in card_dicts or []]
 
@@ -133,6 +134,7 @@ def _organism_card_data(row: OrganismRow) -> Dict[str, Any]:
     return {"name": row.name, "abundance": row.abundance, "reads": row.reads,
             "confidence": row.read_support, "taxid": row.taxid,
             "rank": row.rank, "show_validate": row.can_validate,
+            "show_watch": row.can_watch,
             "validation": [asdict(b) for b in row.validation]}
 
 

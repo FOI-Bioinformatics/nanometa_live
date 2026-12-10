@@ -66,6 +66,7 @@ def _set_watched(hub, config_service: ConfigService, taxid: str,
             raise _NotUnderstood(NOT_IN_VIEW)
         return set_row_watched(taxid=number,
                                name=row.name if row else cards[0],
+                               rank=row.rank if row else None,
                                watched=watched, counted_by=cards)
     return _answer(operation)
 

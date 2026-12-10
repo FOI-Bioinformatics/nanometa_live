@@ -368,7 +368,8 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     service = MagicMock()
     for name in (*SERVICE_OPERATIONS, "set_row_watched"):
         getattr(service, name).return_value = SimpleNamespace(
-            ok=True, code="ok", sentence=f"{name} done.", version="v-1")
+            ok=True, code="ok", sentence=f"{name} done.", version="v-1",
+            changed=True)
     service.entry_id_of.return_value = "id-1392"
     service.key_of.return_value = 1392
     service.custom_keys.return_value = set()

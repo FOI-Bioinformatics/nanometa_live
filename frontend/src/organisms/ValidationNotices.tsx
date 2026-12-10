@@ -52,7 +52,7 @@ export function RequestBox({ notice, onDismiss, failedText = OWN_WORDS.validateR
 }) {
   switch (notice.kind) {
     case 'changed':
-      return <Box level="success" text={notice.sentence} onDismiss={onDismiss} />
+      return <Box level={notice.unchanged ? 'info' : 'success'} text={notice.sentence} onDismiss={onDismiss} />
     case 'refusal':
       return <Box level="warning" title={notice.title} text={notice.detail} onDismiss={onDismiss} />
     case 'cancelRefused':

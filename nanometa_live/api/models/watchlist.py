@@ -192,11 +192,13 @@ WatchlistRefusalCode = Literal[
 
 
 class WatchlistChanged(BaseModel):
-    """200 from a watchlist write route: the change was made and saved.
-    ``version`` is the watchlist service's after it; ``sentence`` says what
-    changed."""
+    """200 from a watchlist write route: the watchlist is as asked, and
+    saved. ``version`` is the watchlist service's after it; ``sentence`` says
+    what changed, or with ``changed`` false that the watchlist held this
+    already and nothing was changed."""
     version: str
     sentence: str
+    changed: bool
 
 
 class WatchlistRefusal(BaseModel):

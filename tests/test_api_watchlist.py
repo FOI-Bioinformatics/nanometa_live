@@ -440,7 +440,7 @@ def _bodies(rig):
 def _changed(response, rig):
     assert response.status_code == 200, response.text
     body = response.json()
-    assert set(body) == {"version", "sentence"}
+    assert set(body) == {"version", "sentence", "changed"}
     assert body["version"] == rig.service.version
     return body
 

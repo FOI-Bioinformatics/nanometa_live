@@ -234,7 +234,6 @@ export const WORDS = {
   // dash: nanometa_live/app/components/organism_components.py
   watch: 'Watch',
   // dash: nanometa_live/app/components/organism_components.py
-  watching: 'Watching',
 
   /** The freshness row's per-sample title. */
   // dash: nanometa_live/app/components/freshness_pill.py

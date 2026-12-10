@@ -3361,7 +3361,7 @@
         "type": "object"
       },
       "OrganismsViewModel": {
-        "description": "The Organisms page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason there are no rows; in every other state\n``title`` and ``message`` say why. ``rows`` holds what the filters can\nchoose from, not what is shown (the page applies the filters).",
+        "description": "The Organisms page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason there are no rows; in every other state\n``title`` and ``message`` say why. ``rows`` holds what the filters can\nchoose from, not what is shown (the page applies the filters).\n``watch_ranks`` are the ranks alerts are raised for: the Watch star is\noffered for a row of one of them, and for one that is watched.",
         "properties": {
           "classification_rate": {
             "anyOf": [
@@ -3463,6 +3463,13 @@
             "title": "Validation Enabled",
             "type": "boolean"
           },
+          "watch_ranks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Watch Ranks",
+            "type": "array"
+          },
           "watched": {
             "items": {
               "$ref": "#/components/schemas/WatchedRowView"
@@ -3510,6 +3517,7 @@
           "not_detected_caveat",
           "notes",
           "rank_labels",
+          "watch_ranks",
           "read_support_labels",
           "read_support_tooltip",
           "validation_enabled",
@@ -9577,8 +9585,12 @@
         "type": "object"
       },
       "WatchlistChanged": {
-        "description": "200 from a watchlist write route: the change was made and saved.\n``version`` is the watchlist service's after it; ``sentence`` says what\nchanged.",
+        "description": "200 from a watchlist write route: the watchlist is as asked, and\nsaved. ``version`` is the watchlist service's after it; ``sentence`` says\nwhat changed, or with ``changed`` false that the watchlist held this\nalready and nothing was changed.",
         "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
           "sentence": {
             "title": "Sentence",
             "type": "string"
@@ -9590,7 +9602,8 @@
         },
         "required": [
           "version",
-          "sentence"
+          "sentence",
+          "changed"
         ],
         "title": "WatchlistChanged",
         "type": "object"

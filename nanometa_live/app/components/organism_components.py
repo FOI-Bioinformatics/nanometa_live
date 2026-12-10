@@ -99,6 +99,7 @@ def OrganismCard(
     threat_level: Optional[str] = None,
     entry_key: Optional[int] = None,
     entry_id: Optional[str] = None,
+    show_watch_button: bool = True,
 ) -> dbc.Card:
     """
     Create a visual card for displaying organism information.
@@ -132,6 +133,8 @@ def OrganismCard(
         entry_id: The stable id of a watched card's entry, which Validate
             sends with the taxid: two watched organisms can be counted under
             one taxid.
+        show_watch_button: Offer the Watch star, as the Organisms view
+            decides it for a row (``can_watch``).
 
     Returns:
         Organism card component
@@ -368,7 +371,7 @@ def OrganismCard(
                     color="warning" if is_watched else "secondary",
                     outline=not is_watched,
                     size="sm"
-                ),
+                ) if show_watch_button else None,
                 dbc.Button([
                     html.I(className="bi bi-check2-square me-1"),
                     "Validate"
