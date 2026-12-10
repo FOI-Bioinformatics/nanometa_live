@@ -3,8 +3,8 @@ decisions 10, 12, 13, 14, 17 and 20).
 
 - ``GET /validation/on-demand``: whether a validation is possible now and
   why not, the methods, and the one that runs.
-- ``POST /organisms/{taxid}/validate`` ``{sample, method}`` starts a
-  cancellable job of kind ``on_demand_validation`` for an organism the
+- ``POST /organisms/{taxid}/validate`` ``{sample, method, entry_id}`` starts
+  a cancellable job of kind ``on_demand_validation`` for an organism the
   Organisms page of that sample offers it for.
 - ``GET /validation/on-demand/jobs/{id}``: the outcome a finished job stated.
 
@@ -45,7 +45,8 @@ OFFER = "/validation/on-demand"
 AFTER = "nanometa_live.core.taxonomy.live_mappings.after_preparation"
 
 #: Two samples' reports: a watched organism, a species that is not watched,
-#: one below the minimum of reads, and a genus.
+#: one below the minimum of reads, a genus, and a database node that a test
+#: lets two watched organisms count.
 REPORT = """\
  10.00\t{un}\t{un}\tU\t0\tunclassified
  90.00\t{all}\t10\tR\t1\troot
@@ -54,7 +55,10 @@ REPORT = """\
  50.00\t{ft}\t{ft}\tS\t263\t      Francisella tularensis
  20.00\t60\t60\tS\t562\t      Escherichia coli
   1.00\t4\t4\tS\t1423\t      Bacillus subtilis
+ 10.00\t50\t50\tS\t4005050\t      Burkholderia pseudomallei
 """
+NODE = 4005050
+MALLEI, PSEUDOMALLEI = "Burkholderia mallei", "Burkholderia pseudomallei"
 
 
 class OnDemandRig(Rig):
@@ -72,7 +76,7 @@ class OnDemandRig(Rig):
         self.results = self.engine.results
         for sample, reads in (("barcode01", 200), ("barcode02", 40)):
             report = self.results / "kraken2" / f"{sample}.kraken2.report.txt"
-            report.write_text(REPORT.format(un=30, all=reads + 74, ft=reads))
+            report.write_text(REPORT.format(un=30, all=reads + 124, ft=reads))
             then = time.time() - 60
             os.utime(report, (then, then))
             self.engine.classified(sample)
@@ -102,9 +106,28 @@ class OnDemandRig(Rig):
         """The configuration service holds these settings as well."""
         self.config_service._config.update(changes)
 
-    def validate(self, taxid=263, sample=None, method="blast", **kwargs):
-        return self.write("POST", f"/organisms/{taxid}/validate",
-                          {"sample": sample, "method": method}, **kwargs)
+    def validate(self, taxid=263, sample=None, method="blast", entry_id=None,
+                 **kwargs):
+        body = {"sample": sample, "method": method}
+        if entry_id is not None:
+            body["entry_id"] = entry_id
+        return self.write("POST", f"/organisms/{taxid}/validate", body,
+                          **kwargs)
+
+    def watch_a_shared_node(self):
+        """Two watched organisms that count one database node; the entry id
+        of each card by its name."""
+        from nanometa_live.core.watchlist.service import get_watchlist_service
+        for name, taxid in ((MALLEI, 13373), (PSEUDOMALLEI, 28450)):
+            added = get_watchlist_service().add_custom(
+                {"name": name, "taxid": taxid, "db_taxid": NODE})
+            assert added.ok, added
+        return {card["name"]: card["entry_id"] for card in self.cards(NODE)}
+
+    def cards(self, taxid):
+        """The watched cards that count ``taxid``, all samples together."""
+        return [card for card in self.get("/organisms").json()["view"]["watched"]
+                if card["counted_taxid"] == taxid]
 
 
 @pytest.fixture
@@ -195,7 +218,9 @@ def test_a_lan_peer_changes_nothing_and_may_read(rig):
 @pytest.mark.parametrize("raw", [
     b"", b"{", b"[]", b"null", b"\xff", b'{"sample": null}',
     b'{"sample": 3, "method": "blast"}', b'{"method": ["blast"]}',
-    b'{"sample": null, "method": "bowtie"}'])
+    b'{"sample": null, "method": "bowtie"}',
+    b'{"method": "blast", "entry_id": 263}',
+    b'{"method": "blast", "entry_id": ["a"]}'])
 def test_a_malformed_body_is_a_refusal_never_422(rig, raw):
     _refused(rig.write("POST", "/organisms/263/validate", raw=raw), "invalid")
     assert rig.jobs() == []
@@ -247,6 +272,64 @@ def test_an_organism_that_is_not_offered_is_refused(rig):
     _refused(rig.validate(263, "barcode01"), "invalid")
 
 
+def test_each_card_of_a_shared_node_validates_its_own_organism(rig):
+    """Two watched organisms can count one database node (B. mallei within
+    B. pseudomallei). The card pressed names the entry, and with it the
+    genome and every word."""
+    ids = rig.watch_a_shared_node()
+    assert set(ids) == {MALLEI, PSEUDOMALLEI} and len(set(ids.values())) == 2
+    rig.engine.genome(NODE, PSEUDOMALLEI)
+    for name, entry_id in ids.items():
+        with patch("nanometa_live.api.on_demand_jobs."
+                   "loaded_database_taxids_are_ncbi", return_value=True):
+            seen = _captured(rig, taxid=NODE, entry_id=entry_id)
+        assert (seen.target.taxid, seen.target.name) == (NODE, name)
+        assert seen.target.entry["name"] == name
+    job = _started(rig.validate(NODE, entry_id=ids[PSEUDOMALLEI]))
+    assert _ended(rig, job["id"])["outcome_text"].startswith(
+        f"{PSEUDOMALLEI} in barcode01: ")
+    # The stored genome is the other organism's: that entry says so.
+    ended = _ended(rig, _started(
+        rig.validate(NODE, entry_id=ids[MALLEI]))["id"])
+    assert ended["state"] == "failed" and MALLEI in ended["outcome_text"]
+
+
+def test_a_shared_node_without_the_card_is_refused(rig):
+    """A number alone does not say which of the two was meant."""
+    rig.watch_a_shared_node()
+    detail = _refused(rig.validate(NODE), "invalid")["detail"]
+    assert MALLEI in detail and PSEUDOMALLEI in detail
+    assert "press Validate" in detail
+    assert rig.jobs() == []
+
+
+def test_a_card_is_validated_only_under_the_number_it_counts(rig):
+    ids = rig.watch_a_shared_node()
+    (card,) = rig.cards(263)
+    for taxid, entry_id in ((263, ids[MALLEI]), (NODE, card["entry_id"]),
+                            (263, "0" * 20), (562, card["entry_id"])):
+        detail = _refused(rig.validate(taxid, entry_id=entry_id),
+                          "invalid")["detail"]
+        assert detail == words.ENTRY_NOT_COUNTED.format(
+            sample=words.ALL_SAMPLES_WORDS)
+    rig.engine.genome(263)
+    _ended(rig, _started(
+        rig.validate(263, entry_id=card["entry_id"]))["id"])
+
+
+def test_a_sample_whose_report_cannot_be_read_says_so(rig):
+    """Not that the organism has too few reads there."""
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from nanometa_live.viewmodels.organisms import NOT_MEASURED_MESSAGE
+    report = rig.results / "kraken2" / "barcode02.kraken2.report.txt"
+    report.write_text("not a report")
+    then = time.time() - 60
+    os.utime(report, (then, then))
+    clear_all_loader_caches()
+    assert _refused(rig.validate(sample="barcode02"), "invalid")[
+        "detail"] == NOT_MEASURED_MESSAGE
+
+
 @pytest.mark.parametrize("changes, status, code", [
     ({"visualization_only": True}, {}, "visualization_only"),
     ({"pipeline_source": ""}, {}, "no_pipeline"),
@@ -279,6 +362,18 @@ def test_the_offer_names_no_path_and_who_runs(rig, tmp_path):
         body = rig.get(OFFER).json()
     assert body["running"] == {"organism": "Yersinia pestis"}
     assert body["available"] is False and "Yersinia pestis" in body["reason"]
+
+
+def test_the_offer_knows_this_servers_queued_validation(rig):
+    """It has not taken the lock yet, and the next request is refused."""
+    rig.engine.genome(263)
+    asked = []
+    _held_at_the_lock(rig, lambda: asked.extend(
+        (rig.get(OFFER).json(), rig.validate(562).json())))
+    offer, refused = asked
+    assert offer["running"] == {"organism": NAME}
+    assert (offer["available"], offer["reason"]) == (False, refused["detail"])
+    assert rig.get(OFFER).json()["running"] is None
 
 
 def test_a_failure_to_read_the_offer_is_stated(rig):
@@ -339,6 +434,17 @@ def test_the_job_validates_and_states_its_outcome(rig, tmp_path):
     assert rig.readiness.rechecks == []
 
 
+def test_the_organisms_page_holds_the_result_after_the_next_tick(rig):
+    rig.engine.genome(263)
+    (before,) = rig.cards(263)
+    assert before["validation"] == []
+    _ended(rig, _started(rig.validate(sample="barcode01"))["id"])
+    assert rig.woken
+    rig.hub.tick()
+    (card,) = rig.cards(263)
+    assert [badge["method"] for badge in card["validation"]] == ["BLAST"]
+
+
 def test_the_watched_organism_carries_its_entry(rig):
     """The live manager's entry decides the genome; the request names only
     the row. The loaded database's profile is the main process's."""
@@ -392,6 +498,29 @@ def _gone(pid):
     except ProcessLookupError:
         return True
     return False
+
+
+def test_a_cancel_during_the_genome_fetch_starts_no_pipeline(rig):
+    """The fetch in progress ends and its genome is kept and followed."""
+    (rig.data / "genomes" / "263.fasta").unlink()
+    fetching, go = threading.Event(), threading.Event()
+
+    def fetch(target, manager, **_kwargs):
+        fetching.set()
+        assert go.wait(15)
+        return rig.engine.genome(263)
+    with patch.object(engine, "fetch_genome", fetch):
+        job = _started(rig.validate())
+        assert fetching.wait(15)
+        asked = rig.write("POST", f"/jobs/{job['id']}/cancel")
+        go.set()
+        ended = _ended(rig, job["id"])
+    assert asked.status_code == 202
+    assert (ended["state"], ended["outcome_text"]) == (
+        "cancelled", words.CANCELLED)
+    assert rig.engine.launch() is None and rig.engine.cumulative() in (None, {})
+    assert running_validation(rig.data) is None
+    rig.after.assert_called_once()
 
 
 def test_a_cancel_written_for_the_held_lock_reaches_the_job(rig):
@@ -562,6 +691,16 @@ def test_a_fetched_genome_is_followed(rig):
         assert _ended(rig, _started(rig.validate())["id"])["state"] == "failed"
     rig.after.assert_called_once()
     assert len(rig.readiness.rechecks) == 1
+
+
+def test_a_fetch_that_stored_nothing_is_not_followed(rig):
+    """Refused because a preparation runs: the cache did not change."""
+    (rig.data / "genomes" / "263.fasta").unlink()
+    with preparation_lock(rig.data, "dash", "Run Preparation"):
+        ended = _ended(rig, _started(rig.validate())["id"])
+    assert ended["state"] == "failed"
+    rig.after.assert_not_called()
+    assert rig.readiness.rechecks == []
 
 
 def test_an_unwatched_organisms_genome_changes_no_page(rig):

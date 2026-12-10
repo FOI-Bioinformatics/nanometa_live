@@ -698,6 +698,37 @@ def test_a_forked_entry_under_another_report_name_reaches_the_banner(
     assert (hit["taxid"], hit["ncbi_taxid"]) == (4000558, 562)
 
 
+def test_a_watched_card_carries_the_stable_id_of_its_entry(monkeypatch):
+    """The id of plan 4d, the same from the manager and from the snapshot a
+    Dash background worker reads; None for an entry the manager does not
+    hold."""
+    from nanometa_live.core.watchlist.snapshot import (
+        watchlist_entries_snapshot)
+    manager = _install(monkeypatch, (
+        WatchedTaxon(4000549, "Escherichia coli", 0, ncbi_taxid=562,
+                     use_db_taxid=True),
+        WatchedTaxon(4000558, "Escherichia coli_E", 0, ncbi_taxid=562,
+                     use_db_taxid=True),
+        WatchedTaxon(263, "Francisella tularensis", 0)))
+    frame = _frame([(0.0, 0, 0, "U", 0, "unclassified"),
+                    (100.0, 40, 0, "R", 1, "root"),
+                    (100.0, 40, 40, "S", 4000558, "  Escherichia coli_E")])
+    held = {key: entry_id for entry_id, key in manager.entry_ids().items()}
+    cards = _view(frame).watched
+    assert len(cards) == 3
+    assert {c.entry_id for c in cards} == set(held.values())
+    assert all(held[c.entry_key] == c.entry_id for c in cards)
+    snapshot = watchlist_entries_snapshot({})
+    monkeypatch.setattr(wm_module, "_watchlist_manager",
+                        build_watchlist_manager([]))
+    in_worker = _view(frame, entries_snapshot=snapshot).watched
+    assert {c.name: c.entry_id for c in in_worker} == {
+        c.name: c.entry_id for c in cards}
+    (legacy,) = _view(frame, watchlist=[
+        {"name": "Yersinia pestis", "taxid": 632}]).watched
+    assert legacy.entry_key is None and legacy.entry_id is None
+
+
 # --------------------------------------------------------------------------- #
 # One normalisation rule for the filter inputs
 # --------------------------------------------------------------------------- #

@@ -25,7 +25,7 @@ from nanometa_live.viewmodels.preparation import log_failure_once
 #: The documented body; the route reads the body itself, so a body this
 #: schema would refuse is answered ``invalid``, never 422.
 _BODY = {"requestBody": {
-    "required": True, "description": "{sample, method}",
+    "required": True, "description": "{sample, method, entry_id}",
     "content": {"application/json": {"schema": {
         "type": "object", "required": ["method"], "properties": {
             "sample": {"type": "string", "nullable": True,
@@ -33,6 +33,10 @@ _BODY = {"requestBody": {
                                       "Samples\" for all samples together. "
                                       "Every sample is validated; this one's "
                                       "result is stated"},
+            "entry_id": {"type": "string", "nullable": True,
+                         "description": "The watched card's entry_id; needed "
+                                        "where several watched organisms "
+                                        "are counted under the taxid"},
             "method": {"type": "string",
                        "enum": ["blast", "minimap2", "both"]}}}}}}}
 
@@ -55,7 +59,8 @@ def add_on_demand_routes(router: APIRouter, hub, config_service: ConfigService,
         event."""
         try:
             snap = hub.snapshot()
-            offer = gather_on_demand(writes.config_of(snap), snap.status)
+            offer = gather_on_demand(writes.config_of(snap), snap.status,
+                                     own=writes.active())
         except Exception as exc:  # a state the page can describe, not a 500
             log_failure_once("The on-demand validation could not be read", exc)
             offer = unread_offer(exc)
@@ -75,7 +80,8 @@ def add_on_demand_routes(router: APIRouter, hub, config_service: ConfigService,
         sample of the current results, as a cancellable job of kind
         ``on_demand_validation``. ``taxid`` is the one its reads are counted
         under, and the Organisms page of ``sample`` must offer it
-        (``can_validate``)."""
+        (``can_validate``). ``entry_id`` names the watched card: two watched
+        organisms can be counted under one taxid."""
         body = read_body(await request.body())
         code, model = await run_in_threadpool(writes.answer, taxid, body)
         return _json(model, code)

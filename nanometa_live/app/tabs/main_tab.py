@@ -1024,7 +1024,7 @@ def register_main_callbacks(app: Dash):
             summary = (f"Validation complete: {line.validated:,} of {total} "
                        f"reads validated in {line.sample}")
             add_log(summary, "success")
-            not_checked = failed_parts_sentence(outcome)
+            not_checked = failed_parts_sentence(outcome, sample)
             if not_checked:
                 add_log(not_checked, "warning")
             figures = line_figures(line)

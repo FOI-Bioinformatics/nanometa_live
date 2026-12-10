@@ -58,7 +58,8 @@ from nanometa_live.core.utils.read_support import (
 )
 from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
-from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.watchlist.watchlist_manager import (
+    get_watchlist_manager, ref_of_record)
 from nanometa_live.core.workflow.on_demand_helpers import (
     NO_CHECKS, CheckRecord, on_demand_checks, validation_minimum,
     validation_offered,
@@ -168,6 +169,9 @@ class WatchedRow:
     #: controls and the "watched" report opening use it. None for an entry
     #: the manager does not hold (a legacy watchlist item).
     entry_key: Optional[int] = None
+    #: The entry's stable id (``state_file.stable_entry_id``), which names
+    #: it in a request; None where ``entry_key`` is.
+    entry_id: Optional[str] = None
     #: Whether the card offers Validate, for the taxid it counts
     #: (``counted_taxid``); False when not detected.
     can_validate: bool = False
@@ -446,11 +450,14 @@ def _watched_row(entry: Mapping[str, Any], results: OrganismValidation,
     badges = results.of(validation_taxids(
         counted=counted, db_taxid=entry.get("db_taxid"), ncbi=ncbi,
         taxids_are_ncbi=taxids_are_ncbi, others=others))
+    key = entry.get("entry_key")
     return WatchedRow(
         taxid=taxid, ncbi_taxid=ncbi,
         counted_taxid=int(counted) if counted is not None else None,
-        entry_key=(int(entry["entry_key"])
-                   if entry.get("entry_key") is not None else None),
+        entry_key=int(key) if key is not None else None,
+        entry_id=(ref_of_record(
+            {**entry, "taxid": entry.get("ncbi_taxid")}).id
+                  if key is not None else None),
         name=str(entry.get("name") or ""), detected=detected,
         status_label="DETECTED" if detected else "NOT DETECTED",
         reads=reads, abundance=abundance,

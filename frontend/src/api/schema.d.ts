@@ -753,7 +753,8 @@ export interface paths {
          *     sample of the current results, as a cancellable job of kind
          *     ``on_demand_validation``. ``taxid`` is the one its reads are counted
          *     under, and the Organisms page of ``sample`` must offer it
-         *     (``can_validate``).
+         *     (``can_validate``). ``entry_id`` names the watched card: two watched
+         *     organisms can be counted under one taxid.
          */
         post: operations["organism_validate_api_v1_organisms__taxid__validate_post"];
         delete?: never;
@@ -3348,8 +3349,9 @@ export interface components {
          *     an earlier session left; ``import_running``: a bundle import; ``busy``:
          *     another validation; ``visualization_only``, ``no_pipeline`` and
          *     ``no_reads``: what this session or the run lacks; ``invalid``: a request
-         *     that cannot be read, or an organism the Organisms page of that sample
-         *     does not offer; ``offline_genome``: its reference genome is not stored
+         *     that cannot be read, an organism the Organisms page of that sample does
+         *     not offer, or a taxid that several watched organisms are counted under
+         *     without the ``entry_id`` of one; ``offline_genome``: its reference genome is not stored
          *     and offline mode fetches none; ``unexpected``: an exception while
          *     deciding, named by its type.
          */
@@ -5785,7 +5787,8 @@ export interface components {
          *     when not detected); ``taxid`` the one the card is shown and opened by,
          *     null when no report taxid is known; ``entry_key`` the watchlist
          *     manager's key of the entry (as ``manager_key`` elsewhere), null for an
-         *     entry the manager does not hold; ``can_validate`` whether Validate is
+         *     entry the manager does not hold; ``entry_id`` the entry's stable id, which
+         *     names it in a request, null with ``entry_key``; ``can_validate`` whether Validate is
          *     offered for a detected entry, by its ``counted_taxid``.
          */
         WatchedRowView: {
@@ -5801,6 +5804,8 @@ export interface components {
             counted_taxid?: number | null;
             /** Detected */
             detected: boolean;
+            /** Entry Id */
+            entry_id?: string | null;
             /** Entry Key */
             entry_key?: number | null;
             /** Name */
@@ -7620,10 +7625,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description {sample, method} */
+        /** @description {sample, method, entry_id} */
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description The watched card's entry_id; needed where several watched organisms are counted under the taxid */
+                    entry_id?: string | null;
                     /** @enum {string} */
                     method: "blast" | "minimap2" | "both";
                     /** @description The sample in view; null or "All Samples" for all samples together. Every sample is validated; this one's result is stated */

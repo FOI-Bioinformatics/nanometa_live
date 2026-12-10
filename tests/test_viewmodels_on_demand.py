@@ -9,6 +9,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -197,6 +198,92 @@ def _busy_sentence(name):
     return VALIDATION_RUNNING.format(organism=name)
 
 
+def test_the_offer_reads_the_running_validation_once(run, monkeypatch):
+    """Its reason and who runs describe one moment."""
+    asked = []
+    monkeypatch.setattr(on_demand, "running_validation",
+                        lambda folder: asked.append(folder))
+    view = on_demand.gather_on_demand(run, {})
+    assert len(asked) == 1 and view.available and view.running is None
+
+
+def test_this_servers_own_validation_comes_before_the_lock(run):
+    with validation_lock(Path(run["data_dir"]), holder="dash", organism="X"):
+        view = on_demand.gather_on_demand(run, {}, own=NAME)
+    assert (view.running, view.reason) == (NAME, _busy_sentence(NAME))
+    assert _refusal(run) is None
+    assert on_demand.refusal(run, {}, target=None, own=NAME).code == "busy"
+
+
+# -- the organism asked for ----------------------------------------------------
+
+def _card(name, entry_id, *, taxid=4005050, detected=True, offered=True):
+    return SimpleNamespace(name=name, entry_id=entry_id, entry_key=None,
+                           counted_taxid=taxid if detected else None,
+                           detected=detected, can_validate=offered)
+
+
+def _row(taxid, name, *, offered=True, watched=False):
+    return SimpleNamespace(taxid=taxid, name=name, can_validate=offered,
+                           watched=watched)
+
+
+def _view(watched=(), rows=(), state="ok", message=""):
+    return SimpleNamespace(state=state, message=message, watched=tuple(watched),
+                           rows=tuple(rows))
+
+
+def _resolved(view, taxid=4005050, **asked):
+    asked = {"sample": "barcode01", "method": "blast", **asked}
+    return on_demand.resolve_target(view, {"blast_validation": True}, taxid,
+                                    **asked)
+
+
+def test_the_entry_named_decides_among_cards_of_one_node():
+    view = _view([_card("Burkholderia mallei", "m"),
+                  _card("Burkholderia pseudomallei", "p")])
+    assert _resolved(view, entry_id="p").name == "Burkholderia pseudomallei"
+    assert _resolved(view, entry_id="m").name == "Burkholderia mallei"
+    refused = _resolved(view)
+    assert refused.code == "invalid"
+    assert refused.sentence == on_demand.SHARED_NODE.format(
+        sample="barcode01",
+        names="Burkholderia mallei, Burkholderia pseudomallei")
+
+
+def test_a_number_of_one_entry_or_of_a_row_needs_no_entry():
+    view = _view([_card("Burkholderia mallei", "m"),
+                  _card("Burkholderia pseudomallei", "p", detected=False)],
+                 [_row(562, "Escherichia coli"),
+                  _row(1423, "Bacillus subtilis", offered=False)])
+    target = _resolved(view)
+    assert (target.taxid, target.name, target.sample, target.method) == (
+        4005050, "Burkholderia mallei", "barcode01", "blast")
+    assert _resolved(view, 562).name == "Escherichia coli"
+    assert _resolved(view, 1423).sentence == on_demand.not_offered_sentence(
+        {"blast_validation": True}, "barcode01")
+
+
+@pytest.mark.parametrize("entry_id, taxid", [
+    ("p", 4005050), ("m", 562), ("unknown", 4005050)])
+def test_an_entry_that_does_not_count_the_number_is_refused(entry_id, taxid):
+    view = _view([_card("Burkholderia mallei", "m"),
+                  _card("Burkholderia pseudomallei", "p", detected=False)],
+                 [_row(562, "Escherichia coli")])
+    refused = _resolved(view, taxid, entry_id=entry_id)
+    assert (refused.code, refused.sentence) == (
+        "invalid", on_demand.ENTRY_NOT_COUNTED.format(sample="barcode01"))
+
+
+def test_a_view_without_rows_is_refused_with_its_own_cause():
+    refused = _resolved(_view(state="not_measured", message="No report yet."))
+    assert (refused.code, refused.sentence) == ("invalid", "No report yet.")
+    # An error's message may carry a path.
+    refused = _resolved(_view(state="error", message="/secret/path"))
+    assert (refused.code, refused.sentence) == (
+        "unexpected", on_demand.VIEW_UNREAD)
+
+
 # -- the outcome ---------------------------------------------------------------
 
 def _line(sample, method="blast", status="confirmed", validated=180, total=200,
@@ -259,8 +346,10 @@ def test_a_failed_check_is_stated_beside_what_succeeded():
         "so there is no new result, for barcode01 (minimap2), barcode02 "
         "(BLAST).")
     assert (words.level, words.method) == ("warning", "blast")
-    # The sample in view is the one whose check failed: said once.
-    words = on_demand.outcome_words(outcome, "barcode02")
+    # The sample in view is the one whose checks failed: said once.
+    words = on_demand.outcome_words(
+        _outcome(_line("barcode01"), failed=[FailedPart("barcode02", "blast")]),
+        "barcode02")
     assert words.sentence.count("barcode02") == 1
     assert "gave no result" not in words.sentence
 
@@ -271,6 +360,47 @@ def test_many_failed_checks_are_counted():
         _outcome(_line("barcode01"), failed=failed), None).sentence
     assert "barcode07 (BLAST) and 17 more." in sentence
     assert "barcode08" not in sentence
+
+
+def test_the_failed_checks_of_the_sample_in_view_are_named_first():
+    """The sentence names six at most, and the operator looks at this one."""
+    failed = [FailedPart(f"barcode{i:02d}", method) for i in range(1, 10)
+              for method in ("blast", "minimap2")]
+    outcome = _outcome(_line("barcode10"), _line("barcode10", "minimap2"),
+                       method="both", failed=failed)
+    words = on_demand.outcome_words(outcome, "barcode09")
+    assert ("so there is no new result, for barcode09 (BLAST), barcode09 "
+            "(minimap2), barcode01 (BLAST)") in words.sentence
+    assert words.sentence.endswith("and 12 more.")
+    assert words.level == "warning"
+    # All samples together: in the order of the samples.
+    assert "for barcode01 (BLAST)" in on_demand.outcome_words(
+        outcome, None).sentence
+
+
+@pytest.mark.parametrize("given, silent", [
+    ("blast", "minimap2"), ("minimap2", "BLAST")])
+def test_a_method_without_a_result_or_a_failure_is_stated(given, silent):
+    words = on_demand.outcome_words(
+        _outcome(_line("barcode01", given), method="both"), "barcode01")
+    assert words.sentence.endswith(f"(confirmed). {silent} gave no result.")
+    assert (words.level, words.method) == ("warning", given)
+
+
+def test_a_result_of_both_methods_in_one_leaves_none_silent():
+    words = on_demand.outcome_words(
+        _outcome(_line("barcode01", "both"), method="both"), None)
+    assert "gave no result" not in words.sentence and words.level == "info"
+
+
+def test_a_silent_method_of_the_sample_in_view_is_not_hidden_by_a_failed_one():
+    words = on_demand.outcome_words(
+        _outcome(_line("barcode01"), _line("barcode01", "minimap2"),
+                 method="both", failed=[FailedPart("barcode02", "blast")]),
+        "barcode02")
+    assert words.sentence.startswith(
+        "minimap2 gave no result for Francisella tularensis in barcode02. ")
+    assert "for barcode02 (BLAST)" in words.sentence
 
 
 def test_figures_that_were_not_recorded_are_not_zero():

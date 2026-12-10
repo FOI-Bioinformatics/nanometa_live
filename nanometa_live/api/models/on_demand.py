@@ -65,8 +65,9 @@ class OnDemandRefusal(BaseModel):
     an earlier session left; ``import_running``: a bundle import; ``busy``:
     another validation; ``visualization_only``, ``no_pipeline`` and
     ``no_reads``: what this session or the run lacks; ``invalid``: a request
-    that cannot be read, or an organism the Organisms page of that sample
-    does not offer; ``offline_genome``: its reference genome is not stored
+    that cannot be read, an organism the Organisms page of that sample does
+    not offer, or a taxid that several watched organisms are counted under
+    without the ``entry_id`` of one; ``offline_genome``: its reference genome is not stored
     and offline mode fetches none; ``unexpected``: an exception while
     deciding, named by its type."""
     code: OnDemandRefusalCode

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.core.utils.genome_manager import GenomeMetadata
+from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.workflow.mobile_lab_preparer import (
     genome_taxid_for_entry)
 
@@ -87,6 +88,13 @@ class CacheReader:
 
     def has_blast_db(self, taxid: int) -> bool:
         return (self.blast_dir / f"{taxid}.fasta.nhr").exists()
+
+
+def cache_dir_of(config: Mapping[str, Any]) -> str:
+    """The genome folder preparation uses and the view counts: the
+    configured genome folder, else the data folder (R9)."""
+    return (config.get("genome_cache_dir")
+            or str(NanometaPaths.from_config(dict(config)).data_dir))
 
 
 def genome_cache(cache_dir: str):

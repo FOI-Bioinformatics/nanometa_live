@@ -3,14 +3,15 @@ design decisions 12, 17 and 20): whether one may run now and why not, the
 methods on offer, and what a finished one says.
 
 ``refusal`` answers the first reason that applies, in this order: what runs
-now (``activity_refusal``, then a validation), then what the installation or
+now (``conflict_refusal``, then a validation), then what the installation or
 the run lacks (the mode, the pipeline, the reads), then what one organism
-lacks (``target``). ``activity_refusal`` alone is the question a validation
+lacks (``target``). ``conflict_refusal`` alone is the question a validation
 asks again once it holds the validation lock: an analysis takes its own lock
 and then reads the validation lock, so whichever came first, one of the two
 sees the other (``core/workflow/run_lock.py``).
 
-Where Validate is offered at all is the Organisms view's ``can_validate``.
+Where Validate is offered at all is the Organisms view's ``can_validate``;
+``resolve_target`` finds the organism a request names in that view.
 
 Every sentence can be read from another computer, so none names a path.
 Plain functions; no pydantic and nothing from ``api/`` (Dash imports this).
@@ -20,13 +21,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
 from nanometa_live.app.utils.outdir_resolution import (
     resolve_outdir_for_fingerprint)
 from nanometa_live.core.taxonomy.database_profile import (
     loaded_database_taxids_are_ncbi)
 from nanometa_live.core.utils.paths import NanometaPaths
+from nanometa_live.core.watchlist.watchlist_manager import (
+    get_watchlist_manager)
 from nanometa_live.core.workflow.bundle_import_marker import import_running
 from nanometa_live.core.workflow.on_demand_genomes import (
     genome_of, offline_sentence)
@@ -35,10 +38,11 @@ from nanometa_live.core.workflow.on_demand_validator import NO_PIPELINE
 from nanometa_live.core.workflow.run_lock import (
     analysis_lock_held, read_orphan_run)
 from nanometa_live.core.workflow.validation_lock import (
-    running_sentence, running_validation)
+    VALIDATION_RUNNING, running_sentence, running_validation)
 from nanometa_live.core.workflow.validation_models import (
     ResultLine, ValidationOutcome, ValidationTarget)
 from nanometa_live.viewmodels.preparation import offline_mode
+from nanometa_live.viewmodels.preparation_genomes import cache_dir_of
 from nanometa_live.viewmodels.preparation_texts import (
     analysis_active, analysis_starting)
 from nanometa_live.viewmodels.run_control import (
@@ -105,6 +109,12 @@ NOT_OFFERED = (
     "Validation is not offered for this organism in {sample}: it is offered "
     "for a species, or a detected watched organism, with at least {minimum:,} "
     "reads there.")
+SHARED_NODE = (
+    "Several watched organisms are counted under this number in {sample}: "
+    "{names}. To choose one, press Validate on its card.")
+ENTRY_NOT_COUNTED = (
+    "The watched organism asked for is not counted under this number in "
+    "{sample}; open the dialog again from its card.")
 ALL_SAMPLES_WORDS = "all samples together"
 VIEW_UNREAD = "The organisms of these results could not be read; try again."
 UNEXPECTED_TITLE = "Not started"
@@ -137,11 +147,14 @@ def _data_dir(config: Mapping[str, Any]) -> Path:
     return Path(NanometaPaths.from_config(dict(config)).data_dir)
 
 
-def _genomes_dir(config: Mapping[str, Any]) -> Path:
-    return Path(config.get("genome_cache_dir") or _data_dir(config)) / "genomes"
+def stored_genome(config: Mapping[str, Any],
+                  target: ValidationTarget) -> Optional[Path]:
+    """The genome a validation of ``target`` would use, or None."""
+    return genome_of(target, Path(cache_dir_of(config)) / "genomes",
+                     taxids_are_ncbi=loaded_database_taxids_are_ncbi())
 
 
-def activity_refusal(config: Mapping[str, Any],
+def conflict_refusal(config: Mapping[str, Any],
                      status: Optional[Mapping[str, Any]]
                      ) -> Optional[RunRefusal]:
     """What runs now and may not run beside a validation, or None.
@@ -182,27 +195,44 @@ def _organism_refusal(config: Mapping[str, Any], target: ValidationTarget
                       ) -> Optional[RunRefusal]:
     if target.method not in {m.value for m in METHODS}:
         return _refused("invalid")
-    if not offline_mode(config):
-        return None
-    ncbi, genomes = loaded_database_taxids_are_ncbi(), _genomes_dir(config)
-    if genome_of(target, genomes, taxids_are_ncbi=ncbi) is not None:
+    if not offline_mode(config) or stored_genome(config, target) is not None:
         return None
     return _refused("offline_genome", offline_sentence(
-        target, genomes, taxids_are_ncbi=ncbi))
+        target, Path(cache_dir_of(config)) / "genomes",
+        taxids_are_ncbi=loaded_database_taxids_are_ncbi()))
+
+
+def _busy(config: Mapping[str, Any], own: Optional[str]
+          ) -> Tuple[Optional[str], Optional[str]]:
+    """The organism a validation runs for and the sentence about it."""
+    if own:
+        return own, VALIDATION_RUNNING.format(organism=own)
+    running = running_validation(_data_dir(config))
+    if running is None:
+        return None, None
+    return running.organism, running_sentence(running)
 
 
 def refusal(config: Optional[Mapping[str, Any]],
             status: Optional[Mapping[str, Any]], *,
-            target: Optional[ValidationTarget]) -> Optional[RunRefusal]:
+            target: Optional[ValidationTarget],
+            own: Optional[str] = None) -> Optional[RunRefusal]:
     """Why a validation may not run now, or None (see the module docstring
-    for the order). Without a ``target`` no organism is asked about."""
+    for the order). Without a ``target`` no organism is asked about.
+    ``own`` is the organism of a validation the caller has started and that
+    may not hold the validation lock yet."""
     config = config or {}
-    refused = activity_refusal(config, status)
+    return _refusal(config, status, target, _busy(config, own)[1])
+
+
+def _refusal(config: Mapping[str, Any], status: Optional[Mapping[str, Any]],
+             target: Optional[ValidationTarget],
+             busy: Optional[str]) -> Optional[RunRefusal]:
+    refused = conflict_refusal(config, status)
     if refused is not None:
         return refused
-    running = running_validation(_data_dir(config))
-    if running is not None:
-        return _refused("busy", running_sentence(running))
+    if busy:
+        return _refused("busy", busy)
     if config.get("visualization_only"):
         return _refused("visualization_only")
     if not config.get("pipeline_source"):
@@ -222,6 +252,55 @@ def not_offered_sentence(config: Mapping[str, Any],
         return TESTING_OFF
     return NOT_OFFERED.format(sample=sample or ALL_SAMPLES_WORDS,
                               minimum=minimum)
+
+
+# --------------------------------------------------------------------------- #
+# The organism asked for
+# --------------------------------------------------------------------------- #
+
+def _entry_of(manager_key: Optional[int]) -> Optional[Dict[str, Any]]:
+    """The live watchlist's entry a watched card is, as a mapping."""
+    if manager_key is None:
+        return None
+    return next((e for e in get_watchlist_manager()
+                 .get_entries_with_toggle_state()
+                 if e["manager_key"] == manager_key), None)
+
+
+def resolve_target(view, config: Mapping[str, Any], taxid: int, *,
+                   sample: Optional[str], method: str,
+                   entry_id: Optional[str] = None
+                   ) -> Union[ValidationTarget, RunRefusal]:
+    """The organism a request names, or why it is refused.
+
+    ``view`` is the Organisms view of ``sample`` (None: all samples) and
+    ``taxid`` the number the organism's reads are counted under there.
+    ``entry_id`` (``WatchedRow.entry_id``) is the watched card pressed. Two
+    watched organisms can be counted under one database node, and the entry
+    decides the genome and the name in every sentence, so without it such a
+    number is refused, never given to the first. Reads the live watchlist:
+    for the application's own process, not a background worker.
+    """
+    if view.state == "error":       # its message can carry a path
+        return RunRefusal("unexpected", UNEXPECTED_TITLE, VIEW_UNREAD)
+    if view.state != "ok":
+        return _refused("invalid", view.message)
+    where = sample or ALL_SAMPLES_WORDS
+    cards = [c for c in view.watched if c.detected and c.counted_taxid == taxid]
+    if entry_id is not None:
+        cards = [c for c in cards if c.entry_id == entry_id]
+        if not cards:
+            return _refused("invalid", ENTRY_NOT_COUNTED.format(sample=where))
+    elif len(cards) > 1:
+        return _refused("invalid", SHARED_NODE.format(
+            sample=where, names=", ".join(c.name for c in cards)))
+    if cards and cards[0].can_validate:
+        return ValidationTarget(taxid, cards[0].name, method, sample,
+                                _entry_of(cards[0].entry_key))
+    for row in () if cards else view.rows:
+        if row.can_validate and not row.watched and row.taxid == taxid:
+            return ValidationTarget(taxid, row.name, method, sample)
+    return _refused("invalid", not_offered_sentence(config, sample))
 
 
 # --------------------------------------------------------------------------- #
@@ -259,13 +338,17 @@ class OnDemandOffer:
 
 
 def gather_on_demand(config: Optional[Mapping[str, Any]],
-                     status: Optional[Mapping[str, Any]]) -> OnDemandOffer:
-    running = running_validation(_data_dir(config or {}))
-    refused = refusal(config, status, target=None)
+                     status: Optional[Mapping[str, Any]], *,
+                     own: Optional[str] = None) -> OnDemandOffer:
+    """``own`` as in ``refusal``. What runs is read once, so the reason and
+    ``running`` describe one moment."""
+    config = config or {}
+    running, busy = _busy(config, own)
+    refused = _refusal(config, status, None, busy)
     return OnDemandOffer(
         available=refused is None,
         reason=refused.sentence if refused else None, methods=METHODS,
-        running=running.organism if running else None)
+        running=running)
 
 
 def unread_offer(exc: BaseException) -> OnDemandOffer:
@@ -285,6 +368,9 @@ FAILED_NAMED = 6
 
 NO_RESULT = "The validation finished and gave no result for {name}."
 NO_RESULT_IN_SAMPLE = "The validation gave no result for {name} in {sample}."
+METHOD_WITHOUT_RESULT = "{method} gave no result."
+METHOD_WITHOUT_RESULT_IN_SAMPLE = (
+    "{method} gave no result for {name} in {sample}.")
 
 
 @dataclass(frozen=True)
@@ -306,14 +392,17 @@ def outcome_line(outcome: ValidationOutcome,
     return max(lines, key=lambda r: r.total or 0, default=None)
 
 
-def failed_parts_sentence(outcome: ValidationOutcome) -> str:
+def failed_parts_sentence(outcome: ValidationOutcome,
+                          sample: Optional[str]) -> str:
     """The checks of a validation that failed while others gave a result, or
-    "". The sample in view can be one of them."""
+    "". Those of the sample in view are named first, so the count that ends
+    a long list never stands for them."""
     if not outcome.failed:
         return ""
+    parts = sorted(outcome.failed, key=lambda part: part.sample != sample)
     named = ", ".join(
         f"{part.sample} ({METHOD_NAMES.get(part.method, part.method)})"
-        for part in outcome.failed[:FAILED_NAMED])
+        for part in parts[:FAILED_NAMED])
     more = len(outcome.failed) - FAILED_NAMED
     return ("The check itself failed, so there is no new result, for " + named
             + (f" and {more} more." if more > 0 else "."))
@@ -328,11 +417,43 @@ def _figures(line: ResultLine) -> str:
             f"{identity} ({status}).")
 
 
+def _silent_methods(outcome: ValidationOutcome, sample: str) -> List[str]:
+    """The methods asked for that gave neither a result nor a failure of
+    ``sample``."""
+    seen = {r.method for r in outcome.results if r.sample == sample}
+    seen |= {part.method for part in outcome.failed if part.sample == sample}
+    if "both" in seen:
+        return []
+    asked: Iterable[str] = (("blast", "minimap2") if outcome.method == "both"
+                            else (outcome.method,))
+    return [method for method in asked if method not in seen]
+
+
+def _without_result(outcome: ValidationOutcome, stated: str,
+                    sample: Optional[str]) -> Tuple[str, str]:
+    """What gave no result and no failure: of the sample in view when
+    another one's result is stated, and of the sample stated."""
+    in_view = ""
+    if sample and sample != stated:
+        silent = _silent_methods(outcome, sample)
+        if len(silent) == (2 if outcome.method == "both" else 1):
+            in_view = NO_RESULT_IN_SAMPLE.format(name=outcome.name,
+                                                 sample=sample)
+        elif silent:
+            in_view = METHOD_WITHOUT_RESULT_IN_SAMPLE.format(
+                method=METHOD_NAMES[silent[0]], name=outcome.name,
+                sample=sample)
+    silent = _silent_methods(outcome, stated)
+    return in_view, (METHOD_WITHOUT_RESULT.format(
+        method=METHOD_NAMES[silent[0]]) if silent else "")
+
+
 def outcome_words(outcome: ValidationOutcome,
                   sample: Optional[str]) -> OutcomeWords:
     """The sentence of a finished validation for the sample in view (None:
-    all samples). A sample in view without a result is said to have none, and
-    a check that failed is named, beside the result that is stated."""
+    all samples). A sample in view or a method asked for that gave no result
+    is said to have none, and a check that failed is named, beside the
+    result that is stated."""
     stated = outcome_line(outcome, sample)
     if stated is None:
         return OutcomeWords(NO_RESULT.format(name=outcome.name), "warning",
@@ -346,13 +467,11 @@ def outcome_words(outcome: ValidationOutcome,
             for line in lines)
     else:
         text = f"{where}: {_figures(stated)}"
-    failed = failed_parts_sentence(outcome)
-    missing = ""
-    if (sample and stated.sample != sample
-            and sample not in {part.sample for part in outcome.failed}):
-        missing = NO_RESULT_IN_SAMPLE.format(name=outcome.name, sample=sample)
+    failed = failed_parts_sentence(outcome, sample)
+    in_view, silent = _without_result(outcome, stated.sample, sample)
     confirmed = all(line.status == "confirmed" for line in lines)
     return OutcomeWords(
-        " ".join(filter(None, (missing, text, failed))),
-        "info" if confirmed and not (failed or missing) else "warning",
+        " ".join(filter(None, (in_view, text, silent, failed))),
+        "info" if confirmed and not (failed or in_view or silent)
+        else "warning",
         stated.sample, outcome.method if len(lines) > 1 else stated.method)

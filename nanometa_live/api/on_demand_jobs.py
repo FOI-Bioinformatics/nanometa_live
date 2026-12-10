@@ -3,10 +3,10 @@ decisions 10, 12 to 14 and 17).
 
 ``POST /organisms/{taxid}/validate`` answers within the request: it asks
 whether a validation may run (``on_demand.refusal``), finds the organism in
-the Organisms view of the sample in view, which decides whether it is offered
-(``can_validate``), and starts a cancellable job of kind
-``on_demand_validation``. The request names the row only; which genome is used
-is decided from the watchlist entry the row is.
+the Organisms view of the sample in view (``on_demand.resolve_target``), which
+decides whether it is offered, and starts a cancellable job of kind
+``on_demand_validation``. The request names the row, and for a watched card
+its entry; which genome is used is decided from the live watchlist's entry.
 
 The job takes the installation's validation lock as ``v2`` and then asks again
 what runs, with the backend's status of that moment: an analysis takes its own
@@ -25,18 +25,17 @@ from __future__ import annotations
 import logging
 import threading
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from nanometa_live.api.deployment_jobs import _Cancel
 from nanometa_live.api.jobs import JobCancelled, JobFailed, JobManager
 from nanometa_live.api.models.on_demand import (
     OnDemandJobStarted, OnDemandRefusal, OnDemandResult)
-from nanometa_live.api.preparation_jobs import HOLDER, _follow, cache_dir_of
+from nanometa_live.api.preparation_jobs import HOLDER, _follow
 from nanometa_live.core.taxonomy.database_profile import (
     loaded_database_taxids_are_ncbi)
 from nanometa_live.core.utils.paths import NanometaPaths
-from nanometa_live.core.watchlist.watchlist_manager import (
-    get_watchlist_manager)
 from nanometa_live.core.workflow import on_demand_validator as engine
 from nanometa_live.core.workflow.validation_lock import (
     VALIDATION_RUNNING, ValidationBusy, validation_lock)
@@ -45,6 +44,7 @@ from nanometa_live.core.workflow.validation_models import (
 from nanometa_live.viewmodels import on_demand as words
 from nanometa_live.viewmodels.organisms import ALL_SAMPLES, gather_organisms
 from nanometa_live.viewmodels.preparation import log_failure_once
+from nanometa_live.viewmodels.preparation_genomes import cache_dir_of
 
 logger = logging.getLogger(__name__)
 
@@ -75,41 +75,34 @@ def _refused(refusal: words.RunRefusal) -> Answer:
 
 
 def validate_request(taxid: str, body: Optional[Mapping[str, Any]]
-                     ) -> Tuple[int, Optional[str], str]:
-    """``(taxid, sample or None for all samples, method)`` of a request."""
+                     ) -> Tuple[int, Optional[str], str, Optional[str]]:
+    """``(taxid, sample or None for all samples, method, entry id or None)``
+    of a request."""
     number = (int(taxid) if taxid.isascii() and taxid.isdigit()
               and len(taxid) <= 18 else 0)
-    sample, method = (body or {}).get("sample"), (body or {}).get("method")
+    sample, method, entry_id = (
+        (body or {}).get(key) for key in ("sample", "method", "entry_id"))
     if (body is None or not number
             or not (sample is None or isinstance(sample, str))
+            or not (entry_id is None or isinstance(entry_id, str))
             or not isinstance(method, str)
             or method not in {m.value for m in words.METHODS}):
         raise _invalid(words.NOT_UNDERSTOOD)
-    return number, None if sample in (None, "", ALL_SAMPLES) else sample, method
+    return (number, None if sample in (None, "", ALL_SAMPLES) else sample,
+            method, entry_id)
 
 
-def _entry_of(manager_key: Optional[int]) -> Optional[Dict[str, Any]]:
-    """The live watchlist's entry a watched card is, as a mapping."""
-    if manager_key is None:
+def _genome_stamp(config: Mapping[str, Any], target: ValidationTarget
+                  ) -> Optional[Tuple[Path, int, int, int]]:
+    """The version of the genome ``target`` has in the cache, or None."""
+    try:
+        path = words.stored_genome(config, target)
+        if path is None:
+            return None
+        stat = path.stat()
+        return path, stat.st_mtime_ns, stat.st_size, stat.st_ino
+    except OSError:
         return None
-    return next((e for e in get_watchlist_manager()
-                 .get_entries_with_toggle_state()
-                 if e["manager_key"] == manager_key), None)
-
-
-def find_target(view, taxid: int, sample: Optional[str], method: str
-                ) -> Optional[ValidationTarget]:
-    """The organism whose reads the Organisms view counts under ``taxid``, if
-    the page offers Validate for it: a watched card first, which carries its
-    entry, else a row of the report."""
-    for row in view.watched:
-        if row.can_validate and row.counted_taxid == taxid:
-            return ValidationTarget(taxid, row.name, method, sample,
-                                    _entry_of(row.entry_key))
-    for row in view.rows:
-        if row.can_validate and not row.watched and row.taxid == taxid:
-            return ValidationTarget(taxid, row.name, method, sample)
-    return None
 
 
 class OnDemandWrites:
@@ -163,12 +156,13 @@ class OnDemandWrites:
     # --- the request ------------------------------------------------------ #
 
     def start(self, taxid: str, body: Optional[Mapping[str, Any]]) -> Answer:
-        number, sample, method = validate_request(taxid, body)
+        number, sample, method, entry_id = validate_request(taxid, body)
         snap = self.hub.snapshot()
-        config = self.config_of(snap)
-        self._refuse(words.refusal(config, snap.status, target=None))
-        target = self._target(snap, config, number, sample, method)
-        self._refuse(words.refusal(config, snap.status, target=target))
+        config, own = self.config_of(snap), self.active()
+        self._refuse(words.refusal(config, snap.status, target=None, own=own))
+        target = self._target(snap, config, number, sample, method, entry_id)
+        self._refuse(words.refusal(config, snap.status, target=target,
+                                   own=own))
         return self._submit(config, target)
 
     @staticmethod
@@ -178,7 +172,8 @@ class OnDemandWrites:
 
     @staticmethod
     def _target(snap, config: Mapping[str, Any], taxid: int,
-                sample: Optional[str], method: str) -> ValidationTarget:
+                sample: Optional[str], method: str,
+                entry_id: Optional[str]) -> ValidationTarget:
         """The organism asked for. The sample is looked up in the hub's list
         before any report is read."""
         has_output = True
@@ -190,22 +185,26 @@ class OnDemandWrites:
         view = gather_organisms(config=config, sample=sample,
                                 main_dir=snap.results_dir,
                                 has_output=has_output)
-        if view.state == "error":
-            raise _Refused(_unexpected(words.VIEW_UNREAD))
-        target = find_target(view, taxid, sample, method)
-        if target is None:
-            raise _invalid(words.not_offered_sentence(config, sample))
+        target = words.resolve_target(view, config, taxid, sample=sample,
+                                      method=method, entry_id=entry_id)
+        if isinstance(target, words.RunRefusal):
+            raise _Refused(target)
         return target
 
+    def active(self) -> Optional[str]:
+        """The organism of this server's validation that is queued or runs:
+        it may not have taken the lock yet."""
+        held = self._active
+        view = self.jobs.get(held[0]) if held else None
+        return held[1] if view and view.state in ("queued", "running") else None
+
     def _ensure_free(self) -> None:
-        """``busy`` while a validation of this server is queued or runs: it
-        may not have taken the lock yet."""
-        if self._active is not None:
-            view = self.jobs.get(self._active[0])
-            if view is not None and view.state in ("queued", "running"):
-                raise _Refused(words.RunRefusal(
-                    "busy", words.TITLES["busy"],
-                    VALIDATION_RUNNING.format(organism=self._active[1])))
+        """Asked again under the lock that serialises the submits."""
+        own = self.active()
+        if own is not None:
+            raise _Refused(words.RunRefusal(
+                "busy", words.TITLES["busy"],
+                VALIDATION_RUNNING.format(organism=own)))
 
     def _submit(self, config: Mapping[str, Any], target: ValidationTarget
                 ) -> Answer:
@@ -227,16 +226,10 @@ class OnDemandWrites:
 
     def _run(self, config: Mapping[str, Any], target: ValidationTarget,
              cancel: _Cancel, report: Callable[[str], None]) -> str:
-        fetching = engine.FETCHING.format(name=target.name)
-        fetched = []
-
-        def say(text: str) -> None:
-            if text == fetching:
-                fetched.append(text)
-            cancel.say(report, text)
-
+        before = _genome_stamp(config, target)
         try:
-            outcome = self._validate(config, target, cancel, say)
+            outcome = self._validate(
+                config, target, cancel, lambda text: cancel.say(report, text))
         except ValidationBusy as busy:
             raise JobFailed(busy.sentence) from None
         except ValidationCancelled:
@@ -246,7 +239,8 @@ class OnDemandWrites:
         finally:
             # A watched organism's genome goes into the cache the pages count
             # and the main run reads; another's is kept apart from it.
-            if fetched and target.entry is not None:
+            if (target.entry is not None
+                    and _genome_stamp(config, target) != before):
                 self._genomes_changed(config)
         said = words.outcome_words(outcome, target.sample)
         self._keep(cancel.job_id, target.taxid, said)
@@ -260,7 +254,7 @@ class OnDemandWrites:
         data_dir = NanometaPaths.from_config(dict(config)).data_dir
         with validation_lock(data_dir, holder=HOLDER,
                              organism=target.name) as held:
-            refusal = words.activity_refusal(config, self._status_now())
+            refusal = words.conflict_refusal(config, self._status_now())
             if refusal is not None:
                 raise ValidationFailed(refusal.sentence)
             # The folder with the original reads is not named: the request

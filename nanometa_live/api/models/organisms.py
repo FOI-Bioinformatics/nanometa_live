@@ -64,7 +64,8 @@ class WatchedRowView(BaseModel):
     when not detected); ``taxid`` the one the card is shown and opened by,
     null when no report taxid is known; ``entry_key`` the watchlist
     manager's key of the entry (as ``manager_key`` elsewhere), null for an
-    entry the manager does not hold; ``can_validate`` whether Validate is
+    entry the manager does not hold; ``entry_id`` the entry's stable id, which
+    names it in a request, null with ``entry_key``; ``can_validate`` whether Validate is
     offered for a detected entry, by its ``counted_taxid``."""
     taxid: Optional[int]
     ncbi_taxid: int
@@ -83,6 +84,7 @@ class WatchedRowView(BaseModel):
     validation: List[ValidationBadgeView]
     counted_taxid: Optional[int] = None
     entry_key: Optional[int] = None
+    entry_id: Optional[str] = None
     can_validate: bool
 
     @classmethod
