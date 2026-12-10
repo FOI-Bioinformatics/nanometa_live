@@ -577,8 +577,10 @@ def _main_tab_stores():
         # {taxid, name, entry_id, sample} of the card Validate was pressed on.
         dcc.Store(id="on-demand-validation-target", data=None),
         # Written by the main-process gate for a page on this machine; the
-        # validation worker starts from it and takes everything it needs.
-        dcc.Store(id="on-demand-validation-request", data=None),
+        # validation worker starts from it and takes everything it needs. Without
+        # ``data``: a Store given None writes it when it mounts, which started
+        # a worker on every page load.
+        dcc.Store(id="on-demand-validation-request"),
         # True while this page receives the progress of the running one.
         dcc.Store(id="on-demand-validation-mine", data=False),
         # {id, sentence, level} of the one that finished.
