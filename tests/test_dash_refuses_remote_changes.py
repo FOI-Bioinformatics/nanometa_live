@@ -168,7 +168,7 @@ def test_on_demand_validation_refuses_a_page_from_another_machine():
     from nanometa_live.app.tabs.main_tab import register_main_callbacks
 
     app = make_callback_app(register_main_callbacks)
-    assert _inputs_of(app, "on-demand-validation-results.data",
+    assert _inputs_of(app, "validation-results-section.children",
                       "on-demand-validation-request") == ["on-demand-validation-request.data"]
     gate = get_callback_fn(app, "on-demand-validation-request.data",
                            input_contains="start-on-demand-validation")

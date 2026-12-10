@@ -10,7 +10,6 @@ import pytest
 from nanometa_live.core.utils.canonical_loaders import (
     load_canonical_classification,
     load_canonical_qc_stats,
-    load_canonical_validation,
     load_manifest,
 )
 
@@ -245,50 +244,6 @@ class TestLoadCanonicalQcStats:
         assert stats["total_reads_before"] == 0
         assert stats["total_reads_after"] == 500
         assert stats["passed_filter"] == 0
-
-
-# -- load_canonical_validation tests --
-
-
-class TestLoadCanonicalValidation:
-    def test_valid_validation(self, results_dir):
-        data = {"results": [{"sample": "barcode01", "identity": 99.5}]}
-        path = os.path.join(
-            results_dir, "canonical", "validation", "validation_results.json"
-        )
-        with open(path, "w") as f:
-            json.dump(data, f)
-
-        result = load_canonical_validation(results_dir)
-        assert result is not None
-        assert result["results"][0]["identity"] == 99.5
-
-    def test_missing_file_returns_none(self, results_dir):
-        result = load_canonical_validation(results_dir)
-        assert result is None
-
-    def test_corrupt_json_returns_none(self, results_dir):
-        path = os.path.join(
-            results_dir, "canonical", "validation", "validation_results.json"
-        )
-        with open(path, "w") as f:
-            f.write("bad json{")
-
-        result = load_canonical_validation(results_dir)
-        assert result is None
-
-    def test_sample_id_ignored(self, results_dir):
-        """sample_id parameter is accepted but unused (aggregate file)."""
-        data = {"aggregate": True}
-        path = os.path.join(
-            results_dir, "canonical", "validation", "validation_results.json"
-        )
-        with open(path, "w") as f:
-            json.dump(data, f)
-
-        result = load_canonical_validation(results_dir, sample_id="barcode01")
-        assert result is not None
-        assert result["aggregate"] is True
 
 
 def test_canonical_loaders_exposes_no_assembly_reader():

@@ -3062,7 +3062,7 @@
         "type": "object"
       },
       "OrganismRowView": {
-        "description": "One report row. ``abundance`` is a number for sorting and bars,\n``abundance_text`` the page's wording of it.",
+        "description": "One report row. ``abundance`` is a number for sorting and bars,\n``abundance_text`` the page's wording of it. ``validation`` holds the\norganism's result, empty without one and for a watched row, whose\nresult is on its own card; ``can_validate`` says whether Validate is\noffered for it, not whether a validation can start now.",
         "properties": {
           "abundance": {
             "title": "Abundance",
@@ -3071,6 +3071,10 @@
           "abundance_text": {
             "title": "Abundance Text",
             "type": "string"
+          },
+          "can_validate": {
+            "title": "Can Validate",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -3098,6 +3102,13 @@
             "title": "Taxid",
             "type": "integer"
           },
+          "validation": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationBadgeView"
+            },
+            "title": "Validation",
+            "type": "array"
+          },
           "watched": {
             "title": "Watched",
             "type": "boolean"
@@ -3111,7 +3122,9 @@
           "abundance",
           "abundance_text",
           "read_support",
-          "watched"
+          "watched",
+          "validation",
+          "can_validate"
         ],
         "title": "OrganismRowView",
         "type": "object"
@@ -6966,7 +6979,7 @@
         "type": "object"
       },
       "ValidationBadgeView": {
-        "description": "One validation method's badge. ``method`` is \"BLAST\" or \"minimap2\".",
+        "description": "One validation method's badge. ``method`` is \"BLAST\" or \"minimap2\".\nThe detail of a result made on demand ends with when that was.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -9171,7 +9184,7 @@
         "type": "object"
       },
       "WatchedRowView": {
-        "description": "One watchlist entry. ``threat_level`` stays a plain string: the\nwatchlist carries operator-defined levels beside the built-in ones.\n``counted_taxid`` is the report taxid of the row the card counts (null\nwhen not detected); ``taxid`` the one the card is shown and opened by,\nnull when no report taxid is known; ``entry_key`` the watchlist\nmanager's key of the entry (as ``manager_key`` elsewhere), null for an\nentry the manager does not hold.",
+        "description": "One watchlist entry. ``threat_level`` stays a plain string: the\nwatchlist carries operator-defined levels beside the built-in ones.\n``counted_taxid`` is the report taxid of the row the card counts (null\nwhen not detected); ``taxid`` the one the card is shown and opened by,\nnull when no report taxid is known; ``entry_key`` the watchlist\nmanager's key of the entry (as ``manager_key`` elsewhere), null for an\nentry the manager does not hold; ``can_validate`` whether Validate is\noffered for a detected entry, by its ``counted_taxid``.",
         "properties": {
           "abundance": {
             "title": "Abundance",
@@ -9184,6 +9197,10 @@
           "annotation": {
             "title": "Annotation",
             "type": "string"
+          },
+          "can_validate": {
+            "title": "Can Validate",
+            "type": "boolean"
           },
           "counted_taxid": {
             "anyOf": [
@@ -9287,7 +9304,8 @@
           "threat_label",
           "threat_meaning",
           "annotation",
-          "validation"
+          "validation",
+          "can_validate"
         ],
         "title": "WatchedRowView",
         "type": "object"

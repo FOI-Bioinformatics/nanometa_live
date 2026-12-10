@@ -3,9 +3,8 @@ background callback (P1 background-callback audit finding).
 
 The Organisms-tab "Validate" button shells out to BLAST/minimap2/nextflow for
 minutes; it now runs in a DiskcacheManager worker. It has no Python-singleton
-side effect -- its only state output is the results dcc.Store, which crosses
-back to the main process fine -- so it is a plain background callback (no
-separate finalize). These tests cover the pure result helpers, that the
+side effect -- the results are the files the pipeline published, which every
+page reads -- so it is a plain background callback (no separate finalize). These tests cover the pure result helpers, that the
 callback is registered background, and its success/failure/no-data branches.
 """
 from __future__ import annotations
@@ -22,7 +21,6 @@ from dash_test_utils import get_callback_fn, make_callback_app
 from nanometa_live.app.tabs.main_tab import register_main_callbacks
 from nanometa_live.app.tabs.main_tab_helpers import (
     render_validation_results_card,
-    validation_store_entry,
 )
 from nanometa_live.core.workflow.on_demand_validator import (
     FailedPart, ResultLine, ValidationCancelled, ValidationFailed, ValidationOutcome,
@@ -52,7 +50,7 @@ def app():
 
 def _spec(app):
     for cb_id, spec in app.callback_map.items():
-        if "on-demand-validation-results" in cb_id and \
+        if "validation-results-section.children" in cb_id and \
                 "on-demand-validation-request" in str(spec.get("inputs")):
             return spec
     raise AssertionError("validation callback not found")
@@ -68,19 +66,11 @@ class TestValidationResultHelpers:
         assert "Partial Match" in str(render_validation_results_card(_result(rate=60.0)))
         assert "Low Match" in str(render_validation_results_card(_result(rate=10.0)))
 
-    def test_store_entry_is_plain_dict(self):
-        entry = validation_store_entry(_result(rate=88.0), 562, "E. coli")
-        assert entry == {
-            "taxid": 562, "name": "E. coli", "validation_rate": 88.0,
-            "validated_reads": 100, "extracted_reads": 110,
-            "avg_identity": 98.5, "success": True,
-        }
-
 
 class TestOnDemandValidationCallback:
     def _fn(self, app):
         return get_callback_fn(
-            app, "on-demand-validation-results.data",
+            app, "validation-results-section.children",
             input_contains="on-demand-validation-request",
         )
 
@@ -108,15 +98,14 @@ class TestOnDemandValidationCallback:
                 progress or MagicMock(), 1,
                 {"taxid": 562, "name": "E. coli", "sample": sample},
                 {"results_output_directory": str(results),
-                 "data_dir": str(tmp_path / "data")}, {}, "blast",
+                 "data_dir": str(tmp_path / "data")}, "blast",
             ), validator
 
-    def test_success_renders_card_and_writes_store(self, app, tmp_path):
+    def test_success_renders_card(self, app, tmp_path):
         out, validator = self._run(
             app, tmp_path, return_value=_outcome(("barcode01", 92, 100)))
-        # 9-tuple; [8]=results store, [3]=results card, [4]=section style
-        assert out[8]["562"]["validation_rate"] == 92.0
-        assert "Validation Results" in str(out[3])
+        # 8-tuple; [3]=results card, [4]=section style
+        assert "Validation Results" in str(out[3]) and "92.0%" in str(out[3])
         assert out[4] == {"display": "block"}
         # What the engine was asked: the row, all samples, no entry (the
         # dialog names none yet), and the lock's own cancel request.
@@ -155,7 +144,7 @@ class TestOnDemandValidationCallback:
             self, app, tmp_path, sample, rate):
         out, _ = self._run(app, tmp_path, sample=sample, return_value=_outcome(
             ("barcode01", 10, 20), ("barcode02", 180, 200)))
-        assert out[8]["562"]["validation_rate"] == rate
+        assert f"{rate}%" in str(out[3])
 
     def test_a_result_without_a_total_is_stated_without_a_rate(
             self, app, tmp_path):
@@ -163,12 +152,12 @@ class TestOnDemandValidationCallback:
                            return_value=_outcome(("barcode01", 12, None)))
         assert out[1] == ("Validation complete: 12 of -- reads validated in "
                           "barcode01")
-        assert out[3] == [] and out[8] == {}
+        assert out[3] == []
 
     def test_a_validation_without_a_result_is_no_success(self, app, tmp_path):
         out, _ = self._run(app, tmp_path, return_value=_outcome())
         assert "gave no result for E. coli" in out[1]
-        assert out[0] == 0 and out[8] == {}
+        assert out[0] == 0 and out[3] == []
 
     def test_a_cancelled_validation_is_stated(self, app, tmp_path):
         out, _ = self._run(app, tmp_path, side_effect=ValidationCancelled())
@@ -180,7 +169,7 @@ class TestOnDemandValidationCallback:
         out = self._fn(app)(
             MagicMock(), 1,
             {"taxid": 562, "name": "x", "sample": "all"},
-            {"results_output_directory": str(results)}, {}, "blast",
+            {"results_output_directory": str(results)}, "blast",
         )
         assert "not found" in str(out[1]).lower()
 

@@ -238,14 +238,15 @@ def _check_table(rec, view):
             _same_or_not_measured(mine[key], dash_value, key)
 
 
-@pytest.mark.parametrize("case", sorted(ORACLE))
+@pytest.mark.parametrize("case", sorted(set(ORACLE) - {"on_demand|All Samples"}))
 def test_the_view_states_what_dash_shows(trees, case):
     """Against the oracle, except the rows marked as corrections: V1 (the
     check and species counts), V5 (barcode04, a sample without results),
     V10 (a total that was not recorded: "N of --", "(--)", its explanation
     and the summary's reads line), a value not measured (None and "--"
     where Dash showed 0 or "0.0%"), and a result without a name (its taxid
-    where Dash showed "Unknown")."""
+    where Dash showed "Unknown"). The tree with an old on-demand record is
+    the correction of ``test_an_old_on_demand_record_replaces_nothing``."""
     results, sample, batch, config = _case_args(case, trees)
     rec = _restore(ORACLE[case], results)
     view = vv.gather_validation(config=config, backend_status={"running": False},
@@ -548,11 +549,16 @@ def test_a_result_is_never_labelled_by_a_raw_taxid_on_a_non_ncbi_database(
     assert names[NCBI_ANTHRACIS] == "Bacillus anthracis"
 
 
-def test_on_demand_supersedes_the_pipeline_result(trees):
+def test_an_old_on_demand_record_replaces_nothing(trees):
+    """Dash showed the record's figures in place of the pipeline's, whatever
+    was checked after it (V11 of plan 4g)."""
+    recorded = {(r["sample_id"], r["taxid"]): r["validated_reads"] for r in
+                ORACLE["on_demand|All Samples"]["store"]["results"]}
+    assert recorded[("barcode01", 1280)] == 90
     rows = [r for r in _view(trees["on_demand"]).rows
             if (r.sample_id, r.taxid) == ("barcode01", 1280)]
     assert [(r.method_class, r.status, r.validated_reads) for r in rows] == [
-        ("blast", "confirmed", 90)]
+        ("blast", "low", 10)]
 
 
 def test_scope_and_criteria_texts_are_dashs(trees):

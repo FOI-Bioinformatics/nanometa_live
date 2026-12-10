@@ -41,9 +41,9 @@ WATCHED_MODULES = [
     "app/utils/freshness.py",
     "app/tabs/kraken2_helpers.py",
     "app/tabs/validation_tab_helpers.py",
-    "app/utils/on_demand_results.py",
-    # Not a loader module, but it held the on-demand cache until 2026-11-28
-    # and is where the next one would be added.
+    "core/workflow/on_demand_helpers.py",
+    # Not a loader module, but it held a cache of on-demand results until
+    # 2026-11-28 and is where the next one would be added.
     "app/tabs/main_tab.py",
     "viewmodels/notices.py",
     "viewmodels/dashboard.py",
@@ -111,7 +111,7 @@ COVERED_OR_EXEMPT = {
     "_batch_ids_memo",   # viewmodels/validation (clear_validation_memo, both paths)
     "_progress_memo",    # batch_progress (clear_batch_progress_memo, both paths)
     "_freshness_memo",   # freshness (clear_freshness_memo, both paths)
-    "_od_results_cache",  # on_demand_results (clear_on_demand_results_cache, both paths)
+    "_checks_memo",      # core/workflow/on_demand_helpers (clear_checks_memo, both paths)
     "_table_memo",       # taxpasta_loader (clear_taxpasta_cache) and
                          # viewmodels/qc_table (clear_qc_table_memo), both paths
     "_notices_memo",     # viewmodels/notices (clear_notices_memo, both paths)

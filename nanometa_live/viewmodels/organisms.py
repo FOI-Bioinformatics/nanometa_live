@@ -44,6 +44,7 @@ from nanometa_live.app.tabs.verdict_states import unreadable_reports_clause
 from nanometa_live.app.utils.callback_helpers import get_classification_stats
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.core.config.threat_levels import threat_level_info
+from nanometa_live.core.taxonomy import database_profile
 from nanometa_live.core.taxonomy.ranks import count_organisms_found, rank_plain_label
 from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import (
@@ -53,10 +54,16 @@ from nanometa_live.core.utils.loader_utils import _in_worker_process
 from nanometa_live.core.utils.read_support import (
     READ_SUPPORT_LABELS, READ_SUPPORT_TOOLTIP, read_support_level,
 )
-from nanometa_live.core.utils.validation_levels import BLAST_LEVEL_LABELS
 from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.on_demand_helpers import (
+    NO_CHECKS, CheckRecord, on_demand_checks, validation_minimum,
+    validation_offered,
+)
+from nanometa_live.viewmodels.alerts import validation_taxids
+from nanometa_live.viewmodels.organism_validation import (
+    OrganismValidation, ValidationBadge)
 
 logger = logging.getLogger(__name__)
 
@@ -107,13 +114,6 @@ WATCHED_BANNER_NAMES = 5
 _READ_SUPPORT_WORDS = {**READ_SUPPORT_LABELS, "none": "Not Detected"}
 _RANK_LABEL_CODES = ORGANISM_RANKS_OFFERED + ("S2", "S3")
 
-# Validation badge words, as BlastValidationBadge and ValidationBadge
-# (app/components/organism_components.py) render them.
-_BADGE_LEVELS = ("validated", "partial", "failed", "no_data")
-_BLAST_LABELS = BLAST_LEVEL_LABELS
-_MINIMAP2_STATUS = {"confirmed": "validated", "uncertain": "partial",
-                    "rejected": "failed"}
-
 
 @dataclass(frozen=True)
 class OrganismRow:
@@ -128,20 +128,12 @@ class OrganismRow:
     abundance_text: str
     read_support: str
     watched: bool
-
-
-@dataclass(frozen=True)
-class ValidationBadge:
-    """One method's validation badge: its level and today's texts.
-
-    For a BLAST-only result ``label`` is the badge word ("BLAST Verified");
-    beside a minimap2 result each method shows its rate as ``label`` ("64%"
-    or "N/A") and ``method`` names it.
-    """
-    method: str
-    level: str
-    label: str
-    detail: str
+    #: The organism's validation result, for a row with one; a watched
+    #: row's is on its own card (``WatchedRow.validation``).
+    validation: Tuple[ValidationBadge, ...] = ()
+    #: Whether the card offers Validate (``validation_offered``); whether a
+    #: validation is possible right now is not part of it.
+    can_validate: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,6 +167,9 @@ class WatchedRow:
     #: controls and the "watched" report opening use it. None for an entry
     #: the manager does not hold (a legacy watchlist item).
     entry_key: Optional[int] = None
+    #: Whether the card offers Validate, for the taxid it counts
+    #: (``counted_taxid``); False when not detected.
+    can_validate: bool = False
 
 
 @dataclass(frozen=True)
@@ -393,11 +388,13 @@ def _kept_positions(pcts: List[float]) -> List[int]:
     return kept
 
 
-def _organism_rows(frame: pd.DataFrame,
-                   watched_taxids: frozenset) -> Tuple[OrganismRow, ...]:
+def _organism_rows(frame: pd.DataFrame, watched_taxids: frozenset,
+                   results: OrganismValidation, minimum: Optional[int]
+                   ) -> Tuple[OrganismRow, ...]:
     """The rows any filter can show, in one list by reads descending; ties
     keep report order (stable sort). Per offered rank these are the
-    ``ROWS_PER_RANK`` rows with the most reads (``_kept_positions``)."""
+    ``ROWS_PER_RANK`` rows with the most reads (``_kept_positions``).
+    ``minimum``: the reads from which Validate is offered, or None."""
     col = _reads_column(frame)
     taxid = pd.to_numeric(frame["taxid"], errors="coerce").fillna(0)
     cand = frame[(taxid > 1) & frame["rank"].isin(ORGANISM_RANKS_OFFERED)]
@@ -423,78 +420,16 @@ def _organism_rows(frame: pd.DataFrame,
             taxid=tid, name=name.strip(), rank=rank, reads=reads,
             abundance=pct, abundance_text=_abundance_text(pct),
             read_support=read_support_level(reads),
-            watched=tid in watched_taxids))
+            watched=tid in watched_taxids,
+            validation=(() if tid in watched_taxids
+                        else results.measured(tid)),
+            can_validate=validation_offered(
+                minimum, reads, rank=rank, watched=tid in watched_taxids)))
     return tuple(out)
 
 
-def _number(value: Any) -> float:
-    """A badge figure as a number; a missing figure is 0, as the badge's
-    ``.get(..., 0)`` default makes it."""
-    try:
-        return float(value) if value is not None else 0.0
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _blast_only_badge(data: Mapping[str, Any]) -> ValidationBadge:
-    status = data.get("status", "no_data")
-    level = status if status in _BADGE_LEVELS else "no_data"
-    if status == "no_data":
-        detail = "BLAST validation not available"
-    else:
-        detail = (f"{_number(data.get('validation_rate', 0)):.0f}% verified "
-                  f"({int(_number(data.get('validated_reads', 0))):,} of "
-                  f"{int(_number(data.get('total_reads', 0))):,} reads)")
-    return ValidationBadge(method="BLAST", level=level,
-                           label=_BLAST_LABELS[level], detail=detail)
-
-
-def _method_badge(method: str, status: Any, rate: Any, validated: Any,
-                  total: Any, avg_mapq: Any = 0) -> ValidationBadge:
-    """One method's badge beside another's (``ValidationBadge`` today)."""
-    level = status if status in _BADGE_LEVELS else "no_data"
-    if status == "no_data":
-        return ValidationBadge(method=method, level=level, label="N/A",
-                               detail=f"{method} validation not available")
-    rate = _number(rate)
-    detail = (f"{rate:.0f}% ({int(_number(validated)):,}/"
-              f"{int(_number(total)):,})")
-    if method == "minimap2" and _number(avg_mapq) > 0:
-        detail += f" MapQ:{_number(avg_mapq):.0f}"
-    return ValidationBadge(method=method, level=level, label=f"{rate:.0f}%",
-                           detail=detail)
-
-
-def _validation_badges(data: Optional[Mapping[str, Any]]
-                      ) -> Tuple[ValidationBadge, ...]:
-    """The badges of one watched organism's validation result.
-
-    None or an empty result gives no badge. A result with minimap2 figures
-    gives a BLAST and a minimap2 badge; otherwise one BLAST badge. The
-    texts are those of ``_render_validation_badges`` in
-    ``organism_components``.
-    """
-    if not data:
-        return ()
-    if data.get("minimap2_validated_reads") is None:
-        return (_blast_only_badge(data),)
-    mm2_status = data.get("minimap2_status", "no_data")
-    mm2_status = _MINIMAP2_STATUS.get(mm2_status, mm2_status)
-    return (
-        _method_badge("BLAST", data.get("status", "no_data"),
-                      data.get("validation_rate", 0),
-                      data.get("validated_reads", 0),
-                      data.get("total_reads", 0)),
-        _method_badge("minimap2", mm2_status,
-                      data.get("minimap2_validation_rate", 0),
-                      data.get("minimap2_validated_reads", 0),
-                      data.get("total_reads", 0),
-                      data.get("minimap2_avg_mapq", 0)),
-    )
-
-
-def _watched_row(entry: Mapping[str, Any],
-                 validation: Optional[Mapping[int, Any]]) -> WatchedRow:
+def _watched_row(entry: Mapping[str, Any], results: OrganismValidation,
+                 minimum: Optional[int], taxids_are_ncbi: bool) -> WatchedRow:
     detected = bool(entry.get("detected"))
     reads = int(entry.get("reads") or 0)
     abundance = float(entry.get("abundance") or 0.0)
@@ -503,9 +438,12 @@ def _watched_row(entry: Mapping[str, Any],
     counted = entry.get("counted_taxid")
     level = str(entry.get("threat_level") or "unknown")
     info = threat_level_info(level)
-    badges = _validation_badges((validation or {}).get(taxid))
+    ncbi = int(entry.get("ncbi_taxid") or taxid or 0)
+    badges = results.of(validation_taxids(
+        {"detected_taxid": taxid, "taxid": ncbi},
+        taxids_are_ncbi=taxids_are_ncbi))
     return WatchedRow(
-        taxid=taxid, ncbi_taxid=int(entry.get("ncbi_taxid") or taxid or 0),
+        taxid=taxid, ncbi_taxid=ncbi,
         counted_taxid=int(counted) if counted is not None else None,
         entry_key=(int(entry["entry_key"])
                    if entry.get("entry_key") is not None else None),
@@ -516,7 +454,9 @@ def _watched_row(entry: Mapping[str, Any],
         read_support=read_support_level(reads) if detected else "none",
         rank_label=rank_plain_label("S"), threat_level=level,
         threat_label=info["label"], threat_meaning=info["meaning"],
-        annotation=str(entry.get("annotation") or ""), validation=badges)
+        annotation=str(entry.get("annotation") or ""), validation=badges,
+        can_validate=detected and validation_offered(
+            minimum, reads, rank="S", watched=True))
 
 
 def _watched_banner(detected: Sequence[Mapping[str, Any]]
@@ -607,6 +547,7 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                          config: Mapping[str, Any],
                          watchlist: Sequence[Mapping[str, Any]],
                          entries_snapshot=None, profile=None, validation=None,
+                         checks: Mapping[int, CheckRecord] = NO_CHECKS,
                          has_output: bool = True,
                          aggregate_total_reads: Optional[int] = None,
                          ) -> OrganismsView:
@@ -615,7 +556,8 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
     ``frame`` None means there is no results folder. An empty frame is
     ``no_output`` when ``has_output`` is false, else ``not_measured``; a
     frame with rows is ``ok`` whatever ``has_output`` says. ``validation`` is
-    ``load_blast_validation_data``'s answer (None when it was not loaded).
+    ``load_blast_validation_data``'s answer (None when it was not loaded)
+    and ``checks`` ``on_demand_checks``'s.
     ``watchlist`` is Dash's legacy store list (empty for the API); the
     entries come from the loaded watchlist manager, or from
     ``entries_snapshot`` in a background worker; ``profile`` as in
@@ -638,18 +580,20 @@ def build_organisms_view(frame: Optional[pd.DataFrame], *, sample: str,
                                NO_OUTPUT_MESSAGE, frame=frame, **common)
         return _state_view(label, "not_measured", NO_DATA_TITLE,
                            NOT_MEASURED_MESSAGE, frame=frame, **common)
-    return _ok_view(frame, label, validation=validation,
+    return _ok_view(frame, label, results=OrganismValidation(
+                        validation if config.get("blast_validation", False)
+                        and validation else {}, checks),
                     aggregate_total_reads=aggregate_total_reads, **common)
 
 
 def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
-             watchlist, entries_snapshot, validation, profile,
+             watchlist, entries_snapshot, results: OrganismValidation, profile,
              aggregate_total_reads: Optional[int]) -> OrganismsView:
     legacy = list(watchlist or ())
     entries = get_all_watchlist_with_detection(
         frame, legacy, entries_snapshot=entries_snapshot, profile=profile)
-    validation_enabled = bool(config.get("blast_validation", False))
-    watched = tuple(_watched_row(e, validation if validation_enabled else None)
+    minimum = validation_minimum(config)
+    watched = tuple(_watched_row(e, results, minimum, _ncbi_taxids(profile))
                     for e in entries)
     detected = sum(1 for w in watched if w.detected)
     total, rate = _total_reads(frame, sample, aggregate_total_reads)
@@ -665,11 +609,20 @@ def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
         organisms_found=int(count_organisms_found(frame)),
         # The rows the watched cards count are watched, and no other.
         rows=_organism_rows(frame, frozenset(
-            w.counted_taxid for w in watched if w.counted_taxid is not None)),
+            w.counted_taxid for w in watched if w.counted_taxid is not None),
+            results, minimum),
         watched=watched, watched_detected=detected,
         watched_banner=_watched_banner(filter_detected_species(
             frame, legacy, entries_snapshot, profile)),
         not_detected_caveat=caveat)
+
+
+def _ncbi_taxids(profile: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the loaded database's taxids are NCBI's: the caller's flags
+    (``gather_organisms``), else this process's."""
+    if profile is not None:
+        return bool(profile.get("taxids_are_ncbi", False))
+    return database_profile.loaded_database_taxids_are_ncbi()
 
 
 def _validation_watchlist(watchlist: Sequence[Mapping[str, Any]] = (),
@@ -777,16 +730,18 @@ def _gather_loaded(config, main_dir, label, watchlist, entries_snapshot,
         return build_organisms_view(None, **common)
     try:
         frame = load_kraken_data(main_dir, label)
-        validation = None
-        entries = _validation_watchlist(watchlist, entries_snapshot)
-        if config.get("blast_validation", False) and entries and not frame.empty:
-            validation = load_blast_validation_data(main_dir, entries, label)
+        validation, checks = None, NO_CHECKS
+        if config.get("blast_validation", False) and not frame.empty:
+            validation = load_blast_validation_data(
+                main_dir, _validation_watchlist(watchlist, entries_snapshot),
+                label, taxids_are_ncbi=_ncbi_taxids(common["profile"]))
+            checks = on_demand_checks(main_dir)
         if frame.empty and not has_output:
             # The caller's lists may predate a report that is on disk but
             # was left unread this load: that is not "no output".
             has_output = sample_has_report_file(main_dir, label)
         return build_organisms_view(
-            frame, validation=validation, has_output=has_output,
+            frame, validation=validation, checks=checks, has_output=has_output,
             aggregate_total_reads=aggregate_total_reads, **common)
     except Exception as exc:
         logger.error("Organisms: loading %s failed: %s", label, exc,

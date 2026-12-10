@@ -11,7 +11,9 @@ nanometanf's ``--validation_only`` entry over the run's own results folder:
    as a child process that a cancel ends with everything it started;
 4. the results the pipeline published into ``<results>/validation/`` are read
    back, without those of a check that failed in this launch
-   (``on_demand_failures``). This module keeps no figures of its own.
+   (``on_demand_failures``). This module keeps no figures of its own: the
+   record it adds (``on_demand_helpers.record_check``) says only that the
+   check was made.
 
 The caller holds the installation's validation lock (``validation_lock``)
 for the whole call. ``validate`` returns a ``ValidationOutcome``, or raises
@@ -42,6 +44,7 @@ from nanometa_live.core.workflow.on_demand_genomes import (
     fetch_genome, genome_of, offline_sentence)
 from nanometa_live.core.workflow.on_demand_helpers import (
     _validation_timeout_seconds,
+    record_check,
     resolve_launch_context,
     resource_ceiling_args,
     write_failure_log,
@@ -218,6 +221,7 @@ class OnDemandValidator:
         if outcome.results:
             pathogen_genomes_store.add_taxid_to_pathogen_genomes(
                 self.validation_dir, target.taxid, genome)
+            record_check(self.results_dir, target, failed)
         elif failed:
             raise self._failed(cmd, launch_dir,
                                CHECK_FAILED.format(name=target.name), details)
@@ -361,19 +365,13 @@ class OnDemandValidator:
     def _outcome(self, target: ValidationTarget,
                  failed: Tuple[FailedPart, ...]) -> ValidationOutcome:
         """What the pipeline published for the organism, every sample, but
-        for the checks in ``failed``: their files are an earlier check's.
-
-        Read with a parser of its own that takes the pipeline's files only: a
-        record an earlier version saved beside them stands in for the
-        pipeline's result of the pair, whatever its age.
-        """
+        for the checks in ``failed``: their files are an earlier check's."""
         from nanometa_live.core.parsers.blast_validation_parser import (
             ValidationParser)
         self._let_files_settle(target.taxid)
         try:
-            parser = ValidationParser(str(self.results_dir))
-            parser.on_demand_records = False
-            found = parser.get_validation_results(taxid=target.taxid)
+            found = ValidationParser(
+                str(self.results_dir)).get_validation_results(taxid=target.taxid)
         except Exception as exc:
             logger.exception("The results of the on-demand validation could "
                              "not be read")

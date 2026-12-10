@@ -431,14 +431,14 @@ class TestOnDemandOpenModal:
 
 class TestOnDemandRun:
     def _fn(self, app):
-        return get_callback_fn(app, "on-demand-validation-results",
+        return get_callback_fn(app, "validation-results-section.children",
                                input_contains="on-demand-validation-request")
 
     def test_missing_results_dir_fails_cleanly(self, main_app):
         fn = self._fn(main_app)
         # Background callback: set_progress is the first positional arg.
         out = fn(MagicMock(), 1, {"taxid": 562, "name": "E. coli", "sample": "s"},
-                 {}, {}, "blast")
+                 {}, "blast")
         assert "no results directory" in out[1].lower()
 
     def test_missing_kraken_output_fails_cleanly(self, main_app, tmp_path):
@@ -446,7 +446,7 @@ class TestOnDemandRun:
         (tmp_path / "kraken2").mkdir()
         fn = self._fn(main_app)
         out = fn(MagicMock(), 1, {"taxid": 562, "name": "E. coli", "sample": "s"},
-                 {"results_output_directory": str(tmp_path)}, {}, "blast")
+                 {"results_output_directory": str(tmp_path)}, "blast")
         assert "per-read output" in out[1].lower()
         # start/cancel stay visible so the operator can retry
         assert out[5] == {"display": "inline-block"}
@@ -460,7 +460,7 @@ class TestOnDemandRun:
         fn = self._fn(main_app)
         out = fn(MagicMock(), 1, {"taxid": 562, "name": "E. coli", "sample": "barcode01"},
                  {"results_output_directory": str(tmp_path),
-                  "data_dir": str(tmp_path / "data")}, {}, "blast")
+                  "data_dir": str(tmp_path / "data")}, "blast")
         assert "validation failed" in out[1].lower()
         assert "pipeline source" in out[1]
         assert out[5] == {"display": "inline-block"}   # start button visible for retry

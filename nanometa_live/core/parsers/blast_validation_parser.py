@@ -314,10 +314,6 @@ class ValidationParser:
     PARTIAL_THRESHOLD = 50.0         # % reads for PARTIAL status
     MIN_IDENTITY_THRESHOLD = 90.0    # % identity for CONFIRMED status
 
-    #: Whether records written by earlier on-demand validations replace the
-    #: pipeline's results. The on-demand engine reads its run without them.
-    on_demand_records = True
-
     def __init__(self, results_dir: str):
         """
         Initialize the parser.
@@ -445,11 +441,11 @@ class ValidationParser:
         when ``validation_dir`` is missing.
 
         The folders scanned, each flat (one file per (sample, taxid)):
-        ``validation_dir``, ``validation/blast``, ``validation/minimap2`` and
-        ``on_demand_validation``, plus the aggregate
-        ``validation/validation_results.json`` one level above a method
-        folder. Each folder and each entry in it is stat'ed once (following
-        a symbolic link, as Nextflow publishes by link) and the digest is
+        ``validation_dir``, ``validation/blast`` and ``validation/minimap2``,
+        plus the aggregate ``validation/validation_results.json`` one level
+        above a method folder. Each folder and each entry in it is stat'ed
+        once (following a symbolic link, as Nextflow publishes by link) and
+        the digest is
         ``(newest mtime, entries, sum of mtime_ns, sum of sizes, sum of name
         hashes)``.
 
@@ -469,20 +465,18 @@ class ValidationParser:
         ``validation/blast``, which was scanned twice) make it cheaper than
         the maximum it replaces. The newest mtime stays first, so an in-place
         rewrite with a newer mtime still orders after the previous value.
-        ``on_demand_validation`` is part of it because an on-demand result
-        supersedes the pipeline's in ``get_validation_results``; it was not,
-        and an on-demand re-check never reached a parser whose cache was
-        filled. Per-batch files (``validation/<tool>/batch/``) are not read
-        through this cache; the ``batch`` folder's own stat is included as
-        an entry of its method folder, as before.
+        ``on_demand_validation`` is no part of it: a validation made on demand
+        publishes into ``validation/`` like the run itself, and nothing here
+        reads that folder. Per-batch files (``validation/<tool>/batch/``) are
+        not read through this cache; the ``batch`` folder's own stat is
+        included as an entry of its method folder, as before.
         """
         if not self.validation_dir or not self.validation_dir.exists():
             return None
         validation = self.results_dir / "validation"
         folders: List[Path] = []
         for folder in (self.validation_dir, validation / "blast",
-                       validation / "minimap2",
-                       self.results_dir / "on_demand_validation"):
+                       validation / "minimap2"):
             if folder not in folders:
                 folders.append(folder)
         files: List[Path] = []
@@ -521,12 +515,6 @@ class ValidationParser:
                 for pattern in ('*.json', '*.blast.tsv', '*.paf'):
                     if list(method_dir.glob(pattern)):
                         return True
-
-        # Also check the on_demand_validation/ directory
-        on_demand_dir = self.results_dir / "on_demand_validation"
-        if on_demand_dir.is_dir():
-            if list(on_demand_dir.glob("*.json")):
-                return True
 
         return False
 
@@ -1050,59 +1038,6 @@ class ValidationParser:
         from nanometa_live.core.parsers.minimap2_stats import collect_minimap2_results
         results.extend(collect_minimap2_results(
             self.results_dir, self.validation_dir, sample, taxid, results))
-
-        # On-demand results supersede the pipeline result for the same
-        # (sample, taxid, method) in place (see CLAUDE.md); other methods kept.
-        on_demand_dir = self.results_dir / "on_demand_validation"
-        if self.on_demand_records and on_demand_dir.is_dir():
-            def _supersede(od_r):
-                # Key on the method CLASS, not the raw string: a pipeline
-                # entry stored as "both" and an on-demand re-check defaulting
-                # to "blast" are the same method to every consumer, but the
-                # raw-string key never matched, so the stale result sat
-                # beside the fresh one instead of being replaced.
-                od_method = getattr(od_r, "validation_method", "blast")
-                key = (od_r.sample_id, od_r.taxid, _method_class(od_method))
-                replaced = False
-                for i, r in enumerate(results):
-                    if (r.sample_id, r.taxid,
-                            _method_class(getattr(r, "validation_method", "blast"))) == key:
-                        results[i] = od_r
-                        replaced = True
-                        break
-                if not replaced:
-                    results.append(od_r)
-                # An on-demand run recorded as "both" IS the coverage result
-                # too, so the pipeline's separate minimap2 entry for the same
-                # pair is superseded evidence. Leaving it produced two cards
-                # for one organism -- conflicting numbers under the same
-                # pattern-matching DOM id (2026-08-18 audit).
-                if od_method == "both":
-                    results[:] = [
-                        r for r in results
-                        if r is od_r
-                        or (r.sample_id, r.taxid) != (od_r.sample_id, od_r.taxid)
-                        or getattr(r, "validation_method", "") != "minimap2"
-                    ]
-
-            # Aggregate JSON produced by on-demand runs
-            od_aggregate = on_demand_dir / "validation_results.json"
-            if od_aggregate.exists():
-                for od_r in self.parse_nanometanf_aggregate_json(
-                    od_aggregate, sample=sample, taxid=taxid
-                ):
-                    _supersede(od_r)
-
-            # Individual JSON files in on_demand_validation/
-            for json_file in on_demand_dir.glob("*_validation.json"):
-                od_r = self.parse_validation_json(json_file)
-                if od_r is None:
-                    continue
-                if sample and od_r.sample_id != sample:
-                    continue
-                if taxid and od_r.taxid != taxid:
-                    continue
-                _supersede(od_r)
 
         # Backfill species names. A blast.tsv parsed from disk carries only a
         # taxid (parse_blast_tabular has no species column), so a BLAST result

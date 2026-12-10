@@ -183,7 +183,8 @@ def _dash_alert_panel(main_dir, available_samples, config):
     # main_dir lets the panel load validation_results.json so each card
     # can show whether the detection has been validated.
     try:
-        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir)
+        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir,
+                                  config or {})
     except Exception as exc:  # noqa: BLE001 - the hits stay known
         # A panel without cards that keeps the hits' identities, as the
         # API's does: the Pathogen Report of an ACTION REQUIRED entry keeps

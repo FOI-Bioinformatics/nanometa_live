@@ -54,7 +54,7 @@
     "tone": "neutral",
     "validation": [
       {
-        "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it.",
+        "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet.",
         "label": "Pending"
       }
     ]

@@ -2347,37 +2347,27 @@ _VALIDATION_RANK = {
 
 def _summarise_validation_for_taxid(
     samples: List[Dict[str, Any]],
-    taxid: Optional[int],
+    taxids: Sequence[int],
     lookup: Dict[Tuple[str, int], Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    """Summarise validation status across a list of samples for one taxid.
+    """Summarise validation status across a list of samples for one organism.
 
     Args:
         samples: Per-sample attribution list (dicts with at least ``sample``).
-        taxid: NCBI / Kraken2 db taxid for the watchlist hit.
+        taxids: The taxids the organism's results can stand under, in order
+            (``viewmodels.alerts.validation_taxids``). The first one with a
+            result in any of the samples is taken, for all of them.
         lookup: Output of ``_load_validation_lookup``.
 
     Returns:
         ``{"status", "identity", "method", "n_validated", "n_samples"}`` or
         ``None`` when no sample in this detection has a validation entry.
     """
-    if not lookup or taxid is None or not samples:
-        return None
-    try:
-        taxid_int = int(taxid)
-    except (TypeError, ValueError):
-        return None
-
-    rows = []
-    for s in samples:
-        sample_id = s.get("sample") if isinstance(s, dict) else None
-        if not sample_id:
-            continue
-        entry = lookup.get((sample_id, taxid_int))
-        if entry is not None:
-            rows.append(entry)
-
-    if not rows:
+    names = [s.get("sample") for s in samples or () if isinstance(s, dict)]
+    rows = next((found for found in (
+        [lookup[(name, taxid)] for name in names if (name, taxid) in lookup]
+        for taxid in taxids) if found), None)
+    if rows is None:
         return None
 
     best = max(rows, key=lambda e: _VALIDATION_RANK.get(e.get("status", "no_data"), 0))

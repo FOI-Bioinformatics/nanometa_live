@@ -622,7 +622,8 @@ def test_badges_from_the_view_render_as_the_raw_result_did(data):
     import dataclasses
     from nanometa_live.app.components.organism_components import (
         ValidationBadges, _render_validation_badges)
-    badges = [dataclasses.asdict(b) for b in om._validation_badges(data)]
+    from nanometa_live.viewmodels.organism_validation import validation_badges
+    badges = [dataclasses.asdict(b) for b in validation_badges(data)]
     assert str(ValidationBadges(badges)) == str(
         _render_validation_badges(data))
 
@@ -686,9 +687,7 @@ def test_the_no_output_state_renders_its_own_words(wm):
     view = om.build_organisms_view(pd.DataFrame(), sample="barcode07",
                                    config={}, watchlist=(), has_output=False)
     assert view.state == "no_output"
-    out = render_organisms(view, ranks=None, min_abundance=None, top=None,
-                           blast_validation_enabled=False,
-                           min_reads_for_validation=10)
+    out = render_organisms(view, ranks=None, min_abundance=None, top=None)
     assert len(out) == 9
     summary = _all_text(out[0])
     assert view.title in summary and om.NO_OUTPUT_MESSAGE in summary
@@ -824,8 +823,7 @@ def test_the_awaiting_sentence_only_where_a_result_can_come(wm):
     already did."""
     import pandas as pd
     from nanometa_live.app.tabs.organisms_render import render_organisms
-    render = dict(ranks=None, min_abundance=None, top=None,
-                  blast_validation_enabled=False, min_reads_for_validation=10)
+    render = dict(ranks=None, min_abundance=None, top=None)
     views = {
         "no_results": om.build_organisms_view(
             None, sample="barcode07", config={}, watchlist=()),

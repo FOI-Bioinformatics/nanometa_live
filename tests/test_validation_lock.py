@@ -684,14 +684,14 @@ def test_dashs_import_gate_reads_the_lock_of_the_sessions_installation(tmp_path)
 # -- Dash's worker (R2) --------------------------------------------------------
 
 def _dash_worker(app, data, results, validator):
-    worker = get_callback_fn(app, "on-demand-validation-results.data",
+    worker = get_callback_fn(app, "validation-results-section.children",
                              input_contains="on-demand-validation-request")
     with patch("nanometa_live.core.workflow.on_demand_validator."
                "OnDemandValidator", return_value=validator):
         return worker(MagicMock(), 1,
                       {"taxid": 263, "name": ORGANISM, "sample": "barcode01"},
                       {"data_dir": str(data),
-                       "results_output_directory": str(results)}, {}, "blast")
+                       "results_output_directory": str(results)}, "blast")
 
 
 def test_dashs_worker_takes_the_lock_around_the_validation(tmp_path):
@@ -720,7 +720,6 @@ def test_dashs_worker_takes_the_lock_around_the_validation(tmp_path):
     assert out[1] == vl.VALIDATION_RUNNING.format(
         organism="Brucella melitensis")
     assert out[5] == {"display": "inline-block"}
-    assert out[8] == {}
 
 
 def test_the_preparation_lock_behaves_as_before(tmp_path):

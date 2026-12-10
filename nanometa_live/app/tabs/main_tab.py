@@ -67,14 +67,11 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     line_figures,
     outcome_line,
     render_validation_results_card,
-    validation_store_entry,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.config_follow import remote_refusal, toast_message
 from nanometa_live.app.utils.watchlist_follow import tab_state
 from nanometa_live.app.utils.remote_gate import register_request_gate
-from nanometa_live.viewmodels.configuration_fields import field_default
-from nanometa_live.app.utils.on_demand_results import on_demand_results
 from nanometa_live.app.callbacks.samples import _dataless_samples
 
 
@@ -371,13 +368,7 @@ def register_main_callbacks(app: Dash):
             if e.get("taxid") is not None and e.get("name")
         ]
         render = dict(
-            ranks=tax_ranks, min_abundance=min_abundance, top=top_count,
-            blast_validation_enabled=bool(config.get("blast_validation", False)),
-            # Minimum reads for the Validate button (avoids noise); a
-            # configuration without the key takes the field's default (C1).
-            min_reads_for_validation=config.get(
-                "min_reads_for_validation",
-                field_default("min_reads_for_validation")))
+            ranks=tax_ranks, min_abundance=min_abundance, top=top_count)
         view = None
         try:
             # F1 cross-tab agreement: the aggregated view takes the total
@@ -772,82 +763,6 @@ def register_main_callbacks(app: Dash):
 
     @app.callback(
         [
-            Output("on-demand-validation-results", "data"),
-            Output("notification-trigger", "data", allow_duplicate=True),
-        ],
-        Input("update-interval", "n_intervals"),
-        State("app-config", "data"),
-        State("on-demand-validation-results", "data"),
-        prevent_initial_call=True,
-    )
-    def reload_on_demand_results(n_intervals, config, existing_results):
-        """Sync the on-demand validation store with what is on disk.
-
-        On a per-file failure (malformed JSON, file-system error) we
-        skip the file but record its name and surface a single warning
-        toast naming the offending files. Without the toast a
-        partially-corrupt on_demand_validation directory looked exactly
-        like a clean empty one (audit followup F1).
-
-        The store is re-synced on every tick rather than loaded once: the
-        earlier once-only guard (``if existing_results: PreventUpdate``)
-        froze run A's verdicts in the store for the rest of the session,
-        surviving an Archive and an Open Results switch to a different
-        run (2026-08-17 audit, finding C4). A tick with no change returns
-        no_update below, so the recurring cost is one listdir plus a few
-        small json loads. The directory is resolved exactly as the writer
-        (run_on_demand_validation) resolves it -- the reload previously
-        read ``main_dir`` while the writer wrote to
-        ``results_output_directory``, so results landed where the reload
-        never looked.
-        """
-        results_dir = resolve_outdir_for_fingerprint(config)
-        if not results_dir:
-            raise PreventUpdate
-
-        od_dir = os.path.join(results_dir, "on_demand_validation")
-        if not os.path.isdir(od_dir):
-            if existing_results:
-                # The directory the store was loaded from is gone
-                # (archived, or the operator switched runs): clear it.
-                return {}, no_update
-            raise PreventUpdate
-
-        # One scandir on an unchanged tick; the parse is cached per directory
-        # and the comparison is with this tab's own Store.
-        results, skipped_files, parsed_now = on_demand_results(od_dir)
-        unchanged = results == (existing_results or {})
-        if unchanged and not parsed_now:
-            raise PreventUpdate
-
-        if skipped_files:
-            sample = ", ".join(skipped_files[:5])
-            extra = (
-                f" (and {len(skipped_files) - 5} more)"
-                if len(skipped_files) > 5
-                else ""
-            )
-            notification = {
-                "title": "Some on-demand results were skipped",
-                "message": (
-                    f"{len(skipped_files)} validation result file(s) in "
-                    f"{od_dir} could not be parsed: {sample}{extra}. "
-                    "Check the terminal log for details."
-                ),
-                "color": "warning",
-            }
-        else:
-            notification = no_update
-
-        if not unchanged:
-            return results, notification
-        # The directory changed without changing this tab's results (for
-        # example a file that could not be parsed was added): surface the
-        # warning only.
-        return no_update, notification
-
-    @app.callback(
-        [
             Output("on-demand-validation-modal", "is_open"),
             Output("on-demand-validation-target", "data"),
             Output("validation-target-info", "children"),
@@ -975,13 +890,11 @@ def register_main_callbacks(app: Dash):
             Output("start-on-demand-validation", "style", allow_duplicate=True),
             Output("cancel-on-demand-validation", "style", allow_duplicate=True),
             Output("close-on-demand-validation", "style", allow_duplicate=True),
-            Output("on-demand-validation-results", "data", allow_duplicate=True),
         ],
         Input("on-demand-validation-request", "data"),
         [
             State("on-demand-validation-target", "data"),
             State("app-config", "data"),
-            State("on-demand-validation-results", "data"),
             State("on-demand-method-select", "value"),
         ],
         background=True,
@@ -989,24 +902,24 @@ def register_main_callbacks(app: Dash):
         # Stream a live status line while the (minutes-long) validation runs.
         # progress targeting the same component as a regular Output is allowed
         # within one callback (see regenerate_mappings). No Python singleton is
-        # mutated here -- the only state output is the results dcc.Store, which
-        # crosses back to the main process fine -- so a plain background
-        # callback (no separate finalize) is sufficient.
+        # mutated here -- the results are the files the pipeline published,
+        # which every page reads -- so a plain background callback (no separate
+        # finalize) is sufficient.
         progress=[Output("validation-status-text", "children", allow_duplicate=True)],
         running=[(Output("start-on-demand-validation", "disabled"), True, False)],
         prevent_initial_call=True,
     )
-    def run_on_demand_validation(set_progress, n_clicks, target, config, existing_results, validation_method):
+    def run_on_demand_validation(set_progress, n_clicks, target, config, validation_method):
         """Run on-demand BLAST validation for the selected organism (background)."""
         if not n_clicks or not target:
-            return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
+            return (no_update,) * 8
 
         taxid = target.get("taxid")
         name = target.get("name")
         sample = target.get("sample")
 
         if not taxid:
-            return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
+            return (no_update,) * 8
 
         log_entries = []
 
@@ -1032,7 +945,6 @@ def register_main_callbacks(app: Dash):
                 0, sentence,
                 log_entries, [], {"display": "none"},
                 {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                existing_results or {}
             )
 
         try:
@@ -1046,7 +958,6 @@ def register_main_callbacks(app: Dash):
                     0, "Validation failed - no results directory",
                     log_entries, [], {"display": "none"},
                     {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                    existing_results or {}
                 )
 
             # Check that Kraken2 per-read output files exist before attempting validation
@@ -1065,7 +976,6 @@ def register_main_callbacks(app: Dash):
                     "Kraken2 per-read output files not found. Enable 'Save read assignments' in the configuration and re-run the pipeline.",
                     log_entries, [], {"display": "none"},
                     {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                    existing_results or {}
                 )
 
             add_log(f"Starting validation for {name} (taxid: {taxid})", "info")
@@ -1118,9 +1028,6 @@ def register_main_callbacks(app: Dash):
             if not_checked:
                 add_log(not_checked, "warning")
             figures = line_figures(line)
-            updated_results = dict(existing_results or {})
-            if figures is not None:
-                updated_results[str(taxid)] = validation_store_entry(figures, taxid, name)
             return (
                 100, " ".join(filter(None, (
                     "Validation complete!" if figures else summary,
@@ -1128,7 +1035,6 @@ def register_main_callbacks(app: Dash):
                 render_validation_results_card(figures) if figures else [],
                 {"display": "block" if figures else "none"},
                 {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
-                updated_results
             )
 
         except ValidationBusy as busy:
@@ -1139,7 +1045,6 @@ def register_main_callbacks(app: Dash):
                 0, "Validation module not available",
                 log_entries, [], {"display": "none"},
                 {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                existing_results or {}
             )
         except Exception as e:
             logging.error(f"On-demand validation error: {e}")
@@ -1150,5 +1055,4 @@ def register_main_callbacks(app: Dash):
                 0, f"Error: {str(e)}",
                 log_entries, [], {"display": "none"},
                 {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                existing_results or {}
             )

@@ -109,19 +109,6 @@ def render_validation_results_card(result):
     ])
 
 
-def validation_store_entry(result, taxid, name):
-    """Plain-dict summary of a validation result for the results Store."""
-    return {
-        "taxid": taxid,
-        "name": name,
-        "validation_rate": result.validation_rate,
-        "validated_reads": result.validated_reads,
-        "extracted_reads": result.extracted_reads,
-        "avg_identity": result.avg_identity,
-        "success": True,
-    }
-
-
 def species_in_watchlist(taxid: int, watchlist: list) -> bool:
     """Check if a species is in the watchlist by taxid."""
     if not watchlist:

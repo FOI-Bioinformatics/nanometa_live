@@ -137,7 +137,7 @@ def test_the_star_of_an_unwatched_row_adds_an_entry(world, unwatched_tree,
     results = world("unwatched", profile)
     manager = wm.get_watchlist_manager()
     [row] = [r for r in _view(results).rows if r.taxid == 1234567]
-    [col] = card_cols([_organism_card_data(row, False)])
+    [col] = card_cols([_organism_card_data(row)])
     _click(_star_of(col), _config(results))
     [added] = [e for e in manager._entries.values()
                if e.name == "Testus commensalis"]
@@ -178,7 +178,7 @@ def _row_star(results, taxid):
     from nanometa_live.app.tabs.organisms_render import (
         _organism_card_data, card_cols)
     [row] = [r for r in _view(results).rows if r.taxid == taxid]
-    [col] = card_cols([_organism_card_data(row, False)])
+    [col] = card_cols([_organism_card_data(row)])
     return _star_of(col)
 
 

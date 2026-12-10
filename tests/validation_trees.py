@@ -101,11 +101,11 @@ def write_failed_tsv(results) -> None:
     _backdate(Path(results))
 
 
-def write_on_demand_supersedes(results) -> None:
+def write_old_on_demand_record(results) -> None:
     """The pipeline's aggregate holds barcode01/1280 as a BLAST check of 10
-    reads in 100 (Low Confidence) and barcode02/562 (Confirmed); an on-demand
-    re-check of barcode01/1280 found 90 of 100 at 98% (Confirmed) and must
-    replace the pipeline's result in place."""
+    reads in 100 (Low Confidence) and barcode02/562 (Confirmed). A record an
+    on-demand validation saved before plan 4g says 90 of 100 at 98% for
+    barcode01/1280; it replaces nothing."""
     vdir, _blast, _mm2 = _dirs(results)
     (vdir / "validation_results.json").write_text(json.dumps({
         "timestamp": "2026-11-30T00:00:00", "validation_method": "blast",
@@ -169,7 +169,7 @@ TREES = {
     "minimap2_only": (write_minimap2_only, (), "minimap2"),
     "minimap2_aggregate_beside_blast": (write_minimap2_aggregate_beside_blast, (), "both"),
     "failed_tsv": (write_failed_tsv, (), "both"),
-    "on_demand": (write_on_demand_supersedes, (), "blast"),
+    "on_demand": (write_old_on_demand_record, (), "blast"),
 }
 
 

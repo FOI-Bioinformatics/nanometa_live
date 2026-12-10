@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from nanometa_live.app.components import organism_components
 from nanometa_live.app.layouts import main_layout
 from nanometa_live.app.tabs.main_tab_helpers import render_validation_results_card
 from nanometa_live.core.utils import validation_levels
@@ -116,18 +115,6 @@ def test_an_unknown_rate_is_no_data_not_failed(rate):
     assert validation_level(rate, True) == "no_data"
 
 
-@pytest.mark.parametrize("rate,expected", [(80.0, "success"), (79.99, "info")])
-def test_on_demand_button_colour_follows_the_level(rate, expected):
-    card = organism_components.OrganismCard(
-        name="X", abundance=1.0, read_count=100, taxid=1, rank="S",
-        on_demand_validation={"validation_rate": rate},
-        show_validate_button=True,
-    )
-    text = repr(card)
-    idx = text.index("on-demand-validate")
-    assert f"color='{expected}'" in text[idx:]
-
-
 @pytest.mark.parametrize("rate,level", [
     (np.int64(100), "validated"), (np.int32(50), "partial"),
     (np.float32(79.99), "partial"), (np.float64(80.0), "validated"),
@@ -159,9 +146,9 @@ def test_label_legend_is_worded_by_badge_label_from_the_constants(monkeypatch):
 
 
 def test_the_view_model_badges_use_the_legend_labels():
-    from nanometa_live.viewmodels import organisms as om
-    assert {k: om._BLAST_LABELS[k] for k in LABEL} == LABEL
-    assert validation_levels.BLAST_LEVEL_LABELS["no_data"] == om._BLAST_LABELS["no_data"]
+    from nanometa_live.viewmodels.organism_validation import _BLAST_LABELS
+    assert {k: _BLAST_LABELS[k] for k in LABEL} == LABEL
+    assert validation_levels.BLAST_LEVEL_LABELS["no_data"] == _BLAST_LABELS["no_data"]
 
 
 def test_results_card_labels_come_from_the_one_definition(monkeypatch):

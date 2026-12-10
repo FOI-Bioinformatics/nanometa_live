@@ -3285,13 +3285,18 @@ export interface components {
         /**
          * OrganismRowView
          * @description One report row. ``abundance`` is a number for sorting and bars,
-         *     ``abundance_text`` the page's wording of it.
+         *     ``abundance_text`` the page's wording of it. ``validation`` holds the
+         *     organism's result, empty without one and for a watched row, whose
+         *     result is on its own card; ``can_validate`` says whether Validate is
+         *     offered for it, not whether a validation can start now.
          */
         OrganismRowView: {
             /** Abundance */
             abundance: number;
             /** Abundance Text */
             abundance_text: string;
+            /** Can Validate */
+            can_validate: boolean;
             /** Name */
             name: string;
             /** Rank */
@@ -3305,6 +3310,8 @@ export interface components {
             reads: number;
             /** Taxid */
             taxid: number;
+            /** Validation */
+            validation: components["schemas"]["ValidationBadgeView"][];
             /** Watched */
             watched: boolean;
         };
@@ -4754,6 +4761,7 @@ export interface components {
         /**
          * ValidationBadgeView
          * @description One validation method's badge. ``method`` is "BLAST" or "minimap2".
+         *     The detail of a result made on demand ends with when that was.
          */
         ValidationBadgeView: {
             /** Detail */
@@ -5612,7 +5620,8 @@ export interface components {
          *     when not detected); ``taxid`` the one the card is shown and opened by,
          *     null when no report taxid is known; ``entry_key`` the watchlist
          *     manager's key of the entry (as ``manager_key`` elsewhere), null for an
-         *     entry the manager does not hold.
+         *     entry the manager does not hold; ``can_validate`` whether Validate is
+         *     offered for a detected entry, by its ``counted_taxid``.
          */
         WatchedRowView: {
             /** Abundance */
@@ -5621,6 +5630,8 @@ export interface components {
             abundance_text: string;
             /** Annotation */
             annotation: string;
+            /** Can Validate */
+            can_validate: boolean;
             /** Counted Taxid */
             counted_taxid?: number | null;
             /** Detected */

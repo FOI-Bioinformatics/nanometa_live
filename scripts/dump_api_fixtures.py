@@ -69,6 +69,7 @@ GROUPS = ("verdict", "alerts", "acknowledge_changed", "acknowledge_refusal",
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
+                          "blast_validation": True,
                           "min_reads_for_validation": 10}
 
 
@@ -873,7 +874,12 @@ def _shallow_frame(total: int):
         columns=["%", "cumul_reads", "reads", "rank", "taxid", "name"])
 
 
-#: One result per method and level, keyed by the detected entry's taxid.
+#: An organism on no watchlist that was validated on demand.
+_CHECKED_TAXID = 1000049
+
+
+#: One result per method and level, keyed by the detected entry's taxid, and
+#: the one of ``_CHECKED_TAXID``.
 def _validation_data() -> Dict[int, Dict[str, Any]]:
     return {
         4004711: {"status": "validated", "validation_rate": 92.4,
@@ -889,7 +895,17 @@ def _validation_data() -> Dict[int, Dict[str, Any]]:
                   "minimap2_avg_mapq": 17},
         4000549: {"status": "partial", "validation_rate": 64.0,
                   "validated_reads": 14, "total_reads": 22},
+        _CHECKED_TAXID: {"status": "validated", "validation_rate": 88.9,
+                         "validated_reads": 271, "total_reads": 305},
     }
+
+
+def _checks():
+    """The record of the check of ``_CHECKED_TAXID``, made at 14:20."""
+    from nanometa_live.core.workflow.on_demand_helpers import CheckRecord
+    when = ACK_NOW.replace(hour=14, minute=20)
+    return {_CHECKED_TAXID: CheckRecord(when, "Genus0009 sp00049",
+                                        _CHECKED_TAXID, "blast")}
 
 
 def _many_views() -> Any:
@@ -957,7 +973,7 @@ def organism_fixtures(root: Path) -> Dict[str, dict]:
             _generated_frame(_watch_set(310, 0, 7), seed=6), "barcode03")
         views["watched_detected_and_not"] = _build_view(
             _generated_frame(_watch_set(), seed=5), "All Samples",
-            validation=_validation_data())
+            validation=_validation_data(), checks=_checks())
         views.update(_state_views(root))
     with _installed_watchlist(_watch_set(0, 0, 0)):
         views["shallow_with_caveat"] = _build_view(

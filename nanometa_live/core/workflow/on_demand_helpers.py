@@ -1,14 +1,24 @@
-"""Pure helpers for on-demand validation.
+"""Helpers for on-demand validation.
 
-Split out of ``on_demand_validator`` so that module carries the workflow
-and these carry no state -- the same split used for ``*_tab.py`` /
-``*_helpers.py`` elsewhere in the codebase.
+Split out of ``on_demand_validator`` so that module carries the workflow --
+the same split used for ``*_tab.py`` / ``*_helpers.py`` elsewhere in the
+codebase. Also here: on which organisms a validation is offered, and the
+record of the checks that were made.
 """
 
 import logging
+import os
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from types import MappingProxyType
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from nanometa_live.core.workflow.acknowledgements import single_line
+from nanometa_live.core.workflow.validation_models import (
+    FailedPart, ValidationTarget)
 
 logger = logging.getLogger(__name__)
 
@@ -141,3 +151,152 @@ def _validation_timeout_seconds(config: Optional[Dict[str, Any]]) -> int:
     except (TypeError, ValueError):
         minutes = _DEFAULT_VALIDATION_TIMEOUT_MINUTES
     return max(60, int(minutes * 60))
+
+
+# --------------------------------------------------------------------------- #
+# Where a validation is offered
+# --------------------------------------------------------------------------- #
+
+def validation_minimum(config: Optional[Mapping[str, Any]]) -> Optional[int]:
+    """The reads an organism needs before Validate is offered, or None when
+    confirmation testing is off and it is offered for none."""
+    config = config or {}
+    if not config.get("blast_validation", False):
+        return None
+    from nanometa_live.core.config.config_loader import default_config
+    return int(config.get("min_reads_for_validation")
+               or default_config()["min_reads_for_validation"])
+
+
+def validation_offered(minimum: Optional[int], reads: int, *, rank: str,
+                       watched: bool) -> bool:
+    """Whether an organism with ``reads`` is one Validate is offered for.
+
+    ``minimum`` is ``validation_minimum``'s. A watched organism is offered at
+    any rank the watchlist matches, subspecies included; another one as a
+    species only. This says nothing about what is possible right now (a run
+    in progress, no pipeline source).
+    """
+    return (minimum is not None and reads >= minimum
+            and (watched or rank == "S"))
+
+
+# --------------------------------------------------------------------------- #
+# The record of the checks made on demand
+# --------------------------------------------------------------------------- #
+
+#: The file in ``<results>/on_demand_validation/``. It holds no figures: the
+#: results of a check are the files the pipeline published.
+CHECKS_FILE = "checks.tsv"
+_CHECKS_HEADER = "time\torganism\ttaxid\tmethod"
+_METHODS_OF = {"blast": ("blast",), "minimap2": ("minimap2",),
+               "both": ("blast", "minimap2")}
+
+#: Folders whose parsed record is kept.
+_MEMO_MAX = 8
+
+
+@dataclass(frozen=True)
+class CheckRecord:
+    """A check made on demand: when, of which organism (``taxid`` is the one
+    its reads are counted under) and by ``method`` ("blast", "minimap2" or
+    "both")."""
+    time: datetime
+    organism: str
+    taxid: int
+    method: str
+
+    @property
+    def methods(self) -> Tuple[str, ...]:
+        return _METHODS_OF[self.method]
+
+
+NO_CHECKS: Mapping[int, CheckRecord] = MappingProxyType({})
+
+_checks_memo: "OrderedDict[str, tuple]" = OrderedDict()
+_checks_lock = threading.Lock()
+
+
+def clear_checks_memo() -> None:
+    """Empty the memo of parsed records (both reset paths call this)."""
+    with _checks_lock:
+        _checks_memo.clear()
+
+
+def record_check(results_dir: Path, target: ValidationTarget,
+                 failed: Sequence[FailedPart] = ()) -> None:
+    """Record that ``target`` was checked now. Never raises: a record that
+    cannot be written is logged, and the validation stands.
+
+    A method that failed for a sample (``failed``) is left out: that sample
+    still shows an earlier check, which must not carry this one's time.
+    """
+    done = [m for m in _METHODS_OF[target.method]
+            if m not in {part.method for part in failed}]
+    if not done:
+        return
+    method = target.method if len(done) > 1 else done[0]
+    line = "\t".join((datetime.now().astimezone().isoformat(),
+                      single_line(target.name), str(int(target.taxid)), method))
+    try:
+        with open(Path(results_dir) / "on_demand_validation" / CHECKS_FILE,
+                  "a+b") as fh:
+            end = fh.seek(0, os.SEEK_END)
+            before = _CHECKS_HEADER + "\n" if end == 0 else ""
+            if end:
+                fh.seek(end - 1)
+                before = "" if fh.read(1) == b"\n" else "\n"
+            fh.write(f"{before}{line}\n".encode("utf-8"))
+    except OSError as exc:
+        logger.warning("The validation of %s could not be recorded: %s",
+                       target.name, exc)
+
+
+def _parse_checks(text: str) -> Mapping[int, CheckRecord]:
+    """The newest check per taxid; a line that is no record is skipped."""
+    found: Dict[int, CheckRecord] = {}
+    for line in text.splitlines():
+        try:
+            when, organism, taxid, method = line.split("\t")
+            time = datetime.fromisoformat(when)
+            if time.tzinfo is None or method not in _METHODS_OF:
+                continue
+            found[int(taxid)] = CheckRecord(time, organism, int(taxid), method)
+        except ValueError:
+            continue
+    return MappingProxyType(found)
+
+
+def on_demand_checks(results_dir: Any) -> Mapping[int, CheckRecord]:
+    """The newest check made on demand per organism (by the taxid its reads
+    are counted under) in ``results_dir``; empty without a record.
+
+    One ``os.stat`` while the file is unchanged. A file that cannot be read
+    is logged and tried again on the next call: the results do not depend on
+    it, only the note of when they were made.
+    """
+    if not results_dir:
+        return NO_CHECKS
+    path = os.path.join(os.path.abspath(results_dir), "on_demand_validation",
+                        CHECKS_FILE)
+    try:
+        st = os.stat(path)
+        stamp = st.st_mtime_ns, st.st_size, st.st_ino
+        with _checks_lock:
+            held = _checks_memo.get(path)
+            if held is not None and held[0] == stamp:
+                _checks_memo.move_to_end(path)
+                return held[1]
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            checks = _parse_checks(fh.read())
+    except (FileNotFoundError, NotADirectoryError):
+        return NO_CHECKS
+    except OSError as exc:
+        logger.warning("The record of the on-demand validations could not be "
+                       "read: %s", exc)
+        return NO_CHECKS
+    with _checks_lock:
+        _checks_memo[path] = (stamp, checks)
+        while len(_checks_memo) > _MEMO_MAX:
+            _checks_memo.popitem(last=False)
+    return checks

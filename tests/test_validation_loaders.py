@@ -69,9 +69,12 @@ class TestLoadBlastValidationData:
         assert entry["validation_rate"] == pytest.approx(85.0)
         assert entry["status"] == "validated"  # 'confirmed' -> 'validated'
 
-    def test_unwatched_taxid_excluded(self, results_dir):
-        out = load_blast_validation_data(str(results_dir), [{"taxid": 9999, "name": "x"}])
-        assert out == {}
+    def test_an_unwatched_taxids_result_is_there(self, results_dir):
+        """Its card shows it (V5 of plan 4g); a watched organism without a
+        result has none here, as no BLAST folder says BLAST ran."""
+        out = load_blast_validation_data(
+            str(results_dir), [{"taxid": 9999, "name": "x"}], taxids_are_ncbi=True)
+        assert set(out) == {562}
 
     def test_sample_filter_excludes_other_samples(self, results_dir):
         out = load_blast_validation_data(str(results_dir), WATCHLIST, sample="barcode02")
@@ -107,9 +110,12 @@ class TestBlastTabularFallback:
         blast = tmp_path / "validation" / "blast"
         blast.mkdir(parents=True)
         (blast / "barcode01_999.blast.tsv").write_text("readX\tref\t98.0\n")  # different taxid
-        out = load_blast_validation_data(str(tmp_path), WATCHLIST)
+        out = load_blast_validation_data(str(tmp_path), WATCHLIST,
+                                         taxids_are_ncbi=True)
         assert out[562]["status"] == "no_data"
         assert out[562]["validated_reads"] == 0
+        # On another database 562 may be any organism's node.
+        assert 562 not in load_blast_validation_data(str(tmp_path), WATCHLIST)
 
 
 class TestOnDiskBlastSupplementsAggregate:
@@ -255,9 +261,9 @@ class TestFlextaxdDbTaxidMatch:
     """On a flextaxd/GTDB database a grafted organism's db node taxid differs
     from its NCBI taxid; nanometanf names the BLAST files and keys the kraken
     report by the db taxid, while the watchlist carries the NCBI taxid and the
-    organism card looks the result up by the displayed db taxid. The loader
-    must match on the db taxid and surface the result under both ids (bug
-    audit 2026-11-08, finding 1)."""
+    organism card looks the result up by the displayed db taxid (bug audit
+    2026-11-08, finding 1). The result stands under that taxid alone: 1392
+    can be another organism's node there (plan 4g, V12)."""
 
     # B. anthracis: NCBI 1392, grafted db node 4005020.
     WATCHLIST = [{"taxid": 1392, "name": "Bacillus anthracis",
@@ -297,9 +303,8 @@ class TestFlextaxdDbTaxidMatch:
         assert out[4005020]["validated_reads"] == 90
         assert out[4005020]["total_reads"] == 100
         assert out[4005020]["status"] == "validated"
-        # ...and under the NCBI taxid, so either lookup path hits.
-        assert 1392 in out
-        assert out[1392]["validated_reads"] == 90
+        # ...and not under the NCBI taxid.
+        assert 1392 not in out
 
     def test_ncbi_db_still_matches_by_taxid(self, tmp_path):
         # db_taxid absent (NCBI database): behaviour unchanged, keyed by taxid.

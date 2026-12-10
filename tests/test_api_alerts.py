@@ -43,7 +43,7 @@ def _client(main_dir=None, status=None):
     from nanometa_live.api.hub import StateHub
     from nanometa_live.api.config_service import ConfigService
     backend = Backend(status)
-    boot = {"main_dir": str(main_dir)} if main_dir else None
+    boot = {"main_dir": str(main_dir), "blast_validation": True} if main_dir else None
     session = ConfigService(boot, backend=backend)
     return TestClient(create_api(backend, session, StateHub(backend, session)))
 

@@ -1062,13 +1062,10 @@ def test_read_support_follows_the_one_rule_at_its_boundaries(monkeypatch):
         103: "moderate", 1392: "none"}
 
 
-def test_no_validation_badge_when_blast_is_off_or_the_watchlist_is_empty(
-        monkeypatch, tmp_path):
-    """ORG-68: with BLAST validation off no watched row carries a badge (not
-    a "Not Verified" one); with an empty watchlist the validation results
-    are not looked up, and an organism row has no badge field at all."""
-    from unittest.mock import patch
-
+def test_no_validation_badge_when_blast_is_off(monkeypatch, tmp_path):
+    """ORG-68: with BLAST validation off no row carries a badge (not a "Not
+    Verified" one). With an empty watchlist the organism's own row does:
+    its result is looked up whether it is watched or not (plan 4g, V5)."""
     results = _blast_tree(tmp_path)
     _install(monkeypatch, ANTHRACIS_GRAFTED)
     off = om.gather_organisms(
@@ -1078,14 +1075,13 @@ def test_no_validation_badge_when_blast_is_off_or_the_watchlist_is_empty(
     assert all(w.validation == () for w in off.watched)
 
     _install(monkeypatch, ())
-    with patch.object(om, "load_blast_validation_data") as lookup:
+    for on in (False, True):
         empty = om.gather_organisms(
-            config={"main_dir": str(results), "blast_validation": True},
+            config={"main_dir": str(results), "blast_validation": on},
             sample="barcode01")
-    assert lookup.call_count == 0
-    assert empty.state == "ok" and empty.watched == () and empty.rows
-    assert "validation" not in {f.name for f in
-                                dataclasses.fields(om.OrganismRow)}
+        assert empty.state == "ok" and empty.watched == () and empty.rows
+        assert [r.taxid for r in empty.rows if r.validation] == (
+            [4005020] if on else [])
 
 
 def test_a_disabled_entry_is_not_watched(monkeypatch):

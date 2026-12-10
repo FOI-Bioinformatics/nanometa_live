@@ -5,7 +5,9 @@ The fake is a real process started by the validator's own code: it records
 its command, folder, environment and the genome list it was handed, then does
 what ``FAKE_NEXTFLOW_MODE`` says:
 
-- ``ok`` publishes ``validation/validation_results.json`` and exits 0;
+- ``ok`` publishes ``validation/validation_results.json`` as nanometanf's
+  aggregation writes it (and the alignments of a minimap2 check) with the
+  figures of ``Rig.publishes``, and exits 0;
 - ``empty`` exits 0 and publishes nothing;
 - ``fail`` writes to its error output and exits 1;
 - ``hang`` starts a child of its own and waits;
@@ -72,19 +74,37 @@ for n, (stage, sample, taxid) in enumerate(
         "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}))
 if mode == "ok":
     method = given("--validation_method")
-    entries = {}
-    for sample, reads, hits in (("barcode01", 200, 180), ("barcode02", 40, 10)):
-        entries[sample] = {}
-        for n, taxid in enumerate(given("--taxids_to_validate").split(",")):
-            entries[sample][taxid] = {
-                "taxid": int(taxid), "species": "published",
-                "validation_method": method, "kraken_reads": reads,
-                "extracted_reads": reads, "blast_hits": hits,
-                "mapped_reads": hits, "hit_rate": hits / reads,
-                "avg_identity": 97.5, "avg_coverage": 0.9,
-                "validation_status": "confirmed"}
     out = Path(given("--outdir")) / "validation"
     out.mkdir(parents=True, exist_ok=True)
+    entries = {}
+    for sample, (reads, hits) in json.loads(os.environ.get(
+            "FAKE_NEXTFLOW_FIGURES",
+            '{"barcode01": [200, 180], "barcode02": [40, 10]}')).items():
+        entries[sample] = {}
+        for taxid in given("--taxids_to_validate").split(","):
+            # The fields of AGGREGATE_VALIDATION_RESULTS.
+            entry = {
+                "taxid": int(taxid), "species": "published",
+                "validation_method": "minimap2" if method == "minimap2" else "blast",
+                "kraken_reads": reads, "extracted_reads": reads,
+                "hit_rate": hits / reads, "avg_identity": 97.5,
+                "avg_coverage": 0.9, "validation_status": "confirmed"}
+            if method == "minimap2":
+                entry.update(mapped_reads=hits, avg_mapq=60.0)
+            else:
+                entry.update(blast_hits=hits)
+            if method == "both":
+                entry.update(
+                    minimap2_mapped=hits, minimap2_hit_rate=hits / reads,
+                    minimap2_identity=96.5, minimap2_status="confirmed")
+            if method != "blast":
+                # One read of 500 bases after the other on a 100 kb genome.
+                paf = out / "minimap2" / f"{sample}_taxid{taxid}.paf"
+                paf.parent.mkdir(exist_ok=True)
+                paf.write_text("".join("\t".join(map(str, (
+                    f"r{i}", 500, 0, 500, "+", "NZ_1", 100000, i * 500,
+                    i * 500 + 500, 490, 500, 60))) + "\n" for i in range(hits)))
+            entries[sample][taxid] = entry
     (out / "validation_results.json").write_text(json.dumps(
         {"validation_method": method, "results": entries}))
 '''
@@ -198,6 +218,10 @@ class Rig:
 
     def mode(self, name: str) -> None:
         self.monkeypatch.setenv("FAKE_NEXTFLOW_MODE", name)
+
+    def publishes(self, **figures) -> None:
+        """(reads checked, reads confirmed) per sample of the next launches."""
+        self.monkeypatch.setenv("FAKE_NEXTFLOW_FIGURES", json.dumps(figures))
 
     def ignores(self, *tasks) -> None:
         """The (stage, sample, taxid) of the tasks that fail and are ignored."""

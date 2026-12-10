@@ -90,6 +90,10 @@ from nanometa_live.core.utils.read_support import (
     read_support_level,
 )
 from nanometa_live.core.utils.sample_labels import display_sample_name
+from nanometa_live.core.workflow.on_demand_helpers import (
+    validation_minimum,
+    validation_offered,
+)
 from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
     AlertCard,
@@ -368,14 +372,23 @@ def _sample_texts(samples: Sequence[ReportSample]
 
 
 def _validation_badges(card: Optional[AlertCard],
-                       rows: List[Dict[str, Any]], ncbi_taxid: int,
-                       main_dir: str) -> Tuple[ValidationBadgeText, ...]:
-    """The card's validation badge, or the one its card would show."""
+                       rows: List[Dict[str, Any]], opening: Opening,
+                       row: Mapping[str, Any], main_dir: str,
+                       config: Mapping[str, Any]
+                       ) -> Tuple[ValidationBadgeText, ...]:
+    """The card's validation badge, or the one its card would show. ``row``
+    is the organism's report row in the sample in view, which decides
+    whether its card there offers Validate."""
     if card is not None:
         summary = card.validation
     else:
-        summary = _validation(rows, ncbi_taxid,
-                              _load_validation_lookup(main_dir))
+        counted = opening.reads_taxids[0] if opening.reads_taxids else None
+        summary = _validation(
+            rows, {"detected_taxid": counted, "taxid": opening.ncbi_taxid},
+            _load_validation_lookup(main_dir),
+            validation_offered(
+                validation_minimum(config), row.get("reads") or 0,
+                rank=row.get("rank", ""), watched=opening.entry is not None))
     badge = validation_badge_text(summary)
     return (badge,) if badge else ()
 
@@ -577,8 +590,8 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
         tone=_tone(opening, panel, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
-        validation=_validation_badges(card, rows, opening.ncbi_taxid,
-                                      main_dir),
+        validation=_validation_badges(card, rows, opening, row, main_dir,
+                                      config),
         generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
             GENERATED_AT_FORMAT),

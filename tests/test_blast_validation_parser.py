@@ -741,55 +741,6 @@ class TestFingerprintTracksMethodDirRewrites:
         assert fp2 > fp1
 
 
-class TestSupersedeMatchesByMethodClass:
-    """An on-demand re-check must replace a pipeline "both" entry in place.
-
-    _supersede keyed on the raw validation_method string, so a pipeline
-    aggregate entry stored as "both" and the operator's on-demand re-check
-    (method "blast") never matched -- the stale result sat beside the fresh
-    one. Audit 2026-08-16, finding L26.
-    """
-
-    def test_on_demand_blast_replaces_pipeline_both_entry(self, tmp_path):
-        vdir = tmp_path / "validation"
-        vdir.mkdir(parents=True)
-        # Pipeline aggregate: one "both" entry for (barcode01, 562).
-        (vdir / "validation_results.json").write_text(json.dumps(_aggregate({
-            "barcode01": {
-                "562": {
-                    "species": "Escherichia coli",
-                    "validation_method": "both",
-                    "kraken_reads": 100, "blast_hits": 10, "hit_rate": 0.1,
-                    "avg_identity": 91.0,
-                },
-            }
-        }, method="both")))
-        # On-demand re-check for the same pair, method blast, better outcome.
-        od = tmp_path / "on_demand_validation"
-        od.mkdir()
-        (od / "validation_results.json").write_text(json.dumps(_aggregate({
-            "barcode01": {
-                "562": {
-                    "species": "Escherichia coli",
-                    "validation_method": "blast",
-                    "kraken_reads": 100, "blast_hits": 95, "hit_rate": 0.95,
-                    "avg_identity": 99.0,
-                },
-            }
-        })))
-
-        results = ValidationParser(str(tmp_path)).get_validation_results()
-        blast_class = [
-            r for r in results
-            if r.taxid == 562 and r.validation_method != "minimap2"
-        ]
-        assert len(blast_class) == 1, (
-            "the stale pipeline entry sat beside the on-demand re-check "
-            f"instead of being replaced: {[(r.validation_method, r.validated_reads) for r in blast_class]}"
-        )
-        assert blast_class[0].validated_reads == 95
-
-
 class TestUnstableBlastTsvIsSkipped:
     """A blast.tsv still being written must not be parsed (round 3).
 
@@ -1009,27 +960,16 @@ class TestFingerprintSeesAddedAndRemovedFiles:
         gone.unlink()
         assert ("barcode02", 263, "minimap2") not in self._pairs(p)
 
-    def test_an_on_demand_result_added_with_an_older_mtime_is_read(self, tmp_path):
-        """on_demand_validation/ supersedes the pipeline's result in
-        ``get_validation_results`` and was not part of the fingerprint at
-        all, so an on-demand re-check never reached a cached parser."""
+    def test_the_record_of_a_check_is_not_part_of_the_fingerprint(self, tmp_path):
+        """A validation made on demand publishes into validation/; nothing
+        here reads on_demand_validation/ (plan 4g, decision 16)."""
         self._tree(tmp_path)
         p = ValidationParser(str(tmp_path))
-        before = {(r.sample_id, r.taxid, r.validation_method): r.validated_reads
-                  for r in p.get_validation_results()}
+        before = p._validation_dir_fingerprint()
         od = tmp_path / "on_demand_validation"
         od.mkdir()
-        rec = od / "barcode01_562_validation.json"
-        rec.write_text(json.dumps({
-            "sample_id": "barcode01", "taxid": 562, "species": "Escherichia coli",
-            "validation_method": "blast", "total_reads": 100, "validated_reads": 77,
-            "percent_validated": 77.0, "percent_identity_mean": 98.0}))
-        self._age(rec, 300)
-        self._age(od, 300)
-        after = {(r.sample_id, r.taxid, r.validation_method): r.validated_reads
-                 for r in p.get_validation_results()}
-        assert before[("barcode01", 562, "blast")] != 77
-        assert after[("barcode01", 562, "blast")] == 77
+        (od / "checks.tsv").write_text("time\torganism\ttaxid\tmethod\n")
+        assert p._validation_dir_fingerprint() == before
 
     def test_an_addition_is_read_through_the_freshness_epoch(self, tmp_path, monkeypatch):
         """The polled path: ``check_data_freshness`` moves the epoch on the

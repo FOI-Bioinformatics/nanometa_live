@@ -303,10 +303,9 @@ def test_every_number_grammar_case():
 # --------------------------------------------------------------------------- #
 
 def test_c1_the_minimum_reads_default_is_the_configured_one():
-    from dash_test_utils import get_callback_fn, make_callback_app
     from nanometa_live.app.components.config_form import create_config_form
-    from nanometa_live.app.tabs import main_tab
     from nanometa_live.core.config.config_loader import default_config
+    from nanometa_live.core.workflow.on_demand_helpers import validation_minimum
     from nanometa_live.viewmodels.configuration_fields import FIELD_BY_KEY
 
     default = default_config()["min_reads_for_validation"]
@@ -317,19 +316,8 @@ def test_c1_the_minimum_reads_default_is_the_configured_one():
     # Dash's widget starts from the default, not from 50.
     widget = _find(create_config_form(), "min-reads-for-validation-input")
     assert widget.value == default
-    # The Organisms tab falls back to the same default.
-    app = make_callback_app(main_tab.register_main_callbacks)
-    fn = get_callback_fn(app, "main-results-rendered-fp")
-    seen = {}
-
-    def render(view, **kwargs):
-        seen.update(kwargs)
-        return (None,) * 9
-
-    with patch.object(main_tab, "gather_organisms", return_value=MagicMock()), \
-            patch.object(main_tab, "render_organisms", side_effect=render):
-        fn({"n": 1}, "fp", 0, "All Samples", [], 20, 1, ["S"], {}, {}, {}, None)
-    assert seen["min_reads_for_validation"] == default
+    # Where Validate is offered falls back to the same default.
+    assert validation_minimum({"blast_validation": True}) == default
 
 
 URLS = ("https://github.com/FOI-Bioinformatics/nanometanf",

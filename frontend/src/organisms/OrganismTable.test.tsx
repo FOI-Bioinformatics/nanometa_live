@@ -10,7 +10,7 @@ const all = fixture('organisms', 'all_samples').view
 
 type Row = (typeof all.rows)[number]
 const row = (taxid: number, reads: number, abundance: number, rank = 'S'): Row => ({
-  taxid, name: `Taxon ${taxid}`, rank, reads, abundance, abundance_text: `${abundance}%`, read_support: 'high', watched: false,
+  taxid, name: `Taxon ${taxid}`, rank, reads, abundance, abundance_text: `${abundance}%`, read_support: 'high', watched: false, validation: [], can_validate: false,
 })
 const bodyRows = () => within(screen.getAllByRole('rowgroup')[1]).getAllByRole('row')
 const firstColumn = () => bodyRows().map((r) => within(r).getAllByRole('cell')[0].textContent)

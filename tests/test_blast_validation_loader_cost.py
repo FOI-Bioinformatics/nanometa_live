@@ -104,11 +104,12 @@ class TestEquivalenceAndCost:
         from nanometa_live.core.utils import loader_utils
         tree = _tree(tmp_path)
         monkeypatch.setattr(loader_utils, "_freshness_epoch", 5)
-        validation_loaders.load_blast_validation_data(str(tree), WATCHLIST)
-        smaller = WATCHLIST[:1]
-        res = validation_loaders.load_blast_validation_data(
-            str(tree), smaller)
-        assert set(res) <= {500}, (
+        before = validation_loaders.load_blast_validation_data(
+            str(tree), WATCHLIST, taxids_are_ncbi=True)
+        added = WATCHLIST + [{"taxid": 900, "name": "Added later"}]
+        after = validation_loaders.load_blast_validation_data(
+            str(tree), added, taxids_are_ncbi=True)
+        assert 900 not in before and after[900]["status"] == "no_data", (
             "a different watchlist must not reuse the previous cache entry"
         )
 

@@ -15,7 +15,6 @@ from nanometa_live.core.utils.validation_levels import (
     BLAST_LEVEL_LABELS,
     PARTIAL_RATE,
     VALIDATED_RATE,
-    validation_level,
 )
 
 
@@ -243,7 +242,6 @@ def OrganismCard(
     is_watched: bool = False,
     validation: Sequence[Mapping] = (),
     show_validate_button: bool = False,
-    on_demand_validation: Optional[Dict] = None,
     annotation: Optional[str] = None,
     threat_level: Optional[str] = None,
     entry_key: Optional[int] = None,
@@ -264,8 +262,8 @@ def OrganismCard(
             view decides them (``ValidationBadge`` records as mappings with
             ``method``, ``level``, ``label`` and ``detail``); empty for none.
             Rendered by ``ValidationBadges``.
-        show_validate_button: Show on-demand validation button (for unexpected organisms)
-        on_demand_validation: Optional on-demand validation result data
+        show_validate_button: Offer Validate, as the Organisms view decides
+            it for the organism (``can_validate``)
         threat_level: Watchlist threat level (critical/high/moderate/low).
             Rendered as a badge on watched cards -- without it a select
             agent and a commensal looked identical here (2026-08-17
@@ -476,7 +474,7 @@ def OrganismCard(
                 ) if rank and not is_undetected else None
             ], className="mb-2"),
 
-            # Validation badge(s) for watched species
+            # Validation badge(s) of an organism with a result
             ValidationBadges(validation) if validation else None,
 
             # Spacer before action buttons
@@ -514,17 +512,16 @@ def OrganismCard(
                     outline=not is_watched,
                     size="sm"
                 ),
-                # On-demand validation button (for non-watched organisms with sufficient reads)
                 dbc.Button([
                     html.I(className="bi bi-check2-square me-1"),
-                    "Validate" if not on_demand_validation else f"{on_demand_validation.get('validation_rate', 0):.0f}%"
+                    "Validate"
                 ],
-                    id={"type": "on-demand-validate", "taxid": taxid, "name": name} if taxid else None,
-                    color="success" if on_demand_validation and validation_level(on_demand_validation.get('validation_rate', 0), True) == "validated" else "info",
-                    outline=not on_demand_validation,
+                    id={"type": "on-demand-validate", "taxid": taxid, "name": name},
+                    color="info",
+                    outline=True,
                     size="sm",
                     title="Run BLAST validation for this organism"
-                ) if show_validate_button and taxid and not is_watched else None
+                ) if show_validate_button and taxid else None
             ], size="sm")
         ])
     ], className=card_class, style=card_style)

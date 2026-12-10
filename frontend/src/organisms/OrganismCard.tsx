@@ -25,7 +25,7 @@ function isWatched(row: Watched | Organism): row is Watched {
  * what the API sent: the status and threat words (the threat's meaning as the
  * title), the annotation, the abundance bar with its text, the reads, the
  * read-support word (the explanation of the bands as its title), the rank
- * word and the validation badges (method, label, detail). A detected watched
+ * word and the badges of its validation result (method, label, detail), when it has one. A detected watched
  * card carries the red edge; read support and validation levels are never
  * green or red, they are told apart by word and icon. Inside a ReportHost a
  * Details control opens the Pathogen Report: a watched card by its
@@ -91,7 +91,7 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
         </span>
         {detected ? <span>{WORDS.identifiedAt(rankWord)}</span> : null}
       </div>
-      {watched && row.validation.length > 0 ? (
+      {row.validation.length > 0 ? (
         <div className="nm-org-validation">
           {row.validation.map((b) => (
             <ValidationBadge key={b.method} status={b.level} method={b.method} label={b.label} detail={b.detail} detailVisible />

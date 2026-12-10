@@ -607,7 +607,6 @@ def _main_tab_stores():
         # Written by the main-process gate request_on_demand_validation for a
         # page on this machine; the validation worker starts from it.
         dcc.Store(id="on-demand-validation-request", data=None),
-        dcc.Store(id="on-demand-validation-results", data={}),  # {taxid: validation_result}
     ]
 
 

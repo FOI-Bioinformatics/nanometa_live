@@ -198,9 +198,7 @@ def reset_caches() -> None:
 
     from nanometa_live.app.utils.freshness import clear_freshness_memo
 
-    from nanometa_live.app.utils.on_demand_results import (
-        clear_on_demand_results_cache,
-    )
+    from nanometa_live.core.workflow.on_demand_helpers import clear_checks_memo
 
     from nanometa_live.viewmodels.notices import clear_notices_memo
 
@@ -225,7 +223,7 @@ def reset_caches() -> None:
     from nanometa_live.core.workflow.acknowledgements import clear_ack_log_memo
 
     bvp.reset_validation_parsers()
-    clear_on_demand_results_cache()
+    clear_checks_memo()
     clear_notices_memo()
     clear_sample_table_memo()
     clear_qc_table_memo()

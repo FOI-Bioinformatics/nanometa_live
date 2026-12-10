@@ -422,13 +422,9 @@ def _clear_run_memos():
     # And the parsed acknowledgement log of the run's logs/ folder.
     from nanometa_live.core.workflow.acknowledgements import clear_ack_log_memo
     clear_ack_log_memo()
-    # The parsed on-demand validation results belong to the run whose
-    # on_demand_validation/ folder they were read from.
-    from nanometa_live.app.utils.on_demand_results import (
-        clear_on_demand_results_cache,
-    )
-
-    clear_on_demand_results_cache()
+    # And the parsed record of the checks made on demand, beside its run.
+    from nanometa_live.core.workflow.on_demand_helpers import clear_checks_memo
+    clear_checks_memo()
     # The taxpasta profiles' rows belong to the run that wrote them.
     from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
     clear_taxpasta_cache()
@@ -727,7 +723,8 @@ def check_data_freshness(main_dir: str) -> str:
     of which tool the run used. canonical/ is included because the loaders
     consult it before their caches, so a rewritten manifest or
     classification JSON must advance the fingerprint; on_demand_validation/
-    because operator-triggered validation results land there mid-session.
+    because the record of a validation made on demand is written there, after
+    the results it speaks of.
 
     This function is intended to be called once per polling interval by a
     single centralized callback, rather than having each tab poll independently.

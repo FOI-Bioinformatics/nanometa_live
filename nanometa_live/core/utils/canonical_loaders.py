@@ -168,38 +168,6 @@ def load_canonical_qc_stats(
         return None
 
 
-def load_canonical_validation(
-    results_dir: str, sample_id: Optional[str] = None
-) -> Optional[Dict[str, Any]]:
-    """
-    Load canonical validation aggregate results.
-
-    Returns the parsed validation_results.json from the canonical
-    directory, or None if the file is not available.
-
-    Args:
-        results_dir: Path to the pipeline results directory.
-        sample_id: Unused (aggregate file covers all samples), kept
-            for interface consistency.
-
-    Returns:
-        Dictionary with aggregate validation data, or None if not available.
-    """
-    path = os.path.join(
-        results_dir, "canonical", "validation", "validation_results.json"
-    )
-    if not os.path.exists(path):
-        return None
-    try:
-        with open(path, "r") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
-        logging.warning(
-            "Failed to load canonical validation results: %s", exc
-        )
-        return None
-
-
 # load_canonical_assembly was removed here. It had no application callers and
 # a different expected JSON shape from core/utils/assembly_loader.py, which is
 # what the Reports tab actually reads; two readers with divergent contracts is

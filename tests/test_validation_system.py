@@ -245,29 +245,30 @@ class TestValidationLoaderAggregateJson:
         assert results[562]["total_reads"] == 1500
         assert results[562]["validated_reads"] == 1350
 
-    def test_taxa_not_in_watchlist_excluded(
+    def test_taxa_not_in_watchlist_are_there(
         self, aggregate_json_dir: Path
     ) -> None:
+        """An organism on no watchlist shows its result on its own card
+        (plan 4g, V5)."""
         partial_watchlist = [{"taxid": 562, "name": "Escherichia coli"}]
         results = load_blast_validation_data(str(aggregate_json_dir), partial_watchlist)
-        assert 1639 not in results
-        assert 1280 not in results
+        assert {562, 1280, 1639} <= set(results)
 
 
 # ---------------------------------------------------------------------------
-# Test 3: on-demand directory detection via ValidationParser
+# Test 3: per-pair JSON files in the folder the parser reads
 # ---------------------------------------------------------------------------
 
-class TestOnDemandDirectorySearch:
+class TestPerPairJsonFiles:
     """
-    Verify ValidationParser can find results in on_demand_validation/ when
-    the path is pointed at the on-demand directory directly.
+    Verify ValidationParser finds ``*_validation.json`` files in its
+    ``validation_dir``. A run's own is never on_demand_validation/
+    (tests/test_on_demand_results_shown.py).
     """
 
     def test_has_validation_data_true(self, on_demand_json: Path) -> None:
         od_dir = on_demand_json.parent
         parser = ValidationParser(str(od_dir.parent))
-        # Point the parser at the on-demand dir to simulate scanning it
         parser.validation_dir = od_dir
         assert parser.has_validation_data() is True
 
