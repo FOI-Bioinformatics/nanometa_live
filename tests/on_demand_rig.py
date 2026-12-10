@@ -49,6 +49,8 @@ if mode == "stubborn":
 child = None
 if mode in ("hang", "stubborn"):
     child = subprocess.Popen(["sleep", "300"])   # inherits an ignored signal
+(record / f"started-{os.getpid()}").write_text(
+    f"{os.getpid()} {child.pid if child else ''}")
 done = record / "launch.json.tmp"
 done.write_text(json.dumps({
     "argv": argv, "cwd": os.getcwd(), "pid": os.getpid(),
@@ -77,6 +79,13 @@ if mode == "ok":
     out = Path(given("--outdir")) / "validation"
     out.mkdir(parents=True, exist_ok=True)
     entries = {}
+    # The aggregation names an organism by its species row in the reports.
+    species = {}
+    for report in Path(given("--kraken2_output_dir")).glob("*.report.txt"):
+        for line in report.read_text().splitlines():
+            row = [cell.strip() for cell in line.split("\t")]
+            if len(row) >= 6 and row[3] == "S":
+                species.setdefault(row[4], row[5])
     for sample, (reads, hits) in json.loads(os.environ.get(
             "FAKE_NEXTFLOW_FIGURES",
             '{"barcode01": [200, 180], "barcode02": [40, 10]}')).items():
@@ -84,7 +93,7 @@ if mode == "ok":
         for taxid in given("--taxids_to_validate").split(","):
             # The fields of AGGREGATE_VALIDATION_RESULTS.
             entry = {
-                "taxid": int(taxid), "species": "published",
+                "taxid": int(taxid), "species": species.get(taxid, ""),
                 "validation_method": "minimap2" if method == "minimap2" else "blast",
                 "kraken_reads": reads, "extracted_reads": reads,
                 "hit_rate": hits / reads, "avg_identity": 97.5,
@@ -278,6 +287,23 @@ class Rig:
     def launch(self) -> Optional[Dict[str, Any]]:
         path = self.fake / "launch.json"
         return json.loads(path.read_text()) if path.exists() else None
+
+    def left(self) -> List[int]:
+        """The processes of this rig's launches that still run."""
+        import psutil
+        found = []
+        for record in self.fake.glob("started-*"):
+            for pid in map(int, record.read_text().split()):
+                try:
+                    process = psutil.Process(pid)
+                    if (process.status() != psutil.STATUS_ZOMBIE
+                            # not a later process given the same number
+                            and process.create_time()
+                            <= record.stat().st_mtime + 1):
+                        found.append(pid)
+                except psutil.NoSuchProcess:
+                    continue
+        return found
 
     def flag(self, name: str) -> str:
         argv = self.launch()["argv"]
