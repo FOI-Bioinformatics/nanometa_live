@@ -563,7 +563,9 @@ def test_a_server_shutdown_cancels_it(rig):
     start = time.monotonic()
     rig.app.state.jobs.shutdown()
     assert time.monotonic() - start < 8.0
-    assert _gone(launch["pid"]) and _gone(launch["child"])
+    # The group is killed before the call returns; the system reaps the
+    # grandchild a few milliseconds later.
+    assert _until(lambda: _gone(launch["pid"]) and _gone(launch["child"]))
     view = rig.app.state.jobs.get(job["id"])
     assert (view.state, view.outcome_text) == ("cancelled", CANCELLED)
     assert running_validation(rig.data) is None

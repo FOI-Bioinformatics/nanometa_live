@@ -172,6 +172,10 @@ Full walkthrough: [`docs/developer-guide.md`](docs/developer-guide.md).
 | `preparation-seen` | `{records, genomes, busy}`: the stamps of the records file and the genome metadata file this tab last followed, and the busy sentence it shows; `follow_preparation_elsewhere` compares the files with it and is the only writer of the stamps (a render keeps them) |
 | `preparation-finished` | Written by a Dash preparation worker when it ends (`announce_finished`); `follow_finished_preparation` then runs `after_preparation` in the main process and bumps `genome-download-complete` |
 | `prep-cancel-request`, `taxmap-rescan-cancel-request`, `genome-download-cancel-request`, `blast-build-cancel-request` | The `cancel=` inputs of the preparation workers; a main-process gate (`CANCEL_GATES`) writes them only for a page on this machine, so a Cancel from another computer reaches no worker (F11) |
+| `acknowledge-request`, `acknowledge-answered` | The entry, folder and reads of the pressed Acknowledge, written by `acknowledge_client.js` in the browser and the server callback's only Input; and its answer. A request without an answer is sent again only together with the next click, if that comes within 60 s; nothing is resent by itself (plan 4g) |
+| `acknowledgements-seen`, `acknowledgements-announced`, `alert-panel-dir` | The stamp of the acknowledgement log this tab last followed (one `os.stat` per tick); written by `sse_client.js` on `alerts.acknowledged`; the results folder the drawn alert cards belong to |
+| `on-demand-validation-request` | `{id, asked_at, target, chosen, config, taxids_are_ncbi}`, the only Input of the validation worker; `id` becomes the validation lock's token. It has no `data` in the layout (see "No Store starts a worker") |
+| `on-demand-validation-target`, `-mine`, `-finished`, `-shown`, `-left` | What the on-demand dialog was opened for, the validation this page started, its outcome, the one the dialog names, and whether the dialog was left while it ran; the Interval `on-demand-validation-follow` (2 s) reads the lock |
 
 **Background callback isolation:** Dash `DiskcacheManager` runs background callbacks
 in a separate OS process, so Python singletons (e.g. `WatchlistManager`) are empty there.
@@ -204,6 +208,25 @@ bumps the Store on an otherwise idle tick when the flags differ from the
 ones in its last value, so a profile that changes after the first build
 (mappings loaded after it, a Scan Database, an override) reaches a quiet
 page too (`test_a_profile_change_alone_reaches_an_idle_organisms_page`).
+
+**No Store starts a worker when the page loads (ruling R28 of plan 4g; do
+not regress).** A `dcc.Store` whose layout gives it `data`, `data=None`
+included, writes `data` when it mounts, and so fires every callback that
+takes it as an Input, whatever `prevent_initial_call` says. Six Stores with
+`data=None` started background workers on every page load, and through one of
+them the "Validating Entries" dialog opened by itself (plan 4e's unexplained
+observation). A Store that is the Input of a background callback therefore has
+no `data` and memory storage, and the callback has `prevent_initial_call`.
+Two jobs are meant to run at a page load and are listed with their reason
+(`check_internet_on_startup`, `populate_pipeline_branch_options`). Fence:
+`tests/test_no_worker_at_page_load.py`; in a browser
+`tests/e2e/test_dash_page_load.py::test_opening_a_dash_page_starts_only_the_read_only_workers`.
+
+**A background job's request carries a value of its own.**
+`remote_gate.register_request_gate` adds `request_id` (uuid4) to every
+request, and the on-demand request its `id`: Dash names a job by its Inputs'
+values, so two freshly loaded pages that sent equal requests shared one job
+(`tests/test_on_demand_dash_pages.py::test_requests_of_freshly_loaded_pages_name_different_jobs`).
 
 **Update cadence and session writes.** A single global
 `dcc.Interval(id='update-interval')` drives all polling: 10 s while a
@@ -465,7 +488,7 @@ Pinned in `tests/test_taxonomy_charts_structure.py`.
 
 ```
 {outdir}/validation/minimap2/{sample}_taxid{taxid}.paf       # pipeline
-{outdir}/on_demand_validation/{sample}_{taxid}_ondemand.paf  # on-demand
+{outdir}/on_demand_validation/{sample}_{taxid}_ondemand.paf  # written by earlier versions only
 ```
 
 Coverage uses cols 5/6 (tname/tlen), 7/8 (tstart/tend), 11 (mapq).
@@ -1442,14 +1465,18 @@ or BLAST database that read as present.
   Run All was its only nested caller (R7 of plan 4e), and
   `adopt_imported_bundle` takes `lock_held=True` from a caller that already
   holds it. Read routes never take it.
-  `current_holder` reads the record first and probes with `LOCK_SH` only
-  when one exists. A record outlives a holder that was killed (a Dash
-  Cancel ends its worker, a crash), so a reader's probe could make the
-  next start read that dead holder as running; a start is refused at once
-  only when the record names a live process (`os.kill(pid, 0)`), and
-  otherwise retries the flock six times at 10 ms (`TAKE_ATTEMPTS`; final
-  review of plan 4e, A-m1,
+  The flock itself is `core/workflow/process_lock.py`, which the on-demand
+  validation's lock uses too. `current_holder` reads the record first and
+  probes with `LOCK_SH` only when one exists. A record outlives a holder that
+  was killed (a Dash Cancel ends its worker, a crash), so a reader's probe
+  could make the next start read that dead holder as running; a start is
+  refused at once only when the record names a live process (its id and its
+  creation time, within `CREATED_TOLERANCE_S`, so a reused id is not taken
+  for the holder; `process_lock.process_alive`), and otherwise retries the
+  flock six times at 10 ms (`TAKE_ATTEMPTS`; final review of plan 4e, A-m1,
   `::test_a_record_left_by_a_cancelled_holder_does_not_refuse_a_start`).
+  A child forked while a lock is held closes its copy of the descriptor
+  (`tests/test_validation_lock.py::test_a_forked_child_does_not_keep_the_lock`).
   Pinned in `tests/test_preparation_state.py` (including a spawn-process
   test) and `tests/e2e/test_v2_preparation.py::test_v2_and_dash_refuse_each_other_while_one_runs`.
 - **Outputs are complete or absent** (`core/utils/genome_files.py`). A
@@ -1494,9 +1521,11 @@ or BLAST database that read as present.
   `tests/test_preparation_outputs_atomic.py::test_delete_all_saves_the_metadata_once`.
 - **Deletes are refused during an analysis** (D13, `delete_refusal`): Delete
   one and Delete all, in both interfaces, while a run is active or starting
-  or an on-demand validation runs (seen through the Dash background job of
-  that name in this process, `background_manager.on_demand_validation_running`;
-  plan 4g must make its own job kind count). Delete all carries the count
+  or an on-demand validation runs, whichever interface or instance started it
+  (read from the validation lock since plan 4g;
+  `preparation_texts.activity_refusal(status, data_dir, ...)`, shared with the
+  bundle import;
+  `tests/test_validation_lock.py::test_deletes_and_imports_are_refused_for_either_interfaces_validation`). Delete all carries the count
   its confirmation showed and is refused with the new count when it
   differs, nothing deleted; the confirmation names how many genomes belong
   to no switched-on organism (F6).
@@ -1558,27 +1587,52 @@ Two validation sub-tabs:
 - **BLAST** — read-centric: identity scores, distribution plot, stats table
 - **Minimap2/Coverage** — genome-centric: depth chart, cumulative curve, histogram, mapq filter
 
-**The Organisms-tab inline BLAST badge matches on the db taxid, then the NCBI
-taxid.** `validation_loaders._load_blast_validation_data_uncached` is the loader
-behind the per-organism badge, distinct from the Validation tab's
-`ValidationParser`. On a flextaxd/GTDB build nanometanf names the per-read BLAST
-files and keys the Kraken2 report by the grafted *db* taxid (e.g. *B. anthracis*
-`Bacillus_A anthracis` at 4005020, not NCBI 1392), and the organism card looks
-the result up by that same db taxid. Matching on the NCBI taxid alone made the
-badge read `no_data`/0% for exactly the grafted select agents even when
-confirmatory BLAST ran. `_candidate_taxids(entry)` returns `[db_taxid, taxid]`
-and the loader tries both across the canonical, aggregate and on-disk tiers,
-storing the result under every candidate id so the consumer's db-taxid lookup
-resolves. The entries come from the loaded watchlist manager, or from the
-entries snapshot in a background worker (`_validation_watchlist`,
-`viewmodels/organisms.py`): the Dash store `main-watchlist-store` holds only
-name and taxid, so until plan 3a (2026-11-28) the lookup never carried
-`db_taxid` and a grafted organism's badge did not resolve on the Organisms tab
-(`tests/test_organisms_dual_rendering.py::test_a_grafted_watched_organism_shows_its_blast_result`).
-On an NCBI database `db_taxid` is unset and behaviour is unchanged. This is the same
-NCBI-vs-db-taxid hazard `attribution.samples_for_detection` already guards.
-Regression-covered in
-`tests/test_validation_loaders.py::TestFlextaxdDbTaxidMatch`.
+**One status rule for the badge, the alert, the report and the Validation
+page (ruling R19 of plan 4g; do not regress).** The BLAST badge of an organism
+card, an alert card's validation, the Pathogen Report's and the outcome of an
+on-demand validation state `ValidationResult.determine_status`, worded for a
+badge by `validation_levels.badge_level`. Until plan 4g the badge had a rule of
+its own that asked only for the share of validated reads, so a result could
+read "BLAST Verified" on the Organisms page and Partial on the Validation
+page. "Verified" now needs at least 80% of the reads validated
+(`VALIDATED_RATE`), a mean identity of at least 90%
+(`MIN_IDENTITY_FOR_CONFIRMED`) and at least 10 validated reads
+(`MIN_READS_FOR_CONFIRMED`); some organisms that read "BLAST Verified" before
+now read "Partial Match"
+(`tests/test_badge_level_is_the_pages_status.py::test_the_badge_level_is_the_pages_status`).
+`validation_loaders.load_blast_validation_data(main_dir, watchlist, sample,
+taxids_are_ncbi=)` reads the shared `ValidationParser` and keeps no cache of
+its own; for All Samples an organism's badge states the sample with the most
+reads checked. An unwatched organism's result is shown on its row too
+(`OrganismRowView.validation`).
+
+**Under which taxid a result stands has one definition** (ruling R17,
+`core/taxonomy/validation_taxids.py`). nanometanf names a result by the report
+taxid it checked, on a flextaxd or GTDB build the grafted node (*B. anthracis*
+is `Bacillus_A anthracis` at 4005020, not NCBI 1392), so matching on the NCBI
+taxid alone showed `no_data` for exactly the grafted select agents. The order
+is the taxid the reads are counted under, then the entry's database taxid, or
+the node the taxid mapping gives for an entry that names none; the entry's
+NCBI taxid only on a database whose taxids are NCBI's, for an entry without a
+node, and when no row and no other watched entry has that number. A number
+that could be another organism's is not tried: the E. coli forks share NCBI
+taxid 562, and a check of one says nothing about the others
+(`tests/test_on_demand_results_shown.py::test_the_taxids_a_result_is_looked_up_by`,
+`::test_a_fork_never_shows_its_siblings_result`,
+`::test_a_grafted_agents_alert_shows_its_validation`,
+`tests/test_organisms_dual_rendering.py::test_a_grafted_watched_organism_shows_its_blast_result`,
+`tests/test_validation_loaders.py::TestFlextaxdDbTaxidMatch`).
+
+**A pair's own files win over an older aggregate (ruling R18 of plan 4g; do not
+regress).** The aggregate is written once, when a run or an on-demand check
+ends, while a real-time run rewrites each pair's files for every batch; after
+a Continue the aggregate is the older of the two until the session ends, and
+for good when the run is stopped. The parser takes a pair from its own files
+when they are more than 60 s newer than the aggregate (`PUBLISH_DELAY_S`,
+`core/parsers/pair_files.py`; the margin covers a pair whose files land just
+after the aggregate made from them), and from the aggregate otherwise
+(`tests/test_newest_validation_result.py::test_a_result_newer_than_the_aggregate_is_the_one_shown`,
+`::test_the_aggregate_of_a_finished_run_decides`).
 
 **Result-loading priority** (`ValidationParser.get_validation_results`): the
 aggregate `validation/validation_results.json` is authoritative for the
@@ -1611,14 +1665,14 @@ only aggregate + on-disk blast.tsv must surface both) and the synthetic
 **The parser's result cache is fingerprinted by a digest, not the newest
 mtime** (2026-12-01, plan 3f Task 9b). `_validation_dir_fingerprint` returns
 (newest mtime, entry count, sum of mtime_ns, sum of sizes, sum of name hashes)
-over `validation_dir`, `validation/blast`, `validation/minimap2`,
-`on_demand_validation` (each scanned once, flat) and the aggregate file
+over `validation_dir`, `validation/blast`, `validation/minimap2` (each scanned
+once, flat) and the aggregate file
 (`_stat_digest`, no system call beyond the stats the maximum needed). The
 newest mtime alone missed a pair file added with an older mtime (an
 mtime-preserving copy, or tasks finishing out of order) and a removal of any
-file but the newest, until something newer changed, and
-`on_demand_validation/` was not in it at all, so an on-demand re-check never
-reached a filled cache. Measured at 129 x 24 (12,386 entries): 70.5 to 74.0 ms
+file but the newest, until something newer changed. (`on_demand_validation/`
+was in it from plan 3f to plan 4g; no result is read from that folder any
+more.) Measured at 129 x 24 (12,386 entries): 70.5 to 74.0 ms
 per call before, 41.1 to 42.4 ms after (load 7 to 14). Within one freshness
 epoch the fingerprint is reused (`_cached_fingerprint`), so the epoch's own
 blind spot applies (see "Known limits of Phase 3f"). The digest uses `hash()`
@@ -1656,73 +1710,141 @@ Added 2026-06-02 (nanometanf + nanometa_live `validation-cumulative-realtime`).
 
 ### On-demand validation
 
-`OnDemandValidator.validate_organism()` invokes `nextflow run -resume --validation_only`
-against the existing pipeline outdir. Previously-validated `(sample, taxid)` pairs hit
-the Nextflow work cache; only newly-added taxids run end-to-end.
+Rewritten by plan 4g (2026-12-10); note
+`docs/audit/react-validation-acknowledge-phase4g-2026-12-10.md`. One engine
+(`core/workflow/on_demand_validator.py`, `OnDemandValidator.validate(target,
+config, *, held, cancelled, say)`) behind Dash's dialog and the `/v2` job. It
+returns a `ValidationOutcome` or raises `ValidationCancelled` or
+`ValidationFailed`, whose sentence names no path.
+
+- **Its results are the pipeline's files.** The engine runs `nextflow run
+  -resume --validation_only` against the run's results folder and reads
+  `<results>/validation/` back through the shared `ValidationParser`. It
+  writes no figures of its own, and nothing under `on_demand_validation/`
+  replaces a pipeline result any more: that rule let an earlier check's
+  numbers stand in for a later one
+  (`tests/test_on_demand_run.py::test_a_validation_writes_no_record_of_its_figures`,
+  `tests/test_on_demand_results_shown.py::test_a_second_check_shows_its_own_figures`,
+  `::test_an_old_record_replaces_nothing_and_adds_no_sample_all`).
+  `on_demand_validation/checks.tsv` records only that a check succeeded, from
+  which the card says "Checked on demand <time>" while the files are still that
+  check's own.
+- **A check that failed inside a successful launch is not a result.**
+  nanometanf isolates a failing task and ends with exit 0. The engine compares
+  the lost-input markers before and after the launch
+  (`on_demand_failures.py`); a failed check is named, and the file an earlier
+  check left is not given as the new one
+  (`tests/test_on_demand_failed_parts.py::test_an_earlier_result_does_not_stand_in_for_a_failed_check`).
+- **One validation at a time per installation**, under
+  `<data_dir>/validation.lock` (`core/workflow/validation_lock.py`; holder
+  `v2` or `dash`, the organism, a token, the Nextflow process). A holder that
+  was killed while its Nextflow lives still counts, and the sentence names the
+  process id (`tests/test_validation_lock.py::test_a_second_validation_is_refused_naming_the_first`,
+  `::test_a_live_child_of_a_killed_holder_still_counts`).
+- **Take, then check.** An analysis and a validation share the launch folder,
+  the work folder and the results folder, so they exclude each other.
+  `BackendManager._claim_results_folder` takes the run lock
+  (`<results>/.nanometa.lock`, `core/workflow/run_lock.py`) and then reads the
+  validation lock; a validation takes its own lock and then asks for a run
+  that is starting or running, an orphan pipeline, the run lock and a bundle
+  import (`viewmodels/on_demand.refusal`). Each takes before it looks, so at
+  least one of two that start at once sees the other, and when both do neither
+  launches (`::test_a_start_and_a_validation_at_once_never_both_launch`).
+  Asking first and taking afterwards would leave a window. `plan_start`
+  refuses with `validation_running`
+  (`::test_start_is_refused_while_a_validation_runs`), and so do genome
+  deletes and the bundle import, in both interfaces and on the command line.
+- **Where it is offered**: confirmation testing on (`blast_validation`), at
+  least `min_reads_for_validation` reads, and a species, or a watched organism
+  at any rank its entry matched (`on_demand_helpers.validation_offered`;
+  `tests/test_on_demand_results_shown.py::test_where_validate_is_offered`).
+  `viewmodels/on_demand.py` decides the offer and every refusal for both
+  interfaces; `REFUSAL_CODES` is the order they are asked in. A reason that
+  ends without an event (another instance's run or validation, an import)
+  carries `recheck`, and the browser asks again every 10 s. A run lock that
+  cannot be opened is a reason of its own (`lock_unread`), never "an analysis
+  is running".
+- **The genome is the organism's, never the number's** (rulings R14 to R16;
+  `on_demand_genomes.py`). An unwatched row's taxid says nothing about what it
+  is in another numbering, so its genome is looked up by name only, NCBI
+  first, then GTDB where the row must be of the species asked for, and is kept
+  in `<genomes>/on_demand/<number>_<slug>_<8 hex>.fasta`, apart from the
+  shared cache, whose `<taxid>.fasta` the next main run would use for whichever
+  entry has that number. A watched entry's genome is the preparation's. Offline
+  mode fetches none. The preparation lock is held for the fetch only
+  (`tests/test_on_demand_run.py::test_a_database_only_taxid_is_never_sent_to_ncbi`,
+  `::test_the_fetch_holds_the_preparation_lock_for_the_fetch_only`,
+  `tests/test_on_demand_genome_lookup.py::test_gtdbs_row_of_another_species_is_not_used`,
+  `::test_the_preparation_does_not_take_an_unwatched_rows_genome`).
+- **Cancel ends the pipeline.** Nextflow runs through `run_child` (its own
+  process group, SIGTERM, SIGKILL after 10 s). A cancel is a request file
+  beside the lock that names the token (`ask_cancel`), so any Dash page can
+  cancel a validation that another Dash page started, also after a reload; one
+  started from `/v2` is cancelled there, through its job. Dash's dialog uses
+  no Dash `cancel=`, which would end the worker and leave its Nextflow running
+  (`tests/test_on_demand_run.py::test_a_cancel_ends_nextflow_and_its_child`,
+  `::test_a_cancel_asked_in_another_process_reaches_the_validation`,
+  `tests/test_on_demand_dash.py::test_cancel_is_no_dash_cancel`). Closing the
+  dialog leaves the validation running and says so. An application that stops
+  cancels its validation and waits up to 15 s (`validation_worker.ending_validation`
+  for Dash's, `JobManager.shutdown` for the job).
+- **The genome list is cumulative.** `on_demand_validation/pathogen_genomes.json`
+  holds the organisms of earlier successful checks, and each launch is handed a
+  file of its own (`pathogen_genomes.launch.json`) with the main run's list,
+  those organisms and the new one (`pathogen_genomes_store.py`): nanometanf
+  rebuilds `validation_results.json` over exactly the taxids it is handed, so
+  a shorter list would shrink the aggregate. An organism joins only after a
+  success with a result
+  (`tests/test_on_demand_run.py::test_only_a_success_joins_the_cumulative_list`).
 
 **The launch must share the main run's resume context** (2026-08-18): `-resume`
 resolves through `<launch dir>/.nextflow/history` and the `-work-dir` task
 cache, so `resolve_launch_context` launches from `data_dir` with
 `-work-dir <data_dir>/work`, exactly matching `NextflowManager`. Sharing only
-the outdir shares nothing `-resume` reads. The GUI's aggregate-scope
-`sample="all"` token is mapped to "no filter" before the result read-back
-(`_normalise_sample_filter`) — used verbatim it is a sample name matching
-nothing, and a successful run was reported as failed. Every failure path
-writes the command, cwd and stdout/stderr to `<results>/logs/` via
-`write_failure_log`, because the launcher runs in a background worker whose
-logger output reaches no file.
+the outdir shares nothing `-resume` reads
+(`::test_the_command_resumes_the_main_run`).
+
+**A validation uses the confirmation settings its run was made with (ruling
+R29 of plan 4g; do not regress)** (`core/workflow/confirmation_settings.py`).
+Identity, hit rate, e-value, MAPQ, preset and the consensus settings are
+inputs of the validation tasks, and the launch names every validated organism
+of the run again: with other values all of them miss the cache, run again and
+are published over the run's files. The command used to send none, so the
+pipeline's defaults applied (MAPQ 10 where the GUI sends 30). It now hands over
+`-params-file <results>/on_demand_validation/confirmation_params.launch.json`,
+built by `parameter_mapping.confirmation_params`, the function the main launch
+uses, so the types are equal too (`90` and `90.0` are different inputs), from
+the values `.nanometa.run.json` recorded (`analysis_settings`), else the
+configuration's. A new setting that a validation task takes goes into that
+function and into `CONFIRMATION_SETTING_KEYS`. When the configuration differs
+from what the run recorded, the dialog names the settings (`OnDemandOffer.note`)
+(`tests/test_on_demand_confirmation_settings.py`). Checked in `-stub` mode with
+nanometanf on 2026-12-10: a second organism, with a changed configuration, left
+the first one's 5 tasks cached. In a real-time run the tasks carry a batch
+number, so the cache cannot serve them: the other organisms are checked again,
+with the same settings.
 
 **The env build is inside the failed-result path, not above it.**
 `NextflowManager._build_nextflow_env` `raise`s `RuntimeError` in offline mode
 when a configured conda cache is missing (a moved or not-yet-restored bundle).
-That call must stay wrapped so the `RuntimeError` becomes a `write_failure_log`
-plus a `None` return, which `validate_organism` turns into a
-`_create_failed_result` with the actionable message — never an unhandled
-exception in the background worker. It used to sit outside the `try`, and
-`RuntimeError` is not in the except tuple. Regression-covered in
-`tests/test_on_demand_validator_offline_env.py::TestEnvBuildFailureIsCleanResult`.
+It must stay inside the `try`, so that it becomes a `ValidationFailed` with a
+sentence and a log, never an unhandled exception
+(`tests/test_on_demand_validator_offline_env.py::test_an_environment_that_cannot_be_built_is_a_failure`).
+A failure writes the command, the folder and the output to
+`<results>/logs/on_demand_validation_<stamp>.log` (`write_failure_log`); a
+cancel writes none.
 
-Genome list `<outdir>/on_demand_validation/pathogen_genomes.json` is cumulative
-across calls (atomic `.replace()`), seeded on first call from the main run's
-`pipeline_input/pathogen_genomes.json`. The seed is load-bearing: nanometanf's
-aggregator rebuilds `validation_results.json` over exactly the taxids it is
-handed, so an unseeded first call shrank the aggregate to its single taxid.
-On the pipeline side, `--validation_only` discovers samples from
-`*.kraken2.classified.fastq.gz` in `--kraken2_output_dir` (stem = sample id,
-matching the subworkflow join); the `--reads_dir` flat glob is only a
-fallback and cannot see `by_barcode` subdirectories.
-
-On load, an on-demand result *supersedes* the pipeline result for the same
-`(sample, taxid, method)` in `ValidationParser.get_validation_results` (it is an
-explicit operator re-check, so it wins in place); a method the on-demand run did
-not cover is left untouched. `OnDemandValidator._save_results` derives its
-`validation_status` from `ValidationResult.determine_status` rather than a private
-threshold copy, so the two paths cannot drift. Both changed in the 2026-06-02
-validation audit.
-
-Requirements: `pipeline_source` configured, per-read classifier output on
-disk, original FASTQ accessible. **What "per-read output" means depends on
-the classifier branch, and today a default GUI run has none the pipeline
-entry can read** (audit 2026-11-06, finding 4). The GUI forces
-`kraken2_enable_incremental` and real time always takes the incremental
-branch; as of nanometanf `8c09b38` that branch publishes only
-`kraken2/<sample>/batches/batch_N.kraken2.output.txt` (per batch, always)
-and `kraken2/<sample>.cumulative.kraken2.output.txt` (at session end), never
-`<sample>.kraken2.classified.fastq.gz` or a flat `<sample>.kraken2.output.txt`
--- those two are published by `KRAKEN2_KRAKEN2` (standard mode) only. The
-GUI side reads what exists: `core/utils/read_extractor.py` resolves the
-cumulative output, else every `batches/` file, else the flat legacy names;
-and `parameter_mapping` sends `save_reads_assignment` / `save_output_fastqs`
-when the config sets them, not only when watchlist validation is on.
-nanometanf WP2a (`claude/fix-realtime-resume-validation`) adds the
-classified-FASTQ and flat per-read publish to the incremental branch so
-`--validation_only` finds its inputs after a default run; until it merges,
-the on-demand launch after an incremental run reports "did not return a
-result". `pipeline_source` is now mandatory: missing config
-or a `None` return from `validate_via_nanometanf` produces a failed
-`ValidationResult` with a descriptive `error_message` instead of silently
-running a parallel subprocess path. The legacy local-subprocess fallback was
-removed in the 2026-05-07 audit pass (commit `4c7c284`).
+**What it needs on disk**: a configured `pipeline_source` and per-read output.
+`--validation_only` finds samples from `*.kraken2.classified.fastq.gz` in
+`--kraken2_output_dir` (stem = sample id); without any the engine points
+`--reads_dir` at the input folder, whose flat glob cannot see `by_barcode`
+subfolders. nanometanf publishes those files for the incremental classifier
+branch, which every GUI run takes, from the final aggregation when
+`save_output_fastqs` is set: since `596a305`, contained in v1.12.0, the
+GUI's floor. `parameter_mapping` sets `save_reads_assignment` and
+`save_output_fastqs` when validation is on or the config asks for them. A run
+that was stopped, or ran without confirmation testing, may have kept none; the
+offer then says so (`no_reads`).
 
 ### Durable invariants in the validation pipeline
 
@@ -1914,7 +2036,8 @@ Three concerns:
      `tests/e2e/test_v2_deployment.py::test_v2_and_dash_refuse_each_other_while_one_exports`).
    - **An import is refused during an analysis** (decision 14): while a run
      is active or starting or an on-demand validation runs, through
-     `deployment_texts.import_refusal(status)`, which reads the status as
+     `deployment_texts.import_refusal(status, data_dir)`, which reads the status
+     and the validation lock as
      `preparation_texts.activity_refusal` does for the deletes
      (`analysis_active` is the one definition). The `/v2` route checks it
      and the job again once it holds the lock; Dash checks it at the import
@@ -1933,6 +2056,8 @@ Three concerns:
      alike, and `run_controls` disables Start with that reason. An export or
      a preparation stage does not refuse a start
      (`tests/test_viewmodels_run_control.py::test_a_start_during_a_bundle_import_is_refused`).
+     Since plan 4g an on-demand validation refuses it too, with its own code
+     (see "On-demand validation").
    - **An interrupted import is stated** (decision 15). Before its first
      write into the installation `import_bundle` writes
      `<home>/.bundle-import-in-progress.json` `{bundle, started_at,
@@ -2397,13 +2522,8 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   a review simulation (2026-11-28), the 2026-08-19 starvation condition.
   Pinned by `test_ages_advancing_across_a_band_boundary_rewrite_nothing`
   and the strict xfail `test_a_freshness_band_change_rebuilds_the_options`.
-  The on-demand validation reload and the analysis error toast had
-  process-wide "already read" / "already toasted" values; the first is now
-  a cache of parsed results (`app/utils/on_demand_results.py`, keyed on each
-  result file's name, mtime, size and inode, held as the Store holds them
-  after Dash's serialisation so a NaN does not rewrite the Store every
-  tick, cleared by both reset paths) compared with the tab's Store, the
-  second the tab's `analyze-error-toasted` Store.
+  The analysis error toast had a process-wide "already toasted" value; it
+  is now the tab's `analyze-error-toasted` Store.
   `startup._taxid_mapping_db_path` still fills the taxid-mapping Stores of
   the first tab only: in other tabs the watchlist edit modal's Kraken2
   fields and the Preparation tab's database cards are empty (detection and
@@ -2419,7 +2539,12 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   banner read "STANDBY - Start an analysis to begin" under a RUNNING header
   until something else fired it (35 s on 2026-11-27, with the API reading
   SCREENING IN PROGRESS after 4 s). `gather_verdict` takes no starting
-  argument, so no caller can hand it a different answer.
+  argument, so no caller can hand it a different answer. For the same reason
+  the words "pending confirmatory validation" are asked of the results
+  (`verdict.validation_has_results`, as the API asks) and not of the tab's
+  `validation-data-store`, which is filled after the banner and follows the
+  selected sample (plan 4g;
+  `tests/test_verdict_banner_callback.py::test_pending_is_asked_of_the_results_not_of_the_page`).
 
 The status the Start click writes to the page is built by
 `BackendManager.launch_in_flight_status(...)`, the function `get_status()`
@@ -2519,7 +2644,13 @@ even if the GUI that took the lock is dead (it used to call the lock stale
 and start a second pipeline into the same outdir and work dir), the
 startup toast `warn_about_orphan_run_on_startup` names such a run, and the
 lock is opened `a+` so a second instance reads the holder's record instead
-of truncating it. Attaching to an orphan is not offered: the manager cannot
+of truncating it. The record also holds when the pipeline was created
+(`nextflow_created`): a process created more than 600 s later
+(`CREATED_LATER_S`) got its number after a restart of the machine and is not
+the pipeline; a record without the time counts as alive. A lock file this user
+can read and not write, left by another user's application that is gone, is
+removed and taken anew (`run_lock.remove_unwritable_stale`;
+`tests/test_run_lock_file.py`). Attaching to an orphan is not offered: the manager cannot
 adopt a subprocess handle it did not create. **Dash callback_map gotcha:**
 two callbacks with the same Output and the same Input set share a
 `callback_map` key and the later registration silently replaces the
@@ -2832,7 +2963,8 @@ with nanorunner and found the end of a run to be the least truthful moment:
   inactivity timer on task progress.
 - **Failed-and-ignored tasks are named.** `processes_failed` reaches the
   header ("N tasks failed (skipped)") and the verdict subtitle; the reads of
-  an isolated failure are absent from every count and nanometanf's own
+  an isolated failure are absent from every count (except of a confirmation
+  check, `split_failed_tasks`) and nanometanf's own
   `aggregation_stats.json` cannot see a QC-stage failure because batch ids
   are assigned after QC.
 - **Every launch path resolves the outdir the same way.** The collision
@@ -2901,8 +3033,10 @@ with nanorunner and found the end of a run to be the least truthful moment:
   COMPLETE banner). Reproduce with `scripts/audit_replay_snapshots.py`;
   tests must advance the loaders' clock, never touch the mtime.
 - **On-demand validation waits for the run to end.** It shares the live
-  run's launch dir, work dir and outdir and adds a bare `-resume`; the
-  modal explains instead of arming a launch while `backend-status.running`.
+  run's launch dir, work dir and outdir and adds a bare `-resume`. Since plan
+  4g the server refuses it, for another instance's run on the same results
+  folder too, and a Start is refused while a validation runs (see "On-demand
+  validation", "Take, then check").
 - **Any kraken2/<sample>/ folder names the sample.** `_NESTED_SAMPLE_SUBDIRS`
   (`reports`, `batch_reports`, `batches`, `stats`) in `sample_detector`; the
   incremental classifier publishes `reports/` first, and because
@@ -2945,12 +3079,21 @@ with nanorunner and found the end of a run to be the least truthful moment:
   Nextflow runs after the command with `$nxf_main_ret` in scope); an exit-1/2
   failure writes `pipeline_info/lost_inputs/<STAGE>.<sample>.<hash>.json`
   naming the staged input files. `run_status.read_lost_inputs` reads them
-  with or without run metadata and the report's `run_clause` lists them.
+  with or without run metadata and the report's `run_clause` lists them. The
+  two validation stages write markers too; they are left out there
+  (`CONFIRMATION_STAGES`), because no read is missing from a count when a
+  confirmation check failed.
 - **Isolated task failures are recorded and named after the run.**
   `.nanometa.run.json` carries `processes_failed` and `failed_tasks`
-  (trace labels such as `CHOPPER (barcode06_chunk3.fastq.gz)`);
+  (trace labels such as `CHOPPER (barcode06_chunk3.fastq.gz)`); a label is
+  the task's name without its workflow path (`core/utils/task_names.py`, for
+  the trace and for Nextflow's error line), never cut at a colon of the tag,
+  because the per-organism tasks are tagged `barcode01:taxid263`
+  (`tests/test_failed_task_labels.py`).
   `read_final_run_status` exposes them, the report's `run_clause` names
-  them and states their reads are absent from every count, and the header's
+  them and states their reads are absent from every count, names failed
+  confirmation checks in a clause of their own (the counts are not
+  affected), and the header's
   Complete line names up to three (H20). Neither the manifest nor
   `aggregation_stats.json` can see a QC-stage loss.
 
@@ -3248,6 +3391,20 @@ subfolder. The export modal STAYS OPEN
 during the run showing the progress bar, and the terminal status renders
 inside it plus a page toast; never mutate the LIVE singleton from the worker.
 
+**The report's "Alert acknowledgements" section (plan 4g)**
+(`core/export/acknowledgement_section.py`; `alert_acknowledgements` in
+`summary.json`). It lists every line of the run's log with the reads then and
+the reads this report counts, and names the alerts behind ACTION REQUIRED that
+have no acknowledgement. It is absent when there is neither, and it changes no
+banner, count or table. Which alerts those are is asked of the Dashboard's own
+matching, run on the report's data by a detached manager
+(`core/export/dashboard_alerts.py`, ruling R11), never derived from the
+report's rows: two entries on one node are two rows and one alert. The run-end
+report and `nanometa-report` carry it too
+(`tests/test_report_acknowledgements.py::test_the_report_lists_every_acknowledgement_with_both_read_counts`,
+`::test_the_reports_alerts_are_the_dashboards`,
+`::test_the_decision_banner_is_unchanged`).
+
 ### macOS bind-mount gotcha
 
 macOS writes AppleDouble (`._*`) sidecar files when writing to non-HFS+ filesystems,
@@ -3276,7 +3433,10 @@ installation lock, kept each stage's last record in a file and added the
 Preparation page at `/v2/preparation` (see "Preparation"). Phase 4f
 (2026-12-10) made bundle export, verify and import server jobs in the
 app's process and added the Deployment page at `/v2/deployment` (see
-"Offline Deployment"); Dash's Deploy Offline wizard was removed.
+"Offline Deployment"); Dash's Deploy Offline wizard was removed. Phase 4g
+(2026-12-10) added Acknowledge, the on-demand validation and the Organisms
+page's star, and completes Phase 4: every row of the parity checklists
+(`docs/parity/`) is ported, or states why it is not.
 Reference: `docs/api-reference.md` ("HTTP API (v1)"), schema
 `docs/api/openapi-v1.json`; frontend: `docs/developer-guide.md`.
 
@@ -3306,7 +3466,10 @@ and the engine's pieces in `core/workflow/preparation_records.py`,
 `core/taxonomy/live_mappings.py` and `profile_override.py`; plan 4f:
 `deployment.py` and `deployment_texts.py`, and the engine's pieces in
 `core/workflow/bundle_children.py`, `bundle_import_marker.py` and
-`bundle_adoption.py`),
+`bundle_adoption.py`; plan 4g: `acknowledgements.py`, `on_demand.py`,
+`organism_validation.py`, `organism_watch.py` and `report_result.py`, and in
+`core/workflow/` `acknowledgements.py`, `process_lock.py`, `run_lock.py`,
+`validation_lock.py`, `on_demand_genomes.py` and `on_demand_failures.py`),
 `nanometa_live/api/` (`config_service.py`, `hub.py`, `events.py`, `app.py`,
 `models/` (one module per page since plan 3b), `organisms.py`, `dashboard.py`,
 `reports.py`, `qc.py`, `taxonomy.py`, `validation.py`, `validation_coverage.py`,
@@ -3314,7 +3477,8 @@ and the engine's pieces in `core/workflow/preparation_records.py`,
 `exports.py`, `export_registry.py` (plan 4c), `watchlist.py`,
 `watchlist_jobs.py` (plan 4d), `preparation.py`, `preparation_jobs.py`,
 `preparation_words.py` (plan 4e), `deployment.py`, `deployment_jobs.py`
-(plan 4f),
+(plan 4f), `acknowledgements.py`, `on_demand.py`, `on_demand_jobs.py`,
+`organism_watch.py`, `event_types.py` (plan 4g),
 `frontend.py`, `server.py`, `server_choice.py`),
 `nanometa_live/web/` (stdlib only: Dash imports it), `frontend/` and
 `nanometa_live/app/assets/sse_client.js`. Dash renders the plan 3b views
@@ -3353,7 +3517,8 @@ Routes, all under `/api/v1`: `GET /health`, `/run/status`, `/run/readiness`,
 `/watchlist`, `/watchlist/lists/{list_id}/entries`,
 `/watchlist/download.yaml`, `/watchlist/lookups/{job_id}`,
 `/preparation`, `/preparation/genomes/unrecognised`, `/deployment`,
-`/deployment/defaults`, `/deployment/estimate`, `/deployment/jobs/{job_id}`;
+`/deployment/defaults`, `/deployment/estimate`, `/deployment/jobs/{job_id}`,
+`/validation/on-demand`, `/validation/on-demand/jobs/{job_id}`;
 and
 `POST /run/start`, `POST /run/stop`, `PUT /config`, `POST /config/reset`,
 `POST /config/presets`, `POST /config/presets/{name}/load`,
@@ -3368,7 +3533,9 @@ and
 `POST /preparation/genomes/import`, `POST /preparation/genomes/import-mapped`,
 `PUT /preparation/profile-override`, `DELETE /preparation/profile-override`,
 `POST /preparation/readiness-check`, `POST /deployment/export`,
-`POST /deployment/verify`, `POST /deployment/import`.
+`POST /deployment/verify`, `POST /deployment/import`,
+`POST /alerts/acknowledge`, `POST /organisms/{taxid}/validate`,
+`PUT /organisms/{taxid}/watched`.
 Phase 2 added the three routes, the fields `RunStatusResponse.header`,
 `VerdictView.tone`, `attribution_label` and `attribution_failed_note`, and
 the event `readiness.changed`. Phase 3a (2026-11-28, the Organisms page) added
@@ -3471,6 +3638,20 @@ guard `require_local_deployment_read`, the start refusal code
 `import_running`, and `JobManager.refuse_cancel` / `cancel_refusal` (the
 cancel route's `not_cancellable` answer carries the job's own sentence);
 no event type.
+Phase 4g (2026-12-10, Acknowledge, on-demand validation and the star; note
+`docs/audit/react-validation-acknowledge-phase4g-2026-12-10.md`) added five
+routes (two reads, three writes), the models in
+`api/models/acknowledgements.py` and `api/models/on_demand.py`, the job kind
+`on_demand_validation` (cancellable), the start refusal code
+`validation_running` and one event type, `alerts.acknowledged` (data `{}`).
+Fields on existing models: `AlertCardView.entry` and `acknowledgement`,
+`VerdictResponse.acknowledgements`, `PathogenReportResponse.entry`,
+`acknowledgement`, `alert_reads` and `alert_reads_text`,
+`PathogenReportView.result`, `OrganismRowView.validation` and `can_validate`,
+`WatchedRowView.entry_id` and `can_validate`,
+`OrganismsViewModel.watch_ranks`, `StartControlView.recheck` and
+`WatchlistChanged.changed`, the refusal code `confirm_alert` and the request
+field `confirmed`.
 The API changes only by addition within v1.
 
 - **The verdict is reached only through `gather_verdict`**
@@ -3923,18 +4104,19 @@ The API changes only by addition within v1.
   (`viewmodels/alerts.py`, `_with_report_keys`, `card_by_report_key`). The
   key is decided in Python from the card's (`detected_taxid`, `taxid`): the
   first that no other shown card lists among its own, else null, and a card
-  without a key draws no View Report, Acknowledge or Dismiss in either
-  interface. It is unique across the shown cards and does not depend on
+  without a key draws no View Report in either interface (it still offers
+  Acknowledge, which names the entry and not a number;
+  `tests/test_acknowledge_dash.py::test_a_card_without_a_report_key_still_offers_acknowledge`). It is unique across the shown cards and does not depend on
   their order. A number no shown card carries opens a watched entry only
   when `taxids_are_ncbi()`; elsewhere it is 404 (an earlier fallback opened
   another select agent's report from an alarm card on a GTDB database)
   (`tests/test_dashboard_dual_rendering.py::test_each_card_has_one_report_key_unique_across_the_panel`,
   `::test_a_cards_key_does_not_depend_on_the_order_of_the_cards`,
-  `::test_a_card_whose_numbers_another_card_lists_has_no_control`,
+  `::test_a_card_whose_numbers_another_card_lists_has_no_view_report`,
   `::test_a_stale_number_opens_no_entry_on_a_gtdb_database`,
   `::test_on_an_ncbi_database_a_number_still_opens_its_watched_entry`).
-  Dash's Acknowledge and Dismiss carry the same key and name the card's
-  organism (`::test_each_fork_card_acknowledges_and_dismisses_its_own_entry`).
+  Each fork's card has controls of its own entry
+  (`::test_each_fork_card_has_controls_of_its_own_entry`).
 - **A raw taxid is trusted only where the database profile says taxids are
   NCBI's** (plan 3b Task 5; `DatabaseProfile.taxids_are_ncbi`, read through
   one function). This now holds for the Organisms watched list, the watched
@@ -4262,12 +4444,13 @@ The API changes only by addition within v1.
 - **Results come only through the shared parser**
   (`get_validation_parser(main_dir).get_validation_results`, with
   `batch_id` in the single-batch view), so the aggregate-plus-disk merge,
-  on-demand supersession, per-target breadth and stability windows hold as
+  the rule for a pair newer than the aggregate, per-target breadth and
+  stability windows hold as
   under "Validation System"; the per-read view opens exactly the TSV
   `blast_tsv_path` names
   (`tests/test_viewmodels_validation.py::test_rows_come_from_the_shared_parser`,
   `::test_a_minimap2_only_aggregate_does_not_hide_blast`,
-  `::test_on_demand_supersedes_the_pipeline_result`). The parser's status
+  `::test_an_old_on_demand_record_replaces_nothing`). The parser's status
   rule reaches both interfaces unchanged
   (`::test_the_view_states_the_parsers_status_rule`,
   `::test_a_batch_result_reads_its_batch_denominator_and_name`). A
@@ -4858,8 +5041,8 @@ The API changes only by addition within v1.
   (`::test_dash_controls_refuse_a_page_from_another_machine`), and since
   the owner's answer of 2026-12-03 ("a page from another computer can look
   but not change anything") every other Dash action that changes
-  something: the bundle import, on-demand validation,
-  Export Results, every watchlist edit (Watchlist tab and the Organisms
+  something: the bundle import, on-demand validation and its Cancel,
+  Acknowledge, Export Results, every watchlist edit (Watchlist tab and the Organisms
   stars), the QC plot export and every changing action of the Preparation
   and Deployment tabs (preparation run, bundle export, mapping
   regeneration, genome imports, downloads, deletes and BLAST builds, the
@@ -5318,6 +5501,110 @@ The API changes only by addition within v1.
   `CONFIGURATION_CHANGING_KINDS`); an export's or verify's the Deployment
   page only. Route budget 20 kB gzip, enforced by `npm run size`. Pinned in
   `frontend/src/deployment/*.test.tsx` and `tests/e2e/test_v2_deployment.py`.
+- **An acknowledgement is one line in the run's file, and one function writes
+  it** (plan 4g; `core/workflow/acknowledgements.py`,
+  `viewmodels/acknowledgements.acknowledge`, called by the route and by Dash).
+  The file is `<results>/logs/alert_acknowledgements.tsv`: a header and one
+  tab-separated line per acknowledgement (time with zone, organism, its two
+  taxids, threat level, reads, where it was made). It is appended under an
+  exclusive `flock` with an fsync, a line that could not be written whole is
+  cut off again, and the answer then says that nothing was recorded, so it is
+  never claimed. No name is recorded: the application has no user accounts.
+  The folder the request was drawn from must be the one shown now, and more
+  reads than the alert has now are refused (`alert_changed`: the page was drawn
+  from earlier results in the same folder), so a card of one run is never
+  recorded in another's
+  (`tests/test_acknowledgements.py::test_a_line_survives_a_restart_and_is_readable_text`,
+  `::test_a_line_that_cannot_be_written_is_not_claimed`,
+  `::test_two_clicks_at_once_write_one_line`,
+  `tests/test_acknowledge_dash.py::test_a_card_of_run_a_is_never_recorded_in_run_b`).
+  Archive moves the file with the results (`tests/test_acknowledgements.py::test_archive_moves_the_log`).
+- **An acknowledgement changes nothing but its own words.** It is offered for
+  the hits behind ACTION REQUIRED only, named by the exact pair (taxid,
+  db_taxid), so the three E. coli forks are acknowledged one by one
+  (`tests/test_acknowledgements.py::test_fork_entries_sharing_an_ncbi_taxid_keep_their_own`).
+  The verdict, its tone, the counts, the order and the cards are the same with
+  and without it (`::test_an_acknowledgement_changes_no_verdict`). The card
+  states "Acknowledged HH:MM at N reads" and, once more reads have come,
+  "; now M" with the button "Acknowledge again"; the line under the banner
+  states how many of the alerts are acknowledged. A log that cannot be read is
+  stated and never reads as "not acknowledged"
+  (`::test_an_unreadable_file_is_stated_never_unacknowledged`). Dismiss, which
+  only wrote a log line, was removed from Dash (owner, 2026-12-10).
+- **The words are joined when a response is made; the event is published
+  outside the tick.** Nothing is added to `tick()`
+  (`tests/test_api_acknowledgements.py::test_the_route_adds_nothing_to_the_tick`).
+  The log's parse is memoised on its stamp (8 folders, both reset paths).
+  `alerts.acknowledged` goes through `hub.publish_acknowledged` in a thread of
+  its own, because it may have to wait for a tick, and React then reads the
+  verdict, the alerts and an open report again; an open Dash tab follows by
+  `acknowledgements-announced`, else by one `os.stat` per tick
+  (`::test_an_acknowledgement_is_announced_once`,
+  `tests/test_acknowledge_dash.py::test_an_acknowledgement_made_elsewhere_reaches_an_open_tab`).
+  Dash's click is written to the request Store in the browser and is the
+  server callback's only Input, so a panel render between the click and its
+  answer cannot lose it (`::test_the_request_store_is_the_servers_only_input`).
+- **The star has one rule for both interfaces** (plan 4g, rulings R25 to R27, R30, R32;
+  `viewmodels/organism_watch.set_row_watched`, called by Dash's star and by
+  `PUT /organisms/{taxid}/watched`). It carries the state asked for. Every
+  entry, on or off, is scored once: the row's own node first, then the
+  verdict's name matching; the best one is the row's. If it is on, nothing is
+  changed; if it is off, it is switched on, not added again; without one the
+  species is added with the threat level and threshold of the entry it is
+  related to, or moderate and 10. Switching a species on never lowers the row's alarm: a
+  switched-off entry that would alarm less than the one counting the row is
+  refused, with the sentence naming both. Switching it off stops its alerts,
+  also one that is shown now; the outcome then says so in both interfaces
+  (`ALERT_GONE`, ruling R30). A star asks before it switches off an entry
+  behind ACTION REQUIRED (`switch_entry_off(confirmed=False)`, ruling R32):
+  the outcome is `confirm_alert` with the question, nothing is changed, and
+  the same request with `confirmed: true` does it. "Present alert" is
+  `AlertPanel.action_hits`, uncapped, of `organism_watch.alerts_now`: the
+  verdict's matching over the results and the watchlist as they are at the
+  press, not the hub's held panel, which can be one tick older (of two
+  entries on one node it named the one just switched off). Where an alert may
+  be missing (the folder gone, the results or one report unreadable, the
+  verdict failing), an entry of level critical or high is asked about too,
+  with a sentence of its own (`UNCHECKED`); a results folder this session
+  never saw asks nothing. A moderate alert ends with the notice
+  only. `/v2` asks with `organisms/WatchQuestion.tsx`, Dash with
+  `app/tabs/watch_confirm.py`; `PUT /watchlist/entries/enabled` asks only
+  when the request carries `confirmed` false, which the Watchlist page and
+  Disable All do not send
+  (`tests/test_api_organisms_watch.py::test_the_star_asks_before_it_ends_a_present_alert`,
+  `::test_the_star_asks_when_no_alert_can_be_ruled_out`,
+  `::test_a_project_without_a_run_is_not_asked_about`,
+  `::test_the_second_organism_of_a_node_is_asked_about_at_once`,
+  `::test_the_watchlist_pages_own_switches_do_not_ask`,
+  `tests/e2e/test_v2_watch_star.py::test_the_star_of_dash_asks_the_same`).
+  A row above species rank that no entry counts is refused and has no star (`watch_ranks`), because the verdict
+  reads species rows only. A watched card names its own entry and uses
+  `PUT /watchlist/entries/enabled`
+  (`tests/test_api_organisms_watch.py::test_a_press_never_lowers_an_alarm`,
+  `::test_a_switched_off_entry_is_switched_on_not_added`,
+  `::test_a_row_above_species_is_not_watched`,
+  `::test_dash_and_the_route_add_the_same_entry`).
+- **An on-demand validation is a job of the server** (`api/on_demand.py`,
+  `api/on_demand_jobs.py`). `POST /organisms/{taxid}/validate` finds the
+  sample in the hub's list and the organism in the sample's Organisms view
+  before any file, and where several watched organisms share the row's number
+  it needs the card's `entry_id`. The engine runs in the job with the lock's
+  token; a cancel of the job and one written for the lock both reach it. The
+  outcome names no path, says confirmed only when every result is, and is kept
+  for the last 50 jobs (`GET /validation/on-demand/jobs/{job_id}`)
+  (`tests/test_api_on_demand.py::test_a_lan_peer_changes_nothing_and_may_read`,
+  `::test_a_shared_node_without_the_card_is_refused`,
+  `::test_the_job_reports_cancels_and_ends_cancelled`,
+  `::test_a_server_shutdown_cancels_it`). In React the dialog lives in
+  `ValidationTasksProvider` in the shell, so it survives a navigation.
+- **The catalogue never reaches the live run.** Each example is drawn with
+  every context of the live shell set to null (`catalogue/fixed.tsx`,
+  `SHELL_CONTEXTS`); a new provider in the shell must be added there
+  (`frontend/src/catalogue/catalogue.test.tsx`, "hands no example a context of
+  the live shell", "reaches nothing live from any button of any example").
+- **The Organisms payload has a budget of 140,000 bytes** at 129 watched
+  organisms (`PAYLOAD_BUDGET_BYTES` in `tests/test_api_organisms.py`), which
+  holds each row's validation and its two flags.
 
 Known limits of Phase 1:
 
@@ -5350,7 +5637,7 @@ the flag-less command (`tests/test_ci_workflows.py`).
 Known limits of Phase 2 (2026-11-27):
 
 - React covers the shell and the Dashboard's verdict banner, alert panel and
-  sample list; the rest is Dash only; acknowledge and dismiss: Phase 4f.
+  sample list; the rest was Dash only then (later plans added it).
 - The header dot keeps red and green reserved (running blue, error or stop
   amber), unlike Dash. No "preliminary N of M" selector mark (`/samples` has
   no batch-progress field), no Dash fallback "Triggered by: ... (N of M samples)".
@@ -5390,8 +5677,7 @@ Known limits of Phase 3a (2026-11-28, the Organisms page):
 - The sample selector and `/samples` still mark a barcode "no output" when
   the manifest lists it as failed, also after a Continue gave it reports;
   the page itself shows the reports.
-- Not on the page: Watch, Validate and the on-demand dialog (Phase 4).
-  Details, the help card and the operator guide were added in plan 3b.
+- Watch, Validate and the on-demand dialog were added in plan 4g. Details, the help card and the operator guide were added in plan 3b.
   Nothing was measured in a browser at 24 or 96 barcodes for this page.
 
 Known limits of Phase 3b (2026-11-29, the Dashboard remainder, the Pathogen
@@ -5432,9 +5718,9 @@ Report and the Reports page):
   among the hub's watched folders, so a live statistic written mid-run
   waits for the next of those events (a question for the project owner:
   watching them changes the fingerprint walk for every page).
-- Acknowledge, Dismiss and Refresh are not on the React pages (Phase 4f;
-  Export Results was added in plan 4c). The report dialog's Go to Validation control (DASH-31)
-  is not either, although React has a Validation page since plan 3e.
+- Refresh is not on the React pages. (Export Results was added in plan 4c,
+  Acknowledge and the report dialog's View in Validation in plan 4g; Dismiss
+  was removed from Dash.)
 - A MultiQC report rewritten by hand after a run ends reaches React only
   on the next `hello`, `config.changed`, a `results.changed` of the watched
   folders or a navigation: `content_stamp` keys the frame, but nothing
@@ -5506,7 +5792,11 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   render. In Task 11, 3 of 4 runs on a loaded machine lost the first render
   after a tab switch before the test waited 2 s for the start-up
   callbacks, and 1 of about 16 lost the render after the MultiQC rewrite;
-  on 2026-11-30 both steps needed one change.
+  on 2026-11-30 both steps needed one change. The Dashboard's alert panel is
+  in the same limit (final review of plan 4g, traced: stale in two of three
+  runs after an on-demand validation): its callback also has the
+  `acknowledgements-seen` Input, so a card can keep its Acknowledge button
+  after a click, while the toast confirms.
 
 Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 
@@ -5674,9 +5964,11 @@ and Consensus sub-tabs):
   8.4 (297.6 and 293.7 ms); the serial Taxonomy request-time check missed
   its 5 ms in one run of five at load 7.25 (5.13 ms; the others 3.65 to
   4.79 ms).
-- After an on-demand re-check of a result the card states the re-check's
-  status (it supersedes the pipeline result), while the plots read the
-  pipeline's PAF, which `paf_path_for` prefers (owner question 2).
+- (Closed by plan 4g.) After an on-demand re-check the card stated the
+  re-check's record while the plots read the pipeline's PAF. A re-check now
+  publishes both as the pipeline's files. The fallback to an
+  `_ondemand.paf` of an earlier version remains for a pair without a
+  pipeline PAF.
 - `consensus_helpers.consensus_download` takes the results folder from the
   tab's consensus Store, which the browser holds: a crafted callback POST
   can read a regular file reached without a link at
@@ -5969,8 +6261,8 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   replaces the typed values without listing them; a lookup record stays
   attached after the taxid is edited (Dash the same); the replace offer is
   dropped when Watchlist Files is closed.
-- Not on `/v2`: the Organisms page's Watch control (ORG-37). (The
-  Preparation actions were added by plan 4e.) The pre-existing browser test
+- (The Organisms page's star was added by plan 4g, the Preparation actions by
+  plan 4e.) The pre-existing browser test
   `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
   fails often: plan 4d recorded about 2 of 10 runs under parallel load (3
   of 10 before plan 4d; a missed `config.changed` falling back to the 60 s
@@ -6031,9 +6323,8 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   (`genome_cache_dir` or the data folder, R9): when the shared manager
   serves another folder, the two interfaces count and delete different
   caches.
-- An on-demand validation is seen by the delete refusal only when Dash
-  started it in this process (`on_demand_validation_running`); plan 4g
-  must make its own job kind count.
+- (Closed by plan 4g.) The delete refusal saw an on-demand validation only
+  when Dash had started it in this process; it now reads the validation lock.
 - A Dash or command-line start between a `/v2` route's busy check and its
   job's take of the lock ends the job `failed` with the busy sentence, not
   a 409. The profile override is not taken under the lock (Dash's was not
@@ -6064,14 +6355,11 @@ Known limits of Phase 4e (2026-12-04, Preparation; note
   `write_record` over an unreadable file drops its other records without a
   sentence; the readiness severity is shown as its enum value,
   upper-cased; the coverage warnings use a name rule (one word is a
-  genus) when the taxonomy index is not loaded in the process; Dash's
-  "Validating Entries" dialog opened by itself once under a load of about
-  90 in Task 11's browser tests (cause not found; a hypothesis for the
-  owner: `request_validation` accepts any positive triggered value, so a
-  re-rendered row whose `watchlist-row-validate` button kept an earlier
-  positive `n_clicks` would start a validation when the row is added
-  again, the "lazily added pattern-matching components" trap, not
-  confirmed). From the final review: the entries snapshot carries no
+  genus) when the taxonomy index is not loaded in the process. (Dash's
+  "Validating Entries" dialog that opened by itself: plan 4g found the cause,
+  a Store with `data=None` that started the worker at every page load; see
+  "No Store starts a worker". Why it once stayed open for more than 60 s is
+  not known.) From the final review: the entries snapshot carries no
   `gtdb_taxonomy` (or `taxid_ncbi`, which the entry's `taxid` already
   holds), so the GTDB-lineage kingdom step of a fetch is never reached;
   `build_prep_result` counts skipped stages as completed (each skipped
@@ -6189,6 +6477,115 @@ Known limits of Phase 4f (2026-12-10, Deployment; note
   Nextflow and Kraken2 are fakes, and the round trip was measured on a
   bundle of about 22 kB (browser) and 20 MB (engine, 129 genomes).
 
+Known limits of Phase 4g (2026-12-10, Acknowledge, on-demand validation, the
+star; note `docs/audit/react-validation-acknowledge-phase4g-2026-12-10.md`):
+
+- A validation sees another instance's analysis only through the lock of the
+  results folder it validates. Two instances on one data folder, one analysing
+  into another results folder, share the launch and work folders and do not see
+  each other from the validation's side; the other instance's Start does see
+  the validation lock.
+- The validation lock is per data folder, the run lock per results folder. Two
+  accounts, each with its own data folder, on one shared results folder: a
+  Start from the one sees nothing of the other's validation, may archive the
+  folder under it, and that validation can then publish the earlier run's
+  result into the new run's `validation/`. The other direction is refused.
+- The locks are `flock`s on local files: a network volume, or a clock step of
+  more than 2 s between taking a lock and reading it (the holder's creation
+  time is compared), was not tested. A run lock without `nextflow_created` (an
+  earlier version's) still reads a reused process number as the pipeline.
+- In a real-time run an on-demand validation checks the run's other organisms
+  again, with the run's settings, because their tasks carry a batch number and
+  miss the cache. A run started before 2026-12-10 recorded no hit rate, preset
+  or consensus settings; the present configuration's are used for those.
+  Where one was changed since, every organism of that run is checked again
+  with the new value and the dialog does not say so.
+- A star asks nothing about a results folder that was gone before the
+  application started (`/v2`) or the page was opened (Dash): it reads as a
+  project without a run, as in the verdict.
+- The report's and the verdict's clause on failed tasks leaves out the tasks of
+  the validation subworkflow, which take no read out of a count
+  (`core/export/run_status.split_failed_tasks`, `CONFIRMATION_STAGES`;
+  `tests/test_report_generator.py::TestRunStateParity::test_a_failed_confirmation_check_takes_no_read_out_of_a_count`,
+  `tests/test_viewmodels_verdict.py::test_a_failed_confirmation_check_loses_no_reads`).
+  It still counts a failed assembly task, which takes none out either.
+- Watched families never reach the verdict, and watched genera only through
+  species whose names contain theirs; *Poliovirus* not where the database
+  names the species *Enterovirus coxsackiepol* (owner question 1 of the note;
+  the matcher was not changed).
+- An acknowledgement records no name and cannot be edited or removed in the
+  application. Its times are the server's zone. It reaches another instance's
+  Dash tabs by their next polling tick, and its open `/v2` pages only when
+  they read the alerts again, because the event is one process's.
+- The run-end report is written when the run ends, so it holds only the
+  acknowledgements made until then; an export or `nanometa-report` made later
+  holds them all. `nanometa-report` pointed at an `analysis_*` subfolder looks
+  for the log there, not above it.
+- The report's "reads now" can differ from the alert's for a watched genus:
+  the report counts the genus row, the alert its species.
+- Acknowledge answers "no longer needs action" when the results have no reads
+  yet (a run starting or standing by). A start that archives the results and
+  fails within one hub tick can let an alert of the archived run be recorded
+  in the new, empty folder. When a full disk also refuses the cut-off of a
+  half-written line, the sentence "nothing was recorded" is not certain; a
+  reader can show a line before its fsync has returned.
+- Dash's render memo (a render that dash-renderer discards leaves a tab stale
+  for up to 120 s, Phase 3c) covers the alert panel: the acknowledgement words
+  and a card's new validation. `interval_tick_is_redundant_store` is the known
+  remedy.
+- An unwatched organism's genome under `<genomes>/on_demand/` is in no
+  Preparation count, stays after Delete All and travels in a bundle. GTDB's
+  answers were tested against recorded shapes, not live.
+- A species starred on a database whose taxids are not NCBI's is recorded by
+  its database node; a grafted node of a database whose taxids are NCBI's is
+  recorded as if its number were an NCBI taxid (owner question 4 of the note).
+- A star press can move another row of the same report to the entry it
+  switched on (4 pairs found, all needing two names of one organism in one
+  report: shipped lists, *Salmonella enterica* and `Salmonella enterica_B`).
+  A subspecies starred while its species is off is added with the species'
+  level; the species stays off until it is switched on. With the Bioshield and
+  the shipped lists on together, *Influenza A virus* (on GTDB also
+  `Salmonella enterica_B`) stays at moderate after its star was switched off
+  and on: an alarm level lost by two presses. A species starred beside
+  *E. coli_E* is alerted under that name.
+- Two watched entries on one database node share its result file, and so
+  their badge. Under All Samples the Organisms card's badge is the deepest
+  sample's and the alert card's the best one's, so they can disagree (seen:
+  "Low Match" and "Validated (in 1 of 2 samples)"); the Organisms card does not
+  name its sample. "Checked on
+  demand" is recorded per organism and method. R18's margin: a pair rewritten
+  within 60 s after the aggregate is shown from the aggregate.
+- A failed check is found by the pipeline's lost-input marker; a marker that
+  could not be written hides it, and the earlier result then reads as the
+  check's.
+- `/v2`: a validation that was running before a reload is taken up when the
+  Organisms page opens; a page from another computer is refused when it
+  presses Start Validation, not before. Dash: a page that did not start the
+  validation shows no progress line, and when a poll is lost the page says
+  that the outcome is not known. An application ended by SIGKILL leaves the
+  pipeline running; the lock names its process id.
+- Notices stack in the fixed top of `/v2` until they are closed: with an
+  acknowledgement, a running validation and a star 325 of 800 px at 1400 px
+  wide, 528 of 844 px at 390 px.
+- Every watchlist change that an Organisms card shows starts one Organisms
+  worker in each open Dash tab, also a hidden one.
+- A watchlist job route answers later while an import parses every watchlist
+  file in another thread (about 0.1 s alone, more under load).
+- Background jobs whose request still carries no value of its own share one
+  job between pages that ask the same (`lookup_species`,
+  `verify_bundle_worker`, `update_main_results`, `update_qc_stats`,
+  `populate_pipeline_branch_options`); each only reads.
+- Test gap: the browser test for a page of another computer does not press
+  Dash's Cancel (the unit test
+  `tests/test_on_demand_dash.py::test_cancel_from_another_machine_is_refused`
+  does). The peer's address is set in the test server; no second machine was
+  used.
+- Nothing was measured with a real nanometanf run, a real Kraken2 database, a
+  real genome fetch or a live sequencing run, on a field laptop, on Linux, or
+  in Firefox or Safari. The browser tests' Nextflow is a fake that publishes
+  files in nanometanf's layout, so whether a real `--validation_only` run ends
+  as the fake does is not shown by this plan.
+
 ## Testing
 
 **CI runs on `dev`, and did not until 2026-07-29.** The nanometanf nf-test
@@ -6242,11 +6639,8 @@ default `TMPDIR`. (A `TMPDIR` on an exFAT volume also breaks the bundle
 tests that count files, through AppleDouble `._*` sidecars; an APFS volume
 does not.)
 
-9160 tests passed and 1 failed on 2026-12-10 (286 skipped by default, 5
-strict xfails recording open findings; the failure is
-`tests/test_readiness_db_location.py::test_local_database_passes` with
-`TMPDIR` under `/Volumes`, and that file passes with the default `TMPDIR`;
-coverage was ~77% when last measured,
+9779 tests passed on 2026-12-11 (307 skipped by default, 5 strict xfails
+recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
 `pytest.ini` enforces a
