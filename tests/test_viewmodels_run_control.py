@@ -23,6 +23,7 @@ from nanometa_live.core.workflow.bundle_import_marker import (
 )
 from nanometa_live.core.workflow.preparation_state import preparation_lock
 from nanometa_live.core.workflow.validation_lock import validation_lock
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.readiness import (
     ReadinessService,
@@ -668,7 +669,7 @@ def test_run_controls_say_why_start_is_not_available(tmp_path):
 
     ready = controls()
     assert ready == {"start": {"available": True, "label": "Start Analysis",
-                               "reason": None},
+                               "reason": None, "recheck": False},
                      "stop": {"available": False, "label": "Stop Analysis"}}
     assert controls(config=None, readiness_for=BASE_CONFIG)["start"]["reason"] == (
         "No configuration loaded. Please load or configure settings first.")
@@ -678,7 +679,8 @@ def test_run_controls_say_why_start_is_not_available(tmp_path):
                              "existing results only")
     running = controls(status={"running": True})
     assert running["start"] == {"available": False, "label": "Start Analysis",
-                                "reason": "An analysis is already running."}
+                                "reason": "An analysis is already running.",
+                                "recheck": False}
     assert running["stop"] == {"available": True, "label": "Stop Analysis"}
     starting = controls(status={"running": True, "starting": True})
     assert starting["start"]["reason"] == "A start or stop is already in progress."
@@ -696,8 +698,38 @@ def test_run_controls_say_why_start_is_not_available(tmp_path):
     with preparation_lock(data_dir, "v2", IMPORT_WHAT):
         held = controls(config=importing)["start"]
     assert held == {"available": False, "label": "Start Analysis",
-                    "reason": rc.IMPORT_RUNNING}
+                    "reason": rc.IMPORT_RUNNING, "recheck": True}
     assert controls(config=importing)["start"]["available"] is True
+
+
+def test_only_a_reason_no_event_announces_is_to_be_asked_again(tmp_path):
+    """``recheck``: the end of a bundle import or an on-demand validation
+    started elsewhere is announced by no event, so a page that shows one of
+    these reasons has to ask again. Every other reason changes with the
+    run status, the configuration or the readiness result."""
+    data_dir = tmp_path / "data"
+    config = dict(config_for(str(tmp_path / "clean")), data_dir=str(data_dir))
+
+    def start(config=config, status=IDLE, state=READY):
+        return rc.run_controls(
+            config=config, status=status,
+            readiness=snapshot(state, config or BASE_CONFIG),
+            entries=[])["start"]
+
+    for other in (start(), start(config=None), start(state=FAILING),
+                  start(state=None), start(status={"running": True}),
+                  start(status={"running": True, "starting": True}),
+                  start(config=dict(config, visualization_only=True))):
+        assert other["recheck"] is False
+    with validation_lock(data_dir, holder="dash", organism="A"):
+        assert start()["recheck"] is True
+        # A running analysis is the reason then, and it is announced.
+        assert start(status={"running": True})["recheck"] is False
+    with preparation_lock(data_dir, "cli", IMPORT_WHAT):
+        assert start()["recheck"] is True
+    with preparation_lock(data_dir, "cli", "Verify"):
+        assert start() == {"available": True, "label": "Start Analysis",
+                           "reason": None, "recheck": False}
 
 
 def test_the_module_imports_no_web_framework():

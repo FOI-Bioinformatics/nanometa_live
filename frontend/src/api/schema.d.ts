@@ -4579,6 +4579,8 @@ export interface components {
             label: string;
             /** Reason */
             reason: string | null;
+            /** Recheck */
+            recheck: boolean;
         };
         /** StopControlView */
         StopControlView: {

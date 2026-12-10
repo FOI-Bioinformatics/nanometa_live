@@ -551,19 +551,22 @@ def plan_stop(*, status: Optional[Mapping[str, Any]], backend
 
 
 def _start_unavailable_reason(config, status, readiness, entries
-                              ) -> Optional[str]:
+                              ) -> Tuple[Optional[str], bool]:
+    """Why Start is not available (None when it is), and whether that comes
+    from a lock: its release is announced by no event."""
     if not config:
-        return NO_CONFIG_AT_START
+        return NO_CONFIG_AT_START, False
     if config.get("visualization_only"):
-        return VISUALIZATION_ONLY
+        return VISUALIZATION_ONLY, False
     if status.get("starting"):
-        return IN_PROGRESS
+        return IN_PROGRESS, False
     if status.get("running"):
-        return RUNNING
-    refusal = (_import_refusal(config)
-               or _validation_refusal(config)
-               or readiness_refusal(config, readiness, entries))
-    return refusal.message if refusal is not None else None
+        return RUNNING, False
+    locked = _import_refusal(config) or _validation_refusal(config)
+    if locked is not None:
+        return locked.message, True
+    refusal = readiness_refusal(config, readiness, entries)
+    return refusal.message if refusal is not None else None, False
 
 
 def run_controls(*, config: Optional[Mapping[str, Any]],
@@ -576,13 +579,17 @@ def run_controls(*, config: Optional[Mapping[str, Any]],
     in flight (``status["starting"]``) makes both unavailable; a stop in
     flight is not in the status, so Stop stays available during it and the
     Stop itself is refused (``plan_stop``).
+
+    ``start["recheck"]``: the reason ends without an event (a bundle import or
+    an on-demand validation, which can run in another process), so whoever
+    shows it has to ask again.
     """
     status = status or {}
     running = bool(status.get("running"))
-    reason = _start_unavailable_reason(config, status, readiness, entries)
+    reason, recheck = _start_unavailable_reason(config, status, readiness, entries)
     return {
         "start": {"available": reason is None, "label": START_LABEL,
-                  "reason": reason},
+                  "reason": reason, "recheck": recheck},
         "stop": {"available": running and not status.get("starting"),
                  "label": STOP_LABEL},
     }

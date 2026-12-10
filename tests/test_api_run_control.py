@@ -813,7 +813,8 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     rig.ready()
     rig.hub.tick()
     assert _controls(rig) == {
-        "start": {"available": True, "label": "Start Analysis", "reason": None},
+        "start": {"available": True, "label": "Start Analysis", "reason": None,
+                  "recheck": False},
         "stop": {"available": False, "label": "Stop Analysis"}}
     # Not ready.
     rig = make_rig(config_for(clean), checker=FailingChecker)
@@ -828,7 +829,7 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     rig.running()
     controls = _controls(rig)
     assert controls["start"] == {"available": False, "label": "Start Analysis",
-                                 "reason": rc.RUNNING}
+                                 "reason": rc.RUNNING, "recheck": False}
     assert controls["stop"]["available"] is True
     # A stop in progress: neither, whatever the held status says.
     rig.stop_gate.clear()
@@ -843,7 +844,7 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     assert rig.post(START).status_code == 202
     controls = _controls(rig)
     assert controls["start"] == {"available": False, "label": "Start Analysis",
-                                 "reason": rc.IN_PROGRESS}
+                                 "reason": rc.IN_PROGRESS, "recheck": False}
     assert controls["stop"]["available"] is False
     # Visualization only.
     rig = make_rig(config_for(clean, visualization_only=True))
@@ -851,7 +852,7 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     rig.hub.tick()
     assert _controls(rig)["start"] == {
         "available": False, "label": "Start Analysis",
-        "reason": rc.VISUALIZATION_ONLY}
+        "reason": rc.VISUALIZATION_ONLY, "recheck": False}
 
 
 def test_a_failure_to_decide_the_controls_is_never_a_500(make_rig):
@@ -862,7 +863,24 @@ def test_a_failure_to_decide_the_controls_is_never_a_500(make_rig):
     assert controls["start"]["available"] is False
     assert controls["start"]["reason"] == (
         "The controls could not be determined: ValueError.")
+    assert controls["start"]["recheck"] is False
     assert controls["stop"]["available"] is False
+
+
+def test_status_says_to_ask_again_while_a_validation_blocks_start(
+        make_rig, tmp_path):
+    """No event tells a page that a validation of Dash's worker has ended."""
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    data = tmp_path / "installation"
+    rig = make_rig(config_for(str(tmp_path / "clean"), data_dir=str(data)))
+    rig.ready()
+    rig.hub.tick()
+    with validation_lock(data, holder="dash", organism="Brucella"):
+        start = _controls(rig)["start"]
+        assert (start["available"], start["recheck"]) == (False, True)
+        assert "Brucella" in start["reason"]
+    start = _controls(rig)["start"]
+    assert (start["available"], start["recheck"]) == (True, False)
 
 
 # --------------------------------------------------------------------------- #

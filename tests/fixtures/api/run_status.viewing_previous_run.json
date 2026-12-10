@@ -3,7 +3,8 @@
     "start": {
       "available": true,
       "label": "Start Analysis",
-      "reason": null
+      "reason": null,
+      "recheck": false
     },
     "stop": {
       "available": false,

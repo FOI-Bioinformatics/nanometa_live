@@ -2294,7 +2294,7 @@ def register_preparation_callbacks(app, backend_manager=None):
 
         cache_dir = None
         if config:
-                cache_dir = config.get("genome_cache_dir") or str(
+            cache_dir = config.get("genome_cache_dir") or str(
                 NanometaPaths.from_config(config).data_dir
             )
 

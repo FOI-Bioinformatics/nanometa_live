@@ -74,7 +74,7 @@ describe('RunControl', () => {
   it("the control shows Python's label and is disabled with Python's reason", async () => {
     const reason = 'SENTINEL reason Python decided\nsecond line'
     const { unmount } = await show(withControls('not_ready', {
-      start: { available: false, label: 'SENTINEL Start', reason },
+      start: { available: false, label: 'SENTINEL Start', reason, recheck: false },
     }))
     const button = screen.getByRole('button', { name: 'SENTINEL Start' })
     expect(button).toBeDisabled()

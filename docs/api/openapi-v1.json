@@ -6470,12 +6470,17 @@
               }
             ],
             "title": "Reason"
+          },
+          "recheck": {
+            "title": "Recheck",
+            "type": "boolean"
           }
         },
         "required": [
           "available",
           "label",
-          "reason"
+          "reason",
+          "recheck"
         ],
         "title": "StartControlView",
         "type": "object"

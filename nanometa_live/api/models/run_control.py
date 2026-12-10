@@ -143,6 +143,10 @@ class StartControlView(BaseModel):
     label: str
     #: Why Start is not available; null when it is.
     reason: Optional[str]
+    #: True when no event announces the end of ``reason`` (a bundle import or
+    #: an on-demand validation, which can run in another process): read the
+    #: status again after a while.
+    recheck: bool
 
 
 class StopControlView(BaseModel):
@@ -164,5 +168,6 @@ class RunControlsView(BaseModel):
     def unavailable(cls, reason: str) -> "RunControlsView":
         """Neither control, with ``reason`` as Start's reason."""
         return cls(start=StartControlView(available=False,
-                                          label=rc.START_LABEL, reason=reason),
+                                          label=rc.START_LABEL, reason=reason,
+                                          recheck=False),
                    stop=StopControlView(available=False, label=rc.STOP_LABEL))

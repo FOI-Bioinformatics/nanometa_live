@@ -1,7 +1,9 @@
 // One hook per API route. Data is fetched once and kept until it is marked
 // stale (staleTime Infinity) by ConnectionProvider: on a stream event, and
 // every POLL_INTERVAL_MS while the page has no stream and the server answers.
-// The queries carry no refetchInterval of their own. A refetch keeps the
+// The queries carry no refetchInterval of their own, except where nothing
+// announces a change (the run status while `controls.start.recheck`, the
+// Preparation and the Deployment page). A refetch keeps the
 // previous answer on screen: that is TanStack Query's behaviour for a refetch
 // on the same key, and keepPreviousData is deliberately not used, because it
 // would show one organism's samples under another's taxid while a new key loads.
@@ -26,8 +28,24 @@ const shared = { staleTime: Infinity, retry: 2, refetchOnWindowFocus: false } as
  */
 const askedEachTime = { staleTime: 0, gcTime: 0 } as const
 
+/** How often the run status is read again while Start's reason ends without an event. */
+export const START_RECHECK_MS = 10_000
+
+/**
+ * The run status (GET /run/status). Its events mark it stale, with one
+ * exception the server names (`controls.start.recheck`): Start is refused
+ * because of a bundle import or an on-demand validation, whose end in another
+ * process announces nothing. While that is so, a visible page asks again
+ * every START_RECHECK_MS.
+ */
 export function useRunStatus() {
-  return useQuery({ ...shared, queryKey: keys.runStatus, queryFn: api.runStatus })
+  return useQuery({
+    ...shared,
+    queryKey: keys.runStatus,
+    queryFn: api.runStatus,
+    refetchInterval: (query) => (query.state.data?.controls.start.recheck === true ? START_RECHECK_MS : false),
+    refetchIntervalInBackground: false,
+  })
 }
 
 export function useVerdict() {

@@ -472,7 +472,9 @@ def _import_bundle(args):
     from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
 
     bm = BundleManager()
-    with _cli_lock(args.home or get_data_dir_from_env(), IMPORT_WHAT):
+    home = args.home or get_data_dir_from_env()
+    with _cli_lock(home, IMPORT_WHAT):
+        _refuse_during_validation(home)
         result = bm.import_bundle(
             bundle_path, args.db, args.home,
             force=getattr(args, "force", False),
@@ -500,6 +502,17 @@ def _import_bundle(args):
         print(f"{_DIM}Files in bundle: {len(checksums)}{_RESET}")
 
     sys.exit(0 if result["success"] else 1)
+
+
+def _refuse_during_validation(home):
+    """End the command with exit code 1 while an on-demand validation runs in
+    the installation ``home`` (its lock names one of any process)."""
+    from nanometa_live.core.workflow.validation_lock import running_validation
+    from nanometa_live.viewmodels.deployment_texts import IMPORT_DURING_ON_DEMAND
+
+    if running_validation(Path(home)) is not None:
+        print(f"{_RED}{IMPORT_DURING_ON_DEMAND}{_RESET}", file=sys.stderr)
+        sys.exit(1)
 
 
 def _refuse_visible_run(args):

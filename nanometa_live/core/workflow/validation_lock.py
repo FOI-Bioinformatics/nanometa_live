@@ -23,6 +23,7 @@ Imports no pydantic and nothing from ``api/``: Dash imports it. POSIX only.
 from __future__ import annotations
 
 import contextlib
+import logging
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,8 @@ from typing import Any, Dict, Iterator, Literal, Mapping, Optional
 
 from nanometa_live.core.utils.atomic_write import atomic_write_text
 from nanometa_live.core.workflow import process_lock
+
+logger = logging.getLogger(__name__)
 
 LOCK_NAME = "validation.lock"
 CANCEL_NAME = "validation.cancel"
@@ -130,7 +133,8 @@ class HeldValidation:
 
 
 def ask_cancel(data_dir: Path) -> bool:
-    """Ask the validation that holds the lock to stop; False when none does.
+    """Ask the validation that holds the lock to stop; False when none does
+    or the request cannot be written (a full or read-only volume; logged).
 
     The holder looks for the request while it waits. A Nextflow whose holder
     is gone has nobody to ask, so the answer is False; its sentence says how
@@ -139,7 +143,12 @@ def ask_cancel(data_dir: Path) -> bool:
     held = process_lock.current(data_dir / LOCK_NAME)
     if held is None or not held.get("token"):
         return False
-    atomic_write_text(data_dir / CANCEL_NAME, str(held["token"]))
+    try:
+        atomic_write_text(data_dir / CANCEL_NAME, str(held["token"]))
+    except OSError as exc:
+        logger.warning("The cancel of the on-demand validation could not be "
+                       "written to %s: %s", data_dir / CANCEL_NAME, exc)
+        return False
     return True
 
 

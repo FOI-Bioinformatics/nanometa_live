@@ -9,6 +9,7 @@ import read it; a Start reads it again when the launch begins.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import multiprocessing
 import os
@@ -26,6 +27,7 @@ import pytest
 from nanometa_live.core.workflow import process_lock as pl
 from nanometa_live.core.workflow import validation_lock as vl
 from nanometa_live.core.workflow.backend_manager import BackendManager
+from nanometa_live.core.workflow.run_lock import analysis_lock_held
 from nanometa_live.viewmodels import run_control as rc
 from nanometa_live.viewmodels.deployment_texts import (
     IMPORT_DURING_ON_DEMAND, IMPORT_DURING_RUN, import_refusal)
@@ -217,6 +219,32 @@ def test_a_child_that_outlives_the_release_keeps_its_record(tmp_path):
     assert vl.running_validation(tmp_path) is None
 
 
+def test_a_kept_record_names_no_holder(tmp_path):
+    """The record kept for a Nextflow that outlives the validation stays in
+    the file after that process has ended. It must not name the holder, who
+    may live on (the /v2 server): a take that meets a reader's probe was
+    then refused at once, with a validation that had long ended."""
+    child = subprocess.Popen(SLEEP, start_new_session=True)
+    with vl.validation_lock(tmp_path, holder="v2", organism="A") as held:
+        held.started_child(child.pid)
+    child.kill()
+    child.wait()
+    path = tmp_path / vl.LOCK_NAME
+    record = json.loads(path.read_text())
+    assert (record["pid"], record["pid_created"]) == (None, None)
+    assert record["child_pid"] == child.pid
+    probe = os.open(path, os.O_RDONLY)           # a reader's momentary probe
+    fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    timer = threading.Timer(0.02, lambda: fcntl.flock(probe, fcntl.LOCK_UN))
+    timer.start()
+    try:
+        with vl.validation_lock(tmp_path, holder="dash", organism="B"):
+            pass
+    finally:
+        timer.join()
+        os.close(probe)
+
+
 def test_an_ended_child_not_yet_collected_is_not_running(tmp_path):
     child = subprocess.Popen([sys.executable, "-c", "pass"])
     try:
@@ -338,6 +366,14 @@ def test_a_cancel_reaches_a_validation_of_another_process(tmp_path, holder):
     assert (tmp_path / vl.CANCEL_NAME).read_text() == record["token"]
 
 
+def test_a_cancel_that_cannot_be_written_is_not_asked(tmp_path, caplog):
+    with vl.validation_lock(tmp_path, holder="dash", organism="A") as held:
+        with patch.object(vl, "atomic_write_text", side_effect=OSError(28, "full")):
+            assert vl.ask_cancel(tmp_path) is False
+        assert held.cancel_asked() is False
+    assert "cancel" in caplog.text
+
+
 # -- Start ---------------------------------------------------------------------
 
 @pytest.fixture
@@ -387,7 +423,7 @@ def _check_start_refused(config, sentence):
     assert plan.refusal == unchecked.refusal == rc.RefusalView(
         rc.VALIDATION_RUNNING_TITLE, sentence, "validation_running", "warning")
     assert controls["start"] == {"available": False, "label": rc.START_LABEL,
-                                 "reason": sentence}
+                                 "reason": sentence, "recheck": True}
     assert toast == {"title": rc.VALIDATION_RUNNING_TITLE, "message": sentence,
                      "color": "warning"}
     assert code == 409 and api.code == "validation_running"
@@ -439,6 +475,181 @@ def test_a_validation_that_began_after_the_plan_stops_the_launch(
     assert sorted(p.name for p in outdir.iterdir()) == ["kraken2"]
     assert run()["success"] is True
     assert len(launched) == 1
+
+
+# -- a launch on each side: each takes its own lock, then reads the other's ----
+
+def _launching_backend(data, config, launched):
+    """A real backend whose preflight and Nextflow are replaced, with the
+    configuration ``plan_start`` launches (the folder is resolved)."""
+    backend = BackendManager(str(data))
+    backend.config = dict(
+        config, results_output_directory=config["results_dir_override"])
+    backend.setup_project = lambda config: (True, "ok")
+
+    def launch(**_kwargs):
+        # The run lock a validation reads is held before Nextflow starts.
+        assert analysis_lock_held(config["results_dir_override"])
+        launched.append("start")
+        return False, "stopped here"
+
+    backend.workflow_manager = SimpleNamespace(start=launch)
+    return backend
+
+
+def test_a_validation_taken_during_the_preflight_stops_the_launch(
+        tmp_path, installation):
+    """``_start_transition`` read the lock before a preflight of tens of
+    seconds; the launch reads it again once it holds the run lock."""
+    data, config = installation
+    outdir = tmp_path / "out"
+    launched, taken = [], []
+    backend = _launching_backend(data, config, launched)
+
+    def preflight(_config):
+        lock = vl.validation_lock(data, holder="dash", organism=ORGANISM)
+        lock.__enter__()
+        taken.append(lock)
+        # The validation's own check, after its take: no analysis holds the
+        # folder yet, so it goes on.
+        assert analysis_lock_held(str(outdir)) is False
+        return True, "ok"
+
+    backend.setup_project = preflight
+    _ok, _message, tid = backend.start_async()
+    deadline = time.monotonic() + 10
+    while backend.transition_in_progress() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    outcome = backend.transition_outcome(tid)
+    try:
+        assert len(taken) == 1
+        assert (outcome["success"], outcome["message"]) == (False, RUNNING)
+        assert launched == []
+        # The run lock is released: the folder is not in use.
+        assert analysis_lock_held(str(outdir)) is False
+        assert not (outdir / ".nanometa.lock").exists()
+    finally:
+        taken[0].__exit__(None, None, None)
+    backend.setup_project = lambda config: (True, "ok")
+    assert backend.start() == (False, "stopped here")
+    assert launched == ["start"]
+
+
+def test_dashs_worker_validates_nothing_while_an_analysis_holds_the_folder(
+        tmp_path, installation):
+    """The worker is a process of its own and cannot ask the backend: it
+    reads the run lock once it holds the validation lock."""
+    from nanometa_live.app.tabs.main_tab import (
+        VALIDATION_DURING_RUN, register_main_callbacks)
+    app = make_callback_app(register_main_callbacks)
+    data, _config = installation
+    results = tmp_path / "results"
+    (results / "kraken2").mkdir(parents=True)
+    (results / "kraken2" / "barcode01.output").write_text("C\tr\t263\n")
+    validator = MagicMock()
+    validator.validate_organism.return_value = MagicMock(
+        success=False, error_message="stopped here")
+    backend = BackendManager(str(data))
+    assert backend._acquire_lock(str(results))[0]
+    try:
+        out = _dash_worker(app, data, results, validator)
+    finally:
+        backend._release_lock()
+    validator.validate_organism.assert_not_called()
+    assert out[1] == VALIDATION_DURING_RUN
+    assert out[5] == {"display": "inline-block"}
+    assert vl.running_validation(data) is None
+    _dash_worker(app, data, results, validator)
+    validator.validate_organism.assert_called_once()
+
+
+def test_a_start_and_a_validation_at_once_never_both_launch(
+        tmp_path, installation):
+    data, config = installation
+    outdir = str(tmp_path / "out")
+    for n in range(60):
+        launched = []
+        backend = _launching_backend(data, config, launched)
+        gate, done = threading.Barrier(2), threading.Barrier(2)
+
+        def start():
+            # The launch keeps the run lock until the validation has decided.
+            backend.workflow_manager = SimpleNamespace(
+                start=lambda **kw: (launched.append("start"),
+                                    (done.wait(10), (False, "x"))[1])[1])
+            gate.wait(10)
+            time.sleep((n % 6) * 0.0002)
+            if backend.start()[1] == RUNNING:
+                done.wait(10)
+
+        def validate():
+            gate.wait(10)
+            time.sleep((n // 6 % 6) * 0.0002)
+            with vl.validation_lock(data, holder="dash", organism=ORGANISM):
+                if not analysis_lock_held(outdir):
+                    launched.append("validation")
+                done.wait(10)
+
+        threads = [threading.Thread(target=f) for f in (start, validate)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(20)
+        assert len(launched) < 2, launched
+
+
+def test_the_run_locks_probe(tmp_path):
+    results = tmp_path / "results"
+    assert analysis_lock_held("") is False
+    assert analysis_lock_held(str(results)) is False
+    assert not results.exists()
+    results.mkdir()
+    lock = results / ".nanometa.lock"
+    # An application that died, with its pipeline still running or gone.
+    child = subprocess.Popen(SLEEP, start_new_session=True)
+    try:
+        left = json.dumps({"pid": _dead_pid(), "nextflow_pid": child.pid})
+        lock.write_text(left)
+        assert analysis_lock_held(str(results)) is True
+    finally:
+        child.kill()
+        child.wait()
+    assert analysis_lock_held(str(results)) is False
+    assert lock.read_text() == left
+    # A lock that cannot be read may be held.
+    lock.chmod(0)
+    try:
+        assert analysis_lock_held(str(results)) is True
+    finally:
+        lock.chmod(0o644)
+
+
+def test_a_probe_of_the_run_lock_never_makes_a_start_fail(tmp_path):
+    results = tmp_path / "results"
+    results.mkdir()
+    backend = BackendManager(str(tmp_path / "data"))
+    stop = threading.Event()
+
+    def read():
+        while not stop.is_set():
+            analysis_lock_held(str(results))
+
+    # The file of an application that died: a probe opens it, and a start
+    # takes it unless it can read it as stale.
+    lock = results / ".nanometa.lock"
+    readers = [threading.Thread(target=read) for _ in range(2)]
+    for reader in readers:
+        reader.start()
+    try:
+        for _ in range(300):
+            lock.write_text("{}")
+            ok, message = backend._acquire_lock(str(results))
+            assert ok, message
+            backend._release_lock()
+    finally:
+        stop.set()
+        for reader in readers:
+            reader.join()
 
 
 # -- deletes and imports -------------------------------------------------------

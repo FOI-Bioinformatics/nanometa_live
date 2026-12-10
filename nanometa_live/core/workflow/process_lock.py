@@ -84,7 +84,13 @@ def process_alive(pid: Any, created: Any = None) -> bool:
     given the number since (a restart), so it does not count; nor does a
     process that has ended and waits to be collected. When the creation time
     was not recorded or cannot be read, a live process counts: refusing a
-    start is the safe direction, a second Nextflow in one folder is not."""
+    start is the safe direction, a second Nextflow in one folder is not.
+
+    Limit: the creation time is derived from the system clock, so a live
+    process whose time is read before and after a step of the clock of more
+    than ``CREATED_TOLERANCE_S`` reads as another program and does not count,
+    which is not the safe direction. The flock does not depend on the clock:
+    only a process whose holder is gone can be missed this way."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
     try:
@@ -135,8 +141,12 @@ class LockRecord:
         self._write()
 
     def keep(self) -> None:
-        """Leave the record in the file when the lock is released."""
+        """Leave the record in the file when the lock is released, without
+        this process: it no longer holds the lock, and a take that meets a
+        reader's probe would read it as the live holder (``take``)."""
         self._keep = True
+        with contextlib.suppress(OSError):
+            self.update(pid=None, pid_created=None)
 
     def close(self) -> None:
         if not self._keep:

@@ -34,6 +34,7 @@ from nanometa_live.core.watchlist.service import (
     NO_SERVICE_SENTENCE, NOT_CHANGED_TITLE, ensure_manager_loaded,
     get_watchlist_service)
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.run_lock import analysis_lock_held
 from nanometa_live.core.workflow.validation_lock import (
     ValidationBusy, validation_lock)
 from nanometa_live.app.app import background_callback_manager
@@ -94,6 +95,9 @@ def _has_output(sample, available_samples, file_mapping, config) -> bool:
     return sample not in _dataless_samples(samples, file_mapping, config)
 
 
+VALIDATION_DURING_RUN = "Validation is unavailable while the pipeline is running."
+
+
 def _validation_unavailable_while_running():
     """Modal outputs when Validate is clicked during a live run (round-4 H10).
 
@@ -108,7 +112,7 @@ def _validation_unavailable_while_running():
             "folder, so it can only be started after the run ends. Wait for "
             "the run to finish, or use Stop Analysis first.",
         ], color="warning"),
-        0, "Validation is unavailable while the pipeline is running.", [],
+        0, VALIDATION_DURING_RUN, [],
         [], {"display": "none"},
         {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
     )
@@ -1015,6 +1019,17 @@ def register_main_callbacks(app: Dash):
             ]))
             return log_entries[-20:]  # Keep last 20 entries
 
+        def refused(sentence):
+            """The dialog's outputs when nothing was started: the reason, and
+            Start still offered."""
+            add_log(sentence, "warning")
+            return (
+                0, sentence,
+                log_entries, [], {"display": "none"},
+                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
+                existing_results or {}
+            )
+
         try:
             # Get config paths
             main_dir = resolve_outdir_for_fingerprint(config)
@@ -1070,8 +1085,12 @@ def register_main_callbacks(app: Dash):
             # path is now a fallback for the no-Nextflow case.
             # One validation at a time per installation, whichever interface
             # started it; Start, the deletes and an import read this lock.
+            # The run lock is read once this one is held: a Start that took it
+            # first is seen here, and a later one sees this validation.
             with validation_lock(NanometaPaths.from_config(config or {}).data_dir,
                                  holder="dash", organism=name or f"taxid {taxid}"):
+                if analysis_lock_held(main_dir):
+                    return refused(VALIDATION_DURING_RUN)
                 result = validator.validate_organism(
                     taxid=taxid,
                     name=name,
@@ -1107,13 +1126,7 @@ def register_main_callbacks(app: Dash):
                 )
 
         except ValidationBusy as busy:
-            add_log(busy.sentence, "warning")
-            return (
-                0, busy.sentence,
-                log_entries, [], {"display": "none"},
-                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                existing_results or {}
-            )
+            return refused(busy.sentence)
         except ImportError as e:
             add_log(f"Import error: {e}", "error")
             return (

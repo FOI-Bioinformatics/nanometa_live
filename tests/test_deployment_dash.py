@@ -306,6 +306,21 @@ def test_the_cli_import_refuses_a_visible_run(cli_env, data, capsys):
     assert exc.value.code == 0 and importing.called
 
 
+def test_the_cli_import_refuses_during_an_on_demand_validation(
+        cli_env, data, capsys):
+    """The lock names a validation of another process, so the command line
+    sees it with or without --config."""
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    from nanometa_live.viewmodels.deployment_texts import IMPORT_DURING_ON_DEMAND
+    with patch(f"{BUNDLE_MANAGER}.import_bundle") as importing:
+        with validation_lock(data, holder="dash", organism="A"):
+            with pytest.raises(SystemExit) as exc:
+                cli._import_bundle(_import_args(cli_env, data))
+    assert exc.value.code == 1
+    assert IMPORT_DURING_ON_DEMAND in capsys.readouterr().err
+    assert not importing.called
+
+
 def test_the_cli_import_help_says_what_config_checks(capsys):
     with patch("sys.argv", ["nanometa-prepare", "import", "--help"]), \
             pytest.raises(SystemExit):
