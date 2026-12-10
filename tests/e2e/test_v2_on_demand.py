@@ -13,7 +13,6 @@ Expected sentences come from Python (``viewmodels/on_demand.py``,
 fixed words are Dash's (``frontend/src/organisms/words.ts``).
 """
 
-import json
 import re
 import time
 
@@ -272,23 +271,6 @@ def test_dash_cancels_after_a_reload(on_demand, context):
     expect(dash.locator(DASH_STATUS)).to_contain_text(ENDED)
     expect(dash.locator(DASH_START)).to_be_enabled()
     expect(dash.locator(DASH_CANCEL)).to_be_hidden()
-
-
-def test_a_dash_page_starts_no_validation_by_being_opened(on_demand, context):
-    """The worker starts for a press of Start only: while it starts, the page
-    takes a validation for its own and hides Start."""
-    server = on_demand.serve(full_dash=True)
-    dash = context.new_page()
-    fired = []
-    dash.on("request", lambda r: fired.append(r.post_data) if (
-        "_dash-update-component" in r.url
-        and "on-demand-validation-request.data" in (
-            json.loads(r.post_data or "{}").get("changedPropIds") or ()))
-        else None)
-    _open_dash_organisms(dash, server)
-    _open_dash_dialog(dash)
-    _expect()(dash.locator(DASH_START)).to_be_enabled()
-    assert fired == []
 
 
 # --------------------------------------------------------------------------- #

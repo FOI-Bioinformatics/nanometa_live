@@ -193,10 +193,7 @@ def _open_dash(page, server):
     # loaded machine.
     page.locator(".tab-watchlist").click(timeout=DASH_WORKER_S * 1000)
     _expect()(page.locator("#start-prep-btn")).to_be_visible(timeout=DASH_WORKER_S * 1000)
-    # A dialog that the tab's own callbacks open while they start (on a
-    # loaded machine, Dash's "Validating Entries" dialog stays up for the
-    # seconds a background worker takes to spawn) must close before a
-    # click reaches the page.
+    # No dialog opens by itself (test_dash_page_load.py).
     _expect()(page.locator(".modal.show")).to_have_count(0, timeout=DASH_WORKER_S * 1000)
 
 

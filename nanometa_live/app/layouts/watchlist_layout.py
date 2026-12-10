@@ -530,8 +530,10 @@ def _create_collapsible_watchlist_files() -> dbc.Accordion:
                     # import: handle_upload writes the request,
                     # import_watchlist_worker (background) does the file
                     # I/O and writes the result, finalize_watchlist_import
-                    # (main process) applies the session side effects.
-                    dcc.Store(id="watchlist-import-request", data=None),
+                    # (main process) applies the session side effects. The
+                    # request Stores hold no ``data``: given None they write
+                    # it when they mount, and the worker starts.
+                    dcc.Store(id="watchlist-import-request"),
                     dcc.Store(id="watchlist-import-result", data=None),
                     # Same split for API validation: request_validation
                     # (main process) admits only a genuine click, so the
@@ -539,7 +541,7 @@ def _create_collapsible_watchlist_files() -> dbc.Accordion:
                     # progress modal the moment it is dispatched -- never
                     # spawns for the component-add fire that a freshly
                     # rendered table sends its ALL-pattern row buttons.
-                    dcc.Store(id="watchlist-validate-request", data=None),
+                    dcc.Store(id="watchlist-validate-request"),
                     # Help text for custom watchlists
                     html.Details([
                         html.Summary(

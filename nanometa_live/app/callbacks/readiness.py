@@ -224,6 +224,8 @@ def register_readiness(app, backend_manager):
         State("readiness-state", "data"),
         State("watchlist-entries-snapshot", "data"),
         State("readiness-probe-stamp", "data"),
+        # A page load asks nothing of it: the service has its own thread.
+        prevent_initial_call=True,
         background=True,
         manager=background_callback_manager,
         # "Check Everything" is 15-20 s of probes on a cold run; without
@@ -260,9 +262,6 @@ def register_readiness(app, backend_manager):
         # here because the only Input is the due Store (round 3).
         genome_set_changed = bool((due or {}).get("genome"))
         forced = bool((due or {}).get("forced"))
-        if due is None:
-            # Initial fire on app boot: run one baseline recompute.
-            forced = False
 
         if not config:
             # The state carries a stamp of its own, so that the adopter files

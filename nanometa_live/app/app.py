@@ -458,13 +458,16 @@ def create_app(
         # Round 3: export-watchdog tracking (progress value + since-when).
         dcc.Store(id='export-watchdog-state', data=None),
         # Written by the main-process gate request_export for a page on this
-        # machine; the Export Results worker starts from it.
-        dcc.Store(id='export-request', data=None),
+        # machine; the Export Results worker starts from it. Without ``data``,
+        # as every Store a background worker starts from: a Store given None
+        # writes it when it mounts, which starts the worker on every page
+        # load (tests/test_no_worker_at_page_load.py).
+        dcc.Store(id='export-request'),
         # Round 3: bumps only when a readiness recompute is genuinely due,
         # so the background worker is not spawned once per tick.
-        dcc.Store(id='readiness-recompute-due', data=None),
-        dcc.Store(id='main-results-due', data=None),
-        dcc.Store(id='qc-stats-due', data=None),
+        dcc.Store(id='readiness-recompute-due'),
+        dcc.Store(id='main-results-due'),
+        dcc.Store(id='qc-stats-due'),
 
         # Shared stores for cross-tab communication (Watchlist <-> Preparation)
         dcc.Store(id='taxmap-collection', data=None),
