@@ -1884,13 +1884,27 @@ Three concerns:
      (`tests/test_bundle_export_atomic.py::test_every_child_process_of_the_export_goes_through_run_child`,
      `::test_cancel_ends_the_running_child_and_leaves_nothing`). Dash's
      Cancel still ends its worker process, which leaves no file under the
-     bundle's name but can leave a child running (a known limit).
+     bundle's name but can leave a child running (a known limit). A server
+     that stops cancels every running cancellable job first
+     (`JobManager.shutdown`, final review I1): an export or a verify ends
+     its child and removes its partial file and staging folder, a
+     preparation writes its `cancelled` record, a report export removes its
+     subfolder, a watchlist verification applies nothing. A cancelled job is
+     waited for at most `SHUTDOWN_CANCEL_WAIT_S` (15 s: the 10 s SIGTERM
+     grace, the 0.5 s poll and about 4.5 s for the removal), any other job
+     at most `SHUTDOWN_WAIT_S` (5 s); the worker threads are daemons, so a
+     job still running then dies with the process. An import past its copy
+     is not cancellable and is not waited for beyond 5 s (its marker states
+     it)
+     (`tests/test_jobs.py::test_shutdown_cancels_a_running_cancellable_job_and_waits_for_it`,
+     `tests/test_api_deployment_writes.py::test_a_server_shutdown_ends_a_running_export_and_leaves_nothing`).
    - **The preparation lock covers export and import** (D3). Both take
      `preparation_lock(data_dir, holder, what)` with `what`
      `EXPORT_WHAT` "Export bundle" or `IMPORT_WHAT` "Import bundle"
      (`core/workflow/bundle_import_marker.py`), as holder `v2`, `dash` or
      `cli`; a busy lock refuses at once with `busy_sentence`. The export's
-     readiness check runs before the lock is taken. Verify writes only to a
+     readiness check runs before the lock is taken
+     (`tests/test_api_deployment_writes.py::test_the_readiness_check_runs_without_the_lock`). Verify writes only to a
      temporary folder and takes none. `holding()` is not re-entrant, so
      `adopt_imported_bundle(..., lock_held=True)` is how a caller that
      already holds the lock writes the import records
@@ -1971,9 +1985,13 @@ Three concerns:
      "Generating taxid mappings" stages (`DeploymentDetail.stage_links`).
    - **An export never copies the running app's callback cache** (Task 10;
      do not regress). The copy of `<data_dir>/cache` leaves out the folders
-     `run-<pid>-<ts>/` directly under it (`_CALLBACK_CACHE_RE`,
-     `_without_callback_caches`), the Dash background-callback cache that
-     `app.py` makes per run (SQLite `cache.db`, `-wal`, `-shm`). Closing any
+     `run-<pid>-<ts>/` directly under it (`_without_callback_caches`), the
+     Dash background-callback cache that `app.py` makes per run (SQLite
+     `cache.db`, `-wal`, `-shm`). The name has one definition beside
+     `NanometaPaths.cache` (`core/utils/paths.py`: `CALLBACK_CACHE_RE`,
+     `callback_cache_name`), which the app's naming, its sweep of dead
+     processes' caches and the export all use
+     (`tests/test_per_run_cache.py::test_the_app_and_the_bundle_export_share_one_pattern`). Closing any
      descriptor on a SQLite file releases the process's POSIX locks on it,
      and the `/v2` export runs in the app's process: after one `/v2` export,
      later Dash background callbacks in that process answered 500 with
@@ -1994,8 +2012,21 @@ Three concerns:
      Incomplete Bundle" resends the request with `accept_warnings` set to
      the names shown. A check that finds a warning not in that list answers
      with the new list and exports nothing. Critical rows end `done` with
-     "Export not started: N critical problems." and offer no export anyway
-     (`tests/test_api_deployment_writes.py::test_a_failed_import_adopts_nothing`,
+     "Export not started: N critical problems." and offer no export anyway.
+     Before its readiness check, and also without the lock, the job checks
+     the free space at the folder and in the staging area (the size
+     estimate walks the bundle's sources) and the engine's prerequisites (a
+     local pipeline checkout; `docker info`, up to 30 s): a shortfall ends
+     it `done` with `EXPORT_NO_SPACE` or `EXPORT_PREREQUISITE_MISSING`, no
+     path in either, and the sentence in the detail's `refusal`, which the
+     page draws under "Cannot export." as a caution. The route checks only
+     the body, the folder, the file name, an existing file and the busy
+     state, so it answers within the request whatever Docker does (final
+     review I2: the page abandons a write after 30 s while the server went
+     on to start the job)
+     (`::test_free_space_and_prerequisites_end_the_job_before_its_readiness_check`,
+     `::test_the_export_route_answers_at_once_while_docker_is_slow`,
+     `tests/test_api_deployment_writes.py::test_a_failed_import_adopts_nothing`,
      `::test_an_export_with_warnings_waits_for_confirmation_and_writes_nothing`,
      `::test_a_new_warning_after_the_confirmation_exports_nothing`).
 
@@ -5236,29 +5267,34 @@ The API changes only by addition within v1.
 - **The Deployment writes take the write guard and answer within the
   request** (`api/deployment_jobs.py`, `DeploymentWrites`). Each answers 202
   `{job}` or 409 `DeploymentRefusal {code, title, detail}` (`invalid`,
-  `exists`, `space`, `prerequisite`, `busy`, `running`, `not_saved` naming
-  the exception's type), never 422 or 500. The route checks before any job:
-  folders absolute, the export folder existing and writable, the file name a
-  plain name ending `.tar.gz` with no separator and no leading dot
+  `exists`, `space`, `busy`, `running`, `not_saved` naming the exception's
+  type), never 422 or 500. The route checks before any job: folders
+  absolute, the export folder existing and writable, the file name a plain
+  name ending `.tar.gz` with no separator and no leading dot
   (`bundle_name_accepted`), an existing file (`exists` unless `replace`),
-  free space at the folder and in the staging folder against the estimate,
-  the container prerequisites (`container_prerequisite`, which Dash's
-  `_container_export_preflight` calls too, R2), and for an import a regular
+  and for an import a regular
   `.tar.gz`/`.tgz` bundle, a Kraken2 folder, free space at the data folder
   of three times the bundle, and `import_refusal`. One deployment job at a
   time (`busy`, also while another process holds the preparation lock for
   an export or import); a verify ignores another process's lock, since it
-  writes nothing. A job outcome names no path (`export_written`,
-  `export_not_started`, `verify_outcome` "Safe to import." / "Importable,
+  writes nothing. An export's free space at the folder and in the staging
+  folder against the estimate, and the container prerequisites
+  (`container_prerequisite`, which Dash's `_container_export_preflight`
+  calls too, R2), are the job's first phase, not the route's (final review
+  I2; the code `prerequisite` was removed). A job outcome names no path
+  (`export_written`, `export_not_started`, `EXPORT_NO_SPACE`,
+  `EXPORT_PREREQUISITE_MISSING`, `verify_outcome` "Safe to import." / "Importable,
   with N warnings." / "Would not import: N problems.", `import_outcome`
   "Imported." / "Imported with N items to act on." / "Not imported."); the
   detail (`DeploymentDetail`: path and size, warnings, blockers,
   `needs_confirmation`, action items, `stage_links`, the restart note,
-  adoption notes) is read through the loopback route and at most 50 are
+  adoption notes, an export's `refusal`) is read through the loopback route and at most 50 are
   kept. Measured (2026-12-10, load 2.7 to 2.8, with the engine replaced by a
   fake): `POST /deployment/export` 1.8 to 1.9 ms, `verify` 1.3 to 1.6 ms,
-  `import` 1.4 to 1.6 ms, medians of five
+  `import` 1.4 to 1.6 ms, medians of five; the export route with a Docker
+  probe that takes 1.5 s still answers within 200 ms
   (`tests/test_api_deployment_writes.py::test_write_routes_answer_within_200_ms`,
+  `::test_the_export_route_answers_at_once_while_docker_is_slow`,
   `::test_every_write_route_takes_the_guard`, `::test_a_lan_peer_changes_nothing`,
   `::test_a_job_outcome_names_no_path`, `::test_the_detail_is_loopback_only`).
 - **The Deployment page renders what Python sends**
@@ -5270,8 +5306,8 @@ The API changes only by addition within v1.
   9), the bundle mode of the folder browser, and an interrupted import or a
   running export or import stated at the top. Each job's progress, Cancel
   while `cancellable`, outcome and, on this machine, its details; a
-  confirmation or a bundle with warnings is a caution, blockers and a
-  failed job danger, an import with action items or a non-`info` adoption
+  confirmation or a bundle with warnings is a caution, blockers, an
+  export's `refusal` (under "Cannot export.") and a failed job danger, an import with action items or a non-`info` adoption
   note a caution. The jobs live in `DeploymentTasksProvider` in the shell,
   with the request the export sent and its Replace offer, so "Export
   Incomplete Bundle" and Replace resend that request after a navigation;
@@ -6080,8 +6116,7 @@ Known limits of Phase 4f (2026-12-10, Deployment; note
 - A bundle made before the callback-cache fix (`cdc1082f`) carries
   `cache/run-*` folders, and an import restores them as a stale folder
   under `<home>/cache/` (no shim). The size estimate still counts
-  `cache/run-*` (an over-count only), and `_CALLBACK_CACHE_RE` repeats the
-  `run-<pid>-<ts>` pattern of `app.py` rather than sharing it.
+  `cache/run-*` (an over-count only).
 - Dash checks the import refusal during an analysis at the import gate
   only, in the main process (the worker cannot see the backend): a run
   started between the gate and the worker, or a crafted local POST to the
@@ -6094,24 +6129,34 @@ Known limits of Phase 4f (2026-12-10, Deployment; note
   configuration rebase, which can take minutes. A failed configuration
   rebase or a missing `main.nf` clears the marker (the copy completed and
   was checked); only the import's own result states them.
-- `EXPORT_FILE_APPEARED` reads "Export not started" although it can be
-  raised at the rename, after the archive was written (the partial file is
-  removed). A busy refusal is titled "Preparation running" also when the
+- A busy refusal is titled "Preparation running" also when the
   running job is this server's own verify. A failed import's detail still
   carries its action items, stage links and restart note. A page from
   another computer shows a job's short outcome and no sentence saying that
   the details are readable only on the server's machine.
-- The export route reads the size estimate (a cold walk of the bundle's
-  source folders) and probes the Docker daemon in the request thread; on a
-  real installation with a large plugin cache or a slow daemon that can
-  pass the 200 ms budget, which was measured with the engine replaced by a
-  fake. The space checks are advisory: a free-space reading that fails
-  lets the request through, and with no estimate there is no export space
-  check.
+- The export's space checks are advisory: a free-space reading that
+  fails lets the export through, and with no estimate there is no export
+  space check. They and the prerequisites run in the job, so a shortfall
+  is stated as the job's outcome (a few seconds after the click with a
+  slow Docker daemon), not as the request's refusal.
 - Job details are held in the server's memory (at most 50): after a
   restart an ended job's details are gone, and an import interrupted by
-  the restart is stated by its marker only. The server does not wait for
-  an import's copy at shutdown (the job manager's 5 s).
+  the restart is stated by its marker only. At shutdown the server cancels
+  a running export, verify or import still before its copy and waits at
+  most 15 s (`SHUTDOWN_CANCEL_WAIT_S`); an import past its copy is not
+  cancellable and is waited for at most 5 s, then dies with the process
+  (its marker states it). The bound covers a child that ignores SIGTERM
+  (SIGKILL at 10 s). A cancelled job that has not ended after 15 s (a step
+  the cancel reaches only between steps, such as copying a large folder
+  into the staging area, or the removal of a large staging folder) dies
+  with the process and can leave its staging folder and `.partial` file.
+  A second Ctrl-C does not shorten the wait: the lifespan waits in the
+  event loop's thread.
+- Dash adopts an import in `finalize_import`, in the main process, after
+  its worker released the lock: a Start or a `/v2` mapping generation in
+  that window (about one round trip) runs against the pre-import
+  configuration with the new files already on disk. The `/v2` job adopts
+  with `lock_held=True` before it releases the lock and has no window.
 - `.partial` files left by a killed process (`kill -9`, a power loss) are
   not swept: the destination folder is the operator's.
 - The estimate memo stamps a local pipeline checkout's path, not its
@@ -6127,14 +6172,16 @@ Known limits of Phase 4f (2026-12-10, Deployment; note
 - `start` reads the preparation lock record on every `/run/status`
   request and Dash status render (`import_running`; one file read when no
   record exists), not in a hub tick.
-- Test gaps: no test asserts that the lock is free during the export's
-  readiness check; the browser test drives Dash's export under the lock
+- Test gaps: the browser test drives Dash's export under the lock
   through "Export Incomplete Bundle" (the plain Export runs its readiness
   check in a spawned worker the rig cannot patch); no browser test checks
   that Dash's background callbacks still answer after a `/v2` export in a
   full-Dash server (the unit test and the bisection runs of Task 10 do);
-  the LAN-peer browser test's snapshot of the installation includes the
-  live `cache/run-*`; the child test's 2 s bound has about 0.4 s of margin.
+  the child test's 2 s bound has about 0.4 s of margin; the shutdown test
+  uses a child that ends on SIGTERM, so the 10 s SIGKILL path at shutdown
+  is covered by the bound's arithmetic
+  (`test_shutdown_waits_long_enough_for_a_child_process_to_be_killed`), not
+  by a run.
 - Nothing was measured with a real `docker pull`, `apptainer pull` or
   Nextflow pre-warm, with a real Kraken2 database, on the air-gapped rig,
   on a field laptop, on Linux, or in Firefox or Safari; the browser tests'

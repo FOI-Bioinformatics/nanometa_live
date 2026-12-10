@@ -298,7 +298,12 @@ bundle; once it starts copying into this installation it runs to its end.
 An import that stops partway (the computer was switched off, the process
 was killed) leaves a marker file, and the readiness checklist then shows a
 CRITICAL row **Bundle Import** naming the bundle and its start time: import
-the bundle again. When the bundle carried the taxonomy index and the taxid
+the bundle again. When the bundle is no longer available, the marker file
+`<data folder>/.bundle-import-in-progress.json` can be removed by hand once
+you accept that the installation holds a partly copied bundle (the row then
+clears); alternatively, setting `NANOMETA_ALLOW_NOT_READY=1` before starting
+Nanometa Live overrides the Start gate while the marker stays. Neither makes
+the partial copy complete. When the bundle carried the taxonomy index and the taxid
 mappings for the configured database, the Preparation stages "Building
 taxonomy index" and "Generating taxid mappings" read "Imported from a
 bundle built on <date>." instead of "Not run".

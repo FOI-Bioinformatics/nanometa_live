@@ -214,9 +214,11 @@ Task 6 reported 2.8 to 3.3 ms cold (empty plugin folder) and 19.9 to 20.7 ms
 **Write routes** (`tests/test_api_deployment_writes.py::test_write_routes_answer_within_200_ms`,
 the engine replaced by a fake, median of five, three runs, load 2.7 to 2.8):
 `POST /deployment/export` 1.8 to 1.9 ms, `verify` 1.3 to 1.6 ms, `import`
-1.4 to 1.6 ms. Budget 200 ms. With a real installation the export route also
-reads the estimate cold and probes the Docker daemon in the request thread;
-that was not measured.
+1.4 to 1.6 ms. Budget 200 ms. Since the final review (I2) the export route
+no longer reads the estimate or probes the Docker daemon: both are the job's
+first phase, and with a probe made to take 1.5 s the route still answers
+within 200 ms
+(`::test_the_export_route_answers_at_once_while_docker_is_slow`).
 
 **Engine round trip at 129 genomes** (real `BundleManager`, conda engine, no
 pre-warm; the tool probes `_materialise_all_module_envs`,
@@ -279,10 +281,10 @@ stage 0.25 s, `/v2` refused while Dash runs 0.055 and 0.023 s, the
    an import of an older bundle remove a restored `cache/run-*` folder?
 4. Leftover `.partial` files of a killed export are not swept, because the
    destination folder is the operator's. Should the page state one it sees?
-5. The export route reads the estimate cold and probes the Docker daemon in
-   the request thread. On a real installation with a large plugin cache or a
-   slow daemon it may pass the 200 ms budget. Should those checks move into
-   the job?
+5. (Settled by the final review, I2.) The export's free space and
+   prerequisites, with the cold estimate and the Docker probe, moved from
+   the route into the job's first phase; a shortfall ends the job `done`
+   with a path-free outcome and its sentence in the detail's `refusal`.
 6. Verify shares the Import section (ruling of Task 9). Is that the layout
    wanted, or three sections as the spec's decision 11 read?
 7. `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
@@ -304,5 +306,24 @@ stage 0.25 s, `/v2` refused while Dash runs 0.055 and 0.023 s, the
   a full-Dash server (covered by the unit test and Task 10's bisection runs).
 - An import interrupted by a real power loss (the marker paths are
   unit-tested with patched writers and a killed process).
+
+## Final review fixes (2026-12-10)
+
+- I1: a server that stops cancels every running cancellable job
+  (`JobManager.shutdown`) and waits at most `SHUTDOWN_CANCEL_WAIT_S` (15 s)
+  for it, so a running export ends its child process and removes its
+  partial archive and staging folder instead of dying with the process
+  (a probe had shown the child surviving the server).
+- I2: see question 5.
+- M1: `EXPORT_FILE_APPEARED` reads "Export not written: a file of that name
+  appeared in the export folder while it ran; nothing was replaced."
+- M4: the dry run catches `EOFError` (a gzip cut off in transfer) as the
+  import does, with the same re-transfer sentence (`EXTRACT_FAILED`).
+- M7: the callback-cache folder name has one definition,
+  `paths.CALLBACK_CACHE_RE` and `callback_cache_name`.
+- M2, M3, M5, M6: the operator guide's remedy without the bundle, the
+  known limit of Dash's adoption window, a test that the readiness check
+  holds no lock, and the LAN-peer browser test's snapshot without the live
+  callback cache.
 
 Known limits are in CLAUDE.md, "Known limits of Phase 4f".

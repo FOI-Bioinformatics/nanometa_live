@@ -1795,11 +1795,8 @@ Writes take the write guard and answer within the request: 202 `{job}` or
 field that cannot be read, a folder that is not absolute or does not
 exist, a file name that is not a plain name ending `.tar.gz`, a bundle
 that is not a regular `.tar.gz` or `.tgz` file), `exists` (a file of the
-bundle's name exists and `replace` is false), `space` (free space below
-the estimate at the destination or in the staging folder, or below three
-times the bundle at the data folder), `prerequisite` (docker or
-singularity without its runtime, or without a local pipeline checkout),
-`busy` (a deployment job runs, or another process holds the lock for an
+bundle's name exists and `replace` is false), `space` (an import:
+free space below three times the bundle at the data folder), `busy` (a deployment job runs, or another process holds the lock for an
 export or import; the detail names it), `running` (an import during an
 analysis), `not_saved` (an unexpected exception, its type only). No route
 answers 422 or 500.
@@ -1814,9 +1811,18 @@ An export writes `.<name>.<random>.partial` in the destination folder and
 renames it to `<name>` only when the archive is complete; a cancel or a
 failure removes the partial file and leaves an existing bundle as it was.
 Cancel also ends a running child process (`docker pull`, `apptainer
-pull`, a pre-warm `nextflow run`) through its process group. Before the
-lock is taken the export runs the readiness check: critical rows end the
-job `done` with "Export not started: N critical problems."; warnings the
+pull`, a pre-warm `nextflow run`) through its process group, and a server
+that stops cancels a running export (it waits at most 15 s for it). Before
+the lock is taken the export job checks the free space at the destination
+and in the staging folder against the estimate, and the engine's
+prerequisites (a local pipeline checkout for docker, singularity and a
+conda pre-warm, and a responding Docker daemon for docker): a shortfall
+ends the job `done` with "Export not started: not enough free space." or
+"Export not started: the selected engine's prerequisites are not met.",
+the sentence that says why in the detail's `refusal`, nothing written.
+These checks run in the job, not in the request, because the Docker probe
+can take up to 30 s. It then runs the readiness check: critical rows end
+the job `done` with "Export not started: N critical problems."; warnings the
 request did not name in `accept_warnings` end it `done` with "Export not
 started: N readiness warnings to confirm." and the warnings in the
 detail's `needs_confirmation`, nothing written. Resending the request with
@@ -1841,9 +1847,10 @@ imported.", and for a cancel "Export cancelled; no bundle was written." or
 "Import cancelled before anything was written.". The details
 (`DeploymentDetail`: `path`, `size_text`, `warnings`, `blockers`,
 `action_items`, `needs_confirmation` `[{name, message}]`, `notes` `[{sentence,
-level}]`, `restart_note`, `stage_links` `[{stage, label}]`, the last for a
+level}]`, `restart_note`, `stage_links` `[{stage, label}]`, for a
 database mismatch, linking the Preparation stages that rebuild the index and
-the mappings) are read through `GET /deployment/jobs/{job_id}`; at most 50
+the mappings, and `refusal`, why an export stopped before its readiness
+check) are read through `GET /deployment/jobs/{job_id}`; at most 50
 are kept, in memory. No event type was added; `job.done` makes the
 Deployment page read again, and after an import also the Preparation,
 Watchlist and Configuration pages.
