@@ -53,14 +53,16 @@ function resultKeys({ read, coverage, consensus }: ValidationSearch): ResultKeys
  * chosen is not in this view." in place of its own default. The keys stay
  * dropped (on screen at once, in the URL by a replacing navigation) until the
  * URL holds none of them, after which a choice under the new sample is kept.
- * A key that came together with the new sample (a link to one result) is that
- * sample's and stays.
+ * A result that the new selection holds stays: one whose key names the new
+ * sample (the link to one result, also when that result was already open), and
+ * any result when All Samples is chosen (also by Back).
  */
 function useSearchOfSample(sample: string | null, search: ValidationSearch): ValidationSearch {
   const navigate = useNavigate()
   const keys = resultKeys(search)
   const [last, setLast] = useState({ sample, keys })
-  const dropped = last.sample === sample ? [] : RESULT_KEYS.filter((name) => keys[name] !== undefined && keys[name] === last.keys[name])
+  const dropped = last.sample === sample || sample === null ? [] : RESULT_KEYS.filter((name) =>
+    keys[name] !== undefined && keys[name] === last.keys[name] && !keys[name].startsWith(`${sample}|`))
   const names = dropped.join(' ')
   if (names === '' && (last.sample !== sample || RESULT_KEYS.some((name) => keys[name] !== last.keys[name]))) setLast({ sample, keys })
   useEffect(() => {

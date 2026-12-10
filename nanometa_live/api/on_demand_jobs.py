@@ -219,7 +219,8 @@ class OnDemandWrites:
         except ValidationBusy as busy:
             raise JobFailed(busy.sentence) from None
         except ValidationCancelled:
-            raise JobCancelled(words.CANCELLED) from None
+            raise JobCancelled(
+                words.CANCELLED.format(name=target.name)) from None
         except ValidationFailed as failed:
             raise JobFailed(failed.sentence) from None
         finally:

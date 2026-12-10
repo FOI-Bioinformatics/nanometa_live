@@ -41,6 +41,7 @@ pytestmark = [pytest.mark.unit,
 
 KIND = "on_demand_validation"
 NAME = "Francisella tularensis"
+CANCELLED = "The validation of Francisella tularensis was cancelled."
 OFFER = "/validation/on-demand"
 AFTER = "nanometa_live.core.taxonomy.live_mappings.after_preparation"
 
@@ -502,7 +503,7 @@ def test_the_job_reports_cancels_and_ends_cancelled(rig):
     assert rig.write("POST", f"/jobs/{job['id']}/cancel").status_code == 202
     ended = _ended(rig, job["id"])
     assert (ended["state"], ended["outcome_text"]) == (
-        "cancelled", words.CANCELLED)
+        "cancelled", CANCELLED)
     assert _gone(launch["pid"]) and _gone(launch["child"])
     assert running_validation(rig.data) is None
     assert rig.engine.cumulative() in (None, {})
@@ -537,7 +538,7 @@ def test_a_cancel_during_the_genome_fetch_starts_no_pipeline(rig):
         ended = _ended(rig, job["id"])
     assert asked.status_code == 202
     assert (ended["state"], ended["outcome_text"]) == (
-        "cancelled", words.CANCELLED)
+        "cancelled", CANCELLED)
     assert rig.engine.launch() is None and rig.engine.cumulative() in (None, {})
     assert running_validation(rig.data) is None
     rig.after.assert_called_once()
@@ -564,7 +565,7 @@ def test_a_server_shutdown_cancels_it(rig):
     assert time.monotonic() - start < 8.0
     assert _gone(launch["pid"]) and _gone(launch["child"])
     view = rig.app.state.jobs.get(job["id"])
-    assert (view.state, view.outcome_text) == ("cancelled", words.CANCELLED)
+    assert (view.state, view.outcome_text) == ("cancelled", CANCELLED)
     assert running_validation(rig.data) is None
 
 

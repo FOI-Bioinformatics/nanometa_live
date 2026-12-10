@@ -4019,7 +4019,7 @@ def _on_demand_job_views() -> Dict[str, Any]:
         "on_demand_failed_unexpected": view(
             "failed", outcome=type_failure_text(KIND, "RuntimeError")),
         "on_demand_cancelled": view("cancelled", progress=engine.RUNNING,
-                                    outcome=CANCELLED),
+                                    outcome=CANCELLED.format(name=name)),
     }
 
 

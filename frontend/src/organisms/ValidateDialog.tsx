@@ -5,7 +5,6 @@ import type { OnDemandRequest, OnDemandView } from '../api/client'
 import { useJobs, useValidationOffer } from '../api/queries'
 import { SAMPLE_WORDS } from '../components/sampleWords'
 import { formatCount } from '../components/format'
-import { useSelectedSample } from '../shell/useSelectedSample'
 import { errorText } from '../watchlist/jobs'
 import { Box, OutcomeBox, RequestBox } from './ValidationNotices'
 import { useOutcome, useRunningOrganism } from './validationOutcome'
@@ -82,7 +81,6 @@ function Validation({ tasks }: { tasks: ValidationTasks }) {
  * Every sentence about the run, the organism and the outcome is the server's.
  */
 function DialogBody({ target, tasks, elsewhere }: { target: ValidateTarget; tasks: ValidationTasks; elsewhere: boolean }) {
-  const [sample] = useSelectedSample()
   const offer = useValidationOffer(true)
   const [chosen, setChosen] = useState<Method | null>(null)
   const [cancelled, setCancelled] = useState<string | null>(null)
@@ -110,8 +108,10 @@ function DialogBody({ target, tasks, elsewhere }: { target: ValidateTarget; task
   }, [running, settled])
 
   // After a validation ended, an offer read while it ran says that it runs
-  // until the one asked for at its end arrives.
+  // until the one asked for at its end arrives; and no new one is offered
+  // before the outcome of the one that ended here is stated.
   const reading = offer.data === undefined || (job.ended && offer.isFetching && offer.data.running !== null)
+    || (inHere && job.ended && outcome === null)
   const possible = !running && !reading && offer.data?.available === true && method !== null
   return (
     <div className="nm-org-validate">
@@ -120,7 +120,7 @@ function DialogBody({ target, tasks, elsewhere }: { target: ValidateTarget; task
         <p className="nm-org-validate-facts">
           <span>{WORDS.validateTaxid(target.taxid)}</span>
           <span>{WORDS.validateReads(formatCount(target.reads))}</span>
-          <span>{WORDS.validateSample(sample ?? SAMPLE_WORDS.all)}</span>
+          <span>{WORDS.validateSample(target.sample ?? SAMPLE_WORDS.all)}</span>
         </p>
       </div>
       {!running && offer.data !== undefined ? (
@@ -175,7 +175,7 @@ function DialogBody({ target, tasks, elsewhere }: { target: ValidateTarget; task
             onClick={() => {
               if (method === null) return
               void tasks.start(target, {
-                sample, method, ...(target.entryId === undefined ? {} : { entry_id: target.entryId }),
+                sample: target.sample, method, ...(target.entryId === undefined ? {} : { entry_id: target.entryId }),
               })
             }}>
             {WORDS.validateStart}

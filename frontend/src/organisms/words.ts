@@ -271,5 +271,5 @@ export const OWN_WORDS = {
   // The same where no one result is to be shown.
   validatePage: 'Open the Validation page',
   // No answer, or an answer that is neither a job nor a refusal; Dash starts the validation in process.
-  validateRequestFailed: 'The request could not be completed. A validation that runs is shown here.',
+  validateRequestFailed: 'The request could not be completed. If a validation was started, the Organisms page shows it.',
 }

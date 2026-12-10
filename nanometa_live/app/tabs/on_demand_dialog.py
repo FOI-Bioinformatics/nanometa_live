@@ -365,7 +365,7 @@ def run_request(request: Mapping[str, Any], say: Callable[[str], None]
     except ValidationBusy as busy:
         return busy.sentence, "warning"
     except ValidationCancelled:
-        return words.CANCELLED, "info"
+        return words.CANCELLED.format(name=target.name), "info"
     except ValidationFailed as failed:
         return FAILED.format(sentence=failed.sentence), "danger"
     except Exception as exc:

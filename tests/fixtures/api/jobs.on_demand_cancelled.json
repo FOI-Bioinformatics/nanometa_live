@@ -3,7 +3,7 @@
   "ended_at": "2026-12-01T08:00:31+00:00",
   "id": "0123456789abcdef0123456789abcdef",
   "kind": "on_demand_validation",
-  "outcome_text": "Validation cancelled.",
+  "outcome_text": "The validation of Francisella tularensis was cancelled.",
   "progress_text": "Running the pipeline...",
   "started_at": "2026-12-01T08:00:00+00:00",
   "state": "cancelled"

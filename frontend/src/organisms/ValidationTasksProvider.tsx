@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { api, type JobsResponse, type OnDemandJobAnswer, type OnDemandRequest } from '../api/client'
 import { keys } from '../api/queries'
+import { useSelectedSample } from '../shell/useSelectedSample'
 import { useFollowedJob } from '../watchlist/jobs'
 import {
   runningValidation, ValidateOpener, ValidationTasksContext, VALIDATION_REFRESH,
-  type ValidateTarget, type ValidationTasks,
+  type OpenValidation, type ValidateTarget, type ValidationTasks,
 } from './validationTasks'
 
 /**
@@ -28,15 +29,16 @@ export function ValidationTasksProvider({ children }: { children: ReactNode }) {
   const { running, pending, adopt, clear, start: send } = job
   // Read when a control is used, so that `open` and `close` stay the same
   // functions while the validation makes progress.
-  const latest = useRef({ job, place })
+  const [sample] = useSelectedSample()
+  const latest = useRef({ job, place, sample, target })
   useEffect(() => {
-    latest.current = { job, place }
+    latest.current = { job, place, sample, target }
   })
 
-  const open = useCallback((chosen: ValidateTarget) => {
+  const open = useCallback<OpenValidation>((card) => {
     latest.current.job.dismiss()
     setPlace(latest.current.job.running ? 'dialog' : 'page')
-    setTarget(chosen)
+    setTarget({ ...card, sample: latest.current.sample })
   }, [])
   const close = useCallback(() => {
     // The outcome the dialog has stated is not stated again on the page.
@@ -50,7 +52,8 @@ export function ValidationTasksProvider({ children }: { children: ReactNode }) {
     if (answer?.status === 202) {
       known.current.add((answer.body as { job: { id: string } }).job.id)
       setOrganism(chosen.name)
-      setPlace('dialog')
+      // The page left while the request waited has no dialog to state it.
+      if (latest.current.target !== null) setPlace('dialog')
       return
     }
     // A refusal says that the offer is behind what runs; without an answer
@@ -71,8 +74,7 @@ export function ValidationTasksProvider({ children }: { children: ReactNode }) {
   }, [running, pending, target, adopt, client])
 
   const value = useMemo<ValidationTasks>(
-    // The page left while a request waited has no dialog to state it.
-    () => ({ job, organism, target, place: target === null ? 'page' : place, close, start, takeUp, letGo: clear }),
+    () => ({ job, organism, target, place, close, start, takeUp, letGo: clear }),
     [job, organism, target, place, close, start, takeUp, clear],
   )
   return (

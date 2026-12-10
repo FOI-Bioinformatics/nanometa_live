@@ -457,6 +457,92 @@ describe('On-demand validation', () => {
     expect(opened.contains(document.activeElement)).toBe(true)
   })
 
+  it('the outcome stays after the server has dropped the job record', async () => {
+    let gone = false
+    const missing = { detail: 'This job is not known to the server.' }
+    const { now } = server({
+      [`GET /jobs/${JOB}`]: () => (gone ? Response.json(missing, { status: 404 }) : Response.json(now.job)),
+    })
+    await organisms()
+    for (const [name, text] of [['on_demand_done', now.result.sentence], ['on_demand_failed', job('on_demand_failed').outcome_text!]]) {
+      gone = false
+      now.job = job('on_demand_running')
+      await open()
+      await start()
+      await userEvent.click(inDialog(WORDS.validateClose)!)
+      await ends(now, name)
+      const region = name === 'on_demand_done' ? polite : assertive
+      await waitFor(() => expect(region()).toHaveTextContent(text))
+      gone = true
+      await emit('job.progress')
+      await emit('hello')
+      await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+      expect(region(), name).toHaveTextContent(text)
+      expect(document.body).not.toHaveTextContent(missing.detail)
+    }
+    expect(within(assertive()).queryByRole('link')).toBeNull()
+  })
+
+  it('a page that saw neither the end nor the record reads the result', async () => {
+    let gone = false
+    const missing = { detail: 'This job is not known to the server.' }
+    const { now } = server({
+      [`GET /jobs/${JOB}`]: () => (gone ? Response.json(missing, { status: 404 }) : Response.json(now.job)),
+    })
+    await organisms()
+    await open()
+    await start()
+    await userEvent.click(inDialog(WORDS.validateClose)!)
+    gone = true
+    await emit('job.done')
+    await waitFor(() => expect(polite()).toHaveTextContent(now.result.sentence))
+    expect(within(polite()).getByRole('link', { name: OWN_WORDS.validateResult })).toBeInTheDocument()
+  })
+
+  it('a validation of which the server holds nothing is said to be unknown, politely', async () => {
+    let gone = false
+    const missing = { detail: 'This job is not known to the server.' }
+    const { now } = server({
+      [`GET /jobs/${JOB}`]: () => (gone ? Response.json(missing, { status: 404 }) : Response.json(now.job)),
+      [RESULT]: json({ detail: 'No result is held.' }, 404),
+    })
+    await organisms()
+    await open()
+    await start()
+    await userEvent.click(inDialog(WORDS.validateClose)!)
+    gone = true
+    await emit('job.done')
+    await waitFor(() => expect(polite()).toHaveTextContent(missing.detail))
+    expect(assertive()).toBeEmptyDOMElement()
+  })
+
+  it('keeps the sample its card was pressed in, also after Back', async () => {
+    const { fetch } = server({ 'GET /samples/barcode01/organisms': json(one) })
+    const { router } = await organisms('/organisms?sample=barcode01')
+    await act(async () => { await router.navigate({ to: '/organisms', search: { sample: 'barcode03' } } as never) })
+    await within(main()).findByRole('listitem', { name: ORGANISM })
+    const opened = await open()
+    await act(async () => { router.history.back() })
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ sample: 'barcode01' }))
+    expect(opened).toHaveTextContent(WORDS.validateSample('barcode03'))
+    await start()
+    expect(requests(fetch, POST).map((r) => (r.body as { sample: string }).sample)).toEqual(['barcode03'])
+  })
+
+  it('offers no new validation before the outcome of the one that ended is read', async () => {
+    const answer = held(() => Response.json(result('confirmed')))
+    const { now } = server({ [RESULT]: answer.handler })
+    await organisms()
+    const opened = await open()
+    await start()
+    await ends(now, 'on_demand_done')
+    await waitFor(() => expect(inDialog(WORDS.validateStart)).toBeDisabled())
+    expect(opened).not.toHaveTextContent(WORDS.validateReady)
+    answer.release()
+    await within(opened).findByText(now.result.sentence)
+    expect(inDialog(WORDS.validateStart)).toBeEnabled()
+  })
+
   it('waits for the answer before it can be closed or asked again', async () => {
     const answer = held(() => Response.json(started, { status: 202 }))
     const { fetch } = server({ [POST]: answer.handler })
@@ -498,6 +584,11 @@ describe('On-demand validation', () => {
     await waitFor(() => expect(polite()).toHaveTextContent(WORDS.leftRunning(ORGANISM)))
     await ends(now, 'on_demand_done')
     await waitFor(() => expect(polite()).toHaveTextContent(now.result.sentence))
+    // It was stated on the page only, so leaving the Organisms page again does not take it away.
+    await go('/organisms')
+    await within(main()).findByRole('listitem', { name: ORGANISM })
+    await go('/validation')
+    expect(polite()).toHaveTextContent(now.result.sentence)
   })
 
   it('has no accessibility violation open, running and ended', async () => {

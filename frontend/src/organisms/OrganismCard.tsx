@@ -129,7 +129,7 @@ export function OrganismCard({ row, view, level = 4 }: { row: Watched | Organism
 }
 
 /** What a card's Validate asks for: the number its reads are counted under, and a watched card's entry (R20). */
-function validateTarget(row: Watched | Organism): ValidateTarget | null {
+function validateTarget(row: Watched | Organism): Omit<ValidateTarget, 'sample'> | null {
   if (!row.can_validate) return null
   const { name, reads } = row
   if (!isWatched(row)) return { taxid: row.taxid, name, reads }

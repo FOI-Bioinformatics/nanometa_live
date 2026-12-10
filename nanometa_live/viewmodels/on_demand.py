@@ -121,8 +121,9 @@ UNEXPECTED_TITLE = "Not started"
 UNEXPECTED = "The validation could not be started ({kind})."
 READ_FAILED = "Whether a validation is possible could not be read ({kind})."
 
-#: The outcome of a cancelled validation.
-CANCELLED = "Validation cancelled."
+#: The outcome of a cancelled validation; named, because it is also stated
+#: in the dialog of another organism and outside the dialog.
+CANCELLED = "The validation of {name} was cancelled."
 #: The outcome of one that ended on an unexpected error.
 ENDED_UNEXPECTEDLY = "The validation failed ({kind}; see the log)."
 #: ``GET /validation/on-demand/jobs/{id}`` for a job without a held result.

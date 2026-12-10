@@ -19,10 +19,12 @@ export interface ValidateTarget {
   entryId?: string
   name: string
   reads: number
+  /** The sample in view when it was pressed (null: all samples together), whose reads these are. */
+  sample: string | null
 }
 
 /** What a card validates, as one text: an attribute of its button. */
-export function targetKey(target: ValidateTarget): string {
+export function targetKey(target: Omit<ValidateTarget, 'sample'>): string {
   return `${target.taxid}|${target.entryId ?? ''}`
 }
 
@@ -65,13 +67,16 @@ export function useValidationTasks(): ValidationTasks | null {
   return useContext(ValidationTasksContext)
 }
 
+/** Opens the dialog for the organism of a card, in the sample in view. */
+export type OpenValidation = (card: Omit<ValidateTarget, 'sample'>) => void
+
 /**
  * The function that opens the dialog for an organism. Apart from the tasks, so
  * that the cards are not drawn again at each progress of a validation.
  */
-export const ValidateOpener = createContext<((target: ValidateTarget) => void) | null>(null)
+export const ValidateOpener = createContext<OpenValidation | null>(null)
 
 /** The function that opens the dialog, or null outside the shell (the catalogue): a card then shows no control. */
-export function useValidateOpener(): ((target: ValidateTarget) => void) | null {
+export function useValidateOpener(): OpenValidation | null {
   return useContext(ValidateOpener)
 }

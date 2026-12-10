@@ -15,7 +15,7 @@ from nanometa_live.core.workflow import on_demand_validator as engine
 from nanometa_live.core.workflow.validation_lock import (
     CANCEL_NAME, validation_lock)
 from nanometa_live.viewmodels import on_demand as words
-from tests.test_api_on_demand import NAME, rig  # noqa: F401 (a fixture)
+from tests.test_api_on_demand import CANCELLED, NAME, rig  # noqa: F401 (a fixture)
 from tests.test_api_preparation_writes import rig_factory  # noqa: F401
 from tests.test_on_demand_dash import (
     CANCEL, CANCEL_STATUS, CLOSE, CONTROLS, FINISHED, FOLLOW, MINE, MODAL,
@@ -423,7 +423,7 @@ def test_a_cancel_while_the_worker_starts_ends_it_before_any_work(dialog, rig): 
     assert dialog.held[f"{CANCEL}.disabled"] is True
     with patch.object(engine, "OnDemandValidator") as validator:
         dialog.work()
-    assert dialog.status() == words.CANCELLED
+    assert dialog.status() == CANCELLED
     assert not validator.called and rig.engine.launch() is None
     assert not (rig.data / CANCEL_NAME).exists()
 

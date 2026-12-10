@@ -40,7 +40,7 @@ from nanometa_live.core.workflow.validation_lock import (
 from nanometa_live.viewmodels import on_demand as words
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 from tests.test_api_on_demand import (
-    MALLEI, NAME, NODE, PSEUDOMALLEI, _until, rig)  # noqa: F401 (a fixture)
+    CANCELLED, MALLEI, NAME, NODE, PSEUDOMALLEI, _until, rig)  # noqa: F401 (a fixture)
 from tests.test_api_preparation_writes import (
     LAN_PEER, rig_factory)  # noqa: F401 (the fixture ``rig`` needs)
 from tests.test_configuration_dual_rendering import _request_from
@@ -229,8 +229,8 @@ def test_cancel_asks_the_running_validation_to_stop(dialog, rig):  # noqa: F811
         assert given[f"{CANCEL_STATUS}.children"] == "Cancelling..."
         assert given[f"{CANCEL}.disabled"] is True
         worker.end()
-    assert _text(worker.answer[f"{STATUS}.children"]) == "Validation cancelled."
-    assert worker.answer[f"{FINISHED}.data"]["sentence"] == words.CANCELLED
+    assert _text(worker.answer[f"{STATUS}.children"]) == CANCELLED
+    assert worker.answer[f"{FINISHED}.data"]["sentence"] == CANCELLED
     assert _gone(launch["pid"], launch["child"])
     assert running_validation(rig.data) is None
 
@@ -276,7 +276,7 @@ def test_close_leaves_it_running_and_says_so(dialog, rig):  # noqa: F811
         # The outcome reaches a page whose dialog is closed as a toast.
         toast = dialog.call("toast-message.data", FINISHED, value=dialog.held[
             f"{FINISHED}.data"])["toast-message.data"]
-        assert toast["message"] == "Validation cancelled."
+        assert toast["message"] == CANCELLED
     dialog.held[f"{MODAL}.is_open"] = True
     assert dialog.call("toast-message.data", FINISHED, value={
         "sentence": "x", "level": "info"}) is None

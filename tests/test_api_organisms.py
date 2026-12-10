@@ -306,6 +306,11 @@ def test_models_carry_exactly_the_dataclass_fields(dc_name, model_name):
     assert dc_fields == set(getattr(models, model_name).model_fields)
 
 
+#: The Organisms response at its largest; also of the browser test's server
+#: (tests/e2e/test_v2_organisms.py).
+PAYLOAD_BUDGET_BYTES = 140_000
+
+
 def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
                                                       tmp_path):
     """The largest view: every watched organism validated by both methods."""
@@ -330,7 +335,7 @@ def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
     parts = {k: len(json.dumps(v)) for k, v in view.items()}
     assert len(view["watched"]) == 129
     assert all(len(w["validation"]) == 2 for w in view["watched"])
-    assert size <= 140_000, (size, sorted(parts.items(), key=lambda kv: -kv[1])[:4])
+    assert size <= PAYLOAD_BUDGET_BYTES, (size, sorted(parts.items(), key=lambda kv: -kv[1])[:4])
 
 
 def test_the_all_samples_total_is_the_dashboards_figure(tree_client):
