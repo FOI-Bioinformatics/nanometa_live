@@ -489,7 +489,7 @@ def test_a_database_only_taxid_is_never_sent_to_ncbi(rig, asked, target, ncbi):
 
 def test_an_unwatched_organism_not_found_by_name_starts_nothing(
         rig, asked, monkeypatch):
-    def no_hit(self, name):
+    def no_hit(self, name, **_kwargs):
         asked.append(("fetch_gtdb_accession", (name,)))
     monkeypatch.setattr(GenomeDownloadManager, "fetch_gtdb_accession", no_hit)
     row = ValidationTarget(4007169, "Francisella tularensis", "blast")

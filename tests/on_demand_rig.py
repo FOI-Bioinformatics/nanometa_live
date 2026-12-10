@@ -10,13 +10,21 @@ what ``FAKE_NEXTFLOW_MODE`` says:
 - ``fail`` writes to its error output and exits 1;
 - ``hang`` starts a child of its own and waits;
 - ``stubborn`` does the same and ignores SIGTERM, as its child does.
+
+No test of these reaches the network: ``Rig.web`` answers every HTTP request
+of the process, as NCBI and GTDB would.
 """
 
 import json
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlsplit
 
+import requests
+
+from nanometa_live.core.taxonomy import taxonomy_api
+from nanometa_live.core.utils.genome_manager import GenomeDownloadManager
 from nanometa_live.core.workflow import validation_lock as vl
 from nanometa_live.core.workflow.on_demand_validator import (
     OnDemandValidator, ValidationTarget)
@@ -66,6 +74,79 @@ if mode == "ok":
 '''
 
 
+class Web:
+    """NCBI's taxonomy and GTDB's search, as far as a genome lookup asks
+    them. Both know nothing until a test fills them in; ``asked`` holds every
+    request's host, path and parameters, and another host is an error."""
+
+    def __init__(self, tmp_path: Path, monkeypatch) -> None:
+        self.asked: List[Dict[str, Any]] = []
+        #: What NCBI's search answers per term: (taxid, scientific name,
+        #: superkingdom).
+        self.ncbi: Dict[str, Any] = {}
+        #: What GTDB's search answers: (accession, species) per row.
+        self.gtdb: List[Any] = []
+        monkeypatch.setattr(requests.Session, "send", self._send)
+        monkeypatch.setattr(taxonomy_api, "_ncbi_client", taxonomy_api.NCBIClient(
+            cache=taxonomy_api.TaxonomyCache(tmp_path / "taxonomy"),
+            api_key=None))
+        for owner, name in (
+                (taxonomy_api.TaxonomyAPIClient, "_circuit_failures"),
+                (taxonomy_api.TaxonomyAPIClient, "_circuit_open"),
+                (taxonomy_api.TaxonomyAPIClient, "_circuit_last_reason"),
+                (GenomeDownloadManager, "_host_failures"),
+                (GenomeDownloadManager, "_host_open")):
+            monkeypatch.setattr(owner, name, {})
+
+    def numbers(self) -> set:
+        """Every number an NCBI address was asked about."""
+        return {int(word) for one in self.asked if "ncbi" in one["host"]
+                for word in (*one["params"].get("id", "").split(","),
+                             one["path"].rsplit("/", 1)[-1]) if word.isdigit()}
+
+    def names(self, host: str) -> List[str]:
+        """What a host's search was asked for."""
+        return [one["params"][key] for one in self.asked if host in one["host"]
+                for key in ("term", "search") if key in one["params"]]
+
+    def _send(self, request, **_kwargs):
+        parts = urlsplit(request.url)
+        params = {k: v[0] for k, v in parse_qs(parts.query).items()}
+        self.asked.append({"host": parts.hostname, "path": parts.path,
+                           "params": params})
+        response = requests.Response()
+        response.status_code, response.url = 200, request.url
+        response.encoding = "utf-8"
+        response._content = self._answer(parts, params).encode()
+        return response
+
+    def _answer(self, parts, params) -> str:
+        if parts.hostname == "api.gtdb.ecogenomic.org":
+            return json.dumps({"rows": [
+                {"gid": f"RS_{accession}", "isGtdbSpeciesRep": True,
+                 "gtdbTaxonomy": f"d__Bacteria; p__P; g__G; s__{species}"}
+                for accession, species in self.gtdb]})
+        if parts.hostname == "api.ncbi.nlm.nih.gov":
+            return json.dumps({"reports": []})
+        assert parts.hostname == "eutils.ncbi.nlm.nih.gov", parts.hostname
+        if parts.path.endswith("esearch.fcgi"):
+            term = params["term"].replace("[Scientific Name]", "").strip('"')
+            hit = self.ncbi.get(term)
+            return json.dumps(
+                {"esearchresult": {"idlist": [str(hit[0])] if hit else []}})
+        known = {str(hit[0]): hit for hit in self.ncbi.values()}
+        if parts.path.endswith("esummary.fcgi"):
+            return json.dumps({"result": {
+                number: {"scientificname": hit[1], "rank": "species"}
+                for number, hit in known.items() if number == params["id"]}})
+        return "<TaxaSet>" + "".join(
+            f"<Taxon><TaxId>{number}</TaxId><LineageEx><Taxon>"
+            f"<ScientificName>{known[number][2]}</ScientificName>"
+            "<Rank>superkingdom</Rank></Taxon></LineageEx></Taxon>"
+            for number in params["id"].split(",") if number in known
+        ) + "</TaxaSet>"
+
+
 class Rig:
     """One installation with one results folder."""
 
@@ -97,6 +178,7 @@ class Rig:
             "max_cpus": 6,
         }
         self.said: List[str] = []
+        self.web = Web(tmp_path, monkeypatch)
 
     def mode(self, name: str) -> None:
         self.monkeypatch.setenv("FAKE_NEXTFLOW_MODE", name)

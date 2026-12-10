@@ -36,6 +36,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
+from nanometa_live.core.taxonomy.species_names import rows_of_species
 from nanometa_live.core.taxonomy.taxonomy_api import get_ncbi_client
 from nanometa_live.core.utils.genome_files import (
     blast_build_folder,
@@ -774,13 +775,17 @@ class GenomeDownloadManager:
 
     def fetch_gtdb_accession(
         self,
-        species_name: str
+        species_name: str,
+        same_species: bool = False,
     ) -> Optional[Tuple[str, Dict[str, Any]]]:
         """
         Get GTDB representative genome accession for a species.
 
         Args:
             species_name: Species name (e.g., "Escherichia coli")
+            same_species: Use only a row whose species is ``species_name``,
+                GTDB's letter suffixes disregarded; by default the search's
+                first representative is taken whatever it is called.
 
         Returns:
             Tuple of (accession, metadata_dict) or None if not found
@@ -814,6 +819,8 @@ class GenomeDownloadManager:
 
             data = response.json()
             rows = data.get("rows", [])
+            if same_species:
+                rows = rows_of_species(rows, species_name)
 
             if not rows:
                 # Try without species prefix
@@ -821,6 +828,8 @@ class GenomeDownloadManager:
                 response = requests.get(url, params=params, timeout=30)
                 data = response.json()
                 rows = data.get("rows", [])
+                if same_species:
+                    rows = rows_of_species(rows, species_name)
 
             # Find exact match with representative status
             for row in rows:
@@ -1948,6 +1957,7 @@ class GenomeDownloadManager:
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         kingdom_hint: Optional[str] = None,
         cancelled: Callable[[], bool] = lambda: False,
+        same_species: bool = False,
     ) -> Dict[int, Optional[Path]]:
         """
         Download genomes for multiple watchlist entries concurrently.
@@ -1965,6 +1975,8 @@ class GenomeDownloadManager:
                 invoked after each download finishes.
             cancelled: Asked before each fetch starts. Once it returns True
                 no new fetch starts; fetches already in progress finish.
+            same_species: Take a GTDB genome only when its species is the
+                entry's (see fetch_gtdb_accession).
 
         Returns:
             Dict mapping taxid to Path (success) or None (failure). A genome
@@ -2108,7 +2120,8 @@ class GenomeDownloadManager:
 
                     # Bacteria/archaea: try GTDB first
                     if kingdom in ("Bacteria", "Archaea"):
-                        gtdb_result = self.fetch_gtdb_accession(name)
+                        gtdb_result = self.fetch_gtdb_accession(
+                            name, same_species=same_species)
                         if gtdb_result:
                             accession, meta_dict = gtdb_result
                             source = "gtdb"

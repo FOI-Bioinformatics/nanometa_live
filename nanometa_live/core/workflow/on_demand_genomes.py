@@ -11,9 +11,14 @@ A number means an organism only within one numbering, and nothing tells a
 grafted node of a database from a backbone one. Two rules follow.
 
 The number of a row that is not on the watchlist is never sent to NCBI, on
-any database: its genome is looked up by name only, and what is downloaded is
-the assembly that lookup returned. A watchlist entry is asked about by the
-NCBI taxid it carries.
+any database: its genome is looked up by name only. NCBI is asked first, which
+knows viruses and eukaryotes too; a number is used when NCBI returned it for
+an organism of that name. GTDB is asked as well for a bacterium or archaeon,
+and when NCBI gave no such organism. A watchlist entry is asked about by the
+NCBI taxid and the name it carries. For both, a genome found by GTDB's search
+is used only when its species is the one asked for (``species_names``). One of
+another species is not downloaded, so none is left under the number. The
+preparation's own fetch does not compare.
 
 A stored file is checked by name where its number may be another organism's:
 for a row that is not on the watchlist always, and for a watchlist entry on a
@@ -26,10 +31,13 @@ file with no recorded name is used.
 
 import json
 import logging
-import re
 from pathlib import Path
 from typing import Any, Dict, Iterator, Optional, Tuple
 
+import requests
+
+from nanometa_live.core.taxonomy.species_names import plain_name, same_species
+from nanometa_live.core.taxonomy.taxonomy_api import get_ncbi_client
 from nanometa_live.core.utils.genome_manager import (
     genome_cache_taxid, genome_fetch_taxid)
 from nanometa_live.core.workflow.mobile_lab_preparer import download_entry
@@ -55,14 +63,6 @@ NOT_FOUND_BY_NAME = (
 OTHER_GENOME = (
     "The genome stored under this organism's number belongs to another "
     "organism, so {name} was not validated against it.")
-
-#: GTDB's suffix on a genus or species it has split ("Bacillus_A anthracis").
-_GTDB_SUFFIX = re.compile(r"(?<=[A-Za-z])_[A-Z]{1,2}(?=\s|$)")
-
-
-def _plain(name: Any) -> str:
-    """A name without GTDB's suffixes, for comparing organisms."""
-    return " ".join(_GTDB_SUFFIX.sub("", str(name or "")).casefold().split())
 
 
 def _candidates(target: ValidationTarget) -> Iterator[Tuple[int, bool]]:
@@ -95,7 +95,7 @@ def _look(target: ValidationTarget, genomes_dir: Path, *,
     stored: Optional[Dict[str, str]] = None
     another = False
     entry = target.entry or {}
-    names = {_plain(n) for n in (target.name, entry.get("name"),
+    names = {plain_name(n) for n in (target.name, entry.get("name"),
                                  *(entry.get("names_alt") or ()))}
     for number, own in _candidates(target):
         path = genomes_dir / f"{number}.fasta"
@@ -104,7 +104,7 @@ def _look(target: ValidationTarget, genomes_dir: Path, *,
         if not own and not (taxids_are_ncbi and target.entry):
             if stored is None:
                 stored = _stored_names(genomes_dir)
-            name = _plain(stored.get(str(number)))
+            name = plain_name(stored.get(str(number)))
             if name and name not in names:
                 logger.warning(
                     "Genome %s is stored for %s and is not used for %s",
@@ -124,14 +124,31 @@ def genome_of(target: ValidationTarget, genomes_dir: Path, *,
                  taxids_are_ncbi=taxids_are_ncbi)[0]
 
 
+def _ncbi_number(name: str) -> Optional[int]:
+    """NCBI's taxid of the organism called ``name``, or None. The client's
+    search also matches single words and other names, so the answer counts
+    only when its scientific name is ``name``."""
+    try:
+        found = get_ncbi_client().search_by_name(name)
+    except (requests.exceptions.RequestException, ValueError, AttributeError,
+            KeyError, TypeError) as exc:
+        logger.warning("NCBI could not be asked about %s: %s", name, exc)
+        return None
+    if found is None or not same_species(found.sciname, name):
+        return None
+    return found.taxid
+
+
 def _request(target: ValidationTarget) -> Dict[str, Any]:
     """The batch download's entry for ``target``.
 
     The number of a row that is not on the watchlist is given as
-    ``db_taxid``, which names the file and is never asked about.
+    ``db_taxid``, which names the file and is never asked about;
+    ``taxid_ncbi`` is the number NCBI itself gave for the name.
     """
-    return download_entry(
-        target.entry or {"db_taxid": target.taxid, "name": target.name})
+    return download_entry(target.entry or {
+        "db_taxid": target.taxid, "taxid_ncbi": _ncbi_number(target.name),
+        "name": target.name})
 
 
 def fetch_genome(target: ValidationTarget, manager: Any, *,
@@ -143,10 +160,10 @@ def fetch_genome(target: ValidationTarget, manager: Any, *,
     Raises ``ValidationFailed``: with the busy sentence when a preparation
     runs, and otherwise when no usable genome came of it.
     """
-    entry = _request(target)
     try:
         with preparation_lock(data_dir, holder, FETCH_WHAT):
-            fetched = manager.download_genomes_batch([entry], max_workers=1)
+            fetched = manager.download_genomes_batch(
+                [_request(target)], max_workers=1, same_species=True)
     except PreparationBusy as busy:
         raise ValidationFailed(busy.sentence) from None
     for path in fetched.values():

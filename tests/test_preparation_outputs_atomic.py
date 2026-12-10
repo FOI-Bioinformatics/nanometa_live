@@ -324,7 +324,7 @@ def test_kingdoms_are_looked_up_by_the_fetch_taxid(manager, monkeypatch):
     monkeypatch.setattr(manager, "get_kingdoms_batch", kingdoms)
     monkeypatch.setattr(manager, "_download_virus_genome", fetch)
     monkeypatch.setattr(manager, "fetch_gtdb_accession",
-                        lambda name: gtdb_asked.append(name))
+                        lambda name, **_kwargs: gtdb_asked.append(name))
     graft = {"name": "Grafted agent", "taxid": 2_000_000_123,
              "db_taxid": 4005020, "taxid_ncbi": 1392}
     graft_only = {"name": "Bacillus_A anthracis", "taxid": 2_000_000_124,
