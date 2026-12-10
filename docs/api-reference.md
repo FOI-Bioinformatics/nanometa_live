@@ -435,7 +435,7 @@ The API is served only by the default server. With `--debug` or
 | `POST /api/v1/deployment/verify` | `{bundle, kraken_db?}`: 202 `{job}` (kind `bundle_verify`, cancellable), 409 as above | (a write) |
 | `POST /api/v1/deployment/import` | `{bundle, kraken_db, force?}`: 202 `{job}` (kind `bundle_import`, cancellable until its first write), 409 as above | (a write) |
 | `POST /api/v1/alerts/acknowledge` | `{results_dir, entry: {taxid, db_taxid}, reads}`: 200 `{sentence}`, 409 `{code, title, detail}`, 403 from the write guard (section "Acknowledgements") | (a write) |
-| `GET /api/v1/validation/on-demand` | `{available, reason, methods, running, recheck}`: whether an organism can be validated now (section "On-demand validation"); readable from another computer | `run.status`, `job.done` |
+| `GET /api/v1/validation/on-demand` | `{available, reason, methods, running, recheck, note}`: whether an organism can be validated now (section "On-demand validation"); readable from another computer | `run.status`, `job.done` |
 | `POST /api/v1/organisms/{taxid}/validate` | `{sample, method, entry_id?}`: 202 `{job}` (kind `on_demand_validation`, cancellable), 409 `{code, title, detail}`, 403 from the write guard | (a write) |
 | `GET /api/v1/validation/on-demand/jobs/{job_id}` | What a finished validation said: `{sentence, level, taxid, sample, method, result_key}`; HTTP 404 with a sentence until there is an outcome | `job.done` |
 | `PUT /api/v1/organisms/{taxid}/watched` | `{sample, watched, confirmed?}`: the star of an organism row; 200 `{version, sentence, changed}`, 409 as the watchlist routes, 403 from the write guard | (a write) |
@@ -762,8 +762,10 @@ Both ask before they end a present alert. A star's request to switch off an
 organism behind ACTION REQUIRED answers 409 with the code `confirm_alert`:
 `title` and `detail` are the question to show, and nothing was changed. The
 same request with `confirmed: true` switches it off, and its sentence says
-that the alert is no longer raised. A moderate alert is not asked about. The
-row's route always asks; `PUT /watchlist/entries/enabled` asks only when the
+that the alert is no longer raised. When the results, or a report of them,
+cannot be read, an organism of threat level critical or high is asked about
+under the same code, with a title and sentence of its own ("It could not be
+checked whether ..."). A moderate alert is not asked about. The row's route always asks; `PUT /watchlist/entries/enabled` asks only when the
 request carries `confirmed: false`, which is accepted with one entry id, so
 the Watchlist page's switches and Disable All do not ask.
 
@@ -1770,7 +1772,8 @@ raised) or 409
 is not a finite whole number included), `unknown_entry`, `unknown_list`,
 `not_custom`, `builtin_list`, `changed_since_opened` and `not_saved`;
 `current` (the entry as held) is sent only with `changed_since_opened`.
-`confirm_alert` (title "Switch off an organism with a present alert?") is the
+`confirm_alert` (title "Switch off an organism with a present alert?", or
+"Switch off a watched organism?" when the results could not be read) is the
 question that a star asks; see `PUT /organisms/{taxid}/watched`.
 `file_not_removed` (title "Watchlist file not removed") is the one 409
 after which the watchlist changed: `DELETE /watchlist/lists/{list_id}`

@@ -13,8 +13,13 @@ This note states what was built, measured and not measured. The branch was then
 reviewed as a whole in two parts, the server side and the interfaces
 (`final-review-a.md` and `final-review-b.md` there; both "ready to merge with
 fixes", no critical finding), and the findings were corrected or recorded as
-limits ("Corrections after the whole-branch review" below). Those corrections
-have had no review of their own when this is written, and the project owner has
+limits ("Corrections after the whole-branch review" below). Both reviewers then
+read those corrections again (the last sections of the same files). The one of the
+interfaces found no new critical or important fault. The one of the server side
+found one important: a failed check was not recognised by the name a real trace
+gives it, so the report and the banner still said that its reads were missing. It
+also found two cases in which a star did not ask. All three are corrected; that last
+change has had no review of its own when this is written, and the project owner has
 not reviewed the branch.
 
 ## Outcome
@@ -123,8 +128,9 @@ R1 to R4 and R8 order the tasks. The others decide behaviour:
   both interfaces. Python decides and words the question; a moderate alert ends with
   the notice of R30 and no question, because it does not raise ACTION REQUIRED and
   because a species that a star added is moderate at 10 reads, so undoing a
-  mistaken star would ask every time. The Watchlist page's switches and Disable All
-  do not ask.
+  mistaken star would ask every time. Where the results, or one of their reports,
+  cannot be read, the star of a critical or high organism asks as well and says that
+  it could not be checked. The Watchlist page's switches and Disable All do not ask.
 
 ## Parity checklists
 
@@ -170,6 +176,17 @@ docs/parity/` finds only the list of statuses in `README.md`.
   function (`core/export/run_status.split_failed_tasks`) tells the tasks of the
   validation subworkflow apart; the report names them and says that the counts are not
   affected.
+- **A failed task was named by the rest of its tag** (`taxid263)`; older than this
+  plan). The tags of nanometanf's per-organism tasks hold a colon
+  (`barcode01:taxid263`) and the name was cut at the last one, so the correction above
+  did not recognise the checks it was written for, and the checks of several samples
+  became one. The workflow path alone is cut now, by one function
+  (`core/utils/task_names.py`) for the trace and for Nextflow's error line.
+- **A star did not ask in two cases** (second review): when the results folder was gone
+  or could not be read, and in `/v2` for the second of two organisms on one database
+  node, pressed before the next hub tick. The star now asks the results and the
+  watchlist as they are at the press, by one function for both interfaces. A project
+  whose results folder was never there is not asked about.
 - **`/v2` sent people to the Dash interface for what it has**: the readiness panel,
   the Watchlist page's sentence on a missing taxonomy index and the Dashboard's last
   line.
@@ -259,6 +276,14 @@ suite 9748 passed, 0 failed, 307 skipped, 5 xfailed (166 s, load about 16); fron
 1035 passed and its other checks clean; browser tests `test_v2_watch_star`,
 `test_v2_offline_and_access`, `test_v2_watchlist` and `test_v2_dashboard`, `-n 0`: 32
 passed (275 s).
+
+After the corrections of the second review (2026-12-11): whole Python suite 9779
+passed, 0 failed, 307 skipped, 5 xfailed (147 s); a run before it, under a higher
+load (12 to 24), had one failure in
+`tests/test_api_on_demand.py::test_a_server_shutdown_cancels_it`, which asks once, at
+once, whether a killed child process is gone; it passed alone five times. Frontend: 1035
+passed and its other checks clean. Browser test `test_v2_watch_star`, `-n 0`: 4 passed
+(71 s).
 
 ## Open questions for the project owner
 
@@ -358,17 +383,19 @@ request Stores and the rule on `data=None`, and the per-tab follows. The list is
 
 ## Known limits
 
-The full list is meant for CLAUDE.md, "Known limits of Phase 4g". That text waits
-for the project owner's approval as a patch
-(`task-15-claude-md.patch` in the plan workspace); until it is applied, the
-references to CLAUDE.md in this note and in `docs/developer-guide.md` describe
-sections that are not there yet. From the whole-branch review:
+The full list is in CLAUDE.md, "Known limits of Phase 4g". From the whole-branch
+review:
 
 - **Real-time runs**: their checks carry a batch number, so an on-demand validation
   cannot take the earlier organisms from the cache and checks them again, from the
   pooled reads, with the run's settings.
 - A run started before these corrections recorded no hit rate, preset or consensus
-  settings; for those the present configuration is used.
+  settings; for those the present configuration is used. Where one of them was changed
+  since, every organism of that run is checked again with the new value, and the
+  dialog does not say so, because the run's value is not known.
+- A results folder that was gone before the application started (`/v2`) or the page
+  was opened (Dash) reads as a project without a run, as in the verdict, so a star
+  asks nothing about it.
 - **Two data folders on one shared results folder** (two accounts): a Start from the
   one does not see a validation from the other, may archive the folder under it, and
   that validation can then publish the earlier run's result into the new run's

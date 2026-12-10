@@ -50,7 +50,8 @@ and on-demand validation).
   and is not offered for a genus or family that no watchlist entry names.
   Before it switches off an organism behind ACTION REQUIRED it asks, in both
   interfaces, and the message then says that the alert is no longer raised; one
-  press ended the alarm, and Dash said nothing.
+  press ended the alarm, and Dash said nothing. Where the results cannot be read
+  for such an alert, it asks as well.
 - **An on-demand validation uses the settings of its run (plan 4g).** It ran
   with the pipeline's defaults (for example mapping quality 10 where the run
   used 30), and every other organism of the run was checked again with them and

@@ -169,8 +169,10 @@ Detected organisms and classification results:
   asks first: it names the organism and its reads, and nothing changes until
   you choose **Switch off** (**Keep watching** leaves everything as it is).
   Afterwards the message says that the alert is no longer raised, and the
-  verdict no longer counts the organism. A moderate alert ends with that
-  message and without a question. A genus or family has a star only when
+  verdict no longer counts the organism. If the results cannot be read, the
+  star of an organism with threat level critical or high asks too and says that
+  it could not be checked for an alert. A moderate alert ends with the message
+  and without a question. A genus or family has a star only when
   it is on the watchlist itself, because alerts are raised for species.
 - **Rank filter**: Species, Subspecies, Genus, Family. Subspecies is off by
   default -- see [Subspecies and strains](#subspecies-and-strains)
