@@ -12588,7 +12588,7 @@
     },
     "/api/v1/organisms/{taxid}/watched": {
       "put": {
-        "description": "Put an organism row on the watchlist or take it off. ``taxid`` is\nthe one its reads are counted under in the Organisms view of\n``sample``. One that is on no watchlist becomes a custom species\n(threat level moderate, alert threshold 10); one whose entry is\nswitched off has it switched on. A taxid that several watched\norganisms share, or that is not recorded for the organism that\ncounts the row, switches nothing off (``invalid``): the watched card\nnames its entry. An organism behind ACTION REQUIRED is switched off\nonly with ``confirmed`` true (else ``confirm_alert``, the\nquestion).",
+        "description": "Put an organism row on the watchlist or take it off. ``taxid`` is\nthe one its reads are counted under in the Organisms view of\n``sample``. One that is on no watchlist becomes a custom species\n(threat level moderate, alert threshold 10); one whose entry is\nswitched off has it switched on. A taxid that several watched\norganisms share, or that is not recorded for the organism that\ncounts the row, switches nothing off (``invalid``): the watched card\nnames its entry. An organism behind ACTION REQUIRED, or one of\nwhich that could not be checked, is switched off only with\n``confirmed`` true (else ``confirm_alert``, the question).",
         "operationId": "organism_watched_api_v1_organisms__taxid__watched_put",
         "parameters": [
           {
@@ -16152,7 +16152,7 @@
                     "type": "boolean"
                   },
                   "confirmed": {
-                    "description": "Sent by a star, with one entry id: false asks before an organism with a present alert is switched off (confirm_alert), true does it. Without it nothing is asked.",
+                    "description": "Sent by a star, with one entry id: false asks before an organism that has a present alert, or may have one, is switched off (confirm_alert), true does it. Without it nothing is asked.",
                     "type": "boolean"
                   },
                   "enabled": {

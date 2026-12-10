@@ -780,9 +780,9 @@ export interface paths {
          *     switched off has it switched on. A taxid that several watched
          *     organisms share, or that is not recorded for the organism that
          *     counts the row, switches nothing off (``invalid``): the watched card
-         *     names its entry. An organism behind ACTION REQUIRED is switched off
-         *     only with ``confirmed`` true (else ``confirm_alert``, the
-         *     question).
+         *     names its entry. An organism behind ACTION REQUIRED, or one of
+         *     which that could not be checked, is switched off only with
+         *     ``confirmed`` true (else ``confirm_alert``, the question).
          */
         put: operations["organism_watched_api_v1_organisms__taxid__watched_put"];
         post?: never;
@@ -9864,7 +9864,7 @@ export interface operations {
                      * @enum {boolean}
                      */
                     all?: true;
-                    /** @description Sent by a star, with one entry id: false asks before an organism with a present alert is switched off (confirm_alert), true does it. Without it nothing is asked. */
+                    /** @description Sent by a star, with one entry id: false asks before an organism that has a present alert, or may have one, is switched off (confirm_alert), true does it. Without it nothing is asked. */
                     confirmed?: boolean;
                     /** @description The wanted state (never a flip) */
                     enabled: boolean;

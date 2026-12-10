@@ -535,13 +535,13 @@ def register_main_callbacks(app: Dash):
         [
             State({"type": "toggle-watch", "taxid": dash.ALL}, "id"),
             State({"type": "toggle-watch", "taxid": dash.ALL}, "value"),
-            State("main-watchlist-store", "data"),
+            State("results-fingerprint", "data"),
             State("app-config", "data"),
             State("selected-sample", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_watch_species(n_clicks_list, button_ids, values, watchlist,
+    def toggle_watch_species(n_clicks_list, button_ids, values, fingerprint,
                              config, selected_sample):
         """Watch or stop watching the species of a report row.
 
@@ -575,7 +575,7 @@ def register_main_callbacks(app: Dash):
         name, rank = _report_row(config, selected_sample, taxid)
         outcome = set_row_watched(
             taxid=taxid, name=name, rank=rank, watched=wanted,
-            alerts=EMPTY_ALERT_PANEL if wanted else alerts_now(config))
+            alerts=EMPTY_ALERT_PANEL if wanted else alerts_now(config, fingerprint))
         question = question_of(outcome)
         if question is not None:
             return no_update, no_update, no_update, question
@@ -606,13 +606,13 @@ def register_main_callbacks(app: Dash):
         [
             State({"type": "toggle-watch-entry", "key": dash.ALL}, "id"),
             State({"type": "toggle-watch-entry", "key": dash.ALL}, "value"),
-            State("main-watchlist-store", "data"),
+            State("results-fingerprint", "data"),
             State("app-config", "data"),
             State("selected-sample", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_watched_entry(n_clicks_list, button_ids, values, watchlist,
+    def toggle_watched_entry(n_clicks_list, button_ids, values, fingerprint,
                              config, selected_sample):
         """Switch the watched entry whose star was clicked to the state the
         star asks for (its ``value``), never a flip of the held state."""
@@ -644,7 +644,7 @@ def register_main_callbacks(app: Dash):
         if new_state:
             outcome = service.set_entries_enabled([entry_id], True)
         else:
-            alerts = alerts_now(config)
+            alerts = alerts_now(config, fingerprint)
             gone = alert_gone(entry, alerts)
             outcome = switch_entry_off(service, entry_id, alerts,
                                        confirmed=False)

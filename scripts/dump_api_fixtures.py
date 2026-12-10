@@ -3283,13 +3283,15 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         assert status == code, (status, model)
         return model.model_dump(mode="json")
 
-    class hub:
-        """A hub whose raised alerts are ``alerts``."""
-        alerts = EMPTY_ALERT_PANEL
+    #: The alerts that the results raise; no report is read for them.
+    raised = {"now": EMPTY_ALERT_PANEL}
+    hub = SimpleNamespace(snapshot=lambda: SimpleNamespace(
+        status={}, dir_seen=True))
+    held = SimpleNamespace(effective_config=lambda status: {})
 
-        @classmethod
-        def snapshot(cls):
-            return SimpleNamespace(alerts=cls.alerts)
+    def set_entries(**body):
+        with patch.object(aw, "alerts_now", lambda *_session: raised["now"]):
+            return aw._set_entries(hub, held, body)
 
     out: Dict[str, dict] = {}
     with _watchlist_project(root) as service:
@@ -3298,16 +3300,15 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         out["watchlist_changed.list_on"] = body(
             aw._set_list("foodborne", {"enabled": True}), 200)
         out["watchlist_changed.entries_off"] = body(
-            aw._set_entries(hub, {"entry_ids": [tularensis],
-                                  "enabled": False}), 200)
-        aw._set_entries(hub, {"entry_ids": [tularensis], "enabled": True})
-        hub.alerts = raised_alerts([{
+            set_entries(entry_ids=[tularensis], enabled=False), 200)
+        set_entries(entry_ids=[tularensis], enabled=True)
+        raised["now"] = raised_alerts([{
             "taxid": 263, "db_taxid": None, "name": "Francisella tularensis",
             "threat_level": "critical", "reads": 34096}])
         star = {"entry_ids": [tularensis], "enabled": False}
-        asked = aw._set_entries(hub, {**star, "confirmed": False})
+        asked = set_entries(**star, confirmed=False)
         out["watchlist_changed.alert_gone"] = body(
-            aw._set_entries(hub, {**star, "confirmed": True}), 200)
+            set_entries(**star, confirmed=True), 200)
         opened = wsvc.entry_values(
             service.manager.get_all_entries()[service.key_of(tularensis)])
         out["watchlist_changed.edit_saved"] = body(

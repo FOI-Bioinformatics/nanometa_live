@@ -42,9 +42,9 @@ from nanometa_live.app.utils.outdir_resolution import (
     resolve_outdir_for_fingerprint)
 from nanometa_live.core.workflow.acknowledgements import log_stamp, read_log
 from nanometa_live.viewmodels import acknowledgements as va
+from nanometa_live.viewmodels import organism_watch
 from nanometa_live.viewmodels.alerts import (
-    EMPTY_ALERT_PANEL, ActionHit, AlertPanel, EntryIdentity,
-    gather_alert_panel, raised_alerts)
+    ActionHit, AlertPanel, EntryIdentity, gather_alert_panel)
 from nanometa_live.viewmodels.verdict import gather_verdict
 
 logger = logging.getLogger(__name__)
@@ -79,20 +79,14 @@ def _session(tab_config: Optional[Mapping[str, Any]]
     return service.effective_config(status), status
 
 
-def alerts_now(tab_config: Optional[Mapping[str, Any]]) -> AlertPanel:
-    """The entries behind the alerts that the session's results raise now
-    (no cards), for a star that switches one off. None is named when the
-    results cannot be read. Never raises."""
-    try:
-        config, status = _session(tab_config)
-        result = gather_verdict(
-            config=config, status=status, dir_seen=False,
-            validation_has_results=False, available_samples=None)
-        return raised_alerts(result.dangerous)
-    except Exception as exc:  # noqa: BLE001 - the change is not stopped by it
-        logger.warning("The raised alerts could not be read for a watch "
-                       "star: %s", type(exc).__name__)
-        return EMPTY_ALERT_PANEL
+def alerts_now(tab_config: Optional[Mapping[str, Any]],
+               fingerprint: Any) -> AlertPanel:
+    """The alerts that the session's results raise now, for a star that
+    switches one off (``organism_watch.alerts_now``). ``fingerprint`` is the
+    tab's results-fingerprint: whether it has seen the results folder."""
+    config, status = _session(tab_config)
+    return organism_watch.alerts_now(config, status,
+                                     _fingerprint_marks_dir_seen(fingerprint))
 
 
 def _decide(backend_manager: Any, tab_config: Any, fingerprint: Any,

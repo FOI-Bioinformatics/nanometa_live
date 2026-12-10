@@ -25,8 +25,10 @@ from nanometa_live.api.watchlist import (
     _with_body)
 from nanometa_live.api.write_guard import require_write
 from nanometa_live.core.watchlist.service_outcomes import WatchlistOutcome
+from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
 from nanometa_live.viewmodels.on_demand import UNKNOWN_SAMPLE, VIEW_UNREAD
-from nanometa_live.viewmodels.organism_watch import set_row_watched
+from nanometa_live.viewmodels.organism_watch import (
+    alerts_now, set_row_watched)
 
 NOT_UNDERSTOOD = (
     'The request could not be read: it must name the organism by its taxid, '
@@ -60,8 +62,8 @@ def _set_watched(hub, config_service: ConfigService, taxid: str,
         confirmed = _confirmed(request)
         number, sample = organism
         snap = hub.snapshot()
-        view = organisms_in_view(
-            snap, config_service.effective_config(snap.status), sample)
+        config = config_service.effective_config(snap.status)
+        view = organisms_in_view(snap, config, sample)
         if view is None:
             raise _NotUnderstood(UNKNOWN_SAMPLE)
         if view.state != "ok":
@@ -75,7 +77,10 @@ def _set_watched(hub, config_service: ConfigService, taxid: str,
                                name=row.name if row else cards[0],
                                rank=row.rank if row else None,
                                watched=watched, counted_by=cards,
-                               alerts=snap.alerts, confirmed=confirmed)
+                               alerts=EMPTY_ALERT_PANEL if watched
+                               else alerts_now(config, snap.status,
+                                               snap.dir_seen),
+                               confirmed=confirmed)
     return _answer(operation)
 
 
@@ -92,8 +97,8 @@ def add_organism_watch_routes(router: APIRouter, hub,
         switched off has it switched on. A taxid that several watched
         organisms share, or that is not recorded for the organism that
         counts the row, switches nothing off (``invalid``): the watched card
-        names its entry. An organism behind ACTION REQUIRED is switched off
-        only with ``confirmed`` true (else ``confirm_alert``, the
-        question)."""
+        names its entry. An organism behind ACTION REQUIRED, or one of
+        which that could not be checked, is switched off only with
+        ``confirmed`` true (else ``confirm_alert``, the question)."""
         return await _with_body(request, _set_watched, hub, config_service,
                                 taxid)

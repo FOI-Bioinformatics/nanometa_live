@@ -62,6 +62,8 @@ NAME_REQUIRED_SENTENCE = "A species name is required."
 NOT_CHANGED_TITLE = "Watchlist not changed"
 #: The title of the question under ``CONFIRM_ALERT``.
 CONFIRM_ALERT_TITLE = "Switch off an organism with a present alert?"
+#: Its title when the results could not be read for an alert.
+CONFIRM_UNCHECKED_TITLE = "Switch off a watched organism?"
 NO_SERVICE_SENTENCE = (
     "The watchlist service is not running in this process; nothing was "
     "changed.")
@@ -96,7 +98,7 @@ class WatchlistOutcome:
     a sentence for the operator and the service's version after it.
     ``changed`` is False for an accepted operation that asked for what the
     watchlist held already. ``entry_id`` is the entry that a question
-    (``CONFIRM_ALERT``) is about."""
+    (``CONFIRM_ALERT``) is about, and ``title`` the question's."""
 
     ok: bool
     code: str
@@ -104,6 +106,7 @@ class WatchlistOutcome:
     version: str
     changed: bool = True
     entry_id: Optional[str] = None
+    title: Optional[str] = None
 
 
 def _never_raises(operation):

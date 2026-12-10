@@ -14,20 +14,25 @@ in its place.
 
 from __future__ import annotations
 
+import logging
 import sys
 from dataclasses import replace
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.core.taxonomy import database_profile, taxid_mapping
 from nanometa_live.core.taxonomy.ranks import is_species_rank, rank_plain_label
 from nanometa_live.core.taxonomy.validation_taxids import entry_node
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.service_outcomes import (
-    CONFIRM_ALERT, INVALID, NO_SERVICE_SENTENCE, NOT_SAVED, OK,
-    WatchlistOutcome)
+    CONFIRM_ALERT, CONFIRM_ALERT_TITLE, CONFIRM_UNCHECKED_TITLE, INVALID,
+    NO_SERVICE_SENTENCE, NOT_SAVED, OK, WatchlistOutcome)
 from nanometa_live.core.watchlist.taxonomy_matcher import get_taxonomy_matcher
+from nanometa_live.viewmodels.acknowledgements import results_unread
 from nanometa_live.viewmodels.alerts import (
-    EMPTY_ALERT_PANEL, AlertPanel, entry_identity)
+    EMPTY_ALERT_PANEL, AlertPanel, entry_identity, raised_alerts)
+from nanometa_live.viewmodels.verdict import gather_verdict
+
+logger = logging.getLogger(__name__)
 
 #: What a species added by its star is recorded with when no entry is
 #: related to it.
@@ -62,6 +67,11 @@ ENDS_AN_ALERT = (
     "{name} has a present alert with {reads:,} reads. If it is switched off, "
     "its alert is no longer raised and the verdict no longer counts it. The "
     "other organisms on the watchlist are still watched.")
+#: Asked when the results cannot be read for such an alert.
+UNCHECKED = (
+    "It could not be checked whether {name} is behind a present alert. If it "
+    "is switched off, no alert is raised for it and the verdict does not "
+    "count it.")
 ABOVE_SPECIES = (
     "{name} is {rank}; alerts are raised for species only, so it cannot be "
     "watched here.")
@@ -150,6 +160,32 @@ def _joined(names: Sequence[str]) -> str:
     return " and ".join(filter(None, (", ".join(names[:-1]), names[-1])))
 
 
+def alerts_now(config: Mapping[str, Any], status: Mapping[str, Any],
+               dir_seen: bool) -> AlertPanel:
+    """The entries behind the alerts that the results raise now, with the
+    watchlist as it is now (no cards), for a star that switches one off. The
+    hub's held panel can be one tick older than the watchlist: of two
+    organisms that share a database node it names the one just switched off.
+
+    ``error`` is set when an alert may be missing: the results, or a report
+    of them, could not be read. A results folder that this session never saw
+    (``dir_seen``) is none yet, and raises none. Never raises."""
+    try:
+        result = gather_verdict(
+            config=config, status=status, dir_seen=dir_seen,
+            validation_has_results=False, available_samples=None)
+        alerts = raised_alerts(result.dangerous)
+        if (result.unreadable_by_sample
+                or results_unread(alerts, result.descriptor.state,
+                                  result.total_reads)):
+            return replace(alerts, error=result.descriptor.state)
+        return alerts
+    except Exception as exc:  # noqa: BLE001 - the star asks instead
+        logger.warning("The raised alerts could not be read for a watch "
+                       "star: %s", type(exc).__name__)
+        return replace(EMPTY_ALERT_PANEL, error=type(exc).__name__)
+
+
 def alert_gone(entry, alerts: AlertPanel) -> Optional[str]:
     """What switching ``entry`` off ends, or None when it has no alert among
     ``alerts``, those raised before the press."""
@@ -158,29 +194,41 @@ def alert_gone(entry, alerts: AlertPanel) -> Optional[str]:
     return ALERT_GONE.format(name=entry.name)
 
 
-def _question(entry, alerts: AlertPanel) -> Optional[str]:
-    """What is asked before ``entry`` is switched off, or None: it is off
-    already, or is not behind ACTION REQUIRED. A moderate alert ends with a
-    word (``alert_gone``) and no question."""
+def _question(entry, alerts: AlertPanel) -> Optional[Tuple[str, str]]:
+    """What is asked before ``entry`` is switched off, as (title, sentence),
+    or None: it is off already, or its alert would not be one of ACTION
+    REQUIRED, or it has none. A moderate alert ends with a word
+    (``alert_gone``) and no question. Where no alert was found but one may be
+    missing (``alerts.error``), that is what is asked about."""
     identity = entry_identity(entry.taxid, entry.db_taxid)
     hit = next((h for h in alerts.action_hits if h.identity == identity), None)
-    if hit is None or not entry.enabled:
+    if not entry.enabled:
         return None
-    return ENDS_AN_ALERT.format(name=entry.name, reads=hit.reads)
+    if hit is not None:
+        return CONFIRM_ALERT_TITLE, ENDS_AN_ALERT.format(
+            name=entry.name, reads=hit.reads)
+    if alerts.error and raised_alerts([{
+            "taxid": entry.taxid, "db_taxid": entry.db_taxid,
+            "threat_level": entry.threat_level.value}]).action_required:
+        return CONFIRM_UNCHECKED_TITLE, UNCHECKED.format(name=entry.name)
+    return None
 
 
 def switch_entry_off(service, entry_id: str, alerts: AlertPanel,
                      confirmed: bool) -> WatchlistOutcome:
     """Switch one entry off, and say so when an alert ends with it. Unless
-    ``confirmed``, an entry behind ACTION REQUIRED is not switched off: the
-    outcome is the question to ask (``CONFIRM_ALERT``, ruling R32)."""
+    ``confirmed``, an entry behind ACTION REQUIRED, or one of which that
+    could not be checked, is not switched off: the outcome is the question to
+    ask (``CONFIRM_ALERT``, ruling R32). ``alerts`` are those of
+    ``alerts_now``."""
     _key, entry = service.manager.entries_by_id().get(entry_id, (None, None))
     if entry is not None and not confirmed:
         question = _question(entry, alerts)
         if question is not None:
-            return WatchlistOutcome(False, CONFIRM_ALERT, question,
+            title, sentence = question
+            return WatchlistOutcome(False, CONFIRM_ALERT, sentence,
                                     service.version, changed=False,
-                                    entry_id=entry_id)
+                                    entry_id=entry_id, title=title)
     gone = entry is not None and alert_gone(entry, alerts)
     outcome = service.set_entries_enabled([entry_id], False)
     if outcome.ok and outcome.changed and gone:
@@ -273,9 +321,10 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     because the verdict reads no such row.
 
     Off: only the entry that is certainly the row is switched off, not one of
-    several and not one that counts it by name alone. With ``alerts``, those
-    raised now, an organism behind ACTION REQUIRED is switched off only when
-    ``confirmed``, and the answer says that an alert ends.
+    several and not one that counts it by name alone. With ``alerts``
+    (``alerts_now``), an organism that is behind ACTION REQUIRED, or may be,
+    is switched off only when ``confirmed``, and the answer says that an
+    alert ends.
     """
     service = get_watchlist_service()
     if service is None:

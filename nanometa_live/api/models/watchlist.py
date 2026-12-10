@@ -186,8 +186,9 @@ class WatchlistListEntriesResponse(BaseModel):
 #: outcome codes; ``invalid`` also for a request body that cannot be read).
 #: ``file_not_removed`` is the one partial change: a custom list was
 #: switched off and its file could not be deleted. ``confirm_alert`` is a
-#: question: the organism has a present alert, and the same request with
-#: ``confirmed: true`` switches it off.
+#: question: the organism has a present alert, or the results could not be
+#: read for one, and the same request with ``confirmed: true`` switches it
+#: off.
 WatchlistRefusalCode = Literal[
     "invalid", "unknown_entry", "unknown_list", "not_custom", "builtin_list",
     "changed_since_opened", "not_saved", "file_not_removed",

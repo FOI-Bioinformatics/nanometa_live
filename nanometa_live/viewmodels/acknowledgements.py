@@ -208,7 +208,7 @@ def _same_folder(results_dir: Any, shown_dir: str) -> bool:
     return bool(results_dir) and shown == os.path.realpath(results_dir)
 
 
-def _results_unread(panel: AlertPanel, verdict_state: str,
+def results_unread(panel: AlertPanel, verdict_state: str,
                     total_reads: Optional[int]) -> bool:
     """Whether a panel without a hit says nothing about the organism.
 
@@ -242,7 +242,7 @@ def _acknowledge(results_dir: str, shown_dir: Any, identity: Any, reads: Any,
     # carries no name to tell them apart; after a taxid was filled in, the
     # page reads the alert again.
     hit = hit_of(panel, requested)
-    if hit is None and _results_unread(panel, verdict_state, total_reads):
+    if hit is None and results_unread(panel, verdict_state, total_reads):
         return AckOutcome(False, "results_unread", RESULTS_UNREAD)
     if hit is None:
         name = next((card.name for card in panel.cards

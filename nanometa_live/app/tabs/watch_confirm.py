@@ -19,8 +19,7 @@ from nanometa_live.app.utils.config_follow import remote_refusal, toast_message
 from nanometa_live.app.utils.watchlist_follow import tab_state
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.service_outcomes import (
-    CONFIRM_ALERT, CONFIRM_ALERT_TITLE, NO_SERVICE_SENTENCE,
-    NOT_CHANGED_TITLE, WatchlistOutcome)
+    CONFIRM_ALERT, NO_SERVICE_SENTENCE, NOT_CHANGED_TITLE, WatchlistOutcome)
 from nanometa_live.viewmodels.organism_watch import (
     CHANGED_TITLE, switch_entry_off)
 
@@ -31,7 +30,7 @@ def question_of(outcome: WatchlistOutcome) -> Optional[Dict[str, Any]]:
     dialog again."""
     if outcome.code != CONFIRM_ALERT:
         return None
-    return {"title": CONFIRM_ALERT_TITLE, "question": outcome.sentence,
+    return {"title": outcome.title, "question": outcome.sentence,
             "entry_id": outcome.entry_id, "id": uuid4().hex}
 
 
@@ -75,8 +74,8 @@ def register_watch_confirm(app: Dash, store_data: Callable[[Any], Any]) -> None:
             return (no_update, toast_message(
                 NOT_CHANGED_TITLE, NO_SERVICE_SENTENCE, "warning"),
                 no_update, None)
-        outcome = switch_entry_off(service, entry_id, alerts_now(config),
-                                   confirmed=True)
+        outcome = switch_entry_off(
+            service, entry_id, alerts_now(config, None), confirmed=True)
         if not outcome.ok:
             return (no_update, toast_message(
                 NOT_CHANGED_TITLE, outcome.sentence, "warning"),

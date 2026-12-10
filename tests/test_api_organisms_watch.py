@@ -167,9 +167,9 @@ def _asked_with(reads):
             "watched.")
 
 
-def _in_dash(rig, kind, ident, wanted, config=None):
-    """A star pressed in Dash: (toast or no_update, the question's Store
-    value or no_update)."""
+def _in_dash(rig, kind, ident, wanted, dir_seen=True):
+    """A star pressed in Dash, in a tab that has seen the results folder or
+    not: (toast or no_update, the question's Store value or no_update)."""
     from nanometa_live.app.tabs import main_tab
     from tests.dash_test_utils import get_callback_fn, make_callback_app
     set_config_service(rig.config_service)
@@ -178,7 +178,8 @@ def _in_dash(rig, kind, ident, wanted, config=None):
     star = {"type": kind, **ident}
     with patch.object(main_tab, "ctx", MagicMock(
             triggered_id=star, triggered=[{"value": 1}])):
-        return tuple(fn([1], [star], [wanted], [], {
+        return tuple(fn([1], [star], [wanted], {
+            "dir": str(rig.results), "dir_seen": dir_seen}, {
             "results_output_directory": str(rig.results)}, None)[i]
             for i in (1, 3))
 
@@ -351,13 +352,127 @@ def test_switching_off_an_organism_without_an_alert_says_only_that(rig, profile)
     [card] = rig.cards(562)
     assert _in_dash(rig, "toggle-watch-entry", {"key": card["entry_key"]},
                     "off") == (no_update, no_update)
-    # An alert that could not be asked for does not stop the change.
-    _switch(COLI, True)
-    with patch("nanometa_live.app.tabs.dashboard_acknowledge.gather_verdict",
-               side_effect=OSError("/secret")):
-        assert _in_dash(rig, "toggle-watch-entry", {"key": card["entry_key"]},
-                        "off") == (no_update, no_update)
     assert not _entries()[COLI].enabled
+
+
+# -- an alert that cannot be ruled out (re-review of plan 4g) -------------------
+
+UNCHECKED_TITLE = "Switch off a watched organism?"
+UNCHECKED = (f"It could not be checked whether {TULARENSIS} is behind a "
+             "present alert. If it is switched off, no alert is raised for it "
+             "and the verdict does not count it.")
+
+
+def _unread(rig, monkeypatch, case):
+    """The results can no longer be read, after they raised an alarm."""
+    from nanometa_live.viewmodels import organism_watch, verdict
+    if case == "folder gone":
+        rig.results.rename(rig.results.with_name("moved"))
+    else:
+        module, name = {"unreadable": (verdict, "load_kraken_data"),
+                        "no verdict": (organism_watch, "gather_verdict")}[case]
+        monkeypatch.setattr(module, name, MagicMock(
+            side_effect=OSError("/secret/place")))
+
+
+@pytest.mark.parametrize("case", ["folder gone", "unreadable", "no verdict"])
+@pytest.mark.parametrize("way", WAYS)
+def test_the_star_asks_when_no_alert_can_be_ruled_out(
+        rig, profile, monkeypatch, way, case):
+    """The organism's alarm is not seen, and would not be back with the
+    results."""
+    profile("ncbi")
+    assert _state_of(rig)[0] == "ACTION_REQUIRED"
+    [card] = rig.cards(263)
+    _unread(rig, monkeypatch, case)
+    if (way, case) == ("row", "folder gone"):
+        # There is no row to press: the route refuses, nothing is changed.
+        _refused(_star(rig, 263, False, confirmed=True))
+        assert _entries()[TULARENSIS].enabled
+        return
+    assert _press_off(rig, way, card) == (
+        "confirm_alert", UNCHECKED_TITLE, UNCHECKED)
+    assert _entries()[TULARENSIS].enabled
+    assert _press_off(rig, way, card, confirmed=True) == (
+        "ok", "Watchlist changed", f"{TULARENSIS} is off.")
+    assert not _entries()[TULARENSIS].enabled
+
+
+def _card_star(rig, way, card, dir_seen=True):
+    """The star of a watched card pressed, without a confirmation: the
+    question, or None."""
+    if way == "dash":
+        question = _in_dash(rig, "toggle-watch-entry",
+                            {"key": card["entry_key"]}, "off", dir_seen)[1]
+        return question["question"] if isinstance(question, dict) else None
+    response = rig.write("PUT", "/watchlist/entries/enabled", {
+        "entry_ids": [card["entry_id"]], "enabled": False, "confirmed": False})
+    assert response.status_code in (200, 409), response.text
+    return response.json().get("detail")
+
+
+@pytest.mark.parametrize("way", ["v2", "dash"])
+def test_a_report_that_cannot_be_read_rules_no_alert_out(rig, profile, way):
+    """The others can, and raise none for the organism."""
+    profile("ncbi")
+    _add(name=COLI, taxid=562, threat_level="high", alert_threshold=10 ** 6)
+    path = rig.results / "kraken2" / "barcode03.kraken2.report.txt"
+    path.write_text("not a report at all, and no table either\n")
+    then = time.time() - 30
+    os.utime(path, (then, then))
+    rig.hub.tick()
+    [card] = rig.cards(562)
+    assert _card_star(rig, way, card).startswith(
+        f"It could not be checked whether {COLI} is behind a present alert.")
+    assert _entries()[COLI].enabled
+
+
+@pytest.mark.parametrize("way", ["v2", "dash"])
+def test_an_organism_that_raises_no_action_required_is_not_asked_about(
+        rig, profile, monkeypatch, way):
+    """Whatever its results hold, the verdict does not rest on it."""
+    profile("ncbi")
+    _add(name=COLI, taxid=562, threat_level="moderate", alert_threshold=1)
+    rig.hub.tick()
+    [card] = rig.cards(562)
+    _unread(rig, monkeypatch, "folder gone")
+    assert _card_star(rig, way, card) is None
+    assert not _entries()[COLI].enabled
+
+
+@pytest.mark.parametrize("way", ["v2", "dash"])
+def test_a_project_without_a_run_is_not_asked_about(
+        rig, profile, monkeypatch, way):
+    """Its results folder was never there, and nothing is running."""
+    from dataclasses import replace
+    profile("ncbi")
+    [card] = rig.cards(263)
+    _unread(rig, monkeypatch, "folder gone")
+    held = replace(rig.hub.snapshot(), dir_seen=False)
+    monkeypatch.setattr(rig.hub, "snapshot", lambda: held)
+    assert _card_star(rig, way, card, dir_seen=False) is None
+    assert not _entries()[TULARENSIS].enabled
+
+
+@pytest.mark.parametrize("way", ["v2", "dash"])
+def test_the_second_organism_of_a_node_is_asked_about_at_once(rig, profile, way):
+    """The alert of a node that two organisms share carries one of them; once
+    that one is off it carries the other, before the next hub tick too."""
+    profile("ncbi")
+    for name, taxid in ((MALLEI, 13373), (PSEUDOMALLEI, 28450)):
+        _add(name=name, taxid=taxid, db_taxid=NODE, threat_level="critical",
+             alert_threshold=1)
+    rig.hub.tick()
+    cards = {card["name"]: card for card in rig.cards(NODE)}
+    [first] = [hit.name for hit in rig.hub.snapshot().alerts.action_hits
+               if hit.name in cards]
+    second = PSEUDOMALLEI if first == MALLEI else MALLEI
+    assert _card_star(rig, way, cards[first]).startswith(
+        f"{first} has a present alert with ")
+    _switch(first, False)
+    assert _card_star(rig, way, cards[second]).startswith(
+        f"{second} has a present alert with ")
+    assert _entries()[second].enabled
 
 
 # -- an entry that is not certainly the row ------------------------------------
