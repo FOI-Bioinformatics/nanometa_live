@@ -26,6 +26,8 @@ from nanometa_live.api.jobs import JobManager
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
 from nanometa_live.api.config_service import install_config_service
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
+from nanometa_live.app.utils.validation_worker import ending_validation
+from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.service import install_watchlist_service
 from nanometa_live.viewmodels.readiness import (
     get_readiness_service, watchlist_change_hook)
@@ -40,6 +42,21 @@ GRACEFUL_SHUTDOWN_S = 5
 
 # Threads the WSGI adapter uses to run Dash requests (spike measurement).
 DEFAULT_WSGI_WORKERS = 32
+
+
+def _end_work(dash_app, config_service, jobs: JobManager) -> None:
+    """Stop what runs, before the hub: a job's last event still reaches it.
+
+    A running cancellable job (a bundle export, a preparation) is cancelled,
+    so it ends its child processes and removes what it wrote (waited for at
+    most 15 s; others 5 s). Dash's on-demand validation runs in a process of
+    its own and is cancelled beside them, within the same 15 s.
+    """
+    def data_dir():
+        return NanometaPaths.from_config(config_service.config()).data_dir
+
+    with ending_validation(dash_app, data_dir):
+        jobs.shutdown()
 
 
 def build_asgi_app(dash_app, backend_manager,
@@ -106,11 +123,7 @@ def build_asgi_app(dash_app, backend_manager,
         try:
             yield
         finally:
-            # Jobs first: a job's last event still reaches the hub, stopped
-            # after them. A running cancellable job (a bundle export, a
-            # preparation) is cancelled, so it ends its child processes and
-            # removes what it wrote (waited for at most 15 s; others 5 s).
-            jobs.shutdown()
+            _end_work(dash_app, config_service, jobs)
             stop_announcing()
             hub.stop()
 

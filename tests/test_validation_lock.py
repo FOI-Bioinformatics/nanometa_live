@@ -540,13 +540,12 @@ def test_dashs_worker_validates_nothing_while_an_analysis_holds_the_folder(
         tmp_path, installation):
     """The worker is a process of its own and cannot ask the backend: it
     reads the run lock once it holds the validation lock."""
-    from nanometa_live.app.tabs.main_tab import (
-        VALIDATION_DURING_RUN, register_main_callbacks)
+    from nanometa_live.app.tabs.main_tab import register_main_callbacks
+    from nanometa_live.viewmodels.on_demand import SENTENCES
     app = make_callback_app(register_main_callbacks)
     data, _config = installation
     results = tmp_path / "results"
-    (results / "kraken2").mkdir(parents=True)
-    (results / "kraken2" / "barcode01.output").write_text("C\tr\t263\n")
+    results.mkdir()
     validator = MagicMock()
     validator.validate.side_effect = ValidationFailed("stopped here")
     backend = BackendManager(str(data))
@@ -556,8 +555,7 @@ def test_dashs_worker_validates_nothing_while_an_analysis_holds_the_folder(
     finally:
         backend._release_lock()
     validator.validate.assert_not_called()
-    assert out[1] == VALIDATION_DURING_RUN
-    assert out[5] == {"display": "inline-block"}
+    assert out[3]["sentence"] == SENTENCES["running"]
     assert vl.running_validation(data) is None
     _dash_worker(app, data, results, validator)
     validator.validate.assert_called_once()
@@ -688,18 +686,19 @@ def _dash_worker(app, data, results, validator):
                              input_contains="on-demand-validation-request")
     with patch("nanometa_live.core.workflow.on_demand_validator."
                "OnDemandValidator", return_value=validator):
-        return worker(MagicMock(), 1,
-                      {"taxid": 263, "name": ORGANISM, "sample": "barcode01"},
-                      {"data_dir": str(data),
-                       "results_output_directory": str(results)}, "blast")
+        return worker(MagicMock(), {
+            "clicks": 1, "taxids_are_ncbi": True,
+            "target": {"taxid": 263, "name": ORGANISM, "method": "blast",
+                       "sample": "barcode01", "entry": None},
+            "config": {"data_dir": str(data),
+                       "results_output_directory": str(results)}})
 
 
 def test_dashs_worker_takes_the_lock_around_the_validation(tmp_path):
     from nanometa_live.app.tabs.main_tab import register_main_callbacks
     app = make_callback_app(register_main_callbacks)
     data, results = tmp_path / "data", tmp_path / "results"
-    (results / "kraken2").mkdir(parents=True)
-    (results / "kraken2" / "barcode01.output").write_text("C\tr\t263\n")
+    results.mkdir()
     seen = []
     validator = MagicMock()
 
@@ -716,10 +715,9 @@ def test_dashs_worker_takes_the_lock_around_the_validation(tmp_path):
     with vl.validation_lock(data, holder="v2", organism="Brucella melitensis"):
         out = _dash_worker(app, data, results, validator)
     validator.validate.assert_not_called()
-    # The refusal is the sentence itself, and Start stays offered.
-    assert out[1] == vl.VALIDATION_RUNNING.format(
+    # The refusal is the sentence itself.
+    assert out[3]["sentence"] == vl.VALIDATION_RUNNING.format(
         organism="Brucella melitensis")
-    assert out[5] == {"display": "inline-block"}
 
 
 def test_the_preparation_lock_behaves_as_before(tmp_path):

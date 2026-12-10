@@ -164,23 +164,42 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
 # 3. On-demand validation
 # --------------------------------------------------------------------------- #
 
-def test_on_demand_validation_refuses_a_page_from_another_machine():
+def test_on_demand_validation_refuses_a_page_from_another_machine(tmp_path, hold):
+    """Start's gate and Cancel's; opening the dialog changes nothing."""
+    from nanometa_live.app.tabs import on_demand_dialog as od
     from nanometa_live.app.tabs.main_tab import register_main_callbacks
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    from nanometa_live.core.workflow.validation_models import ValidationTarget
 
+    config = _config(tmp_path, data_dir=str(tmp_path / "data"))
+    hold(config)
     app = make_callback_app(register_main_callbacks)
     assert _inputs_of(app, "validation-results-section.children",
                       "on-demand-validation-request") == ["on-demand-validation-request.data"]
     gate = get_callback_fn(app, "on-demand-validation-request.data",
                            input_contains="start-on-demand-validation")
-    with patch("nanometa_live.core.workflow.on_demand_validator.OnDemandValidator") as validator:
+    target = ValidationTarget(263, "Francisella tularensis", "blast")
+    chosen = {"taxid": 263, "name": target.name, "sample": None, "entry_id": None}
+    args = (1, False, chosen, "blast", config, {})
+    with patch.object(od, "ask", return_value=od.Asked(target=target)) as asked:
         with _request_from(LAN_PEER):
-            status, request, _disabled = gate(1)
+            status, _style, request, *_rest = gate(*args)
         _assert_refused("on-demand", (status, request))
-        assert request is no_update
+        assert request is no_update and not asked.called
         with _request_from(LOOPBACK):
-            status, request, disabled = gate(1)
-        assert request == 1 and status is no_update and disabled is True
-    assert not validator.called
+            status, _style, request, disabled, _running = gate(*args)
+        assert request["target"]["taxid"] == 263 and disabled is True
+        assert _sentence() not in status
+
+    cancel = get_callback_fn(app, "validation-cancel-status.children",
+                             input_contains="cancel-on-demand-validation")
+    with validation_lock(tmp_path / "data", holder="dash", organism="x") as held:
+        with _request_from(LAN_PEER):
+            _assert_refused("cancel", cancel(1, config, {}))
+        assert not held.cancel_asked()
+        with _request_from(LOOPBACK):
+            cancel(1, config, {})
+        assert held.cancel_asked()
 
 
 # --------------------------------------------------------------------------- #
@@ -913,6 +932,7 @@ WRITE_CALLS = re.compile(
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\badopt_imported_bundle\("
     r"|\bva\.acknowledge\("
+    r"|\bask_cancel\(|\bcancel_when_started\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")

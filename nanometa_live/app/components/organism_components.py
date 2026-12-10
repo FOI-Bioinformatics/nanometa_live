@@ -98,6 +98,7 @@ def OrganismCard(
     annotation: Optional[str] = None,
     threat_level: Optional[str] = None,
     entry_key: Optional[int] = None,
+    entry_id: Optional[str] = None,
 ) -> dbc.Card:
     """
     Create a visual card for displaying organism information.
@@ -128,6 +129,9 @@ def OrganismCard(
             and two entries on one database node, did), and its star is
             ``toggle-watch-entry``, which toggles that entry and never
             adds one.
+        entry_id: The stable id of a watched card's entry, which Validate
+            sends with the taxid: two watched organisms can be counted under
+            one taxid.
 
     Returns:
         Organism card component
@@ -369,7 +373,8 @@ def OrganismCard(
                     html.I(className="bi bi-check2-square me-1"),
                     "Validate"
                 ],
-                    id={"type": "on-demand-validate", "taxid": taxid, "name": name},
+                    id={"type": "on-demand-validate", "taxid": taxid,
+                        "name": name, "entry_id": entry_id or ""},
                     color="info",
                     outline=True,
                     size="sm",

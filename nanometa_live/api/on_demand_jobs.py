@@ -25,7 +25,6 @@ from __future__ import annotations
 import logging
 import threading
 from collections import OrderedDict
-from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from nanometa_live.api.deployment_jobs import _Cancel
@@ -90,19 +89,6 @@ def validate_request(taxid: str, body: Optional[Mapping[str, Any]]
         raise _invalid(words.NOT_UNDERSTOOD)
     return (number, None if sample in (None, "", ALL_SAMPLES) else sample,
             method, entry_id)
-
-
-def _genome_stamp(config: Mapping[str, Any], target: ValidationTarget
-                  ) -> Optional[Tuple[Path, int, int, int]]:
-    """The version of the genome ``target`` has in the cache, or None."""
-    try:
-        path = words.stored_genome(config, target)
-        if path is None:
-            return None
-        stat = path.stat()
-        return path, stat.st_mtime_ns, stat.st_size, stat.st_ino
-    except OSError:
-        return None
 
 
 class OnDemandWrites:
@@ -226,7 +212,7 @@ class OnDemandWrites:
 
     def _run(self, config: Mapping[str, Any], target: ValidationTarget,
              cancel: _Cancel, report: Callable[[str], None]) -> str:
-        before = _genome_stamp(config, target)
+        before = words.genome_stamp(config, target)
         try:
             outcome = self._validate(
                 config, target, cancel, lambda text: cancel.say(report, text))
@@ -240,7 +226,7 @@ class OnDemandWrites:
             # A watched organism's genome goes into the cache the pages count
             # and the main run reads; another's is kept apart from it.
             if (target.entry is not None
-                    and _genome_stamp(config, target) != before):
+                    and words.genome_stamp(config, target) != before):
                 self._genomes_changed(config)
         said = words.outcome_words(outcome, target.sample)
         self._keep(cancel.job_id, target.taxid, said)

@@ -491,94 +491,65 @@ def _main_operator_guide_modal():
     ], id="operator-guide-modal", is_open=False, size="lg", scrollable=True)
 
 
+def _on_demand_method_select():
+    """The method of an on-demand validation."""
+    return dbc.Row([
+        dbc.Col([
+            dbc.Label("Validation Method:", html_for="on-demand-method-select"),
+            dbc.Select(
+                id="on-demand-method-select",
+                options=[
+                    {"label": "BLAST", "value": "blast"},
+                    {"label": "minimap2", "value": "minimap2"},
+                    {"label": "Both (BLAST + minimap2)", "value": "both"},
+                ],
+                value="blast",
+            ),
+            dbc.FormText("Select the alignment method for sequence validation"),
+        ], md=6)
+    ], className="mt-3 mb-2")
+
+
+def _on_demand_running_controls():
+    """What is shown while a validation runs: that closing leaves it running,
+    and Cancel. No share of the work done is known, so none is shown."""
+    return html.Div([
+        html.P(id="on-demand-validation-running", className="mb-2"),
+        html.Div([
+            dbc.Spinner(size="sm", spinner_class_name="me-2"),
+            html.Span("Closing this dialog leaves the validation running.",
+                      className="text-muted me-3"),
+            dbc.Button("Cancel validation", id="cancel-on-demand-validation",
+                       color="danger", outline=True, size="sm"),
+        ], className="d-flex align-items-center"),
+        html.Div(id="validation-cancel-status", className="mt-2",
+                 role="status", **{"aria-live": "polite"}),
+    ], id="on-demand-validation-controls", style={"display": "none"})
+
+
 def _main_on_demand_validation_modal():
-    """On-demand BLAST/minimap2 validation modal."""
+    """The on-demand BLAST/minimap2 validation dialog. Its callbacks and the
+    words it shows are in ``app/tabs/on_demand_dialog.py``."""
     return dbc.Modal([
         dbc.ModalHeader([
             html.I(className="bi bi-check2-square me-2 text-info"),
             dbc.ModalTitle("On-Demand BLAST Validation")
         ]),
         dbc.ModalBody([
-            # Target organism info
-            html.Div(id="validation-target-info", children=[
-                dbc.Alert([
-                    html.I(className="bi bi-info-circle me-2"),
-                    "Select an organism to validate"
-                ], color="info")
-            ]),
-
-            # Validation method selector
-            dbc.Row([
-                dbc.Col([
-                    dbc.Label("Validation Method:", html_for="on-demand-method-select"),
-                    dbc.Select(
-                        id="on-demand-method-select",
-                        options=[
-                            {"label": "BLAST", "value": "blast"},
-                            {"label": "minimap2", "value": "minimap2"},
-                            {"label": "Both (BLAST + minimap2)", "value": "both"},
-                        ],
-                        value="blast",
-                    ),
-                    dbc.FormText("Select the alignment method for sequence validation"),
-                ], md=6)
-            ], className="mt-3 mb-2"),
-
+            html.Div(id="validation-target-info"),
+            _on_demand_method_select(),
             html.Hr(),
-
-            # Progress section
-            html.Div(id="validation-progress-section", children=[
-                html.P(
-                    id="validation-status-text",
-                    children="Ready to start validation",
-                    className="text-muted"
-                ),
-                dbc.Progress(
-                    id="validation-progress-bar",
-                    value=0,
-                    striped=True,
-                    animated=True,
-                    className="mb-3"
-                ),
-                # Progress log
-                html.Div(
-                    id="validation-progress-log",
-                    className="border rounded p-2 bg-light",
-                    style={
-                        "maxHeight": "150px",
-                        "overflowY": "auto",
-                        "fontSize": "12px",
-                        "fontFamily": "monospace"
-                    },
-                    children=[]
-                )
-            ]),
-
-            html.Hr(),
-
-            # Results section (shown after completion)
-            html.Div(id="validation-results-section", children=[], style={"display": "none"})
+            html.Div(id="validation-status-text", className="mb-2",
+                     role="status", **{"aria-live": "polite"}),
+            _on_demand_running_controls(),
+            html.Div(id="validation-results-section", children=[],
+                     style={"display": "none"}),
         ]),
         dbc.ModalFooter([
-            html.Div(id="validation-status-badge"),
-            dbc.Button(
-                "Start Validation",
-                id="start-on-demand-validation",
-                color="primary",
-                className="me-2"
-            ),
-            dbc.Button(
-                "Cancel",
-                id="cancel-on-demand-validation",
-                color="secondary",
-                outline=True
-            ),
-            dbc.Button(
-                "Close",
-                id="close-on-demand-validation",
-                color="secondary",
-                style={"display": "none"}
-            )
+            dbc.Button("Start Validation", id="start-on-demand-validation",
+                       color="primary", className="me-2"),
+            dbc.Button("Close", id="close-on-demand-validation",
+                       color="secondary"),
         ])
     ], id="on-demand-validation-modal", is_open=False, size="lg", backdrop="static")
 
@@ -602,11 +573,19 @@ def _main_tab_stores():
         # for output it is no longer showing.
         dcc.Store(id="main-results-rendered-fp", data=None),
 
-        # On-demand validation stores
-        dcc.Store(id="on-demand-validation-target", data=None),  # {taxid, name} of organism being validated
-        # Written by the main-process gate request_on_demand_validation for a
-        # page on this machine; the validation worker starts from it.
+        # On-demand validation (app/tabs/on_demand_dialog.py).
+        # {taxid, name, entry_id, sample} of the card Validate was pressed on.
+        dcc.Store(id="on-demand-validation-target", data=None),
+        # Written by the main-process gate for a page on this machine; the
+        # validation worker starts from it and takes everything it needs.
         dcc.Store(id="on-demand-validation-request", data=None),
+        # True while this page receives the progress of the running one.
+        dcc.Store(id="on-demand-validation-mine", data=False),
+        # {sentence, level, clicks} of the one that finished.
+        dcc.Store(id="on-demand-validation-finished", data=None),
+        # Runs only while the dialog shows a validation another page started.
+        dcc.Interval(id="on-demand-validation-follow", interval=2000,
+                     disabled=True),
     ]
 
 

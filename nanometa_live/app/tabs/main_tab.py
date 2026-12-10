@@ -14,8 +14,6 @@ analysis that are not on the pre-configured watchlist.
 """
 
 import logging
-import os
-from datetime import datetime
 from typing import List
 
 import dash
@@ -29,16 +27,10 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 # Chart functionality moved to Taxonomy tab - no chart builders needed here
 from nanometa_live.core.taxonomy import database_profile
-from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.service import (
     NO_SERVICE_SENTENCE, NOT_CHANGED_TITLE, ensure_manager_loaded,
     get_watchlist_service)
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-from nanometa_live.core.workflow.on_demand_helpers import (
-    _normalise_sample_filter)
-from nanometa_live.core.workflow.run_lock import analysis_lock_held
-from nanometa_live.core.workflow.validation_lock import (
-    ValidationBusy, validation_lock)
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.callback_helpers import (
     log_callback_error,
@@ -63,23 +55,20 @@ from nanometa_live.app.tabs.main_tab_helpers import (  # noqa: E402
     filter_detected_species,  # noqa: F401  (re-exported)
     get_all_watchlist_with_detection,  # noqa: F401  (re-exported)
     build_organism_export,
-    line_figures,
-    render_validation_results_card,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.config_follow import remote_refusal, toast_message
 from nanometa_live.app.utils.watchlist_follow import tab_state
-from nanometa_live.app.utils.remote_gate import register_request_gate
 from nanometa_live.app.callbacks.samples import _dataless_samples
 
 
 # The tab renders from the Organisms view, the object the HTTP API
 # serialises (viewmodels/organisms.py); organisms_render builds the
 # components.
-from nanometa_live.viewmodels.on_demand import (  # noqa: E402
-    failed_parts_sentence, outcome_line)
 from nanometa_live.viewmodels.organisms import (  # noqa: E402
     error_organisms_view, gather_organisms)
+from nanometa_live.app.tabs.on_demand_dialog import (  # noqa: E402
+    register_on_demand_dialog)
 from nanometa_live.app.tabs.organisms_render import (  # noqa: E402
     card_cols, not_detected_card_cols, render_organisms)
 
@@ -95,29 +84,6 @@ def _has_output(sample, available_samples, file_mapping, config) -> bool:
     if sample not in samples:
         samples.append(sample)
     return sample not in _dataless_samples(samples, file_mapping, config)
-
-
-VALIDATION_DURING_RUN = "Validation is unavailable while the pipeline is running."
-
-
-def _validation_unavailable_while_running():
-    """Modal outputs when Validate is clicked during a live run (round-4 H10).
-
-    Opens the modal with an explanation and hides Start: the on-demand launch
-    shares the live run's Nextflow session and results folder.
-    """
-    return (
-        True, None,
-        dbc.Alert([
-            html.Strong("The pipeline is running. "),
-            "On-demand validation shares its Nextflow session and results "
-            "folder, so it can only be started after the run ends. Wait for "
-            "the run to finish, or use Stop Analysis first.",
-        ], color="warning"),
-        0, VALIDATION_DURING_RUN, [],
-        [], {"display": "none"},
-        {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
-    )
 
 
 def _entry_key_of_row(manager, row_taxid):
@@ -757,302 +723,5 @@ def register_main_callbacks(app: Dash):
             return False
         return is_open
 
-    # =========================================================================
-    # On-Demand BLAST Validation Callbacks
-    # =========================================================================
-
-    @app.callback(
-        [
-            Output("on-demand-validation-modal", "is_open"),
-            Output("on-demand-validation-target", "data"),
-            Output("validation-target-info", "children"),
-            Output("validation-progress-bar", "value"),
-            Output("validation-status-text", "children"),
-            Output("validation-progress-log", "children"),
-            Output("validation-results-section", "children"),
-            Output("validation-results-section", "style"),
-            Output("start-on-demand-validation", "style"),
-            Output("cancel-on-demand-validation", "style"),
-            Output("close-on-demand-validation", "style"),
-        ],
-        [
-            Input({"type": "on-demand-validate", "taxid": dash.ALL, "name": dash.ALL}, "n_clicks"),
-            Input("cancel-on-demand-validation", "n_clicks"),
-            Input("close-on-demand-validation", "n_clicks"),
-        ],
-        [
-            State("on-demand-validation-modal", "is_open"),
-            State("selected-sample", "data"),
-            State("app-config", "data"),
-            State("backend-status", "data"),
-        ],
-        prevent_initial_call=True,
-    )
-    def open_validation_modal(validate_clicks, cancel_clicks, close_clicks, is_open,
-                              selected_sample, config, backend_status=None):
-        """Open the on-demand validation modal when Validate button is clicked."""
-        if not ctx.triggered:
-            return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
-
-        trigger_id = ctx.triggered_id
-
-        # Handle close/cancel
-        if trigger_id in ["cancel-on-demand-validation", "close-on-demand-validation"]:
-            return (
-                False, None,
-                dbc.Alert("Select an organism to validate", color="info"),
-                0, "Ready to start validation", [],
-                [], {"display": "none"},
-                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"}
-            )
-
-        # Handle validate button click
-        if isinstance(trigger_id, dict) and trigger_id.get("type") == "on-demand-validate":
-            # Guard against false triggers: when new organism cards are created,
-            # Dash pattern-matching callbacks can fire with n_clicks=0 or None.
-            # Only open the modal if a button was actually clicked.
-            if validate_clicks and any(c and c > 0 for c in validate_clicks):
-                pass  # Proceed with modal opening
-            else:
-                return (no_update,) * 11
-
-            taxid = trigger_id.get("taxid")
-            name = trigger_id.get("name", f"Taxid {taxid}")
-
-            if not taxid:
-                return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
-
-            # On-demand validation runs `nextflow -resume` from the SAME launch
-            # and work directory as the live run, so while a pipeline is
-            # active it would contend for the session lock and publish into
-            # the same outdir (round-4 audit, H10). Open the modal to say so
-            # rather than launching.
-            if backend_status and backend_status.get("running"):
-                return _validation_unavailable_while_running()
-
-            # Get read count for this organism. cumul_reads is the figure the
-            # banner and organism cards show; the per-rank `reads` column made
-            # this modal disagree with them (721 against 2,924 live).
-            main_dir = resolve_outdir_for_fingerprint(config)
-            read_count = 0
-            try:
-                kraken_df = load_kraken_data(main_dir, selected_sample)
-                if not kraken_df.empty:
-                    match = kraken_df[kraken_df['taxid'] == taxid]
-                    if not match.empty:
-                        col = 'cumul_reads' if 'cumul_reads' in match.columns else 'reads'
-                        read_count = int(match.iloc[0][col])
-                        name = match.iloc[0]['name'].strip()
-            except Exception as e:
-                logging.warning(f"Could not load read count for taxid {taxid}: {e}")
-
-            # Create target info display
-            target_info = dbc.Card([
-                dbc.CardBody([
-                    html.H5(name, className="mb-2"),
-                    html.Div([
-                        dbc.Badge(f"Taxid: {taxid}", color="secondary", className="me-2"),
-                        dbc.Badge(f"{read_count:,} reads", color="primary", className="me-2"),
-                        dbc.Badge(f"Sample: {selected_sample or 'All'}", color="info")
-                    ])
-                ])
-            ], className="mb-3")
-
-            return (
-                True,
-                {"taxid": taxid, "name": name, "sample": selected_sample, "read_count": read_count},
-                target_info,
-                0, "Ready to start validation. Click 'Start Validation' to begin.", [],
-                [], {"display": "none"},
-                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"}
-            )
-
-        return no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update, no_update
-
-    # Main-process gate in front of the validation worker, which serves no
-    # request: a page from another computer is refused here (C14 as
-    # extended on 2026-12-03; app/utils/remote_gate.py).
-    register_request_gate(
-        app, button="start-on-demand-validation",
-        request="on-demand-validation-request",
-        refusal_outputs=[Output("validation-status-text", "children",
-                                allow_duplicate=True)],
-        refuse_with=lambda refused: (f"{refused[0]}: {refused[1]}",),
-    )
-
-    @app.callback(
-        [
-            Output("validation-progress-bar", "value", allow_duplicate=True),
-            Output("validation-status-text", "children", allow_duplicate=True),
-            Output("validation-progress-log", "children", allow_duplicate=True),
-            Output("validation-results-section", "children", allow_duplicate=True),
-            Output("validation-results-section", "style", allow_duplicate=True),
-            Output("start-on-demand-validation", "style", allow_duplicate=True),
-            Output("cancel-on-demand-validation", "style", allow_duplicate=True),
-            Output("close-on-demand-validation", "style", allow_duplicate=True),
-        ],
-        Input("on-demand-validation-request", "data"),
-        [
-            State("on-demand-validation-target", "data"),
-            State("app-config", "data"),
-            State("on-demand-method-select", "value"),
-        ],
-        background=True,
-        manager=background_callback_manager,
-        # Stream a live status line while the (minutes-long) validation runs.
-        # progress targeting the same component as a regular Output is allowed
-        # within one callback (see regenerate_mappings). No Python singleton is
-        # mutated here -- the results are the files the pipeline published,
-        # which every page reads -- so a plain background callback (no separate
-        # finalize) is sufficient.
-        progress=[Output("validation-status-text", "children", allow_duplicate=True)],
-        running=[(Output("start-on-demand-validation", "disabled"), True, False)],
-        prevent_initial_call=True,
-    )
-    def run_on_demand_validation(set_progress, n_clicks, target, config, validation_method):
-        """Run on-demand BLAST validation for the selected organism (background)."""
-        if not n_clicks or not target:
-            return (no_update,) * 8
-
-        taxid = target.get("taxid")
-        name = target.get("name")
-        sample = target.get("sample")
-
-        if not taxid:
-            return (no_update,) * 8
-
-        log_entries = []
-
-        def add_log(message: str, level: str = "info"):
-            timestamp = datetime.now().strftime("%H:%M:%S")
-            color_class = {
-                "info": "text-info",
-                "success": "text-success",
-                "warning": "text-warning",
-                "error": "text-danger"
-            }.get(level, "text-muted")
-            log_entries.append(html.Div([
-                html.Span(f"[{timestamp}] ", className="text-muted"),
-                html.Span(message, className=color_class)
-            ]))
-            return log_entries[-20:]  # Keep last 20 entries
-
-        def refused(sentence):
-            """The dialog's outputs when nothing was started: the reason, and
-            Start still offered."""
-            add_log(sentence, "warning")
-            return (
-                0, sentence,
-                log_entries, [], {"display": "none"},
-                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-            )
-
-        try:
-            # Get config paths
-            main_dir = resolve_outdir_for_fingerprint(config)
-            input_dir = config.get("nanopore_output_directory", "") if config else ""
-
-            if not main_dir:
-                add_log("Error: Results directory not configured", "error")
-                return (
-                    0, "Validation failed - no results directory",
-                    log_entries, [], {"display": "none"},
-                    {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                )
-
-            # Check that Kraken2 per-read output files exist before attempting validation
-            kraken2_dir = os.path.join(main_dir, "kraken2")
-            has_output_files = False
-            if os.path.isdir(kraken2_dir):
-                for f in os.listdir(kraken2_dir):
-                    if ".output" in f or f.endswith(".kraken2"):
-                        has_output_files = True
-                        break
-
-            if not has_output_files:
-                add_log("Kraken2 per-read output files not found", "error")
-                return (
-                    0,
-                    "Kraken2 per-read output files not found. Enable 'Save read assignments' in the configuration and re-run the pipeline.",
-                    log_entries, [], {"display": "none"},
-                    {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-                )
-
-            add_log(f"Starting validation for {name} (taxid: {taxid})", "info")
-
-            from nanometa_live.core.workflow.on_demand_validator import (
-                OnDemandValidator, ValidationCancelled, ValidationFailed,
-                ValidationTarget)
-
-            # Create validator instance
-            validator = OnDemandValidator(
-                results_dir=main_dir,
-                input_dir=input_dir if input_dir else None,
-                cache_dir=(config.get("genome_cache_dir") if config else None),
-            )
-
-            def say(text):
-                add_log(text)
-                set_progress((text,))
-
-            method = validation_method if validation_method in ("blast", "minimap2", "both") else "blast"
-            sample = _normalise_sample_filter(sample)
-            # One validation at a time per installation, whichever interface
-            # started it; Start, the deletes and an import read this lock.
-            # The run lock is read once this one is held: a Start that took it
-            # first is seen here, and a later one sees this validation.
-            with validation_lock(NanometaPaths.from_config(config or {}).data_dir,
-                                 holder="dash", organism=name or f"taxid {taxid}") as held:
-                if analysis_lock_held(main_dir):
-                    return refused(VALIDATION_DURING_RUN)
-                try:
-                    outcome = validator.validate(
-                        ValidationTarget(int(taxid), name or f"taxid {taxid}",
-                                         method, sample=sample),
-                        config or {}, held=held, cancelled=held.cancel_asked,
-                        say=say)
-                except ValidationCancelled:
-                    return refused("The validation was cancelled.")
-                except ValidationFailed as failed:
-                    return refused(f"Validation failed: {failed.sentence}")
-
-            line = outcome_line(outcome, sample)
-            if line is None:
-                return refused("The validation finished and gave no result "
-                               f"for {outcome.name}.")
-            total = "--" if line.total is None else f"{line.total:,}"
-            summary = (f"Validation complete: {line.validated:,} of {total} "
-                       f"reads validated in {line.sample}")
-            add_log(summary, "success")
-            not_checked = failed_parts_sentence(outcome, sample)
-            if not_checked:
-                add_log(not_checked, "warning")
-            figures = line_figures(line)
-            return (
-                100, " ".join(filter(None, (
-                    "Validation complete!" if figures else summary,
-                    not_checked))), log_entries,
-                render_validation_results_card(figures) if figures else [],
-                {"display": "block" if figures else "none"},
-                {"display": "none"}, {"display": "none"}, {"display": "inline-block"},
-            )
-
-        except ValidationBusy as busy:
-            return refused(busy.sentence)
-        except ImportError as e:
-            add_log(f"Import error: {e}", "error")
-            return (
-                0, "Validation module not available",
-                log_entries, [], {"display": "none"},
-                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-            )
-        except Exception as e:
-            logging.error(f"On-demand validation error: {e}")
-            import traceback
-            traceback.print_exc()
-            add_log(f"Error: {str(e)}", "error")
-            return (
-                0, f"Error: {str(e)}",
-                log_entries, [], {"display": "none"},
-                {"display": "inline-block"}, {"display": "inline-block"}, {"display": "none"},
-            )
+    # The on-demand validation dialog (on_demand_dialog.py).
+    register_on_demand_dialog(app)

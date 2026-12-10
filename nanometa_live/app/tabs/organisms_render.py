@@ -92,6 +92,7 @@ def card_cols(card_dicts):
         annotation=card.get("annotation", ""),
         threat_level=card.get("threat_level"),
         show_validate_button=card.get("show_validate", False),
+        entry_id=card.get("entry_id"),
     ), md=6, lg=4, className="mb-3") for card in card_dicts or []]
 
 
@@ -123,6 +124,8 @@ def _watched_card_data(row: WatchedRow) -> Dict[str, Any]:
     if row.detected:
         data.update(confidence=row.read_support, rank="S", is_watched=True,
                     show_validate=row.can_validate)
+        if row.can_validate:
+            data["entry_id"] = row.entry_id
     return data
 
 

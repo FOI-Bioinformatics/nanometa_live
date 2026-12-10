@@ -147,11 +147,29 @@ def _data_dir(config: Mapping[str, Any]) -> Path:
     return Path(NanometaPaths.from_config(dict(config)).data_dir)
 
 
-def stored_genome(config: Mapping[str, Any],
-                  target: ValidationTarget) -> Optional[Path]:
-    """The genome a validation of ``target`` would use, or None."""
+def stored_genome(config: Mapping[str, Any], target: ValidationTarget, *,
+                  taxids_are_ncbi: Optional[bool] = None) -> Optional[Path]:
+    """The genome a validation of ``target`` would use, or None.
+    ``taxids_are_ncbi`` is this process's loaded database's when not given:
+    a background worker has none loaded and gives it."""
+    if taxids_are_ncbi is None:
+        taxids_are_ncbi = loaded_database_taxids_are_ncbi()
     return genome_of(target, Path(cache_dir_of(config)) / "genomes",
-                     taxids_are_ncbi=loaded_database_taxids_are_ncbi())
+                     taxids_are_ncbi=taxids_are_ncbi)
+
+
+def genome_stamp(config: Mapping[str, Any], target: ValidationTarget, *,
+                 taxids_are_ncbi: Optional[bool] = None
+                 ) -> Optional[Tuple[Path, int, int, int]]:
+    """The version of the genome ``target`` has in the cache, or None."""
+    try:
+        path = stored_genome(config, target, taxids_are_ncbi=taxids_are_ncbi)
+        if path is None:
+            return None
+        stat = path.stat()
+        return path, stat.st_mtime_ns, stat.st_size, stat.st_ino
+    except OSError:
+        return None
 
 
 def conflict_refusal(config: Mapping[str, Any],

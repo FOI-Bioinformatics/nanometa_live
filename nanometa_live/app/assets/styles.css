@@ -3137,11 +3137,6 @@ body {
     font-size: var(--font-size-sm);
   }
 
-  /* Validation progress log - was 12px, hard to read */
-  #validation-progress-log {
-    font-size: var(--font-size-sm) !important;
-  }
-
   /* ---- 3. CONTRAST FIXES (WCAG AA) ---- */
 
   /* Warning text on light bg: Bootstrap default #ffc107 is ~1.6:1 on

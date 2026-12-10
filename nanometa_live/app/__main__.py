@@ -290,6 +290,25 @@ def _install_werkzeug_config_service(config, backend_manager, source_name) -> No
     service.on_change = lambda: readiness.submit(service.effective_config())
 
 
+def _run_werkzeug(app, **options) -> None:
+    """Serve the Dash app with Werkzeug, and when it stops, cancel a running
+    on-demand validation, as the API server's shutdown does."""
+    from nanometa_live.app.utils.config_follow import config_service
+    from nanometa_live.app.utils.validation_worker import (
+        ending_validation, sigterm_as_exit)
+    from nanometa_live.core.utils.paths import NanometaPaths
+
+    def data_dir():
+        return NanometaPaths.from_config(config_service().config()).data_dir
+
+    try:
+        with sigterm_as_exit():
+            app.run(threaded=True, **options)
+    finally:
+        with ending_validation(app, data_dir):
+            pass
+
+
 def _run_server(app, *, host: str, port: int, debug: bool,
                 backend_manager=None, config=None,
                 serve=_RESOLVE, source_name=None) -> None:
@@ -331,7 +350,7 @@ def _run_server(app, *, host: str, port: int, debug: bool,
                 "Serving the Dash app with Werkzeug; the API under /api/v1 "
                 "is not served in this mode.")
             _install_werkzeug_config_service(config, backend_manager, source_name)
-            app.run(host=host, port=port, debug=debug, threaded=True)
+            _run_werkzeug(app, host=host, port=port, debug=debug)
         else:
             _port_is_free(host, port)
             serve(app, host=host, port=port,

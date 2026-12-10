@@ -48,6 +48,16 @@ def _kill_descendants(pid: int) -> None:
             pass
 
 
+def kill_job_process(process) -> None:
+    """Kill a job and the processes it started, and collect it."""
+    _kill_descendants(process.pid)
+    try:
+        process.kill()
+    except OSError as exc:
+        logger.debug("Could not kill background job %s: %s", process.pid, exc)
+    process.join(JOIN_TIMEOUT_S)
+
+
 class ReapingDiskcacheManager(DiskcacheManager):
     """A ``DiskcacheManager`` whose ended jobs give their pipes back, and
     which starts and ends no changing job for a page from another
@@ -89,6 +99,12 @@ class ReapingDiskcacheManager(DiskcacheManager):
             names = self._nanometa_job_names = {}
         return names
 
+    def running_jobs(self, name):
+        """The live processes of the job named ``name`` (``job_name``)."""
+        names = self._job_names()
+        return [process for process in multiprocess.active_children()
+                if names.get(process.pid) == name]
+
     def terminate_job(self, job):
         """End a running job this process started; ignore anything else.
 
@@ -122,11 +138,6 @@ class ReapingDiskcacheManager(DiskcacheManager):
                 None)
             if process is None:
                 return
-            _kill_descendants(pid)
-            try:
-                process.kill()
-            except OSError as exc:
-                logger.debug("Could not kill background job %s: %s", pid, exc)
-            process.join(JOIN_TIMEOUT_S)
+            kill_job_process(process)
             if process.exitcode is not None:
                 process.close()
