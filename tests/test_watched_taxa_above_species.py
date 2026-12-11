@@ -34,7 +34,7 @@ EVERY_PROFILE = list(PROFILES)
 
 ADENO = 10508
 NORO = 142786
-EBOLA_GENUS = 1570291
+EBOLA_GENUS = 186536  # the genus Ebolavirus (NCBI merged it into Orthoebolavirus 3044781)
 BACILLUS_GENUS = 1386
 
 
