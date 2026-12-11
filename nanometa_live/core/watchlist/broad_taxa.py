@@ -18,7 +18,8 @@ Imports no pydantic and no ``api/`` module: Dash imports it.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
+                    Tuple)
 
 from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
 
@@ -53,6 +54,44 @@ def entry_owns_row(entry: Any, row_name: Any, row_taxid: Any,
     taxid = _field(entry, "taxid")
     return bool(db_is_ncbi and row_taxid and is_real_ncbi_taxid(row_taxid)
                 and taxid == row_taxid)
+
+
+def own_row_lookup(rows: Iterable[Tuple[Any, Any, Any, Any]],
+                   db_is_ncbi: bool) -> Callable[[Any], Any]:
+    """A function entry -> payload of the row above species rank it is, or
+    None, over ``rows`` of (name, taxid, reads, payload).
+
+    Names are normalised once, here, and the row with the most reads wins
+    (the first on equal reads, a name hit before a taxid hit), so a caller
+    that asks for many entries pays per entry only a dictionary lookup.
+    ``entry_owns_row`` stays the definition of the rule; a test holds the
+    two together.
+    """
+    from nanometa_live.core.watchlist.taxonomy_matcher import (
+        get_taxonomy_matcher)
+    matcher = get_taxonomy_matcher()
+    by_name: Dict[str, Tuple[Any, Any]] = {}
+    by_taxid: Dict[Any, Tuple[Any, Any]] = {}
+    for name, taxid, reads, payload in rows:
+        key = matcher.normalize_name(str(name or "").strip())
+        if key and (key not in by_name or reads > by_name[key][0]):
+            by_name[key] = (reads, payload)
+        if (db_is_ncbi and taxid and is_real_ncbi_taxid(taxid)
+                and (taxid not in by_taxid or reads > by_taxid[taxid][0])):
+            by_taxid[taxid] = (reads, payload)
+
+    def lookup(entry: Any) -> Any:
+        key = matcher.normalize_name(str(_field(entry, "name") or ""))
+        named = by_name.get(key) if key else None
+        taxid = _field(entry, "taxid")
+        keyed = by_taxid.get(taxid) if taxid else None
+        if named is None and keyed is None:
+            return None
+        if named is None or (keyed is not None and keyed[0] > named[0]):
+            return keyed[1]
+        return named[1]
+
+    return lookup
 
 
 def own_row_entry(organism: Mapping[str, Any], matcher: Any, match_index: Any,

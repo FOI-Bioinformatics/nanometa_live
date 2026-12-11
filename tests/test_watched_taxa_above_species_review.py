@@ -265,3 +265,47 @@ def test_one_predicate_decides_for_every_caller():
     assert broad_taxa.entry_owns_row(e, "x", ADENO, True)
     assert not broad_taxa.entry_owns_row(e, "x", ADENO, False)
     assert not broad_taxa.entry_owns_row(e, "Adenoviruses", 5, True)
+
+
+# --------------------------------------------------------------------------- #
+# The per-frame lookup
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("db_is_ncbi", [True, False])
+def test_the_lookup_agrees_with_the_predicate(db_is_ncbi):
+    rows = [("Adenoviridae", 10508, 5, "a"), ("  Norovirus", 142786, 9, "n"),
+            ("Foaceae", 10508, 7, "f"), ("Bacillus", 1386, 3, "b"),
+            ("Pseudo", 4000001, 4, "p")]
+    lookup = broad_taxa.own_row_lookup(rows, db_is_ncbi)
+    entries = [_entry(n, t) for n, t in [
+        ("Adenoviridae", 10508), ("norovirus", 142786), ("Bacillus", 5),
+        ("Bacillus anthracis", 1386), ("Other", 4000001), ("Other", 7),
+        ("Foaceae", 99)]]
+    for entry in entries:
+        owned = [r for r in rows if broad_taxa.entry_owns_row(
+            entry, r[0], r[1], db_is_ncbi)]
+        expected = max(owned, key=lambda r: r[2])[3] if owned else None
+        assert lookup(entry) == expected, entry["name"]
+
+
+def test_the_report_normalises_each_row_once_per_frame(monkeypatch):
+    from nanometa_live.core.watchlist.taxonomy_matcher import TaxonomyMatcher
+    entries = [_entry(f"Watch{i} org", 900 + i) for i in range(40)]
+    rows = [_row("F", 100000 + i, f"Family{i}aceae", 9, 0) for i in range(50)]
+    frame = _frame(rows)
+    resolver, active = _resolver(entries, frame, "ncbi")
+    calls = []
+    original = TaxonomyMatcher.normalize_name
+    monkeypatch.setattr(TaxonomyMatcher, "normalize_name",
+                        lambda self, n: calls.append(n) or original(self, n))
+    for entry in active:
+        resolver.rows_for(frame, entry)
+    assert len(calls) <= len(rows) + len(active) + 2
+
+
+def test_the_frame_state_follows_the_live_frame_only():
+    one = _frame([_row("F", ADENO, "Adenoviridae", 100, 0)])
+    two = _frame([_row("F", ADENO, "Adenoviridae", 300, 0)])
+    resolver, (watched,) = _resolver([_entry("Adenoviridae", ADENO)], one)
+    assert _reads(resolver, one, watched) == 100
+    assert _reads(resolver, two, watched) == 300
