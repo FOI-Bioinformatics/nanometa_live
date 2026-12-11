@@ -211,6 +211,17 @@ def check_for_dangerous_pathogens(
     """
     import json as _json
 
+    if any(o.get("above_species") for o in detected_organisms):
+        # Rows above species rank are an entry's own row or nothing
+        # (core/watchlist/broad_taxa); species rows keep the code below.
+        from nanometa_live.core.watchlist import broad_taxa
+        species = [o for o in detected_organisms if not o.get("above_species")]
+        marked = [o for o in detected_organisms if o.get("above_species")]
+        return broad_taxa.merge_detections(
+            check_for_dangerous_pathogens(species, custom_watchlist),
+            broad_taxa.broad_detections(
+                marked, custom_watchlist, _database_taxids_are_ncbi()))
+
     try:
         organisms_digest = hash(tuple(
             (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"))

@@ -24,6 +24,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     select_verdict,
     unmeasured_samples,
 )
+from nanometa_live.app.tabs.screened_rows import above_species_organisms
 from nanometa_live.app.tabs.verdict_states import VerdictDescriptor
 from nanometa_live.app.utils.batch_progress import batch_progress
 from nanometa_live.app.utils.callback_helpers import (
@@ -220,7 +221,10 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
             unreadable = unreadable_reports_of(kraken_df)
             if not kraken_df.empty:
                 species_df = _species_discovery_df(kraken_df)
-                detected_organisms = _species_df_to_organisms(species_df)
+                # The species rows, then the rows above species rank that a
+                # watched family or genus counts (design of 2026-12-11).
+                detected_organisms = (_species_df_to_organisms(species_df)
+                                      + above_species_organisms(kraken_df))
                 watched_species = _get_active_watchlist_entries(config)
                 n_watched = len(watched_species)
                 # Depth actually screened. A negative measured over almost

@@ -481,17 +481,19 @@ def test_an_organism_acknowledged_earlier_is_not_in_the_floor_note(
     assert summary["alert_acknowledgements"]["note"] is None
 
 
-def test_a_watched_family_has_no_alert_on_the_dashboard(results, tmp_path):
-    """The Dashboard matches species and subspecies rows only. The report
-    does not say why there was no alert: it would be a guess."""
+def test_a_watched_family_has_an_alert_on_the_dashboard(results, tmp_path):
+    """The Dashboard counts a watched family's own row (design of
+    2026-12-11), so the report names it until it is acknowledged."""
     _rewrite(results, [("F", 11266, "Filoviridae", 800)])
-    html, summary = _export(results, tmp_path / "out", _input(
-        _entry("Filoviridae", 11266)))
+    watchlist = _input(_entry("Filoviridae", 11266))
+    html, summary = _export(results, tmp_path / "out", watchlist)
     assert "ACTION REQUIRED" in _banner(html)
-    assert "Not acknowledged" not in html
-    assert summary["alert_acknowledgements"]["note"] == (
-        "The Dashboard showed no alert for Filoviridae, so it could not be "
-        "acknowledged there.")
+    assert summary["alert_acknowledgements"]["missing"] == ["Filoviridae"]
+    assert summary["alert_acknowledgements"]["note"] is None
+
+    append(str(results), _ack("Filoviridae", 11266, reads=800))
+    _, summary = _export(results, tmp_path / "acknowledged", watchlist)
+    assert summary["alert_acknowledgements"]["missing"] == []
 
 
 def test_a_genus_alerted_through_its_species_is_named(results, tmp_path):

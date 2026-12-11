@@ -49,6 +49,7 @@ from nanometa_live.core.taxonomy.pseudo_taxid import (  # noqa: E402
     is_real_ncbi_taxid as _is_real_ncbi_taxid,
     stable_pseudo_taxid as _stable_pseudo_taxid,
 )
+from nanometa_live.core.watchlist import broad_taxa  # noqa: E402
 from nanometa_live.core.watchlist.state_file import (  # noqa: E402
     EntryRef,
     WatchlistState,
@@ -1431,7 +1432,8 @@ class WatchlistManager:
             if key not in best:
                 best[key] = alert
                 order.append(key)
-            elif alert.get("reads", 0) > best[key].get("reads", 0):
+            elif (alert.get("reads", 0) > best[key].get("reads", 0)
+                  or broad_taxa.wins_tie(alert, best[key])):
                 best[key] = alert
         return [best[k] for k in order]
 
@@ -1473,6 +1475,26 @@ class WatchlistManager:
         alerts.sort(
             key=lambda x: threat_order.get(x.get("threat_level", "low"), 4))
         return alerts
+
+    def _finalise_pair(self, above: List[Dict[str, Any]],
+                       below: List[Dict[str, Any]]
+                       ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """``_finalise_alerts`` of both sides, an entry stated once."""
+        above = self._finalise_alerts(above)
+        below = broad_taxa.drop_covered(above, self._finalise_alerts(below))
+        return above, below
+
+    def _own_row_alert(self, organism, match_index, active_entries,
+                       db_to_ncbi, db_is_ncbi) -> Optional[Dict[str, Any]]:
+        """The alert of the entry a row above species rank is, or None."""
+        entry = broad_taxa.own_row_entry(
+            organism, _get_taxonomy_matcher(), match_index, active_entries,
+            db_is_ncbi)
+        if entry is None:
+            return None
+        return self._alert_dict(entry, organism, organism.get("taxid"), 1.0,
+                                db_to_ncbi, active_entries,
+                                match_method=broad_taxa.OWN_ROW)
 
     def watchlist_signature(
         self, active_entries: Optional[Dict[int, WatchlistEntry]] = None
@@ -1541,6 +1563,15 @@ class WatchlistManager:
             name = organism.get("name", "").strip()
             reads = organism.get("reads", 0)
 
+            if organism.get("above_species"):
+                alert = self._own_row_alert(organism, match_index,
+                                            active_entries, db_to_ncbi,
+                                            db_is_ncbi)
+                if alert is not None:
+                    (above if reads >= alert["threshold"]
+                     else below).append(alert)
+                continue
+
             # Try to find matching entry using multi-taxonomy matching
             entry = None
             best_score = 0.0
@@ -1567,7 +1598,7 @@ class WatchlistManager:
                     self._alert_dict(entry, organism, taxid, best_score,
                                      db_to_ncbi, active_entries))
 
-        return self._finalise_alerts(above), self._finalise_alerts(below)
+        return self._finalise_pair(above, below)
 
     def _alert_dict(
         self,
@@ -2470,6 +2501,15 @@ class WatchlistManager:
             name = organism.get("name", "").strip()
             reads = organism.get("reads", 0)
 
+            if organism.get("above_species"):
+                alert = self._own_row_alert(organism, match_index,
+                                            active_entries, db_to_ncbi,
+                                            db_is_ncbi)
+                if alert is not None:
+                    (above if reads >= alert["threshold"]
+                     else below).append(alert)
+                continue
+
             entry = None
             best_score = 0.0
             match_method = "none"
@@ -2507,7 +2547,7 @@ class WatchlistManager:
                                      best_score, db_to_ncbi, active_entries,
                                      match_method=match_method))
 
-        return self._finalise_alerts(above), self._finalise_alerts(below)
+        return self._finalise_pair(above, below)
 
 
 # Module-level singleton instance with thread-safe initialization.
