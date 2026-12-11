@@ -237,6 +237,9 @@ def reset_caches() -> None:
     clear_configuration_memo()
     clear_estimate_memo()
     clear_ack_log_memo()
+    from nanometa_live.core.watchlist.broad_taxa import clear_norm_cache
+
+    clear_norm_cache()
     clear_batch_progress_memo()
     clear_freshness_memo()
     staleness.clear()

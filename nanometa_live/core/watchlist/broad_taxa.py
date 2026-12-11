@@ -37,6 +37,12 @@ def _norm(text: str) -> str:
     return get_taxonomy_matcher().normalize_name(text)
 
 
+def clear_norm_cache() -> None:
+    """Empty the name cache (both reset paths call it; the rule is pure and
+    fixed, so the answers never go stale and this only bounds memory)."""
+    _norm.cache_clear()
+
+
 def _field(entry: Any, key: str) -> Any:
     if type(entry) is dict or isinstance(entry, Mapping):
         return entry.get(key)
