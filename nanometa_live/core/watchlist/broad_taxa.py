@@ -26,6 +26,35 @@ from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
 OWN_ROW = "own_row"
 
 
+def _field(entry: Any, key: str) -> Any:
+    if isinstance(entry, Mapping):
+        return entry.get(key)
+    return getattr(entry, key, None)
+
+
+def entry_owns_row(entry: Any, row_name: Any, row_taxid: Any,
+                   db_is_ncbi: bool) -> bool:
+    """Whether a report row above species rank is this watchlist entry.
+
+    The one definition of the rule, for the verdict, the notices, the
+    exported report and the Organisms cards. The row is the entry when its
+    name equals the entry's name in the matcher's normalised form, or when it
+    carries the entry's NCBI taxid on a database whose taxids are NCBI's.
+    Nothing else counts: no alternative name, variant, genus and species
+    form, substring, taxid mapping or ``db_taxid``. ``entry`` is a
+    ``WatchlistEntry`` or an entry dict.
+    """
+    from nanometa_live.core.watchlist.taxonomy_matcher import (
+        get_taxonomy_matcher)
+    matcher = get_taxonomy_matcher()
+    name = matcher.normalize_name(str(_field(entry, "name") or ""))
+    if name and name == matcher.normalize_name(str(row_name or "").strip()):
+        return True
+    taxid = _field(entry, "taxid")
+    return bool(db_is_ncbi and row_taxid and is_real_ncbi_taxid(row_taxid)
+                and taxid == row_taxid)
+
+
 def own_row_entry(organism: Mapping[str, Any], matcher: Any, match_index: Any,
                   active_entries: Mapping[Any, Any],
                   db_is_ncbi: bool) -> Optional[Any]:
@@ -33,16 +62,18 @@ def own_row_entry(organism: Mapping[str, Any], matcher: Any, match_index: Any,
 
     Constant time per row: a lookup in the entry index's exact-name table
     (built once per watchlist state) and, on an NCBI database, in the entry
-    table by NCBI taxid.
+    table by NCBI taxid; ``entry_owns_row`` decides.
     """
-    hit = match_index.exact.get(
-        matcher.normalize_name(str(organism.get("name", "")).strip()))
-    if hit is not None:
-        return hit[1]
+    name = organism.get("name", "")
     taxid = organism.get("taxid")
+    hit = match_index.exact.get(matcher.normalize_name(str(name).strip()))
+    candidates = [hit[1]] if hit is not None else []
     if db_is_ncbi and taxid and is_real_ncbi_taxid(taxid):
         entry = active_entries.get(taxid)
-        if entry is not None and getattr(entry, "taxid", None) == taxid:
+        if entry is not None:
+            candidates.append(entry)
+    for entry in candidates:
+        if entry_owns_row(entry, name, taxid, db_is_ncbi):
             return entry
     return None
 
@@ -116,6 +147,7 @@ def broad_detections(rows: List[Mapping[str, Any]],
             continue
         found.append({
             "taxid": item.get("taxid") or row.get("taxid"),
+            **({"db_taxid": item["db_taxid"]} if item.get("db_taxid") else {}),
             "detected_taxid": row.get("taxid"),
             "name": item["name"],
             "common_name": item.get("common_name"),
@@ -133,23 +165,35 @@ def broad_detections(rows: List[Mapping[str, Any]],
     return found
 
 
+def _identity(detection: Mapping[str, Any]) -> Tuple[Any, Any]:
+    return (detection.get("taxid") or detection.get("name"),
+            detection.get("db_taxid"))
+
+
 def merge_detections(species: List[Dict[str, Any]],
                      broad: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """One detection per entry: the larger count wins, and on equal reads the
-    entry's own row. Species detections without a counterpart are unchanged."""
+    """The species detections plus the broad ones, one per entry.
+
+    Every species detection stays as it is, order included, except those of
+    an entry a broad detection covers with at least as many reads (on equal
+    reads the entry's own row). An entry is the pair (taxid, db_taxid), so
+    several detections of one NCBI taxid (the *E. coli* forks) are told
+    apart wherever the dicts carry the pair.
+    """
     if not broad:
         return species
-    merged = {(d.get("taxid") or d.get("name")): d for d in species}
-    order = list(merged)
+    out = list(species)
     for detection in broad:
-        key = detection.get("taxid") or detection.get("name")
-        kept = merged.get(key)
-        if kept is None:
-            order.append(key)
-        elif detection["reads"] < kept.get("reads", 0):
-            continue
-        merged[key] = detection
-    out = [merged[k] for k in order]
+        key = _identity(detection)
+        same = [i for i, d in enumerate(out) if _identity(d) == key]
+        if same:
+            if detection["reads"] < max(out[i].get("reads", 0) for i in same):
+                continue
+            out[same[0]] = detection
+            for i in reversed(same[1:]):
+                del out[i]
+        else:
+            out.append(detection)
     rank = {"critical": 0, "high": 1, "moderate": 2, "low": 3}
     out.sort(key=lambda d: rank.get(d.get("threat_level", "unknown"), 5))
     return out

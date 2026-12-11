@@ -116,6 +116,9 @@ class EntryRowResolver:
             getattr(profile, "generates_gtdb_variants", True)
             if profile is not None else True
         )
+        # Whether a raw taxid may be trusted: the database profile's say,
+        # False without one, as in the verdict.
+        self._db_is_ncbi = bool(getattr(profile, "taxids_are_ncbi", False))
         self._build_ids(mapping_collection)
         self._build_names(frames)
 
@@ -194,6 +197,53 @@ class EntryRowResolver:
         if df is None or df.empty:
             return df
 
+        above = self._above_species_mask(df)
+        if above is None:
+            return self._species_rows(df, entry)
+        own = self._own_row(df[above], entry)
+        found = self._species_rows(df[~above], entry)
+        if own is None:
+            return found
+        # A watched family or genus counts its own row; the larger count
+        # wins and on equal reads the row, as in the verdict.
+        read_col = "cumul_reads" if "cumul_reads" in df.columns else "reads"
+        if found.empty or float(own[read_col].iloc[0]) >= float(
+                found[read_col].astype(float).sum()):
+            return own
+        return found
+
+    def _above_species_mask(self, df: pd.DataFrame) -> Optional[pd.Series]:
+        """Rows of a rank above species, or None when the frame has none
+        (or no rank column, which is screened as before)."""
+        if "rank" not in df.columns:
+            return None
+        from nanometa_live.core.taxonomy.ranks import is_above_species_rank
+        codes = {r for r in df["rank"].unique() if is_above_species_rank(r)}
+        if not codes:
+            return None
+        return df["rank"].isin(codes)
+
+    def _own_row(self, rows: pd.DataFrame, entry: Any) -> Optional[pd.DataFrame]:
+        """The row above species rank that is this entry, if any
+        (``broad_taxa.entry_owns_row``): no mapping, ``db_taxid`` or
+        alternative name reaches it."""
+        from nanometa_live.core.watchlist.broad_taxa import entry_owns_row
+        if rows.empty:
+            return None
+        hits = [
+            i for i, (name, taxid) in enumerate(
+                zip(rows["name"].astype(str).tolist(), rows["taxid"].tolist()))
+            if entry_owns_row(entry, name, taxid, self._db_is_ncbi)
+        ]
+        if not hits:
+            return None
+        read_col = "cumul_reads" if "cumul_reads" in rows.columns else "reads"
+        best = max(hits, key=lambda i: float(rows[read_col].iloc[i]))
+        return rows.iloc[[best]]
+
+    def _species_rows(self, df: pd.DataFrame, entry: Any) -> pd.DataFrame:
+        if df.empty:
+            return df
         ids = self.ids_for(entry)
         if ids:
             matched = df[df["taxid"].isin(ids)]

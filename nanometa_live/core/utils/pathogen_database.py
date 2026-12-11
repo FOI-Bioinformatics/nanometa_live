@@ -298,6 +298,33 @@ def _custom_name_resolver(
         return {}
 
 
+def _entry_of_resolved_name(
+    by_substring: PathogenEntry,
+    resolved: Dict[str, Any],
+    database: Dict[Any, PathogenEntry],
+) -> Optional[PathogenEntry]:
+    """The record a row is reported under when the matcher resolved its name
+    to a watched entry.
+
+    The first substring hit of the built-in loop is an inference; the entry
+    the watchlist matcher resolved is the one the verdict names. A row
+    "Enterovirus coxsackiepol" with Enterovirus and Poliovirus both watched
+    belongs to Poliovirus, whatever the loop met first. When they are the
+    same entry nothing changes. Otherwise the resolved entry's own record is
+    used, or None, which sends the row to the custom-watchlist branch.
+    """
+    def norm(text: Any) -> str:
+        return " ".join(str(text or "").replace("_", " ").lower().split())
+
+    if (by_substring.taxid == resolved.get("taxid")
+            and norm(by_substring.name) == norm(resolved.get("name"))):
+        return by_substring
+    own = database.get(resolved.get("taxid"))
+    if own is not None and norm(own.name) == norm(resolved.get("name")):
+        return own
+    return None
+
+
 def _check_for_dangerous_pathogens_uncached(
     detected_organisms: List[Dict[str, Any]],
     custom_watchlist: Optional[List[Dict[str, Any]]] = None,
@@ -398,6 +425,11 @@ def _check_for_dangerous_pathogens_uncached(
             or custom_by_name.get(name)
         )
 
+        if (pathogen_entry is not None and custom_entry is not None
+                and not (db_is_ncbi and taxid and taxid in dangerous_db)):
+            pathogen_entry = _entry_of_resolved_name(
+                pathogen_entry, custom_entry, dangerous_db)
+
         # If pathogen is in custom watchlist, respect its enabled status
         # If custom watchlist exists but pathogen is disabled, skip alerting
         if custom_entry is not None:
@@ -442,6 +474,8 @@ def _check_for_dangerous_pathogens_uncached(
             if reads >= int(alert_threshold):
                 alerts.append({
                     "taxid": custom_entry.get("taxid") or taxid,
+                    **({"db_taxid": custom_entry["db_taxid"]}
+                       if custom_entry.get("db_taxid") else {}),
                     "detected_taxid": taxid,
                     "name": organism.get("name", "Unknown"),
                     "common_name": custom_entry.get("common_name"),
