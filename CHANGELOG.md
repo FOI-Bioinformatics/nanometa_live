@@ -9,11 +9,74 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
 v0.18.0), the typed HTTP API, and a preview of a new interface at `/v2`
 (its shell, Dashboard, Organisms, Reports, Quality Control, Taxonomy and
-Validation pages, run control: Start, Stop and Continue, and the
-Configuration page).
+Validation pages, run control: Start, Stop and Continue, the Configuration,
+Watchlist, Preparation and Deployment pages, the report export, Acknowledge
+and on-demand validation).
 
 ### Fixed
 
+- **"BLAST Verified" on an organism's card now means what the Validation page
+  calls Confirmed (plan 4g): some organisms that read "BLAST Verified" before
+  now read "Partial Match".** The card asked only for 80% of the reads; the
+  Validation page also asks for 90% mean identity and 10 validated reads. Card,
+  alert, report and Validation page now state one status.
+- **Acknowledge leaves a record (plan 4g).** It wrote one line to the
+  application's log and nothing on any page. It is now a line of
+  `<results>/logs/alert_acknowledgements.tsv` with the time and the number of
+  reads, is stated on the alert card and beside the verdict in every open page,
+  says when more reads have come since, survives a restart, and is listed in
+  the exported report, which also names the alerts that were not acknowledged.
+  High-risk alerts can be acknowledged as well as critical ones. It changes no
+  verdict, count or card, and records no name. **Dismiss was removed**: it
+  changed nothing on the page.
+- **On-demand validation (plan 4g), in Dash as in `/v2`.** Cancel ends the
+  pipeline (it closed the dialog, and the pipeline went on for up to 30
+  minutes). An analysis and a validation refuse each other, and one validation
+  runs at a time (two could share one working folder). A second check of an
+  organism states its own result (it repeated the first one's), and a check
+  that failed does not state an earlier result. The result is shown on the
+  organism's card. A watched organism can be validated too. The reference
+  genome is looked up by the organism's name when it is not on the watchlist (a
+  number of the database could name another organism at NCBI). Failures before
+  the launch say what was missing.
+- **A validated select agent on a grafted database no longer stays
+  "Pending"** on its alert card and in its report (plan 4g): the result is
+  looked up under the organism's number in the database.
+- **After a Continue, the Validation page shows a pair's newer result** (plan
+  4g) and not the one in the summary file of the run before.
+- **The star on an organism's card (plan 4g)** switches a switched-off entry of
+  the organism on instead of adding a second one, gives an added species the
+  threat level of the watched organism it belongs to (it was always moderate),
+  and is not offered for a genus or family that no watchlist entry names.
+  Before it switches off an organism behind ACTION REQUIRED it asks, in both
+  interfaces, and the message then says that the alert is no longer raised; one
+  press ended the alarm, and Dash said nothing. Where the results cannot be read
+  for such an alert, it asks as well.
+- **An on-demand validation uses the settings of its run (plan 4g).** It ran
+  with the pipeline's defaults (for example mapping quality 10 where the run
+  used 30), and every other organism of the run was checked again with them and
+  its result replaced. The run's own settings are used, and the dialog says so
+  when the configuration has changed since.
+- **A failed confirmation check is no longer said to take reads out of the
+  counts** (plan 4g). The report listed it as lost input and, with every other
+  failed task, as reads absent from every count; the verdict banner said the
+  same. The report now names such a task on its own and says that the counts are
+  not affected.
+- **`/v2` no longer sends you to the Dash interface for what it has itself**
+  (plan 4g): the readiness panel links to the Preparation page, the Watchlist
+  page names its two stages for a missing taxonomy index, and the line "More of
+  the dashboard is in the current interface" is gone.
+- **A run lock left behind no longer blocks a results folder** when it belongs
+  to another user's application that is gone, or when the number of its
+  pipeline has been given to another program since (plan 4g).
+- **Dash's verdict banner no longer says "pending confirmatory validation"
+  above a validated alert** (plan 4g).
+- **Dash's header says "Checking..." with Start disabled until the first
+  readiness answer** (plan 4g). It said "Ready".
+- **Opening a Dash page starts no background work that changes something (plan
+  4g).** The "Validating Entries" dialog could open by itself.
+- **A watchlist change made elsewhere reaches an open Dash Organisms tab**
+  (plan 4g).
 - **One configuration for the whole application (plan 4b).** Two Dash tabs,
   or a Dash tab and the API, held separate copies of the configuration and
   the last one sent won: a Start could launch settings another tab had
@@ -305,10 +368,19 @@ Configuration page).
   or tasks finishing out of order), a removed file other than the newest,
   and any on-demand result were not read until something newer changed.
   The fingerprint now also folds the entry count and the sums of the
-  entries' times, sizes and names, over `on_demand_validation/` as well.
+  entries' times, sizes and names.
 
 ### Added
 
+- **Acknowledge, on-demand validation and the star in the `/v2` preview**
+  (plan 4g): Acknowledge on alert cards and in the Pathogen Report, Validate on
+  organism cards with a dialog that shows the progress, can be closed while the
+  validation runs and links to the result, the star on organism cards, and
+  View in Validation in the report. HTTP API additions: `POST
+  /alerts/acknowledge`, `GET /validation/on-demand`, `POST
+  /organisms/{taxid}/validate`, `GET /validation/on-demand/jobs/{job_id}`, `PUT
+  /organisms/{taxid}/watched`, the event `alerts.acknowledged` and the job kind
+  `on_demand_validation`.
 - **A Configuration page in the `/v2` preview** (`/v2/configuration`, plan
   4b): every field with Dash's words and Python's feedback for each path, a
   folder dialog, Apply, Reset, Load, Save for Later and Delete, and the

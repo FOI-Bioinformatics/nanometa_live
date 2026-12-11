@@ -145,7 +145,7 @@ def _string_constant(path: Path, pattern: str, name: str) -> str:
 
 
 def test_event_type_lists_agree():
-    from nanometa_live.api.hub import HUB_EVENT_TYPES
+    from nanometa_live.api.event_types import HUB_EVENT_TYPES
 
     ts = _ts_string_array(FRONTEND / "src/api/events.ts", "EVENT_TYPES")
     js = _js_string_array(ASSETS / "sse_client.js", "TYPES")
@@ -153,6 +153,7 @@ def test_event_type_lists_agree():
     assert set(ts) == set(js) == set(HUB_EVENT_TYPES)
     assert "config.changed" in ts
     assert "job.progress" in ts and "job.done" in ts
+    assert "alerts.acknowledged" in ts
 
 
 def test_stream_name_and_url_agree():

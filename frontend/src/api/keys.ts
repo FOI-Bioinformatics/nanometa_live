@@ -123,6 +123,11 @@ export const keys = {
   // the jobs prefix that every job event marks stale (each job.progress of
   // any job would read them again).
   deploymentJob: (id: string) => ['deployment-job', id] as const,
+  // Whether an organism can be validated now, and what a finished validation
+  // said (it does not change after that): prefixes of their own, so that the
+  // events that read the Validation page again do not read these.
+  validationOffer: ['validation-offer'],
+  validationOutcome: (jobId: string) => ['validation-outcome', jobId] as const,
   validationCoverageDetailAll: ['validation-coverage-detail'],
   validationCoverageDetail: (sample: string, taxid: number, query: string) =>
     ['validation-coverage-detail', sample, taxid, query] as readonly unknown[],

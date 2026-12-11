@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from dash import no_update
 
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import preparation_texts as texts
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 
@@ -113,7 +114,7 @@ def test_remove_all_states_what_it_deletes(app):
     genomes.get_all_genomes.assert_not_called()
 
 
-def test_delete_is_refused_during_a_run(app):
+def test_delete_is_refused_during_a_run(app, tmp_path):
     """D13: the per-row delete and Remove All return the refusal and
     delete nothing while an analysis runs or starts."""
     from nanometa_live.app.tabs import preparation_tab as prep
@@ -138,9 +139,9 @@ def test_delete_is_refused_during_a_run(app):
                 out = remove_all(1, None, {}, status)
             assert out[0] is False and out[1] is no_update
             assert out[2]["message"] == sentence
-        with patch.object(texts, "_on_demand_running", return_value=True), \
+        with validation_lock(tmp_path, holder="v2", organism="X"), \
                 _ctx(prep, "genome-remove-all-confirm-btn"):
-            out = remove_all(1, None, {}, {})
+            out = remove_all(1, None, {"data_dir": str(tmp_path)}, {})
         assert out[2]["message"] == texts.DELETE_DURING_ON_DEMAND
     assert not manager.delete_genome.called
     assert not manager.delete_all_genomes.called

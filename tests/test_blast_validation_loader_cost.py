@@ -2,12 +2,11 @@
 
 Round-3 audit: the main-tab poll path did a linear watchlist scan per
 aggregate entry (12,384 x 129 = 1.6 M comparisons), two globs over the
-whole blast dir per watchlist entry, and cached nothing. The fixes:
-dict-by-taxid lookups, one directory listing indexed by taxid, and the
-standard mtime-cache idiom around the whole call.
+whole blast dir per watchlist entry, and cached nothing. Since plan 4g it
+reads the shared parser's results, which the parser keeps until a file
+changes.
 """
 
-import glob as glob_module
 import json
 import os
 import time
@@ -61,22 +60,25 @@ class TestEquivalenceAndCost:
         assert 500 in res and res[500]["validated_reads"] == 1, (
             "disk tier entry lost")
 
-    def test_globs_do_not_scale_with_watchlist(self, tmp_path):
+    def test_listings_do_not_scale_with_watchlist(self, tmp_path):
+        from nanometa_live.core.parsers.blast_validation_parser import (
+            reset_validation_parsers)
         tree = _tree(tmp_path)
-        calls = {"n": 0}
-        orig = glob_module.glob
+        listed = []
+        for entries in (WATCHLIST[:1], WATCHLIST):
+            reset_validation_parsers()
+            calls = {"n": 0}
 
-        def counting(*a, **kw):
-            calls["n"] += 1
-            return orig(*a, **kw)
+            def counting(*a, _real=os.scandir, **kw):
+                calls["n"] += 1
+                return _real(*a, **kw)
 
-        with patch.object(glob_module, "glob", counting):
-            validation_loaders.load_blast_validation_data(
-                str(tree), WATCHLIST)
-        assert calls["n"] <= 4, (
-            f"{calls['n']} globs for a 50-entry watchlist -- the disk tier "
-            "must index the directory once, not glob per entry"
-        )
+            with patch.object(os, "scandir", counting):
+                validation_loaders.load_blast_validation_data(
+                    str(tree), entries)
+            listed.append(calls["n"])
+        assert listed[0] == listed[1] > 0, (
+            f"{listed} listings for a watchlist of 1 and of 50 entries")
 
     def test_warm_call_reads_no_files(self, tmp_path, monkeypatch):
         import builtins
@@ -104,11 +106,12 @@ class TestEquivalenceAndCost:
         from nanometa_live.core.utils import loader_utils
         tree = _tree(tmp_path)
         monkeypatch.setattr(loader_utils, "_freshness_epoch", 5)
-        validation_loaders.load_blast_validation_data(str(tree), WATCHLIST)
-        smaller = WATCHLIST[:1]
-        res = validation_loaders.load_blast_validation_data(
-            str(tree), smaller)
-        assert set(res) <= {500}, (
+        before = validation_loaders.load_blast_validation_data(
+            str(tree), WATCHLIST, taxids_are_ncbi=True)
+        added = WATCHLIST + [{"taxid": 900, "name": "Added later"}]
+        after = validation_loaders.load_blast_validation_data(
+            str(tree), added, taxids_are_ncbi=True)
+        assert 900 not in before and after[900]["status"] == "no_data", (
             "a different watchlist must not reuse the previous cache entry"
         )
 

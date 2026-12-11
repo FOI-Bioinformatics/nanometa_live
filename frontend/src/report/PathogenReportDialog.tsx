@@ -1,5 +1,6 @@
 import { Button, Modal } from '@mantine/core'
-import { IconExclamationCircle, IconFileText, IconPrinter } from '@tabler/icons-react'
+import { IconExclamationCircle, IconFileText, IconPrinter, IconShieldCheck } from '@tabler/icons-react'
+import { Link } from '@tanstack/react-router'
 import { useId, useState } from 'react'
 
 import { ApiError, type PathogenReportResponse } from '../api/client'
@@ -7,7 +8,9 @@ import { isGone, usePathogenReport } from '../api/queries'
 import { formatCount } from '../components/format'
 import { QueryFrame } from '../components/QueryFrame'
 import { StateFrame } from '../components/StateFrame'
+import { AcknowledgeNotices, Acknowledgement } from '../dashboard/Acknowledgement'
 import { readSupportStyle, reportToneStyle } from '../theme/tone'
+import { toValidation } from '../validation/resultLink'
 import { DetectionMeta } from './DetectionMeta'
 import type { Opening } from './opening'
 import { ReferenceLinks } from './ReferenceLinks'
@@ -26,12 +29,16 @@ export interface PathogenReportDialogProps {
  * The Pathogen Report, in the order of the current interface: the threat
  * banner, the organism with its category and biosafety level beside the
  * read count, the detection details, the recommended action, the notes with
- * the detection metadata, and the references; then Print Report and Close.
+ * the detection metadata, and the references; for an organism of the
+ * verdict's ACTION REQUIRED, the reads its alert counts (in all samples, also
+ * when the report is one sample's), its acknowledgement and the button the
+ * server offers; then View in Validation, Print Report and Close.
  * Every text is the API's (report/words.ts holds the fixed labels). The
  * dialog is modal: focus stays inside it, Escape closes it, and focus returns
  * to the control that opened it. Printing prints the dialog alone
- * (report.css). Go to Validation and Acknowledge are not here (parity rows
- * DASH-31 and DASH-32).
+ * (report.css). View in Validation is a link: it leaves the dialog with the
+ * page, for the Validation page with the sample in view and the result the
+ * report names selected.
  */
 export function PathogenReportDialog({ opening, sample, onClose }: PathogenReportDialogProps) {
   // The opening shown: the current one, or after a close the last one until
@@ -51,13 +58,26 @@ export function PathogenReportDialog({ opening, sample, onClose }: PathogenRepor
       classNames={{ root: 'nm-report-root', inner: 'nm-report-inner', overlay: 'nm-report-overlay', content: 'nm-report-print' }}
     >
       {shown !== null ? <PathogenReportBody opening={shown} sample={sample} /> : null}
+      <AcknowledgeNotices place="report" />
       <div className="nm-report-actions">
+        {shown !== null ? <ValidationLink opening={shown} sample={sample} /> : null}
         <Button variant="default" leftSection={<IconPrinter size={16} aria-hidden="true" />} onClick={() => window.print()}>
           {WORDS.printReport}
         </Button>
         <Button variant="default" onClick={onClose}>{WORDS.close}</Button>
       </div>
     </Modal>
+  )
+}
+
+/** The way to the Validation page; before the report is in, or without a result there, to the page for the sample. */
+function ValidationLink({ opening, sample }: { opening: Opening; sample: string | undefined }) {
+  const result = usePathogenReport(opening, sample).data?.report.result ?? null
+  return (
+    <Link {...toValidation(sample, result)} className="nm-report-validation">
+      <IconShieldCheck size={16} aria-hidden="true" />
+      {WORDS.goToValidation}
+    </Link>
   )
 }
 
@@ -84,6 +104,7 @@ function ReportContent({ data }: { data: PathogenReportResponse }) {
   const r = data.report
   const level = reportToneStyle(r.tone)
   const support = readSupportStyle(r.read_support)
+  const nameId = useId()
   const detailsId = useId()
   const actionId = useId()
   const notesId = useId()
@@ -100,7 +121,7 @@ function ReportContent({ data }: { data: PathogenReportResponse }) {
 
       <div className="nm-report-head">
         <div className="nm-report-organism">
-          <h3 className="nm-report-name">{r.name}</h3>
+          <h3 id={nameId} className="nm-report-name">{r.name}</h3>
           {r.common_name !== '' ? <p className="nm-report-common">{r.common_name}</p> : null}
           {r.annotation !== '' ? <p className="nm-report-annotation">{r.annotation}</p> : null}
           <p className="nm-report-chips">
@@ -149,6 +170,18 @@ function ReportContent({ data }: { data: PathogenReportResponse }) {
       </section>
 
       <ReferenceLinks links={r.references} />
+
+      {data.acknowledgement !== null && data.entry !== null && data.alert_reads !== null ? (
+        <div className="nm-report-ack">
+          <Acknowledgement
+            state={data.acknowledgement}
+            lead={data.alert_reads_text ?? ''}
+            request={{ results_dir: data.results_dir, entry: data.entry, reads: data.alert_reads }}
+            describedBy={nameId}
+            className="nm-report-ack-control"
+          />
+        </div>
+      ) : null}
     </div>
   )
 }

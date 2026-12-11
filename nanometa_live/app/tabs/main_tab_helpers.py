@@ -10,13 +10,14 @@ main_tab.py re-exports these names for backward compatibility.
 """
 
 import logging
+from types import SimpleNamespace
 
 import pandas as pd
 
 from nanometa_live.core.taxonomy.ranks import is_species_rank, count_organisms_found  # noqa: F401  (re-exported)
 from dash import html
 from nanometa_live.core.utils.validation_levels import (
-    BLAST_LEVEL_LABELS, validation_level)
+    BLAST_LEVEL_LABELS, badge_level)
 import dash_bootstrap_components as dbc
 
 from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
@@ -31,22 +32,34 @@ from nanometa_live.core.watchlist.watchlist_manager import (
 )
 
 
+def line_figures(line):
+    """A ``ResultLine`` as the figures the card and the Store hold, or None
+    when a figure they need was not recorded."""
+    if line.total is None or line.identity is None:
+        return None
+    return SimpleNamespace(
+        level=badge_level(line.status),
+        validation_rate=100.0 * line.validated / line.total,
+        validated_reads=line.validated, extracted_reads=line.total,
+        total_classified_reads=line.total, avg_identity=line.identity)
+
+
 def render_validation_results_card(result):
-    """Build the on-demand-validation results Card from a ValidationResult.
+    """Build the on-demand-validation results Card from ``line_figures``.
 
     Pure (no I/O) so the background validation callback can build its final
-    display from data and this stays unit-testable. ``result`` is a
-    ValidationResult (or any object exposing validation_rate, validated_reads,
-    avg_identity, extracted_reads, total_classified_reads).
+    display from data and this stays unit-testable. ``result`` is any object
+    exposing level (of its badge), validation_rate, validated_reads, avg_identity, extracted_reads
+    and total_classified_reads.
     """
     rate = result.validation_rate
-    level = validation_level(rate, True)
-    badge_label = BLAST_LEVEL_LABELS[level]
+    badge_label = BLAST_LEVEL_LABELS[result.level]
     badge_color = {
         "validated": "success",
         "partial": "warning",
         "failed": "danger",
-    }[level]
+        "no_data": "secondary",
+    }[result.level]
     return dbc.Card([
         dbc.CardHeader([
             html.I(className="bi bi-check-circle-fill text-success me-2"),
@@ -77,19 +90,6 @@ def render_validation_results_card(result):
             ]),
         ]),
     ])
-
-
-def validation_store_entry(result, taxid, name):
-    """Plain-dict summary of a validation result for the results Store."""
-    return {
-        "taxid": taxid,
-        "name": name,
-        "validation_rate": result.validation_rate,
-        "validated_reads": result.validated_reads,
-        "extracted_reads": result.extracted_reads,
-        "avg_identity": result.avg_identity,
-        "success": True,
-    }
 
 
 def species_in_watchlist(taxid: int, watchlist: list) -> bool:
@@ -515,6 +515,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             'taxid': _shown_taxid(counted, own_db_taxid or mapped_db_taxid,
                                   entry.taxid, trust_raw),
             'counted_taxid': counted,
+            'db_taxid': getattr(entry, 'db_taxid', None),
             'entry_key': entry_id if isinstance(entry_id, int) else None,
             'ncbi_taxid': entry.taxid,
             'name': entry.name,
@@ -550,6 +551,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
                 'taxid': _shown_taxid(counted, ncbi_to_db.get(taxid), taxid,
                                       trust_raw),
                 'counted_taxid': counted,
+                'db_taxid': None,
                 'entry_key': None,
                 'ncbi_taxid': taxid,
                 'name': s.get("name", "Unknown"),

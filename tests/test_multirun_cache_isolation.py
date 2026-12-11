@@ -175,63 +175,6 @@ class TestFirstBatchFlagFollowsDisk:
         assert out["first_batch_seen"] is True
 
 
-class TestOnDemandStoreSync:
-    """C4: the on-demand store must track the disk, not freeze on first load."""
-
-    def _fn(self):
-        from dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.tabs.main_tab import register_main_callbacks
-
-        app = make_callback_app(register_main_callbacks)
-        return get_callback_fn(
-            app,
-            "on-demand-validation-results.data",
-            input_contains="update-interval",
-        )
-
-    @staticmethod
-    def _write_result(outdir, taxid=263):
-        od = outdir / "on_demand_validation"
-        od.mkdir(parents=True, exist_ok=True)
-        (od / f"s_{taxid}_validation.json").write_text(
-            json.dumps({"taxid": taxid, "validation_rate": 90.0})
-        )
-
-    def test_reads_results_output_directory_like_the_writer(self, tmp_path):
-        results = tmp_path / "results"
-        self._write_result(results)
-        cfg = {
-            "results_output_directory": str(results),
-            "main_dir": str(tmp_path / "project"),
-        }
-        store, _ = self._fn()(1, cfg, {})
-        assert "263" in store
-
-    def test_clears_store_when_directory_disappears(self, tmp_path):
-        cfg = {"results_output_directory": str(tmp_path)}
-        stale = {"263": {"taxid": 263, "validation_rate": 90.0}}
-        store, _ = self._fn()(1, cfg, stale)
-        assert store == {}
-
-    def test_replaces_stale_results_after_run_switch(self, tmp_path):
-        results = tmp_path / "results"
-        self._write_result(results, taxid=1392)
-        cfg = {"results_output_directory": str(results)}
-        stale = {"263": {"taxid": 263, "validation_rate": 90.0}}
-        store, _ = self._fn()(1, cfg, stale)
-        assert "1392" in store and "263" not in store
-
-    def test_no_update_when_disk_unchanged(self, tmp_path):
-        from dash import no_update
-
-        results = tmp_path / "results"
-        self._write_result(results)
-        cfg = {"results_output_directory": str(results)}
-        current = {"263": {"taxid": 263, "validation_rate": 90.0}}
-        store, _ = self._fn()(1, cfg, current)
-        assert store is no_update
-
-
 class TestReportsRouteFollowsRun:
     """C8: after a run switch a report link must serve the new run's
     folder. The Reports tab renders its links from the folder it resolves,

@@ -26,12 +26,12 @@ class Backend:
         return dict(self.status)
 
 
-def _build(main_dir=None):
+def _build(main_dir=None, config=None):
     from nanometa_live.api.app import create_api
     from nanometa_live.api.hub import StateHub
     from nanometa_live.api.config_service import ConfigService
     backend = Backend()
-    boot = {"main_dir": str(main_dir)} if main_dir else None
+    boot = {"main_dir": str(main_dir), **(config or {})} if main_dir else None
     session = ConfigService(boot, backend=backend)
     hub = StateHub(backend, session)
     return TestClient(create_api(backend, session, hub)), hub
@@ -306,19 +306,36 @@ def test_models_carry_exactly_the_dataclass_fields(dc_name, model_name):
     assert dc_fields == set(getattr(models, model_name).model_fields)
 
 
+#: The Organisms response at its largest; also of the browser test's server
+#: (tests/e2e/test_v2_organisms.py).
+PAYLOAD_BUDGET_BYTES = 140_000
+
+
 def test_payload_budget_at_3100_taxa_and_129_watched(_isolated, monkeypatch,
                                                       tmp_path):
+    """The largest view: every watched organism validated by both methods."""
     watched = scale_watchlist(129)
     results = write_results_tree(tmp_path / "big", ["barcode01"], 3100, 400,
                                  60, watched=watched)
+    (results / "validation").mkdir()
+    (results / "validation" / "validation_results.json").write_text(json.dumps({
+        "results": {"barcode01": {str(w.taxid): {
+            "taxid": w.taxid, "species": w.name, "validation_method": "blast",
+            "kraken_reads": 1000, "blast_hits": 964, "hit_rate": 0.964,
+            "avg_identity": 97.0, "validation_status": "confirmed",
+            "minimap2_mapped": 981, "minimap2_hit_rate": 0.981,
+            "minimap2_identity": 96.0, "minimap2_status": "confirmed",
+            "avg_mapq": 59.0} for w in watched}}}))
     _install_watchlist(monkeypatch, _isolated, watched)
-    client, _hub = _build(results)
+    client, _hub = _build(results, config={"blast_validation": True})
     r = client.get("/api/v1/samples/barcode01/organisms")
     assert r.status_code == 200
     size = len(r.content)
-    parts = {k: len(json.dumps(v)) for k, v in r.json()["view"].items()}
-    assert size <= 128_000, (size, sorted(parts.items(), key=lambda kv: -kv[1])[:4])
-    assert len(r.json()["view"]["watched"]) == 129
+    view = r.json()["view"]
+    parts = {k: len(json.dumps(v)) for k, v in view.items()}
+    assert len(view["watched"]) == 129
+    assert all(len(w["validation"]) == 2 for w in view["watched"])
+    assert size <= PAYLOAD_BUDGET_BYTES, (size, sorted(parts.items(), key=lambda kv: -kv[1])[:4])
 
 
 def test_the_all_samples_total_is_the_dashboards_figure(tree_client):

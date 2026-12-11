@@ -11,12 +11,6 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.utils.read_support import READ_SUPPORT_TOOLTIP, read_support_label
 import plotly.graph_objects as go
 from nanometa_live.core.taxonomy.ranks import rank_plain_label
-from nanometa_live.core.utils.validation_levels import (
-    BLAST_LEVEL_LABELS,
-    PARTIAL_RATE,
-    VALIDATED_RATE,
-    validation_level,
-)
 
 
 #: Colour and icon of each validation level, for both badge layouts.
@@ -90,148 +84,6 @@ def ValidationBadges(badges: Sequence[Mapping]) -> Optional[html.Div]:
                     className="mt-2")
 
 
-def BlastValidationBadge(
-    validation_data: Optional[Dict] = None
-) -> Optional[html.Div]:
-    """
-    Create a BLAST validation badge showing verification status.
-
-    Color coding:
-    - Green (success): at or above VALIDATED_RATE (80%) validated
-    - Amber (warning): from PARTIAL_RATE (50%) up to VALIDATED_RATE
-    - Red (danger): below PARTIAL_RATE
-    - Gray: No validation data
-
-    Args:
-        validation_data: Dict with 'validated_reads', 'total_reads',
-                        'validation_rate', and 'status' keys
-
-    Returns:
-        Badge component or None if no data
-    """
-    if validation_data is None:
-        return None
-
-    status = validation_data.get('status', 'no_data')
-    validation_rate = validation_data.get('validation_rate', 0)
-    validated_reads = validation_data.get('validated_reads', 0)
-    total_reads = validation_data.get('total_reads', 0)
-    level = status if status in _BADGE_STYLE else 'no_data'
-
-    if status == 'no_data':
-        detail_text = "BLAST validation not available"
-    else:
-        detail_text = f"{validation_rate:.0f}% verified ({validated_reads:,} of {total_reads:,} reads)"
-    return _blast_badge_div(level, BLAST_LEVEL_LABELS[level], detail_text)
-
-
-def ValidationBadge(
-    validation_data: Optional[Dict] = None,
-    method: str = "blast"
-) -> Optional[html.Div]:
-    """
-    Create a validation badge showing verification status for BLAST or minimap2.
-
-    Args:
-        validation_data: Dict with validation stats
-        method: 'blast' or 'minimap2'
-
-    Returns:
-        Badge component or None if no data
-    """
-    if validation_data is None:
-        return None
-
-    status = validation_data.get('status', 'no_data')
-    validation_rate = validation_data.get('validation_rate', 0)
-    validated_reads = validation_data.get('validated_reads', 0)
-    total_reads = validation_data.get('total_reads', 0)
-    avg_mapq = validation_data.get('avg_mapq', 0)
-
-    method_label = "minimap2" if method == "minimap2" else "BLAST"
-
-    if status == 'no_data':
-        detail_text = f"{method_label} validation not available"
-    else:
-        detail_text = f"{validation_rate:.0f}% ({validated_reads:,}/{total_reads:,})"
-        if method == "minimap2" and avg_mapq > 0:
-            detail_text += f" MapQ:{avg_mapq:.0f}"
-
-    return _method_badge_div(
-        method_label, status,
-        f"{validation_rate:.0f}%" if status != 'no_data' else "N/A",
-        detail_text)
-
-
-def DualValidationBadge(
-    blast_data: Optional[Dict] = None,
-    minimap2_data: Optional[Dict] = None
-) -> Optional[html.Div]:
-    """
-    Create a compact dual validation badge showing both BLAST and minimap2 results.
-
-    Args:
-        blast_data: BLAST validation data
-        minimap2_data: minimap2 validation data
-
-    Returns:
-        Badge component or None if no data
-    """
-    if blast_data is None and minimap2_data is None:
-        return None
-
-    badges = []
-    if blast_data is not None:
-        badges.append(ValidationBadge(blast_data, method="blast"))
-    if minimap2_data is not None:
-        badges.append(ValidationBadge(minimap2_data, method="minimap2"))
-
-    if not badges:
-        return None
-
-    return html.Div(badges, className="mt-2")
-
-
-def _render_validation_badges(validation_data: Optional[Dict] = None) -> Optional[html.Div]:
-    """
-    Render BLAST and/or minimap2 validation badges.
-
-    If the validation data contains minimap2 fields, renders a dual badge.
-    Otherwise falls back to the standard BLAST-only badge.
-
-    Args:
-        validation_data: Validation data dict, possibly containing minimap2_* keys
-
-    Returns:
-        Badge component(s) or None
-    """
-    if validation_data is None:
-        return None
-
-    has_minimap2 = validation_data.get('minimap2_validated_reads') is not None
-
-    if has_minimap2:
-        blast_data = validation_data
-        mm2_data = {
-            'status': validation_data.get('minimap2_status', 'no_data'),
-            'validation_rate': validation_data.get('minimap2_validation_rate', 0),
-            'validated_reads': validation_data.get('minimap2_validated_reads', 0),
-            'total_reads': validation_data.get('total_reads', 0),
-            'avg_mapq': validation_data.get('minimap2_avg_mapq', 0),
-        }
-        # Map status values
-        if mm2_data['status'] == 'confirmed':
-            mm2_data['status'] = 'validated'
-        elif mm2_data['status'] == 'uncertain':
-            mm2_data['status'] = 'partial'
-        elif mm2_data['status'] == 'rejected':
-            mm2_data['status'] = 'failed'
-
-        return DualValidationBadge(blast_data=blast_data, minimap2_data=mm2_data)
-    else:
-        return BlastValidationBadge(validation_data)
-
-
 def OrganismCard(
     name: str,
     abundance: float,
@@ -243,10 +95,11 @@ def OrganismCard(
     is_watched: bool = False,
     validation: Sequence[Mapping] = (),
     show_validate_button: bool = False,
-    on_demand_validation: Optional[Dict] = None,
     annotation: Optional[str] = None,
     threat_level: Optional[str] = None,
     entry_key: Optional[int] = None,
+    entry_id: Optional[str] = None,
+    show_watch_button: bool = True,
 ) -> dbc.Card:
     """
     Create a visual card for displaying organism information.
@@ -264,8 +117,8 @@ def OrganismCard(
             view decides them (``ValidationBadge`` records as mappings with
             ``method``, ``level``, ``label`` and ``detail``); empty for none.
             Rendered by ``ValidationBadges``.
-        show_validate_button: Show on-demand validation button (for unexpected organisms)
-        on_demand_validation: Optional on-demand validation result data
+        show_validate_button: Offer Validate, as the Organisms view decides
+            it for the organism (``can_validate``)
         threat_level: Watchlist threat level (critical/high/moderate/low).
             Rendered as a badge on watched cards -- without it a select
             agent and a commensal looked identical here (2026-08-17
@@ -277,6 +130,11 @@ def OrganismCard(
             and two entries on one database node, did), and its star is
             ``toggle-watch-entry``, which toggles that entry and never
             adds one.
+        entry_id: The stable id of a watched card's entry, which Validate
+            sends with the taxid: two watched organisms can be counted under
+            one taxid.
+        show_watch_button: Offer the Watch star, as the Organisms view
+            decides it for a row (``can_watch``).
 
     Returns:
         Organism card component
@@ -476,7 +334,7 @@ def OrganismCard(
                 ) if rank and not is_undetected else None
             ], className="mb-2"),
 
-            # Validation badge(s) for watched species
+            # Validation badge(s) of an organism with a result
             ValidationBadges(validation) if validation else None,
 
             # Spacer before action buttons
@@ -513,18 +371,18 @@ def OrganismCard(
                     color="warning" if is_watched else "secondary",
                     outline=not is_watched,
                     size="sm"
-                ),
-                # On-demand validation button (for non-watched organisms with sufficient reads)
+                ) if show_watch_button else None,
                 dbc.Button([
                     html.I(className="bi bi-check2-square me-1"),
-                    "Validate" if not on_demand_validation else f"{on_demand_validation.get('validation_rate', 0):.0f}%"
+                    "Validate"
                 ],
-                    id={"type": "on-demand-validate", "taxid": taxid, "name": name} if taxid else None,
-                    color="success" if on_demand_validation and validation_level(on_demand_validation.get('validation_rate', 0), True) == "validated" else "info",
-                    outline=not on_demand_validation,
+                    id={"type": "on-demand-validate", "taxid": taxid,
+                        "name": name, "entry_id": entry_id or ""},
+                    color="info",
+                    outline=True,
                     size="sm",
                     title="Run BLAST validation for this organism"
-                ) if show_validate_button and taxid and not is_watched else None
+                ) if show_validate_button and taxid else None
             ], size="sm")
         ])
     ], className=card_class, style=card_style)

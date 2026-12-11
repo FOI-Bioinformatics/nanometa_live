@@ -104,7 +104,7 @@ with `database disk image is malformed` or `disk I/O error` (Task 10
 report: reproduced five times in bisection runs, none in five runs with the
 fix). The folder is also of no use on another machine. The fix
 (`cdc1082f`) leaves out `run-<int>-<int>` folders directly under `cache/`
-(`_CALLBACK_CACHE_RE`, `_without_callback_caches`), pinned in
+(`core/utils/paths.CALLBACK_CACHE_RE`, `_without_callback_caches`), pinned in
 `tests/test_bundle_manager.py::TestTheCallbackCacheStaysBehind::test_the_export_skips_the_apps_callback_caches`
 and by an assertion in
 `tests/e2e/test_v2_deployment.py::test_v2_and_dash_refuse_each_other_while_one_exports`

@@ -15,15 +15,17 @@ import hashlib
 import logging
 import platform
 import threading
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # Windows: file locking not available
+import fcntl
 from datetime import datetime
 from typing import Dict, Any, Optional, Tuple, IO
 
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+from nanometa_live.core.workflow import run_lock
+from nanometa_live.core.utils.task_names import task_label
+from nanometa_live.core.workflow.confirmation_settings import (
+    CONFIRMATION_SETTING_KEYS)
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
+from nanometa_live.core.workflow.process_lock import creation_time
 from nanometa_live.core.workflow.transition_outcomes import BackendTransitions
 
 
@@ -39,7 +41,7 @@ def _failed_process_names(error_text):
     """
     names = []
     for full in _PROCESS_ERROR_RE.findall(str(error_text or "")):
-        label = full.split(":")[-1].strip()
+        label = task_label(full)
         if label and label not in names:
             names.append(label)
     return names
@@ -82,6 +84,10 @@ class BackendManager(BackendTransitions):
         # wake from its final sleep after run 2 had taken a new lock and
         # close run 2's descriptor (audit 2026-11-06, finding 12).
         self._lock_generation = 0
+        # The four fields above change together under this lock, so that a
+        # release takes either the whole old lock or nothing of a new one.
+        # Innermost: _release_lock is also called with _status_lock held.
+        self._lock_fields = threading.Lock()
         # Start/stop transitions and their outcomes by id
         # (transition_outcomes.py).
         self._init_transitions()
@@ -216,28 +222,7 @@ class BackendManager(BackendTransitions):
             path, description, must_exist=False, allow_creation=True
         )
 
-    @staticmethod
-    def _process_exists(pid: int) -> bool:
-        """
-        Check whether a process with the given PID is still running.
-
-        Args:
-            pid: Process ID to check
-
-        Returns:
-            True if the process exists, False otherwise
-        """
-        try:
-            os.kill(pid, 0)  # Signal 0 checks existence without affecting process
-            return True
-        except PermissionError:
-            # The process exists but belongs to another user: signal 0 is
-            # refused, which is proof of life, not of death. Returning False
-            # here called another operator's live lock stale (audit
-            # 2026-11-06, finding 27).
-            return True
-        except (OSError, ProcessLookupError):
-            return False
+    _process_exists = staticmethod(run_lock.process_exists)
 
     def _lock_target_dir(self) -> str:
         """The directory the exclusive run lock must guard.
@@ -285,30 +270,31 @@ class BackendManager(BackendTransitions):
             msg = self._orphan_message(orphan)
             logging.error(msg)
             return False, msg
-        self._reclaim_stale_lock(lock_file)
 
         try:
-            # Open without truncating: 'w' emptied the holder's JSON before
-            # flock could refuse, so a second instance reported an empty
-            # "Lock info". Truncate only once the lock is ours.
-            self._lock_fd = open(lock_file, 'a+')
-
-            # Try to acquire exclusive, non-blocking lock
-            if fcntl:
-                fcntl.flock(self._lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self._status_lock:
+            try:
+                lock = run_lock.open_locked(results_dir)
+            except BlockingIOError:
+                if not self._reclaim_stale_lock(lock_file):
+                    raise
+                lock = run_lock.open_locked(results_dir)
+            except PermissionError:
+                if not run_lock.remove_unwritable_stale(results_dir):
+                    if run_lock.flock_held(results_dir):
+                        raise BlockingIOError from None
+                    raise
+                lock = run_lock.open_locked(results_dir)
+            with self._lock_fields:
+                self._lock_fd = lock
                 self._lock_file_path = lock_file
                 self._lock_generation += 1
-
-            # Write lock info for debugging
-            lock_info = {
-                "pid": os.getpid(),
-                "hostname": platform.node(),
-                "user": os.environ.get("USER", "unknown"),
-                "acquired_at": datetime.now().isoformat(),
-                "data_dir": self.data_dir
-            }
-            self._lock_info = lock_info
+                self._lock_info = {
+                    "pid": os.getpid(),
+                    "hostname": platform.node(),
+                    "user": os.environ.get("USER", "unknown"),
+                    "acquired_at": datetime.now().isoformat(),
+                    "data_dir": self.data_dir
+                }
             self._write_lock_info()
 
             logging.info(f"Acquired lock on results directory: {results_dir}")
@@ -318,21 +304,24 @@ class BackendManager(BackendTransitions):
             # Another process has the lock
             error_msg = self._held_lock_message(lock_file)
             logging.error(error_msg)
-            self._lock_fd = None
             return False, error_msg
 
-        except (PermissionError, OSError, ValueError) as e:
+        except (OSError, ValueError) as e:
             logging.exception(f"Error acquiring lock: {e}")
-            if self._lock_fd:
-                self._lock_fd.close()
-                self._lock_fd = None
             return False, f"Error acquiring lock: {e}"
 
     @classmethod
-    def _reclaim_stale_lock(cls, lock_file: str) -> None:
-        """Remove a lock whose GUI is dead (the orphan check ran first)."""
-        if not os.path.exists(lock_file):
-            return
+    def _reclaim_stale_lock(cls, lock_file: str) -> bool:
+        """Remove a held lock file whose GUI is dead (the orphan check ran
+        first): a process that GUI forked can keep its flock. Whether it was
+        removed.
+
+        Asked only after the lock was refused for the time ``open_locked``
+        waits. The file of a dead GUI that nobody holds is taken as it is,
+        and a start that has just taken it has written its own record by
+        then; read before the attempt, the old record made a second start
+        remove the file the first one had locked.
+        """
         try:
             with open(lock_file, 'r') as f:
                 lock_data = json.load(f)
@@ -342,8 +331,10 @@ class BackendManager(BackendTransitions):
                     f"Removing stale lock file (PID {pid} no longer running)"
                 )
                 os.remove(lock_file)
+                return True
         except (json.JSONDecodeError, OSError):
-            pass  # If we cannot read the lock file, proceed to try acquire
+            pass  # If we cannot read the lock file, it stays held
+        return False
 
     @staticmethod
     def _held_lock_message(lock_file: str) -> str:
@@ -364,13 +355,14 @@ class BackendManager(BackendTransitions):
 
     def _write_lock_info(self) -> None:
         """Rewrite the lock file from ``self._lock_info`` (lock held)."""
-        if not self._lock_fd:
+        lock = self._lock_fd        # a release in another thread clears it
+        if not lock:
             return
         try:
-            self._lock_fd.seek(0)
-            self._lock_fd.truncate()
-            self._lock_fd.write(json.dumps(self._lock_info, indent=2))
-            self._lock_fd.flush()
+            lock.seek(0)
+            lock.truncate()
+            lock.write(json.dumps(self._lock_info, indent=2))
+            lock.flush()
         except (OSError, ValueError) as e:
             logging.warning(f"Could not write lock info: {e}")
 
@@ -386,46 +378,10 @@ class BackendManager(BackendTransitions):
             return
         self._lock_info["nextflow_pid"] = pid
         self._lock_info["nextflow_started_at"] = datetime.now().isoformat()
+        self._lock_info["nextflow_created"] = creation_time(pid)
         self._write_lock_info()
 
-    @classmethod
-    def read_orphan_run(cls, results_dir: Optional[str]) -> Optional[Dict[str, Any]]:
-        """A pipeline still running in ``results_dir`` that no live GUI owns.
-
-        Returns the lock's record (``nextflow_pid``, ``acquired_at``,
-        ``nextflow_started_at``, ``user``, ``hostname``, ``lock_file``)
-        when the lock names a Nextflow PID that is alive and the GUI that
-        took the lock is not, or is not this process. None otherwise:
-        no lock, no PID recorded, the pipeline finished, or the lock
-        belongs to this very process.
-        """
-        if not results_dir:
-            return None
-        lock_file = os.path.join(results_dir, ".nanometa.lock")
-        try:
-            with open(lock_file, "r") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError, ValueError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        nf_pid = data.get("nextflow_pid")
-        try:
-            nf_pid = int(nf_pid)
-        except (TypeError, ValueError):
-            return None
-        if nf_pid <= 0 or not cls._process_exists(nf_pid):
-            return None
-        if data.get("pid") == os.getpid():
-            return None
-        record = {k: data.get(k) for k in (
-            "nextflow_pid", "nextflow_started_at", "acquired_at", "user",
-            "hostname", "pid",
-        )}
-        record["nextflow_pid"] = nf_pid
-        record["results_dir"] = results_dir
-        record["lock_file"] = lock_file
-        return record
+    read_orphan_run = staticmethod(run_lock.read_orphan_run)
 
     @staticmethod
     def _orphan_message(orphan: Dict[str, Any]) -> str:
@@ -448,26 +404,28 @@ class BackendManager(BackendTransitions):
         the release is a no-op once a newer lock has been taken: the lock
         then belongs to a later run and is that run's to release.
         """
-        if generation is not None and generation != self._lock_generation:
+        with self._lock_fields:
+            if generation is not None and generation != self._lock_generation:
+                return
+            lock, lock_file = self._lock_fd, self._lock_file_path
+            self._lock_fd = self._lock_file_path = None
+        if not lock:
             return
-        if self._lock_fd:
-            try:
-                if fcntl:
-                    fcntl.flock(self._lock_fd.fileno(), fcntl.LOCK_UN)
-                self._lock_fd.close()
-                logging.info("Released lock on results directory")
-            except (OSError, ValueError) as e:
-                logging.warning(f"Error releasing lock: {e}")
-            finally:
-                self._lock_fd = None
-
-        # Clean up lock file
-        if self._lock_file_path and os.path.exists(self._lock_file_path):
-            try:
-                os.remove(self._lock_file_path)
-            except OSError:
-                pass  # File may already be removed
-            self._lock_file_path = None
+        try:
+            # The file goes while its flock is still held: removed after the
+            # unlock, it could be the file another start had just locked. A
+            # file that is not this lock's (removed by hand, and made anew by
+            # another start) stays.
+            if run_lock.is_lock_file(lock, lock_file):
+                os.remove(lock_file)
+        except (OSError, ValueError) as e:
+            logging.warning(f"Error removing lock file: {e}")
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+            logging.info("Released lock on results directory")
+        except (OSError, ValueError) as e:
+            logging.warning(f"Error releasing lock: {e}")
 
     def setup_project(self, config: Dict[str, Any]) -> Tuple[bool, str]:
         """Set up a project with the given configuration."""
@@ -666,9 +624,7 @@ class BackendManager(BackendTransitions):
         ("chopper_maxlength", "Maximum read length"),
         ("chopper_quality", "Minimum read quality"),
         ("filtlong_min_length", "Filtlong minimum length"),
-        ("validation_identity_threshold", "Validation identity"),
-        ("e_val_cutoff", "BLAST e-value"),
-        ("minimap2_min_mapq", "Alignment confidence (MAPQ)"),
+        *CONFIRMATION_SETTING_KEYS,
         ("validation_method", "Validation method"),
     )
 
@@ -915,17 +871,9 @@ class BackendManager(BackendTransitions):
         if not success:
             return False, message
 
-        # Acquire an exclusive lock on the directory the pipeline actually
-        # writes to. Locking main_dir was useless for its stated purpose:
-        # setup_project generates a fresh, uniquely timestamped main_dir on
-        # every launch, so two operators pointing different instances at the
-        # SAME results_output_directory each locked their own never-colliding
-        # path and both pipelines wrote the same output tree concurrently.
-        results_dir = self._lock_target_dir()
-        os.makedirs(results_dir, exist_ok=True)
-        lock_success, lock_message = self._acquire_lock(results_dir)
-        if not lock_success:
-            return False, lock_message
+        success, message = self._claim_results_folder()
+        if not success:
+            return False, message
 
         # Get profile from config if not explicitly passed
         if profile is None:
@@ -958,6 +906,31 @@ class BackendManager(BackendTransitions):
 
         logging.info(f"Backend started successfully with profile: {profile}")
         return True, self._start_message(profile)
+
+    def _claim_results_folder(self) -> Tuple[bool, str]:
+        """Take the run lock and, holding it, rule out an on-demand
+        validation. On a refusal the lock is not held."""
+        # Acquire an exclusive lock on the directory the pipeline actually
+        # writes to. Locking main_dir was useless for its stated purpose:
+        # setup_project generates a fresh, uniquely timestamped main_dir on
+        # every launch, so two operators pointing different instances at the
+        # SAME results_output_directory each locked their own never-colliding
+        # path and both pipelines wrote the same output tree concurrently.
+        results_dir = self._lock_target_dir()
+        os.makedirs(results_dir, exist_ok=True)
+        success, message = self._acquire_lock(results_dir)
+        if not success:
+            return False, message
+
+        # The validation lock again (_start_transition read it first), now
+        # that the run lock is held: a validation may have begun during the
+        # preflight, and one that begins from here on finds this lock held
+        # (run_lock.py).
+        validation = self._validation_sentence()
+        if validation:
+            self._release_lock()
+            return False, validation
+        return True, message
 
     def _run_outdir(self) -> str:
         """The directory this run's metadata lives in.

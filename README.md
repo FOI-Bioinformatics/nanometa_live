@@ -67,9 +67,11 @@ with its frontend (release wheels from the next release on; a source
 checkout needs
 `npm --prefix frontend ci --ignore-scripts && npm --prefix frontend run build`
 once). The header links to it only under the default server, not with
-`--debug` or `NANOMETA_SERVER=werkzeug`. It is read-only and so far covers
-the Dashboard's verdict, pathogen alerts and sample list. The interface
-described above remains the one to operate from. Developer notes are in
+`--debug` or `NANOMETA_SERVER=werkzeug`. It has a page for each tab above,
+and changes can be made from it only on the machine running Nanometa Live.
+Starting a run from it has been tested only with a stand-in for the
+pipeline, so the interface described above remains the one to operate from.
+Developer notes are in
 [`frontend/README.md`](frontend/README.md).
 
 ## Requirements

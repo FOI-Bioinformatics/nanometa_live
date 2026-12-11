@@ -21,6 +21,8 @@ from urllib.request import urlopen
 
 import pytest
 
+from tests.test_api_organisms import PAYLOAD_BUDGET_BYTES
+
 from .conftest import _same_origin, kraken_report, new_context
 from .test_v2_dashboard import _write_report, wait_until
 
@@ -32,7 +34,6 @@ SUMMARY = "Organism Analysis Summary"
 LATENCY_BOUND_S = 3.0
 FILTER_BUDGET_MS = 100
 DOM_BUDGET = 3_500
-PAYLOAD_BUDGET_BYTES = 128_000
 
 
 def _expect():

@@ -1,4 +1,11 @@
 {
+  "acknowledgement": null,
+  "alert_reads": null,
+  "alert_reads_text": null,
+  "entry": {
+    "db_taxid": null,
+    "taxid": 632
+  },
   "epoch": 7,
   "opened_from": "watched",
   "report": {
@@ -36,6 +43,7 @@
         "url": "https://www.selectagents.gov/sat/list.htm"
       }
     ],
+    "result": null,
     "samples": [],
     "samples_total_reads": 0,
     "shown_taxid": 632,
@@ -48,7 +56,7 @@
     "tone": "neutral",
     "validation": [
       {
-        "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it.",
+        "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet.",
         "label": "Pending"
       }
     ]

@@ -23,8 +23,9 @@ type Panel = AlertsResponse['panel']
  * section heading and the "Not current" mark with the time it was received,
  * and nothing about what it held: a detection may have arrived since. An
  * error is shown as sent, in the caution tone, with or without cards.
+ * `resultsDir` is the folder of the answer that held the panel (AlertCard).
  */
-export function AlertPanel({ panel, stale = null }: { panel: Panel; stale?: Stale }) {
+export function AlertPanel({ panel, resultsDir, stale = null }: { panel: Panel; resultsDir?: string; stale?: Stale }) {
   const headingId = useId()
   const watchedId = useId()
   if (panel.cards.length === 0 && panel.error === null && stale === null) return null
@@ -48,7 +49,7 @@ export function AlertPanel({ panel, stale = null }: { panel: Panel; stale?: Stal
         <ul className="nm-cards">
           {top.map((c) => (
             // Under the total heading (h3) when there is one, else under the section's h2.
-            <AlertCard key={keyOf.get(c)} card={c} headingLevel={panel.total > 1 ? 4 : 3} />
+            <AlertCard key={keyOf.get(c)} card={c} resultsDir={resultsDir} headingLevel={panel.total > 1 ? 4 : 3} />
           ))}
         </ul>
       ) : null}
@@ -65,7 +66,7 @@ export function AlertPanel({ panel, stale = null }: { panel: Panel; stale?: Stal
         <div role="group" aria-labelledby={watchedId}>
           <h3 id={watchedId} className="nm-alerts-group">{WORDS.watchedGroup(panel.watched_count)}</h3>
           <ul className="nm-cards">
-            {watched.map((c) => <AlertCard key={keyOf.get(c)} card={c} headingLevel={4} />)}
+            {watched.map((c) => <AlertCard key={keyOf.get(c)} card={c} resultsDir={resultsDir} headingLevel={4} />)}
           </ul>
         </div>
       ) : null}
@@ -97,7 +98,7 @@ export function DashboardAlerts() {
   const query = useAlerts()
   return (
     <QueryFrame query={query} marksStale errorText={OWN_WORDS.alertsError}>
-      {(d, stale) => <AlertPanel panel={d.panel} stale={stale} />}
+      {(d, stale) => <AlertPanel panel={d.panel} resultsDir={d.results_dir} stale={stale} />}
     </QueryFrame>
   )
 }

@@ -20,7 +20,13 @@ from typing import (
 
 from nanometa_live.app.utils import organisms_memo
 from nanometa_live.core.config.threat_levels import THREAT_LEVELS
+from nanometa_live.core.taxonomy import database_profile
+from nanometa_live.core.taxonomy.validation_taxids import (
+    entry_nodes, validation_taxids)
 from nanometa_live.core.utils.attribution import samples_for_detection
+from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.on_demand_helpers import (
+    validation_minimum, validation_offered)
 
 if TYPE_CHECKING:
     from nanometa_live.viewmodels.verdict import VerdictResult
@@ -70,13 +76,24 @@ class AlertCard:
     ambiguous_with: Tuple[str, ...]
     #: The watchlist entry the hit is of, as ``entry_identity`` keys it.
     identity: EntryIdentity = (None, None)
-    #: The number the card's View Report, Acknowledge and Dismiss carry, and
-    #: the only field a click is matched against (``card_by_report_key``):
+    #: The number the card's View Report carries, and the only field that
+    #: click is matched against (``card_by_report_key``):
     #: its report taxid (``detected_taxid``), else its taxid, whichever no
     #: other shown card lists (``_with_report_keys``); unique across the
     #: panel and independent of the cards' order. None, and no control,
     #: when another card lists both.
     report_key: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class ActionHit:
+    """One hit that puts the verdict in ACTION REQUIRED, shown on a card or
+    hidden by the cap: what an acknowledgement is made of
+    (``viewmodels/acknowledgements.py``)."""
+    name: str
+    identity: EntryIdentity
+    threat_level: str
+    reads: int
 
 
 @dataclass(frozen=True)
@@ -93,7 +110,8 @@ class AlertPanel:
     high hits, the split ``select_verdict`` makes), ``above_threshold`` those
     of every hit; both cover the hits the cap hides. The Pathogen Report's
     tone reads them (``viewmodels/pathogen_report.py``); the API's panel
-    does not carry them.
+    does not carry them. ``action_hits`` holds one ``ActionHit`` per identity
+    in ``action_required``, in threat order.
     """
     cards: Tuple[AlertCard, ...]
     critical_count: int
@@ -104,6 +122,7 @@ class AlertPanel:
     error: Optional[str] = None
     action_required: FrozenSet[EntryIdentity] = frozenset()
     above_threshold: FrozenSet[EntryIdentity] = frozenset()
+    action_hits: Tuple[ActionHit, ...] = ()
 
     @property
     def total(self) -> int:
@@ -132,9 +151,10 @@ _VALIDATION_BADGE_WORDS: Dict[str, Tuple[str, str]] = {
                "Validation pipeline error; check pipeline logs"),
     "pending": ("Pending", (
         "Validation has run for other detections in this run, but this one "
-        "has not been confirmed yet. Click Validate on the Organisms tab to "
-        "add it.")),
+        "has not been confirmed yet.")),
 }
+#: Added to "pending" where the organism's card has the control.
+_VALIDATE_ADVICE = " Click Validate on the Organisms tab to add it."
 
 #: Statuses whose label may name the average identity.
 _IDENTITY_STATUSES = ("confirmed", "validated", "partial", "uncertain")
@@ -150,7 +170,9 @@ def validation_badge_text(validation: Optional[Mapping[str, Any]], *,
     status without a badge ("no_data", anything unknown) give None. The
     label names the identity for a confirmed or partial result when
     ``show_identity`` is set and an identity was measured, and the number of
-    samples that reached the status shown when not all did; the detail line
+    samples that reached the status shown when not all did. A pending
+    organism's reader is sent to the Validate control only where
+    ``can_validate`` says it is offered for the organism. The detail line
     joins the status's explanation, the count of samples with validation
     results and the method with " . ".
     """
@@ -161,6 +183,8 @@ def validation_badge_text(validation: Optional[Mapping[str, Any]], *,
     if words is None:
         return None
     label, explanation = words
+    if status == "pending" and validation.get("can_validate"):
+        explanation += _VALIDATE_ADVICE
     if show_identity and status in _IDENTITY_STATUSES:
         identity = validation.get("identity") or 0.0
         if identity > 0:
@@ -201,6 +225,36 @@ def entry_identity(taxid: Any, db_taxid: Any) -> EntryIdentity:
 
 def _hit_identity(detection: Mapping[str, Any]) -> EntryIdentity:
     return entry_identity(detection.get("taxid"), detection.get("db_taxid"))
+
+
+def raised_alerts(dangerous: Sequence[Mapping[str, Any]]) -> AlertPanel:
+    """The entries behind the verdict's hits, as a panel without cards:
+    ``action_required``, ``above_threshold`` and ``action_hits``. From the
+    hit dicts alone, so nothing is read."""
+    from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
+    hits = list(dangerous)
+    critical, high_risk = _classify_dangerous(hits)
+    return replace(
+        EMPTY_ALERT_PANEL,
+        action_required=frozenset(_hit_identity(d)
+                                  for d in critical + high_risk),
+        above_threshold=frozenset(_hit_identity(d) for d in hits),
+        action_hits=_action_hits(critical + high_risk))
+
+
+def _action_hits(detections: Sequence[Mapping[str, Any]]
+                 ) -> Tuple[ActionHit, ...]:
+    """The ACTION REQUIRED hits, the first one of each identity, in the order
+    given."""
+    hits: Dict[EntryIdentity, ActionHit] = {}
+    for detection in detections:
+        identity = _hit_identity(detection)
+        hits.setdefault(identity, ActionHit(
+            name=detection.get("name") or "Unknown organism",
+            identity=identity,
+            threat_level=str(detection.get("threat_level") or ""),
+            reads=_int_or_none(detection.get("reads")) or 0))
+    return tuple(hits.values())
 
 
 EMPTY_ALERT_PANEL = AlertPanel(
@@ -257,17 +311,22 @@ def _attribution_key(detection: Mapping[str, Any],
         return None
 
 
-def _validation(rows: List[Dict[str, Any]], taxid: Any,
-                lookup: Mapping[Any, Any]) -> Optional[Dict[str, Any]]:
+def _validation(rows: List[Dict[str, Any]], taxids: Sequence[int],
+                lookup: Mapping[Any, Any],
+                can_validate: Optional[bool] = None
+                ) -> Optional[Dict[str, Any]]:
     """The card's validation summary; "pending" when validation ran elsewhere.
 
-    A hit with no validation entry while validation has run for other taxids
-    is shown as pending, so the operator sees the gap rather than nothing.
+    ``taxids`` are the ones the organism's result can stand under
+    (``validation_taxids``). A hit with no validation entry while validation
+    has run for other taxids is shown as pending, so the operator sees the
+    gap rather than nothing; ``can_validate``, when known, says whether its
+    card offers Validate.
     """
     from nanometa_live.app.tabs.dashboard_helpers import (
         _summarise_validation_for_taxid,
     )
-    summary = _summarise_validation_for_taxid(rows, taxid, lookup)
+    summary = _summarise_validation_for_taxid(rows, taxids, lookup)
     if summary is None and lookup:
         summary = {
             "status": "pending",
@@ -276,7 +335,14 @@ def _validation(rows: List[Dict[str, Any]], taxid: Any,
             "n_validated": 0,
             "n_samples": len(rows),
         }
+        if can_validate is not None:
+            summary["can_validate"] = can_validate
     return summary
+
+
+def watched_nodes() -> FrozenSet[int]:
+    """The active watched entries' own nodes in the loaded database."""
+    return entry_nodes(get_watchlist_manager().get_active_entries().values())
 
 
 def _int_or_none(value: Any) -> Optional[int]:
@@ -363,7 +429,9 @@ def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
 
 def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
                       taxid_to_samples: Mapping[int, List[Dict[str, Any]]],
-                      main_dir: Optional[str]) -> AlertPanel:
+                      main_dir: Optional[str],
+                      config: Optional[Mapping[str, Any]] = None
+                      ) -> AlertPanel:
     """Build the alert panel from the hits above threshold.
 
     ``dangerous`` arrives threat-sorted and keeps its order, so the display
@@ -371,7 +439,9 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     for the first ``ALERT_PANEL_CARD_CAP`` only (129 hits with per-sample
     popovers were 17.8k to 55k Dash components per tick, round-2 audit,
     2026-08-22). ``main_dir`` locates ``validation_results.json`` for the
-    validation summaries. Neither argument is modified.
+    validation summaries; ``config`` decides whether a pending card sends
+    its reader to the Validate control (None: not known, and it does not).
+    No argument is modified.
     """
     from nanometa_live.app.tabs.dashboard_helpers import (
         ALERT_PANEL_CARD_CAP,
@@ -389,6 +459,9 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     shown = dangerous[:ALERT_PANEL_CARD_CAP]
     hidden = dangerous[ALERT_PANEL_CARD_CAP:]
     validation_lookup = _load_validation_lookup(main_dir or "")
+    taxids_are_ncbi = database_profile.loaded_database_taxids_are_ncbi()
+    others = watched_nodes() | taxid_to_samples.keys()
+    minimum = validation_minimum(config)
     # One attribution key per card: two entries can share a database node
     # (GTDB folds B. mallei into pseudomallei), and a duplicate key would
     # give two Dash popovers one id.
@@ -402,8 +475,14 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
             if key is not None and key not in used_keys:
                 used_keys.add(key)
                 attribution_taxid = key
-        validation = _validation(rows, detection.get("taxid"),
-                                 validation_lookup)
+        can_validate = None if config is None else validation_offered(
+            minimum, int(detection.get("reads", 0) or 0), rank="S",
+            watched=True)
+        validation = _validation(rows, validation_taxids(
+            counted=detection.get("detected_taxid"),
+            db_taxid=detection.get("db_taxid"),
+            ncbi=detection.get("taxid"), taxids_are_ncbi=taxids_are_ncbi,
+            others=others), validation_lookup, can_validate)
         cards.append(_card(detection, rows, attribution_taxid, validation))
     cards = _with_report_keys(cards, shown)
 
@@ -418,6 +497,7 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
         action_required=frozenset(_hit_identity(d)
                                   for d in critical + high_risk),
         above_threshold=frozenset(_hit_identity(d) for d in dangerous),
+        action_hits=_action_hits(critical + high_risk),
     )
 
 
@@ -439,7 +519,8 @@ def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
                        error: str) -> AlertPanel:
     """The panel of a build that failed: no cards, ``error``, and the entry
     identities of the verdict's hits (``action_required``,
-    ``above_threshold``), which the Pathogen Report's tone reads.
+    ``above_threshold``), which the Pathogen Report's tone reads, with the
+    ``action_hits`` an acknowledgement names.
 
     Without the identities the dialog of an entry the verdict calls ACTION
     REQUIRED read amber or grey while the panel could not be built. They
@@ -447,15 +528,8 @@ def failed_alert_panel(dangerous: Sequence[Mapping[str, Any]],
     whenever the verdict's hits are known; if even that fails the panel
     carries the error only.
     """
-    from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
     try:
-        hits = list(dangerous)
-        critical, high_risk = _classify_dangerous(hits)
-        return replace(
-            EMPTY_ALERT_PANEL, error=error,
-            action_required=frozenset(_hit_identity(d)
-                                      for d in critical + high_risk),
-            above_threshold=frozenset(_hit_identity(d) for d in hits))
+        return replace(raised_alerts(dangerous), error=error)
     except Exception:  # noqa: BLE001 - the error is what the panel says
         logger.debug("Alert panel identities unavailable", exc_info=True)
         return replace(EMPTY_ALERT_PANEL, error=error)
@@ -517,7 +591,8 @@ def gather_alert_panel(result: "VerdictResult",
         logger.debug("Alert panel attribution failed", exc_info=True)
         taxid_to_samples = {}
     try:
-        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir)
+        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir,
+                                  config or {})
     except Exception as exc:
         error = build_failure_text(exc)
         logger.log(error_log_level, "Alert panel: %s", error)

@@ -1,0 +1,5 @@
+{
+  "code": "offline_genome",
+  "detail": "No reference genome of Escherichia coli is stored on this machine, and offline mode fetches none. Add the organism to the watchlist, import a genome for it on the Watchlist & Preparation page and try again.",
+  "title": "No reference genome"
+}

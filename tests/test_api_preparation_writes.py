@@ -46,6 +46,7 @@ from nanometa_live.core.workflow.preparation_records import (
 from nanometa_live.core.workflow.preparation_state import (
     PreparationBusy, busy_sentence, current_holder, preparation_lock,
     read_records)
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import preparation_texts as texts
 from tests.test_watchlist_service import _write_list
 
@@ -750,8 +751,7 @@ def test_deletes_are_refused_during_an_analysis(rig, fake):
         body = _refused(rig.write("DELETE", "/preparation/genomes",
                                   params={"count": "2"}), "running")
         assert body["detail"] == sentence
-    with patch("nanometa_live.app.utils.background_manager."
-               "on_demand_validation_running", return_value=True):
+    with validation_lock(rig.data, holder="dash", organism="X"):
         rig.backend.status = {}
         rig.hub.tick()
         body = _refused(rig.write("DELETE", "/preparation/genomes/263"),

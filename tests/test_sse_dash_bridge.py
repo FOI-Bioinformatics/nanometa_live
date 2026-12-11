@@ -209,8 +209,16 @@ setTimeout(function () {
 '''
 
 
+def test_an_acknowledgement_is_forwarded_but_is_not_a_refresh():
+    # A React tab of the same browser may not hold the stream. No result
+    # changed, so nothing walks the results tree for it; the tab follows the
+    # log through its acknowledgements-announced Store.
+    assert "alerts.acknowledged" in _js_list("TYPES")
+    assert "alerts.acknowledged" not in _js_list("REFRESH")
+
+
 @pytest.mark.parametrize("event_type,ticks", [
-    ("config.changed", 0), ("verdict.changed", 1)])
+    ("config.changed", 0), ("alerts.acknowledged", 0), ("verdict.changed", 1)])
 def test_the_holder_relays_an_event_and_bumps_only_for_a_refresh(
         tmp_path, event_type, ticks):
     # The tab holding the stream posts every listed type on the channel;
@@ -228,3 +236,25 @@ def test_the_holder_relays_an_event_and_bumps_only_for_a_refresh(
                          capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout) == {"posted": [event_type], "ticks": ticks}
+
+
+def test_an_acknowledgement_marks_only_its_own_store(tmp_path):
+    """alerts.acknowledged writes acknowledgements-announced, which the Dash
+    follow takes; a job's end writes another Store, and neither bumps
+    sse-tick."""
+    import json
+    import shutil
+    import subprocess
+    from tests.test_preparation_dash_follows import _HARNESS
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    harness = tmp_path / "stores.js"
+    harness.write_text(_HARNESS)
+    for event_type, written in (
+            ("alerts.acknowledged", ["acknowledgements-announced"]),
+            ("job.done", ["job-announced"]), ("heartbeat", [])):
+        out = subprocess.run([node, str(harness), str(ASSET), event_type],
+                             capture_output=True, text=True, timeout=30)
+        assert out.returncode == 0, out.stderr
+        assert json.loads(out.stdout) == written, event_type

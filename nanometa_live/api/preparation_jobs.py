@@ -63,6 +63,7 @@ from nanometa_live.core.workflow.preparation_records import (
 from nanometa_live.core.workflow.preparation_state import (
     busy_sentence, current_holder)
 from nanometa_live.viewmodels import preparation as vp
+from nanometa_live.viewmodels.preparation_genomes import cache_dir_of
 
 logger = logging.getLogger(__name__)
 
@@ -122,13 +123,6 @@ def _follow(config: Mapping[str, Any]) -> None:
     """Make this process follow what a job wrote (looked up at call time)."""
     from nanometa_live.core.taxonomy import live_mappings
     live_mappings.after_preparation(dict(config))
-
-
-def cache_dir_of(config: Mapping[str, Any]) -> str:
-    """The genome folder preparation uses and the view counts: the
-    configured genome folder, else the data folder (R9)."""
-    return (config.get("genome_cache_dir")
-            or str(NanometaPaths.from_config(dict(config)).data_dir))
 
 
 def genome_manager_for(config: Mapping[str, Any]):
@@ -563,7 +557,8 @@ class PreparationWrites:
     def _deletable(self) -> Dict[str, Any]:
         from nanometa_live.viewmodels.preparation_texts import delete_refusal
         config, status = self._state()
-        refusal = delete_refusal(status)
+        refusal = delete_refusal(
+            status, NanometaPaths.from_config(dict(config)).data_dir)
         if refusal:
             raise _Refusal("running", refusal)
         with self._lock:

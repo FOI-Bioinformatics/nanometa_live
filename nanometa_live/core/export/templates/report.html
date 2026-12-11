@@ -272,8 +272,12 @@
     nor aggregation_stats.json can see it; the trace-derived labels recorded
     at run end are the one place it is named.
   #}
-  {% if data.processes_failed %}
-    {% set run_clause = run_clause ~ " (" ~ data.processes_failed ~ " pipeline task" ~ ("s" if data.processes_failed != 1 else "") ~ " failed and " ~ ("were" if data.processes_failed != 1 else "was") ~ " skipped" ~ (": " ~ (data.failed_tasks | join(", ")) if data.failed_tasks else "") ~ " - reads from " ~ ("them" if data.processes_failed != 1 else "it") ~ " are absent from every count in this report)" %}
+  {% if data.failures.losing_reads %}
+    {% set run_clause = run_clause ~ " (" ~ data.failures.losing_reads ~ " pipeline task" ~ ("s" if data.failures.losing_reads != 1 else "") ~ " failed and " ~ ("were" if data.failures.losing_reads != 1 else "was") ~ " skipped" ~ (": " ~ (data.failures.losing | join(", ")) if data.failures.losing else "") ~ " - reads from " ~ ("them" if data.failures.losing_reads != 1 else "it") ~ " are absent from every count in this report)" %}
+  {% endif %}
+  {# Confirmation testing reads what was classified already. #}
+  {% if data.failures.checks %}
+    {% set run_clause = run_clause ~ " (" ~ (data.failures.checks | length) ~ " confirmation testing task" ~ ("s" if (data.failures.checks | length) != 1 else "") ~ " failed: " ~ (data.failures.checks | join(", ")) ~ " - the counts in this report are not affected)" %}
   {% endif %}
   {#
     nanometanf's own record of the same losses, by input file: the
@@ -486,6 +490,49 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ALERT ACKNOWLEDGEMENTS -->
+  {#
+    The lines of the run's acknowledgement log (plan 4g, decisions 8 and 9),
+    decided in core/export/acknowledgement_section.py. An acknowledgement
+    changes nothing above: the banner and the table are the same without it.
+  #}
+  {% set acks = data.acknowledgements %}
+  {% if acks %}
+  <h2>Alert acknowledgements (read {{ acks.read_at }})</h2>
+  <div class="card">
+    <div class="card-body">
+      {% if acks.rows %}
+      <table>
+        <thead>
+          <tr>
+            <th>Organism</th>
+            <th>Time</th>
+            <th>Reads then</th>
+            <th>Reads in this report</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in acks.rows %}
+          <tr>
+            <td><em>{{ a.name }}</em></td>
+            <td>{{ a.time.strftime("%Y-%m-%d %H:%M") }}</td>
+            <td>{{ a.reads_then | format_number }}</td>
+            <td>{{ "--" if a.reads_now is none else a.reads_now | format_number }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      {% if acks.missing %}
+      <p><strong>Not acknowledged: {{ acks.missing | join(", ") }}</strong></p>
+      {% endif %}
+      {% if acks.note %}
+      <p>{{ acks.note }}</p>
+      {% endif %}
     </div>
   </div>
   {% endif %}

@@ -111,6 +111,7 @@ export async function renderWithData(ui: ReactElement, options: DataOptions = {}
     createRoute({ getParentRoute: () => root, path: '/taxonomy' }),
     createRoute({ getParentRoute: () => root, path: '/reports' }),
     createRoute({ getParentRoute: () => root, path: '/validation' }),
+    createRoute({ getParentRoute: () => root, path: '/preparation' }),
     createRoute({ getParentRoute: () => root, path: '/catalogue' }),
   ])
   const router = createRouter({

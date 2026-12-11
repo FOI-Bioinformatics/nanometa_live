@@ -27,6 +27,7 @@ job starts for a page from another computer unless it is one of
 """
 
 from typing import Any, Callable, Optional, Sequence, Tuple
+from uuid import uuid4
 
 from dash import Input, Output, State, no_update
 from dash.exceptions import PreventUpdate
@@ -101,11 +102,15 @@ def register_request_gate(app, *, button: Any, request: Any,
     ``disabled`` with the request (not for a pattern-matching ALL button,
     whose disabled state cannot be a running output). ``busy`` is a State
     that is truthy while a job of this kind runs. ``accept(n_clicks)``
-    gives the request's value (None: not a real click); by default the
-    click count. ``refuse()``, asked in the main process for a page on this
-    machine, gives a refusal (title, sentence, level) the action has for a
-    reason of its own (an import during an analysis), stated as a page from
-    another computer is; None lets the job start.
+    gives the request's value, a mapping (None: not a real click); by
+    default it is the click count. A ``request_id`` that never repeats is
+    added: Dash names a job by its arguments, the click count starts again
+    with a page that is loaded again, and a job of an equal name would be
+    answered with the result an earlier page left uncollected.
+    ``refuse()``, asked in the main process for a page on this machine,
+    gives a refusal (title, sentence, level) the action has for a reason of
+    its own (an import during an analysis), stated as a page from another
+    computer is; None lets the job start.
 
     The function answers ``(*refusal values, request[, disabled])``.
     """
@@ -132,6 +137,8 @@ def register_request_gate(app, *, button: Any, request: Any,
         payload = accept(n_clicks) if accept is not None else n_clicks
         if payload is None:
             raise PreventUpdate
+        payload = {**(payload if accept else {"clicks": payload}),
+                   "request_id": uuid4().hex}
         return tuple(quiet) + (payload,) + ((True,) if disable else ())
 
     return gate

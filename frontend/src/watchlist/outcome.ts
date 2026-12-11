@@ -7,7 +7,8 @@ import { ApiError, type WatchlistChanged, type WatchlistRefusal, type WatchlistW
  * or a request without an answer (assertive).
  */
 export type WatchlistNotice =
-  | { kind: 'changed'; sentence: string }
+  /** `unchanged`: the watchlist held what was asked for already (the sentence says so). */
+  | { kind: 'changed'; sentence: string; unchanged?: boolean }
   | { kind: 'refusal'; title: string; detail: string }
   | { kind: 'denied'; sentence: string | null; reload: boolean }
   | { kind: 'failed' }
@@ -20,7 +21,8 @@ export function noticeOf(answer: WatchlistWriteAnswer): WatchlistNotice {
     const refusal = answer.body as WatchlistRefusal
     return { kind: 'refusal', title: refusal.title, detail: refusal.detail }
   }
-  return { kind: 'changed', sentence: (answer.body as WatchlistChanged).sentence }
+  const { sentence, changed } = answer.body as WatchlistChanged
+  return { kind: 'changed', sentence, unchanged: !changed }
 }
 
 /** The notice of a request that threw: the guard's sentence (403, with Reload when it can help), or the page's own words. */

@@ -200,55 +200,6 @@ class TestSlimFileMappingStore:
         assert dataless == {"barcode02"}
 
 
-class TestOnDemandReloadGate:
-    def _fn(self):
-        from tests.dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.tabs.main_tab import register_main_callbacks
-        app = make_callback_app(register_main_callbacks)
-        return get_callback_fn(app, "on-demand-validation-results")
-
-    def test_unchanged_dir_prevents_update_without_parsing(self, tmp_path):
-        import json as json_module
-        od = tmp_path / "on_demand_validation"
-        od.mkdir()
-        (od / "666_validation.json").write_text('{"taxid": 666}')
-        from dash.exceptions import PreventUpdate
-        from nanometa_live.app.tabs import main_tab
-        from nanometa_live.app.utils import on_demand_results
-        on_demand_results.clear_on_demand_results_cache()
-        fn = self._fn()
-        config = {"results_dir_override": str(tmp_path)}
-        results, _notif = fn(1, config, None)
-        assert "666" in results
-
-        calls = {"n": 0}
-        orig = json_module.load
-
-        def counting(fh, **kw):
-            calls["n"] += 1
-            return orig(fh, **kw)
-
-        with patch.object(on_demand_results.json, "load", counting):
-            with pytest.raises(PreventUpdate):
-                fn(2, config, results)
-        assert calls["n"] == 0
-
-    def test_new_result_file_reloads(self, tmp_path):
-        od = tmp_path / "on_demand_validation"
-        od.mkdir()
-        (od / "666_validation.json").write_text('{"taxid": 666}')
-        from nanometa_live.app.tabs import main_tab
-        from nanometa_live.app.utils import on_demand_results
-        on_demand_results.clear_on_demand_results_cache()
-        fn = self._fn()
-        config = {"results_dir_override": str(tmp_path)}
-        results, _ = fn(1, config, None)
-        time.sleep(0.01)
-        (od / "777_validation.json").write_text('{"taxid": 777}')
-        results2, _ = fn(2, config, results)
-        assert set(results2) == {"666", "777"}
-
-
 class TestFastpCardPayloadsCache:
     PAYLOAD = (
         '{"summary": {"after_filtering": {"total_reads": 100, '

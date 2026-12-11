@@ -47,6 +47,7 @@ from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
 from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.acknowledgements import AckLog
 from nanometa_live.app.utils.organisms_memo import (
     retain_sample_organisms,
     sample_organism_rows,
@@ -64,6 +65,8 @@ from nanometa_live.app.components.pathogen_alert import (
     HighRiskPathogenAlert,
     WatchedSpeciesAlert,
 )
+from nanometa_live.viewmodels.acknowledgements import (
+    AckState, ack_state, hit_of)
 from nanometa_live.viewmodels.alerts import (
     AlertCard,
     AlertPanel,
@@ -1625,8 +1628,10 @@ def _estimate_classified_rate(organisms: int) -> float:
     return min(100, 30 + (organisms * 0.5))
 
 
-def _alert_card_component(card: AlertCard):
-    """The Dash card for one ``AlertCard``."""
+def _alert_card_component(card: AlertCard,
+                          acknowledgement: Optional[AckState] = None):
+    """The Dash card for one ``AlertCard``, with what it states of its
+    acknowledgement (``ack_state``)."""
     samples = [
         {"sample": s.sample, "reads": s.reads, "abundance": s.abundance,
          "is_negative_control": s.is_negative_control}
@@ -1640,20 +1645,22 @@ def _alert_card_component(card: AlertCard):
         samples=samples,
         validation=card.validation,
         attribution_taxid=card.attribution_taxid,
-        # The number its View Report, Acknowledge and Dismiss carry: the
-        # card's own key, unique across the panel (AlertCard.report_key).
+        # The number its View Report carries: the card's own key, unique
+        # across the panel (AlertCard.report_key).
         report_key=card.report_key,
     )
     if card.tier == "critical":
         return CriticalPathogenAlert(
             common_name=card.common_name, confidence=card.confidence,
-            recommendation=card.recommendation, **common)
+            recommendation=card.recommendation,
+            acknowledgement=acknowledgement, identity=card.identity, **common)
     if card.tier == "high":
         # The card states read support; without the card's own value it fell
         # back to the "HIGH" default whatever the reads.
         return HighRiskPathogenAlert(
             common_name=card.common_name, confidence=card.confidence,
-            recommendation=card.recommendation, **common)
+            recommendation=card.recommendation,
+            acknowledgement=acknowledgement, identity=card.identity, **common)
     return WatchedSpeciesAlert(**common)
 
 
@@ -1666,8 +1673,10 @@ def _overflow_row(panel: AlertPanel) -> dbc.Alert:
     )
 
 
-def render_alert_panel(panel: AlertPanel) -> Tuple[html.Div, Dict[str, str]]:
-    """Render an ``AlertPanel`` as the Dash alert panel.
+def render_alert_panel(panel: AlertPanel, log: AckLog
+                       ) -> Tuple[html.Div, Dict[str, str]]:
+    """Render an ``AlertPanel`` as the Dash alert panel, each ACTION REQUIRED
+    card with its acknowledgement in ``log`` (the run's, ``read_log``).
 
     Critical and high-risk cards first, in the order they arrived, then the
     overflow row when the cap hid hits, then the "Watched Species (N)"
@@ -1683,8 +1692,11 @@ def render_alert_panel(panel: AlertPanel) -> Tuple[html.Div, Dict[str, str]]:
     if not panel.cards:
         return html.Div(), {"display": "none"}
 
-    alert_components = [_alert_card_component(c) for c in panel.cards
-                        if c.tier != "watched"]
+    now = datetime.now().astimezone()
+    alert_components = [
+        _alert_card_component(
+            c, ack_state(hit_of(panel, c.identity), log, now=now))
+        for c in panel.cards if c.tier != "watched"]
     watch_components = [_alert_card_component(c) for c in panel.cards
                         if c.tier == "watched"]
     if panel.overflow_count:
@@ -2335,37 +2347,27 @@ _VALIDATION_RANK = {
 
 def _summarise_validation_for_taxid(
     samples: List[Dict[str, Any]],
-    taxid: Optional[int],
+    taxids: Sequence[int],
     lookup: Dict[Tuple[str, int], Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    """Summarise validation status across a list of samples for one taxid.
+    """Summarise validation status across a list of samples for one organism.
 
     Args:
         samples: Per-sample attribution list (dicts with at least ``sample``).
-        taxid: NCBI / Kraken2 db taxid for the watchlist hit.
+        taxids: The taxids the organism's results can stand under, in order
+            (``viewmodels.alerts.validation_taxids``). The first one with a
+            result in any of the samples is taken, for all of them.
         lookup: Output of ``_load_validation_lookup``.
 
     Returns:
         ``{"status", "identity", "method", "n_validated", "n_samples"}`` or
         ``None`` when no sample in this detection has a validation entry.
     """
-    if not lookup or taxid is None or not samples:
-        return None
-    try:
-        taxid_int = int(taxid)
-    except (TypeError, ValueError):
-        return None
-
-    rows = []
-    for s in samples:
-        sample_id = s.get("sample") if isinstance(s, dict) else None
-        if not sample_id:
-            continue
-        entry = lookup.get((sample_id, taxid_int))
-        if entry is not None:
-            rows.append(entry)
-
-    if not rows:
+    names = [s.get("sample") for s in samples or () if isinstance(s, dict)]
+    rows = next((found for found in (
+        [lookup[(name, taxid)] for name in names if (name, taxid) in lookup]
+        for taxid in taxids) if found), None)
+    if rows is None:
         return None
 
     best = max(rows, key=lambda e: _VALIDATION_RANK.get(e.get("status", "no_data"), 0))

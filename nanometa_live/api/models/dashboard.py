@@ -6,6 +6,7 @@ from typing import List, Literal, Optional, get_args
 
 from pydantic import BaseModel
 
+from nanometa_live.api.models.acknowledgements import AckStateView, EntryRef
 from nanometa_live.api.models.organisms import ReadSupport
 from nanometa_live.viewmodels.dashboard import DashboardView
 from nanometa_live.viewmodels.notices import NoticeList
@@ -171,6 +172,15 @@ class ReportValidationView(BaseModel):
     detail: str
 
 
+class ReportResultView(BaseModel):
+    """The organism's result on the Validation page: its sample, its method
+    and its row there (``result_key``), in the Genome Coverage section when
+    ``method`` is ``minimap2``."""
+    sample: str
+    method: Literal["blast", "minimap2"]
+    result_key: str
+
+
 #: The dialog's colour, decided in ``viewmodels/pathogen_report.py``: alarm
 #: (a watched entry at or above its alert threshold), warning (detected
 #: below it), neutral (anything else).
@@ -183,7 +193,9 @@ class PathogenReportView(BaseModel):
     and ``read_support_tooltip`` the explanation of the bands (the title of
     the dialog's Read support label); ``generated_at`` when it was built.
     From a watched card ``taxid`` is null and ``entry_key`` holds the card's
-    key."""
+    key. ``result`` is the organism's result on the Validation page in the
+    sample in view (all samples: the one ``validation`` states), null
+    without one."""
     state: ReportState
     taxid: Optional[int]
     ncbi_taxid: Optional[int]
@@ -218,6 +230,7 @@ class PathogenReportView(BaseModel):
     generated_at_text: str
     read_support_tooltip: str
     entry_key: Optional[int] = None
+    result: Optional[ReportResultView] = None
 
     @classmethod
     def from_report(cls, r: PathogenReport) -> "PathogenReportView":
@@ -228,9 +241,22 @@ class PathogenReportResponse(BaseModel):
     """A report and the control that opened it: "alert" (an alert card, by
     its taxid), "organism" (an Organisms row, by its report taxid) or
     "watched" (a watched card, by its entry key). ``sample`` is the sample
-    the reads are of ("All Samples": the aggregate)."""
+    the reads are of ("All Samples": the aggregate).
+
+    ``entry`` is the watchlist entry the report is of (null for an organism
+    on no watchlist and for a report that could not be built) and
+    ``acknowledgement`` what its alert states of one, null when the entry is
+    not among the hits that put the verdict in ACTION REQUIRED; a hit no card
+    shows has both. ``alert_reads`` is set with it: the reads the alert
+    counts, over all samples, which an acknowledgement made from the report
+    names (``report.reads`` are those of ``sample``), and
+    ``alert_reads_text`` is the sentence that states them."""
     epoch: int
     results_dir: str
     opened_from: OpenedFrom
     sample: str
     report: PathogenReportView
+    entry: Optional[EntryRef]
+    acknowledgement: Optional[AckStateView]
+    alert_reads: Optional[int]
+    alert_reads_text: Optional[str]

@@ -1,0 +1,200 @@
+{
+  "acknowledgements": "The acknowledgements could not be read",
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 000",
+        "phrase": "Organism 000 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 8700
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 001",
+        "phrase": "Organism 001 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 8300
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 002",
+        "phrase": "Organism 002 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 7900
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 003",
+        "phrase": "Organism 003 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 7500
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 004",
+        "phrase": "Organism 004 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 7100
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 005",
+        "phrase": "Organism 005 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 6700
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 006",
+        "phrase": "Organism 006 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 6300
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 007",
+        "phrase": "Organism 007 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 5900
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 008",
+        "phrase": "Organism 008 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 5500
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 009",
+        "phrase": "Organism 009 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 5100
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 010",
+        "phrase": "Organism 010 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 4700
+      },
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Organism 011",
+        "phrase": "Organism 011 (barcode03, barcode07)",
+        "resolved": true,
+        "samples": [
+          "barcode03",
+          "barcode07"
+        ],
+        "top_reads": 4300
+      }
+    ],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": "Triggered by:",
+    "attribution_note": null,
+    "state": "ACTION_REQUIRED",
+    "subtitle": "12 of 40 watched pathogens above alert threshold",
+    "title": "ACTION REQUIRED",
+    "tone": "danger",
+    "total_sample_count": 2,
+    "triggering_pathogens": [
+      "Organism 000",
+      "Organism 001",
+      "Organism 002",
+      "Organism 003",
+      "Organism 004",
+      "Organism 005",
+      "Organism 006",
+      "Organism 007",
+      "Organism 008",
+      "Organism 009",
+      "Organism 010",
+      "Organism 011"
+    ]
+  }
+}

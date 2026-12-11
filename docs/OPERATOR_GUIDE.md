@@ -83,8 +83,39 @@ What to do (immediate):
 4. Click "Generate Report" for detailed species info.
 5. Follow your organisation's reporting protocol.
 6. Contact appropriate authorities per local guidelines.
+7. Press **Acknowledge** on the alert card to record that it was seen.
 
 Priority: immediate.
+
+#### What Acknowledge does and does not do
+
+- It writes the time, the organism and its number of reads to
+  `<results folder>/logs/alert_acknowledgements.tsv`, and the card and the
+  exported report state it.
+- It does **not** turn the verdict green, hide the card or stop the screening.
+  The banner stays ACTION REQUIRED.
+- It records no name. Write down who saw the alert as your protocol asks.
+- When more reads arrive afterwards, the card says so and offers
+  **Acknowledge again**.
+- There is no undo.
+
+#### Checking a detection after the run
+
+1. Wait until the analysis has ended.
+2. On the **Organisms** page press **Validate** on the organism's card, choose
+   the method and press **Start Validation**.
+3. To stop it, press **Cancel validation** in the same dialog. Closing the
+   dialog does not stop it.
+4. A new analysis cannot be started until the validation has ended or has been
+   cancelled.
+
+"Partial Match" on a card is not a confirmation. Since December 2026 a card
+reads "BLAST Verified" only where the Validation page reads Confirmed (80% of
+the reads, 90% identity, 10 reads), so a result that read "Verified" in an
+earlier version can read "Partial Match" now.
+
+If a validation fails, the dialog says why, and the details are in
+`<results folder>/logs/on_demand_validation_<date>_<time>.log`.
 
 ---
 
@@ -566,6 +597,8 @@ Intermediate
 - [ ] Interpret QC statistics.
 - [ ] Identify samples needing attention.
 - [ ] Follow action guidance for an alert.
+- [ ] Acknowledge an alert and find it in the exported report.
+- [ ] Validate an organism after a run, and cancel a validation.
 - [ ] Export an organism list from the taxonomy tab.
 
 Advanced

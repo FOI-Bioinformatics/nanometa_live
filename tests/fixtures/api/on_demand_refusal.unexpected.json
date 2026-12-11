@@ -1,0 +1,5 @@
+{
+  "code": "unexpected",
+  "detail": "The validation could not be started (PermissionError).",
+  "title": "Not started"
+}

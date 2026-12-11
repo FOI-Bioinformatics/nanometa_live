@@ -10,6 +10,7 @@ module).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Mapping, Optional, Tuple
 
 from nanometa_live.core.workflow.preparation_records import (
@@ -36,12 +37,13 @@ IMPORT_DURING_ON_DEMAND = (
     "import replaces. Wait for it to finish.")
 
 
-def import_refusal(status: Optional[Mapping[str, Any]]) -> Optional[str]:
+def import_refusal(status: Optional[Mapping[str, Any]],
+                   data_dir: Path) -> Optional[str]:
     """Why a bundle may not be imported now, or None (decision 14): an
     analysis is starting or running, or an on-demand validation runs."""
-    return activity_refusal(status, {"starting": IMPORT_DURING_START,
-                                     "running": IMPORT_DURING_RUN,
-                                     "on_demand": IMPORT_DURING_ON_DEMAND})
+    return activity_refusal(status, data_dir, {
+        "starting": IMPORT_DURING_START, "running": IMPORT_DURING_RUN,
+        "on_demand": IMPORT_DURING_ON_DEMAND})
 
 
 # -- the view (Task 6) -----------------------------------------------------

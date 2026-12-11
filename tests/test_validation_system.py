@@ -17,6 +17,7 @@ from nanometa_live.core.parsers.blast_validation_parser import (
     ValidationStatus,
 )
 from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
+from nanometa_live.core.workflow import pathogen_genomes_store as store
 
 
 def _backdate_mtime(path, seconds: int = 5) -> None:
@@ -32,8 +33,7 @@ def _backdate_mtime(path, seconds: int = 5) -> None:
 @pytest.fixture()
 def on_demand_json(tmp_path: Path) -> Path:
     """
-    Write a validation JSON that matches the output of
-    OnDemandValidator._save_results() after the field-name fix.
+    Write a validation JSON as on-demand validations saved it before plan 4g.
     Returns the path to the JSON file.
     """
     od_dir = tmp_path / "on_demand_validation"
@@ -123,7 +123,7 @@ def aggregate_json_dir(tmp_path: Path) -> Path:
 
 class TestOnDemandJsonRoundTrip:
     """
-    Verify that a JSON written by the fixed _save_results() is fully
+    Verify that a JSON saved before plan 4g is fully
     parseable by BlastValidationParser.parse_validation_json() with
     correct field mapping.
     """
@@ -245,29 +245,30 @@ class TestValidationLoaderAggregateJson:
         assert results[562]["total_reads"] == 1500
         assert results[562]["validated_reads"] == 1350
 
-    def test_taxa_not_in_watchlist_excluded(
+    def test_taxa_not_in_watchlist_are_there(
         self, aggregate_json_dir: Path
     ) -> None:
+        """An organism on no watchlist shows its result on its own card
+        (plan 4g, V5)."""
         partial_watchlist = [{"taxid": 562, "name": "Escherichia coli"}]
         results = load_blast_validation_data(str(aggregate_json_dir), partial_watchlist)
-        assert 1639 not in results
-        assert 1280 not in results
+        assert {562, 1280, 1639} <= set(results)
 
 
 # ---------------------------------------------------------------------------
-# Test 3: on-demand directory detection via ValidationParser
+# Test 3: per-pair JSON files in the folder the parser reads
 # ---------------------------------------------------------------------------
 
-class TestOnDemandDirectorySearch:
+class TestPerPairJsonFiles:
     """
-    Verify ValidationParser can find results in on_demand_validation/ when
-    the path is pointed at the on-demand directory directly.
+    Verify ValidationParser finds ``*_validation.json`` files in its
+    ``validation_dir``. A run's own is never on_demand_validation/
+    (tests/test_on_demand_results_shown.py).
     """
 
     def test_has_validation_data_true(self, on_demand_json: Path) -> None:
         od_dir = on_demand_json.parent
         parser = ValidationParser(str(od_dir.parent))
-        # Point the parser at the on-demand dir to simulate scanning it
         parser.validation_dir = od_dir
         assert parser.has_validation_data() is True
 
@@ -492,166 +493,40 @@ class TestBlastValidationParserCache:
 
 
 class TestCumulativePathogenGenomes:
-    """The 2026-04-30 refactor switched validate_via_nanometanf from
-    per-call ``pathogen_genomes_<taxid>.json`` files to a single
-    accumulating ``pathogen_genomes.json`` so Nextflow's per-(sample,
-    taxid) work cache can resume across calls. These tests pin that
-    behaviour."""
+    """The 2026-04-30 refactor switched on-demand validation from per-call
+    ``pathogen_genomes_<taxid>.json`` files to a single accumulating
+    ``pathogen_genomes.json`` so Nextflow's per-(sample, taxid) work cache
+    can resume across calls. These tests pin that behaviour."""
 
-    def _make_validator(self, tmp_path):
-        from nanometa_live.core.workflow.on_demand_validator import OnDemandValidator
-        results_dir = tmp_path / "results"
-        results_dir.mkdir()
-        return OnDemandValidator(
-            results_dir=str(results_dir),
-            cache_dir=str(tmp_path / "cache"),
-        )
+    @pytest.fixture
+    def folder(self, tmp_path):
+        return tmp_path / "results" / "on_demand_validation"
 
-    def test_load_returns_empty_dict_when_file_missing(self, tmp_path):
-        v = self._make_validator(tmp_path)
-        assert v._load_pathogen_genomes() == {}
+    def test_load_returns_empty_dict_when_file_missing(self, folder):
+        assert store.load_pathogen_genomes(folder) == {}
 
-    def test_save_then_load_roundtrip(self, tmp_path):
-        v = self._make_validator(tmp_path)
-        v._save_pathogen_genomes({"562": "/tmp/562.fasta", "1280": "/tmp/1280.fasta"})
-        loaded = v._load_pathogen_genomes()
-        assert loaded == {"562": "/tmp/562.fasta", "1280": "/tmp/1280.fasta"}
+    def test_save_then_load_roundtrip(self, folder):
+        mapping = {"562": "/tmp/562.fasta", "1280": "/tmp/1280.fasta"}
+        path = store.save_pathogen_genomes(folder, mapping)
+        assert path == folder / "pathogen_genomes.json"
+        assert store.load_pathogen_genomes(folder) == mapping
 
-    def test_save_writes_to_validation_dir(self, tmp_path):
-        from nanometa_live.core.workflow.on_demand_validator import OnDemandValidator
-        v = self._make_validator(tmp_path)
-        path = v._save_pathogen_genomes({"562": "/tmp/562.fasta"})
-        assert path.parent == v.validation_dir
-        assert path.name == OnDemandValidator.PATHOGEN_GENOMES_FILENAME
+    @pytest.mark.parametrize("content", ["{ this is not json", "[1, 2, 3]"])
+    def test_load_recovers_from_a_damaged_file(self, folder, content):
+        # Corrupt file or a list at the root -> empty mapping (lets the next
+        # call rebuild)
+        folder.mkdir(parents=True)
+        (folder / "pathogen_genomes.json").write_text(content)
+        assert store.load_pathogen_genomes(folder) == {}
 
-    def test_load_recovers_from_corrupt_json(self, tmp_path):
-        v = self._make_validator(tmp_path)
-        path = v.validation_dir / v.PATHOGEN_GENOMES_FILENAME
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("{ this is not json")
-        # Corrupt file -> empty mapping (lets the next call rebuild)
-        assert v._load_pathogen_genomes() == {}
-
-    def test_load_rejects_non_dict_root(self, tmp_path):
-        v = self._make_validator(tmp_path)
-        path = v.validation_dir / v.PATHOGEN_GENOMES_FILENAME
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("[1, 2, 3]")
-        # Schema mismatch (list at root) -> empty mapping
-        assert v._load_pathogen_genomes() == {}
-
-    def test_save_atomically_replaces_existing_file(self, tmp_path):
-        v = self._make_validator(tmp_path)
-        v._save_pathogen_genomes({"562": "/tmp/562.fasta"})
+    def test_save_atomically_replaces_existing_file(self, folder):
+        store.save_pathogen_genomes(folder, {"562": "/tmp/562.fasta"})
         # Second save with different content should fully replace
-        v._save_pathogen_genomes({"1280": "/tmp/1280.fasta"})
-        assert v._load_pathogen_genomes() == {"1280": "/tmp/1280.fasta"}
+        store.save_pathogen_genomes(folder, {"1280": "/tmp/1280.fasta"})
+        assert store.load_pathogen_genomes(folder) == {"1280": "/tmp/1280.fasta"}
+        assert [p.name for p in folder.iterdir()] == ["pathogen_genomes.json"]
 
     def test_pathogen_genomes_filename_is_stable(self):
-        """Module-level constant; the GUI subprocess path and any
-        external tooling rely on it not changing without notice."""
-        from nanometa_live.core.workflow.on_demand_validator import OnDemandValidator
-        assert OnDemandValidator.PATHOGEN_GENOMES_FILENAME == "pathogen_genomes.json"
-
-
-# ---------------------------------------------------------------------------
-# validate_organism dispatches to validate_via_nanometanf when configured
-# ---------------------------------------------------------------------------
-
-
-class TestValidateOrganismDispatch:
-    """validate_organism now delegates exclusively to
-    validate_via_nanometanf. The local-subprocess fallback was removed
-    in the 2026-05-07 audit pass; missing pipeline_source or a None
-    return from delegation must produce a clean ValidationResult with
-    success=False rather than entering a parallel code path."""
-
-    def _make_validator(self, tmp_path):
-        from nanometa_live.core.workflow.on_demand_validator import OnDemandValidator
-        results_dir = tmp_path / "results"
-        results_dir.mkdir()
-        return OnDemandValidator(
-            results_dir=str(results_dir),
-            cache_dir=str(tmp_path / "cache"),
-        )
-
-    def test_dispatches_to_nanometanf_when_pipeline_source_set(self, tmp_path, monkeypatch):
-        from nanometa_live.core.workflow.on_demand_validator import (
-            OnDemandValidator,
-            ValidationResult,
-        )
-        v = self._make_validator(tmp_path)
-
-        sentinel = ValidationResult(
-            taxid=562, name="Escherichia coli", sample="barcode01",
-            total_classified_reads=100, extracted_reads=100,
-            validated_reads=85, validation_rate=85.0,
-            avg_identity=99.0, min_identity=95.0, max_identity=100.0,
-            success=True,
-        )
-
-        captured = {}
-        def fake_nf(self, taxid, name, sample, method, config, progress_callback):
-            captured["taxid"] = taxid
-            captured["sample"] = sample
-            captured["config"] = config
-            return sentinel
-
-        monkeypatch.setattr(OnDemandValidator, "validate_via_nanometanf", fake_nf)
-
-        result = v.validate_organism(
-            taxid=562, name="Escherichia coli", sample="barcode01",
-            config={"pipeline_source": "FOI-Bioinformatics/nanometanf"},
-        )
-        assert result is sentinel
-        assert captured["taxid"] == 562
-        assert captured["config"]["pipeline_source"] == "FOI-Bioinformatics/nanometanf"
-
-    def test_missing_pipeline_source_returns_failed_result(self, tmp_path, monkeypatch):
-        """No pipeline_source in config: the legacy subprocess fallback
-        used to take over. After the 2026-05-07 removal, validate_organism
-        must return a failed ValidationResult with a descriptive error
-        and must NOT call validate_via_nanometanf at all."""
-        from nanometa_live.core.workflow.on_demand_validator import (
-            OnDemandValidator,
-            ValidationResult,
-        )
-        v = self._make_validator(tmp_path)
-
-        called = {"nf": False}
-        def fake_nf(self, *a, **kw):
-            called["nf"] = True
-            return None
-        monkeypatch.setattr(OnDemandValidator, "validate_via_nanometanf", fake_nf)
-
-        result = v.validate_organism(taxid=562, name="E. coli", sample="barcode01")
-        assert called["nf"] is False
-        assert isinstance(result, ValidationResult)
-        assert result.success is False
-        assert "pipeline_source" in result.error_message.lower()
-
-    def test_nanometanf_returning_none_surfaces_failure(self, tmp_path, monkeypatch):
-        """Pipeline source IS set but the nanometanf call returns None
-        (e.g. genome download failed, or the Nextflow run errored).
-        Pre-fix this entered the legacy subprocess path; now it must
-        surface a clean failure with a pointer to the pipeline log."""
-        from nanometa_live.core.workflow.on_demand_validator import (
-            OnDemandValidator,
-            ValidationResult,
-        )
-        v = self._make_validator(tmp_path)
-
-        monkeypatch.setattr(
-            OnDemandValidator,
-            "validate_via_nanometanf",
-            lambda self, *a, **kw: None,
-        )
-
-        result = v.validate_organism(
-            taxid=562, name="E. coli", sample="barcode01",
-            config={"pipeline_source": "FOI-Bioinformatics/nanometanf"},
-        )
-        assert isinstance(result, ValidationResult)
-        assert result.success is False
-        assert "nanometanf" in result.error_message.lower()
-        assert "logs" in result.error_message.lower()
+        """The on-demand list is seeded from the main run's file of the same
+        name."""
+        assert store.PATHOGEN_GENOMES_FILENAME == "pathogen_genomes.json"

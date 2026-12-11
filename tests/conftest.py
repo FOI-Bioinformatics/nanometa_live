@@ -542,6 +542,23 @@ def validate_sunburst_data(data: Dict) -> List[str]:
     return errors
 
 
+def _forget_loaded_taxonomy() -> None:
+    """Drop the process's taxid mappings, and with them the database profile
+    read from them, the database index, and the objects that hold either.
+
+    ``tests/test_coverage.py`` (and others) left a collection loaded, and a
+    later test that names no database then read that one's
+    ``taxids_are_ncbi`` and index.
+    """
+    from nanometa_live.core.taxonomy import (
+        database_indexer, live_mappings, taxid_mapping)
+    taxid_mapping.set_mapping_collection(None)
+    taxid_mapping.set_database_index(None)
+    taxid_mapping._mapper = None
+    database_indexer._builder = None
+    live_mappings.forget_loaded_mappings()
+
+
 @pytest.fixture(autouse=True)
 def _reset_app_global_state():
     """Reset process-global mutable state between tests.
@@ -552,9 +569,11 @@ def _reset_app_global_state():
     shared LRU dict persist across tests within an xdist worker; resetting
     them here makes order-dependent failures impossible, and a test that
     needs the service registers its own. Imports are lazy so this fixture
-    stays free for the non-dash unit tests too.
+    stays free for the non-dash unit tests too. The taxonomy of the loaded
+    database is reset with them (``_forget_loaded_taxonomy``).
     """
     yield
+    _forget_loaded_taxonomy()
     try:
         from nanometa_live.api.config_service import set_config_service
         set_config_service(None)

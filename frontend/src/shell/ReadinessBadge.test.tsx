@@ -8,12 +8,12 @@ import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import { readinessStyle } from '../theme/tone'
 import { ReadinessBadge } from './ReadinessBadge'
 
-async function open(name: string) {
+async function open(name: string, url = '/') {
   const body = fixture('readiness', name)
-  await renderWithData(<ReadinessBadge />, { seed: { readiness: body } })
+  const { router } = await renderWithData(<ReadinessBadge />, { seed: { readiness: body }, url })
   const button = screen.getByRole('button', { name: /readiness/i })
   await userEvent.click(button)
-  return { body, button, panel: screen.getByRole('dialog') }
+  return { body, button, router, panel: screen.getByRole('dialog') }
 }
 
 describe('ReadinessBadge', () => {
@@ -61,11 +61,15 @@ describe('ReadinessBadge', () => {
     expect(lines).toEqual(body.blocks_start)
   })
 
-  it('says that checks are run from the current interface, and offers no button', async () => {
-    const { button, panel } = await open('ready')
+  it('sends to the Preparation page, where checks are run, and closes', async () => {
+    const { button, panel, router } = await open('ready', '/?sample=barcode03')
     expect(button).toHaveTextContent('Ready')
-    expect(within(panel).getByText(/checks are run from the current interface/i)).toBeInTheDocument()
-    expect(within(panel).queryByRole('button')).toBeNull()       // read-only in this phase
+    expect(panel).not.toHaveTextContent(/current interface/i)
+    expect(within(panel).queryByRole('button')).toBeNull()
+    await userEvent.click(within(panel).getByRole('link', { name: 'Preparation page' }))
+    expect(router.state.location.pathname).toBe('/preparation')
+    expect(router.state.location.search).toEqual({ sample: 'barcode03' })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('shows the note naming the error for check_error', async () => {
@@ -94,11 +98,11 @@ describe('ReadinessBadge', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('makes the scrolling panel reachable from the keyboard and puts the read-only line first', async () => {
+  it('makes the scrolling panel reachable from the keyboard and puts the line on running checks first', async () => {
     const { panel } = await open('critical_failure')
     const region = within(panel).getByRole('region', { name: 'Readiness details' })
     expect(region.getAttribute('tabindex')).toBe('0')
-    const readOnly = within(region).getByText(/checks are run from the current interface/i)
+    const readOnly = within(region).getByText(/checks are run on the/i)
     const blocks = within(region).getByRole('heading', { name: 'What blocks Start' })
     expect(readOnly.compareDocumentPosition(blocks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })

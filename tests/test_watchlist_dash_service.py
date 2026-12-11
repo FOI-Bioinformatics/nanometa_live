@@ -642,17 +642,22 @@ def _star(main_tab, fn, trigger, wanted, clicks=1):
                  None, value=clicks)
 
 
+def _ncbi(main_tab):
+    """A database whose taxids are NCBI's: the row 263 is F. tularensis."""
+    return patch.object(main_tab.database_profile,
+                        "loaded_database_taxids_are_ncbi", return_value=True)
+
+
 def test_toggle_watch_species_goes_through_the_service(project, main_app):
     from nanometa_live.app.tabs import main_tab
     fn = get_callback_fn(main_app, "main-watchlist-store.data",
                          input_contains="toggle-watch")
-    key = _key(TULARENSIS)
     service = get_watchlist_service()
     trigger = {"type": "toggle-watch", "taxid": 263}
-    with patch.object(main_tab, "_entry_key_of_row", return_value=key), \
+    with _ncbi(main_tab), \
             patch.object(service, "set_entries_enabled",
                          wraps=service.set_entries_enabled) as op:
-        store, _toast, state = _star(main_tab, fn, trigger, "off")
+        store, _toast, state, _ask = _star(main_tab, fn, trigger, "off")
     op.assert_called_once_with([TULARENSIS], False)
     assert not _entry(TULARENSIS).enabled
     assert all(e["name"] != "Francisella tularensis" for e in store)
@@ -660,20 +665,18 @@ def test_toggle_watch_species_goes_through_the_service(project, main_app):
 
     # A row no entry is: a custom species is added.
     trigger = {"type": "toggle-watch", "taxid": 999991}
-    with patch.object(main_tab, "_entry_key_of_row", return_value=None), \
-            patch.object(main_tab.database_profile,
-                         "loaded_database_taxids_are_ncbi", return_value=True), \
+    with _ncbi(main_tab), \
             patch.object(main_tab, "load_kraken_data", side_effect=OSError), \
             patch.object(service, "add_custom", wraps=service.add_custom) as add:
-        store, _toast, _state = _star(main_tab, fn, trigger, "on")
+        store, _toast, _state, _ask = _star(main_tab, fn, trigger, "on")
     assert add.call_args.args[0]["taxid"] == 999991
     assert any(e["taxid"] == 999991 for e in store)
 
     # A refusal is a toast.
     trigger = {"type": "toggle-watch", "taxid": 263}
-    with patch.object(main_tab, "_entry_key_of_row", return_value=key), \
+    with _ncbi(main_tab), \
             patch.object(service, "set_entries_enabled", return_value=REFUSED):
-        store, toast, state = _star(main_tab, fn, trigger, "on")
+        store, toast, state, _ask = _star(main_tab, fn, trigger, "on")
     assert toast["message"] == REFUSED.sentence
 
 
@@ -684,22 +687,18 @@ def test_two_clicks_on_a_star_ask_for_the_same_state(project, main_app):
     from nanometa_live.app.tabs import main_tab
     fn = get_callback_fn(main_app, "main-watchlist-store.data",
                          input_contains="toggle-watch")
-    key = _key(TULARENSIS)
     trigger = {"type": "toggle-watch", "taxid": 263}
-    with patch.object(main_tab, "_entry_key_of_row", return_value=key):
+    with _ncbi(main_tab):
         for clicks in (1, 2):
             _star(main_tab, fn, trigger, "off", clicks)
     assert not _entry(TULARENSIS).enabled
 
     custom = stable_entry_id(999991, None, "Species (taxid: 999991)")
     trigger = {"type": "toggle-watch", "taxid": 999991}
-    with patch.object(main_tab.database_profile,
-                      "loaded_database_taxids_are_ncbi", return_value=True), \
+    with _ncbi(main_tab), \
             patch.object(main_tab, "load_kraken_data", side_effect=OSError):
-        _star(main_tab, fn, trigger, "on", 1)
-        with patch.object(main_tab, "_entry_key_of_row",
-                          return_value=_key(custom)):
-            _star(main_tab, fn, trigger, "on", 2)
+        for clicks in (1, 2):
+            _star(main_tab, fn, trigger, "on", clicks)
     assert _entry(custom).enabled
     assert len(get_watchlist_service().state().custom) == 1
 
@@ -748,12 +747,12 @@ def test_toggle_watched_entry_goes_through_the_service(project, main_app):
     trigger = {"type": "toggle-watch-entry", "key": key}
     with patch.object(service, "set_entries_enabled",
                       wraps=service.set_entries_enabled) as op:
-        _store, _toast, state = _star(main_tab, fn, trigger, "off")
+        _store, _toast, state, _ask = _star(main_tab, fn, trigger, "off")
     op.assert_called_once_with([E_COLI], False)
     assert not _entry(E_COLI).enabled
     assert state["last_update"]
     with patch.object(service, "set_entries_enabled", return_value=REFUSED):
-        _store, toast, _state = _star(main_tab, fn, trigger, "on", 2)
+        _store, toast, _state, _ask = _star(main_tab, fn, trigger, "on", 2)
     assert toast["message"] == REFUSED.sentence
 
 

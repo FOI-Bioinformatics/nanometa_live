@@ -300,8 +300,21 @@ describe('INVALIDATES', () => {
     expect(keys.job('list')).not.toEqual(keys.jobs)
     // No other event refetches a job: a job changes only through its own events.
     for (const type of ['run.status', 'results.changed', 'config.changed', 'samples.changed',
-      'verdict.changed', 'readiness.changed', 'heartbeat'] as const) {
+      'verdict.changed', 'readiness.changed', 'heartbeat', 'alerts.acknowledged'] as const) {
       expect(marks(type, keys.jobsAll), type).toBe(false)
+    }
+  })
+
+  it('what can change whether a validation is possible marks the offer stale', () => {
+    for (const type of ['run.status', 'job.done', 'config.changed'] as const) {
+      expect(marks(type, keys.validationOffer), type).toBe(true)
+    }
+    // Its own prefix: the results of every page do not read it again, nor a finished validation's answer.
+    for (const type of ['results.changed', 'job.progress', 'heartbeat'] as const) {
+      expect(marks(type, keys.validationOffer), type).toBe(false)
+    }
+    for (const type of EVENT_TYPES.filter((t) => INVALIDATES[t] !== 'all')) {
+      expect(marks(type, keys.validationOutcome('v1')), type).toBe(false)
     }
   })
 
@@ -341,6 +354,10 @@ describe('INVALIDATES', () => {
         expect(detail === JSON.stringify(key) || detail.startsWith(prefix + ','), `${type} ${JSON.stringify(key)}`).toBe(false)
       }
     }
+  })
+
+  it('alerts.acknowledged marks exactly the queries that state an acknowledgement stale', () => {
+    expect(INVALIDATES['alerts.acknowledged']).toEqual([keys.verdict, keys.alerts, keys.reportAll])
   })
 
   it('readiness.changed and config.changed mark the run status stale: its controls follow both', () => {

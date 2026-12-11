@@ -463,3 +463,86 @@
   justify-content: flex-end;
   margin-top: 16px;
 }
+
+/* The on-demand validation's dialog. */
+.nm-org-validate {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-org-validate p {
+  margin: 0;
+}
+
+.nm-org-validate-name {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.nm-org-validate .nm-org-validate-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--nm-text-muted);
+  font-size: 14px;
+}
+
+.nm-org-validate-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Mantine's own colour for it is too faint at this size. */
+.nm-org-validate-method {
+  color: var(--nm-text-muted);
+  font-size: 12px;
+}
+
+.nm-org-validate-notices > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-org-validate-notices > div:not(:empty) + div:not(:empty) {
+  margin-top: 8px;
+}
+
+.nm-org-validate .nm-org-validate-leaves {
+  color: var(--nm-text-muted);
+  font-size: 14px;
+}
+
+/* A card's star. Its mark is drawn here, so the button is one element; the
+   text after the slash keeps it out of what is read aloud. No colour: red
+   and green have a meaning on this page. */
+.nm-org-star::before {
+  content: "\2606"; /* for a browser without the alternative text */
+  content: "\2606" / "";
+  margin-right: 4px;
+}
+
+.nm-org-star[data-star="filled"]::before {
+  content: "\2605";
+  content: "\2605" / "";
+}
+
+.nm-org-star[aria-pressed="true"] {
+  background: var(--nm-tone-neutral-bg);
+  font-weight: 600;
+}
+
+/* In the colour of its notice, which is legible in either scheme. */
+.nm-org-validate-link {
+  color: inherit;
+}
+
+.nm-org-validate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

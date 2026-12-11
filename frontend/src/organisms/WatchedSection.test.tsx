@@ -86,7 +86,7 @@ describe('WatchedSection', () => {
     renderWithProviders(<WatchedSection view={view} filters={mixed.filters} stale={null} />)
     expect(screen.getByRole('heading', { name: 'Watched Organisms' })).toBeInTheDocument()
     expect(screen.getByText('No Watched Organisms')).toBeInTheDocument()
-    expect(screen.getByText('Add species to the watchlist in the Watchlist tab of the current interface.')).toBeInTheDocument()
+    expect(screen.getByText('Add species on the Watchlist page, or with the star of an organism.')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Preparation/)
     expect(screen.queryByText('0/0')).toBeNull()
   })
@@ -113,7 +113,7 @@ describe('WatchedSection', () => {
       `When BLAST validation is enabled, watched species are verified against reference genomes. ${mixed.filters.validation_legend}`)
     expect(info).toHaveAttribute('tabindex', '0')
     // Worded by badge label: no colour is named, because the badges use none.
-    expect(mixed.filters.validation_legend).toBe('BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%')
+    expect(mixed.filters.validation_legend).toBe('BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%; under 10 verified reads or 90% identity, Partial Match at most')
   })
 
   it('says the sample is not measured and lists nothing', () => {

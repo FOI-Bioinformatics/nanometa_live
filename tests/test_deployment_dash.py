@@ -77,10 +77,11 @@ def test_dash_finalize_uses_the_shared_adoption():
     assert "The configuration could not be changed: X." in text
 
 
-def test_the_import_refusal_shares_the_delete_reading():
-    assert import_refusal({"running": True}) == IMPORT_DURING_RUN
-    assert import_refusal({"pipeline_status": "starting"}) == IMPORT_DURING_START
-    assert import_refusal({}) is None
+def test_the_import_refusal_shares_the_delete_reading(tmp_path):
+    assert import_refusal({"running": True}, tmp_path) == IMPORT_DURING_RUN
+    assert import_refusal(
+        {"pipeline_status": "starting"}, tmp_path) == IMPORT_DURING_START
+    assert import_refusal({}, tmp_path) is None
 
 
 # -- the preparation lock ------------------------------------------------------
@@ -148,7 +149,7 @@ def test_dash_import_is_refused_during_a_run(tmp_path):
 
     backend.get_status.return_value = {"running": False}
     out, request, disabled = gate(1)
-    assert request == 1 and out is no_update and disabled is True
+    assert request["clicks"] == 1 and out is no_update and disabled is True
 
 
 # -- an existing bundle file (decision 6) ---------------------------------------
@@ -303,6 +304,21 @@ def test_the_cli_import_refuses_a_visible_run(cli_env, data, capsys):
         with pytest.raises(SystemExit) as exc:
             cli._import_bundle(_import_args(tmp_path, data))
     assert exc.value.code == 0 and importing.called
+
+
+def test_the_cli_import_refuses_during_an_on_demand_validation(
+        cli_env, data, capsys):
+    """The lock names a validation of another process, so the command line
+    sees it with or without --config."""
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    from nanometa_live.viewmodels.deployment_texts import IMPORT_DURING_ON_DEMAND
+    with patch(f"{BUNDLE_MANAGER}.import_bundle") as importing:
+        with validation_lock(data, holder="dash", organism="A"):
+            with pytest.raises(SystemExit) as exc:
+                cli._import_bundle(_import_args(cli_env, data))
+    assert exc.value.code == 1
+    assert IMPORT_DURING_ON_DEMAND in capsys.readouterr().err
+    assert not importing.called
 
 
 def test_the_cli_import_help_says_what_config_checks(capsys):

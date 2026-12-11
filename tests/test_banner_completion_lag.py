@@ -59,7 +59,7 @@ def banner_fn():
 
 
 def _call(fn, status):
-    return fn(FP, None, 7, None, {"analysis_name": "x"}, status, None, None)
+    return fn(FP, None, 7, None, {"analysis_name": "x"}, status, None)
 
 
 class TestCompletionFlip:

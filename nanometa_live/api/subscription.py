@@ -4,7 +4,7 @@ import asyncio
 from typing import TYPE_CHECKING, Callable, Optional
 
 if TYPE_CHECKING:
-    from nanometa_live.api.hub import Event
+    from nanometa_live.api.event_types import Event
 
 
 class Subscription:

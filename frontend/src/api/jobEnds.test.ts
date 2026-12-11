@@ -5,7 +5,7 @@ import { fixture } from '../test/fixtures'
 import { json, requests, serve } from '../test/serve'
 import { api, type JobView } from './client'
 import { watchJobEnds } from './jobEnds'
-import { CONFIGURATION_CHANGING_KINDS, DEPLOYMENT_KINDS, PAGE_CHANGING_KINDS, PAGE_JOB_KINDS } from './jobKinds'
+import { CONFIGURATION_CHANGING_KINDS, DEPLOYMENT_KINDS, PAGE_CHANGING_KINDS, PAGE_JOB_KINDS, VALIDATION_KINDS } from './jobKinds'
 import { keys } from './keys'
 
 const ended = (name: string, id: string): JobView => ({ ...(structuredClone(fixture('jobs', name)) as JobView), id })
@@ -110,6 +110,31 @@ describe('watchJobEnds', () => {
     expect(pages.map((key) => isStale(qc, key))).toEqual([true, true, true, true])
   })
 
+  it('an on-demand validation marks the Organisms and Validation pages, the alerts and the pages that count genomes stale', async () => {
+    let jobs: JobView[] = []
+    serve({ 'GET /jobs': () => Response.json({ jobs }) })
+    const qc = client()
+    const changed = [keys.organisms('barcode01'), keys.validation(undefined, ''), keys.alerts, keys.reportAll,
+      keys.validationCoverageDetail('barcode01', 263, ''), keys.preparation(''), keys.watchlist('')]
+    const others = [keys.deployment, keys.config, keys.qcTable]
+    for (const key of [...changed, ...others]) qc.setQueryData(key, {})
+    const onJobDone = watchJobEnds(qc)
+    await onJobDone()
+    expect(changed.some((key) => isStale(qc, key))).toBe(false)
+    jobs = [ended('on_demand_done', 'v1')]
+    await onJobDone()
+    expect(changed.map((key) => isStale(qc, key))).toEqual(changed.map(() => true))
+    expect(others.map((key) => isStale(qc, key))).toEqual(others.map(() => false))
+  })
+
+  it('reads GET /jobs while only the Organisms page is held', async () => {
+    const fetch = serve({ 'GET /jobs': json({ jobs: [] }) })
+    const qc = client()
+    qc.setQueryData(keys.organisms(undefined), {})
+    await watchJobEnds(qc)()
+    expect(requests(fetch, 'GET /jobs')).toHaveLength(1)
+  })
+
   it('reads GET /jobs while only the Deployment page is held', async () => {
     const fetch = serve({ 'GET /jobs': json({ jobs: [] }) })
     const qc = client()
@@ -119,7 +144,7 @@ describe('watchJobEnds', () => {
   })
 
   it('every changing kind is a page kind, and a lookup is not a changing kind', () => {
-    for (const kind of [...PAGE_CHANGING_KINDS, ...CONFIGURATION_CHANGING_KINDS, ...DEPLOYMENT_KINDS]) {
+    for (const kind of [...PAGE_CHANGING_KINDS, ...CONFIGURATION_CHANGING_KINDS, ...DEPLOYMENT_KINDS, ...VALIDATION_KINDS]) {
       expect(PAGE_JOB_KINDS as readonly string[]).toContain(kind)
     }
     expect(PAGE_CHANGING_KINDS.has('watchlist_lookup')).toBe(false)

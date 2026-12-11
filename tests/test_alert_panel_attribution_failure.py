@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
 from nanometa_live.viewmodels.alerts import entry_identity
 from tests.test_alert_panel_failed_build import _non_ncbi, _tularensis_key
 from tests.test_dashboard_dual_rendering import (  # noqa: F401
@@ -92,7 +93,7 @@ def test_the_rendered_dash_panel_states_the_error(tree):
     from tests.test_reports_helpers import _all_text
     with _failing_attribution():
         panel = _dash_panel(tree)
-    rendered, style = render_alert_panel(panel)
+    rendered, style = render_alert_panel(panel, EMPTY_LOG)
     assert style == {"display": "block"}
     assert panel.error in _all_text(rendered)
 

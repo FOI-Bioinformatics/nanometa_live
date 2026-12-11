@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
 from nanometa_live.core.workflow.preparation_state import preparation_lock
+from nanometa_live.core.workflow.validation_lock import validation_lock
 from nanometa_live.viewmodels import run_control as rc
 from tests.run_control_scenarios import (
     FAILING,
@@ -327,6 +328,9 @@ def test_each_start_refusal_is_its_own_code(make_rig, tmp_path):
         seen["import_running"] = _refusal(rig.post(START), "import_running")
     assert seen["import_running"]["level"] == "warning"
     assert seen["import_running"]["message"] == rc.IMPORT_RUNNING
+    with validation_lock(data_dir, holder="dash", organism="X"):
+        seen["validation_running"] = _refusal(
+            rig.post(START), "validation_running")
     assert rig.starts == []
     assert set(seen) | {"not_running"} == set(rc.REFUSAL_CODES)
     for code, refusal in seen.items():
@@ -644,6 +648,7 @@ def test_a_folder_another_instance_holds_is_a_failed_job_with_the_lock_sentence(
 
 @pytest.mark.parametrize("raw", [
     b"not json", b"{", b"[]", b'"archive"', b"7",
+    pytest.param(b"[" * 200_000, id="nested too deeply"),
     json.dumps({"decision": "maybe"}).encode(),
     json.dumps({"decision": ["archive"]}).encode(),
     json.dumps({"decision": "archive", "outdir": 5}).encode(),
@@ -808,7 +813,8 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     rig.ready()
     rig.hub.tick()
     assert _controls(rig) == {
-        "start": {"available": True, "label": "Start Analysis", "reason": None},
+        "start": {"available": True, "label": "Start Analysis", "reason": None,
+                  "recheck": False},
         "stop": {"available": False, "label": "Stop Analysis"}}
     # Not ready.
     rig = make_rig(config_for(clean), checker=FailingChecker)
@@ -823,7 +829,7 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     rig.running()
     controls = _controls(rig)
     assert controls["start"] == {"available": False, "label": "Start Analysis",
-                                 "reason": rc.RUNNING}
+                                 "reason": rc.RUNNING, "recheck": False}
     assert controls["stop"]["available"] is True
     # A stop in progress: neither, whatever the held status says.
     rig.stop_gate.clear()
@@ -838,7 +844,7 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     assert rig.post(START).status_code == 202
     controls = _controls(rig)
     assert controls["start"] == {"available": False, "label": "Start Analysis",
-                                 "reason": rc.IN_PROGRESS}
+                                 "reason": rc.IN_PROGRESS, "recheck": False}
     assert controls["stop"]["available"] is False
     # Visualization only.
     rig = make_rig(config_for(clean, visualization_only=True))
@@ -846,7 +852,7 @@ def test_status_controls_follow_the_state(make_rig, tmp_path):
     rig.hub.tick()
     assert _controls(rig)["start"] == {
         "available": False, "label": "Start Analysis",
-        "reason": rc.VISUALIZATION_ONLY}
+        "reason": rc.VISUALIZATION_ONLY, "recheck": False}
 
 
 def test_a_failure_to_decide_the_controls_is_never_a_500(make_rig):
@@ -857,7 +863,24 @@ def test_a_failure_to_decide_the_controls_is_never_a_500(make_rig):
     assert controls["start"]["available"] is False
     assert controls["start"]["reason"] == (
         "The controls could not be determined: ValueError.")
+    assert controls["start"]["recheck"] is False
     assert controls["stop"]["available"] is False
+
+
+def test_status_says_to_ask_again_while_a_validation_blocks_start(
+        make_rig, tmp_path):
+    """No event tells a page that a validation of Dash's worker has ended."""
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    data = tmp_path / "installation"
+    rig = make_rig(config_for(str(tmp_path / "clean"), data_dir=str(data)))
+    rig.ready()
+    rig.hub.tick()
+    with validation_lock(data, holder="dash", organism="Brucella"):
+        start = _controls(rig)["start"]
+        assert (start["available"], start["recheck"]) == (False, True)
+        assert "Brucella" in start["reason"]
+    start = _controls(rig)["start"]
+    assert (start["available"], start["recheck"]) == (True, False)
 
 
 # --------------------------------------------------------------------------- #

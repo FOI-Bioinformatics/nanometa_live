@@ -31,6 +31,7 @@ from nanometa_live.app.utils.callback_helpers import (
 )
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.core.export.run_status import split_failed_tasks
 from nanometa_live.core.utils.attribution import (
     PathogenAttribution,
     build_pathogen_attribution,
@@ -174,10 +175,8 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
     stop_reason = (status or {}).get("stop_reason")
     # Isolated task failures (errorStrategy ignore) drop their reads
     # from every count without stopping the run; say so (round-4 H20).
-    try:
-        failed_tasks = int((status or {}).get("processes_failed") or 0)
-    except (TypeError, ValueError):
-        failed_tasks = 0
+    # A failed confirmation check drops none.
+    failed_tasks = split_failed_tasks(status or {}).losing_reads
 
     # ----------------------------------------------------------------
     # Gather the decision inputs (file I/O isolated to this block), then

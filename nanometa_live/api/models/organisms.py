@@ -20,25 +20,9 @@ ReadSupport = Literal["high", "moderate", "low", "none"]
 BadgeLevel = Literal["validated", "partial", "failed", "no_data"]
 
 
-class OrganismRowView(BaseModel):
-    """One report row. ``abundance`` is a number for sorting and bars,
-    ``abundance_text`` the page's wording of it."""
-    taxid: int
-    name: str
-    rank: str
-    reads: int
-    abundance: float
-    abundance_text: str
-    read_support: ReadSupport
-    watched: bool
-
-    @classmethod
-    def from_row(cls, r: OrganismRow) -> "OrganismRowView":
-        return cls(**asdict(r))
-
-
 class ValidationBadgeView(BaseModel):
-    """One validation method's badge. ``method`` is "BLAST" or "minimap2"."""
+    """One validation method's badge. ``method`` is "BLAST" or "minimap2".
+    The detail of a result made on demand ends with when that was."""
     method: str
     level: BadgeLevel
     label: str
@@ -49,6 +33,30 @@ class ValidationBadgeView(BaseModel):
         return cls(**asdict(b))
 
 
+class OrganismRowView(BaseModel):
+    """One report row. ``abundance`` is a number for sorting and bars,
+    ``abundance_text`` the page's wording of it. ``validation`` holds the
+    organism's result, empty without one and for a watched row, whose
+    result is on its own card; ``can_validate`` says whether Validate is
+    offered for it, not whether a validation can start now."""
+    taxid: int
+    name: str
+    rank: str
+    reads: int
+    abundance: float
+    abundance_text: str
+    read_support: ReadSupport
+    watched: bool
+    validation: List[ValidationBadgeView]
+    can_validate: bool
+
+    @classmethod
+    def from_row(cls, r: OrganismRow) -> "OrganismRowView":
+        data = {k: v for k, v in vars(r).items() if k != "validation"}
+        return cls(**data, validation=[
+            ValidationBadgeView.from_badge(b) for b in r.validation])
+
+
 class WatchedRowView(BaseModel):
     """One watchlist entry. ``threat_level`` stays a plain string: the
     watchlist carries operator-defined levels beside the built-in ones.
@@ -56,7 +64,9 @@ class WatchedRowView(BaseModel):
     when not detected); ``taxid`` the one the card is shown and opened by,
     null when no report taxid is known; ``entry_key`` the watchlist
     manager's key of the entry (as ``manager_key`` elsewhere), null for an
-    entry the manager does not hold."""
+    entry the manager does not hold; ``entry_id`` the entry's stable id, which
+    names it in a request, null with ``entry_key``; ``can_validate`` whether Validate is
+    offered for a detected entry, by its ``counted_taxid``."""
     taxid: Optional[int]
     ncbi_taxid: int
     name: str
@@ -74,6 +84,8 @@ class WatchedRowView(BaseModel):
     validation: List[ValidationBadgeView]
     counted_taxid: Optional[int] = None
     entry_key: Optional[int] = None
+    entry_id: Optional[str] = None
+    can_validate: bool
 
     @classmethod
     def from_row(cls, w: WatchedRow) -> "WatchedRowView":
@@ -100,6 +112,8 @@ class OrganismsViewModel(BaseModel):
     ``state`` is "ok" or the reason there are no rows; in every other state
     ``title`` and ``message`` say why. ``rows`` holds what the filters can
     choose from, not what is shown (the page applies the filters).
+    ``watch_ranks`` are the ranks alerts are raised for: the Watch star is
+    offered for a row of one of them, and for one that is watched.
     """
     sample: str
     state: OrganismsState
@@ -117,6 +131,7 @@ class OrganismsViewModel(BaseModel):
     not_detected_caveat: Optional[str]
     notes: List[str]
     rank_labels: Dict[str, str]
+    watch_ranks: List[str]
     read_support_labels: Dict[str, str]
     read_support_tooltip: str
     validation_enabled: bool
@@ -138,6 +153,7 @@ class OrganismsViewModel(BaseModel):
                             if v.watched_banner else None),
             not_detected_caveat=v.not_detected_caveat,
             notes=list(v.notes), rank_labels=dict(v.rank_labels),
+            watch_ranks=list(v.watch_ranks),
             read_support_labels=dict(v.read_support_labels),
             read_support_tooltip=v.read_support_tooltip,
             validation_enabled=v.validation_enabled,

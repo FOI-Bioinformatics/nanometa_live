@@ -674,6 +674,27 @@ def configuration_server(live_server, tmp_path, monkeypatch):
             end_run(url.backend, url.workflow)
 
 
+@pytest.fixture
+def on_demand(live_server, tmp_path, monkeypatch):
+    """The installation of ``tests/e2e/on_demand_rig.py``: a finished run, a
+    real ``BackendManager`` and validation engine, a fake Nextflow;
+    ``on_demand.serve(full_dash=False)`` starts its server. Teardown ends a
+    validation and a run still active, before the servers stop, and fails
+    when a process of the fake Nextflow is left."""
+    from .fake_workflow import end_run
+    from .on_demand_rig import OnDemandServerRig, ready_checklist
+
+    ready_checklist(monkeypatch)
+    rig = OnDemandServerRig(tmp_path / "on_demand", monkeypatch, live_server)
+    try:
+        yield rig
+    finally:
+        try:
+            rig.end()
+        finally:
+            end_run(rig.backend, rig.workflow)
+
+
 # --------------------------------------------------------------------------- #
 # The browser
 # --------------------------------------------------------------------------- #

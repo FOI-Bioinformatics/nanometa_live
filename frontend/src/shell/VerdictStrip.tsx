@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { useVerdict } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark } from '../components/StateFrame'
+import { AcknowledgementLine } from '../dashboard/Acknowledgement'
 import { toneStyle } from '../theme/tone'
 
 /**
@@ -12,7 +13,10 @@ import { toneStyle } from '../theme/tone'
  * subtitle. It may be cut short with an ellipsis; the title attribute then
  * holds the title, every triggering pathogen and the subtitle. It describes
  * all samples and does not follow the selected sample. The whole strip links
- * to the Dashboard.
+ * to the Dashboard. Below it, on a line of its own, stands how many of the
+ * alerts are acknowledged; it is no part of the link or the verdict. The
+ * Dashboard has that line under its banner, and the strip there has none
+ * (`acknowledged` false).
  *
  * One visually hidden region (polite, atomic), mounted before any data,
  * holds the verdict title alone, so the first verdict and each change of
@@ -20,7 +24,7 @@ import { toneStyle } from '../theme/tone'
  * current keeps its tone, is led by a caution mark at the title's size, and
  * has a dashed border.
  */
-export function VerdictStrip() {
+export function VerdictStrip({ acknowledged = true }: { acknowledged?: boolean }) {
   const query = useVerdict()
   return (
     <div className="nm-strip">
@@ -33,12 +37,13 @@ export function VerdictStrip() {
         marksStale
         errorText="The verdict could not be loaded"
       >
-        {({ verdict }, stale) => {
+        {({ verdict, acknowledgements }, stale) => {
           const t = toneStyle(verdict.tone)
           const [first, ...rest] = verdict.triggering_pathogens
           const full = [verdict.title, ...(first !== undefined ? [verdict.triggering_pathogens.join(', ')] : []),
             verdict.subtitle].join(' - ')
           return (
+            <>
             <Link
               to="/"
               search={(prev) => prev}
@@ -65,6 +70,8 @@ export function VerdictStrip() {
                 <span className="nm-strip-subtitle">{verdict.subtitle}</span>
               </span>
             </Link>
+            <AcknowledgementLine text={acknowledged ? acknowledgements : null} />
+            </>
           )
         }}
       </QueryFrame>

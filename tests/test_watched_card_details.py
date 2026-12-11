@@ -51,8 +51,7 @@ def _click_details(results, details):
                          input_contains="pathogen-view-report")
     click = MagicMock(triggered_id=details, triggered=[{"value": 1}])
     with patch.object(dashboard_tab, "ctx", click):
-        out = fn([], [1], None, None, False, {}, _config(results),
-                 "barcode01")
+        out = fn([], [1], None, _config(results), "barcode01")
     assert len(out) == 17
     return out
 

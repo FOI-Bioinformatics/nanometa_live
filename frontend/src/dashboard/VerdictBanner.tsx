@@ -6,6 +6,7 @@ import { QueryFrame } from '../components/QueryFrame'
 import { StaleMark, type Stale } from '../components/StateFrame'
 import { useFlashOnChange } from '../components/useFlashOnChange'
 import { toneStyle } from '../theme/tone'
+import { AcknowledgementLine } from './Acknowledgement'
 import { OWN_WORDS, WORDS } from './words'
 
 type Verdict = VerdictResponse['verdict']
@@ -84,12 +85,21 @@ function FailedAttribution({ text }: { text: string }) {
   )
 }
 
-/** The banner on the Dashboard, from the verdict query. The strip above offers the Retry. */
+/**
+ * The banner on the Dashboard, from the verdict query, and below it, outside
+ * the verdict, the line on its acknowledgements. The strip above offers the
+ * Retry.
+ */
 export function DashboardVerdict() {
   const query = useVerdict()
   return (
     <QueryFrame query={query} marksStale retry={false} errorText={OWN_WORDS.verdictError}>
-      {({ verdict }, stale) => <VerdictBanner verdict={verdict} stale={stale} />}
+      {({ verdict, acknowledgements }, stale) => (
+        <>
+          <VerdictBanner verdict={verdict} stale={stale} />
+          <AcknowledgementLine text={acknowledgements} />
+        </>
+      )}
     </QueryFrame>
   )
 }

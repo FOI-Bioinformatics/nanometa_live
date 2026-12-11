@@ -267,6 +267,8 @@ def _register_technical_statistics(app: Dash):
         # blocking the Werkzeug request thread on a 1-2 s pandas parse
         # under the GIL. All Inputs / States are dcc.Store values, no
         # singletons, so the callback is safe to isolate in a worker.
+        # The gate starts it at a page load, when the fingerprint is in.
+        prevent_initial_call=True,
         background=True,
         manager=background_callback_manager,
     )

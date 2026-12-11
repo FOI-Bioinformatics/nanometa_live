@@ -77,6 +77,20 @@ describe('OrganismCard', () => {
     expect([...seen].sort()).toEqual(['failed', 'no_data', 'partial', 'validated'])
   })
 
+  it('a report row shows its validation result, and nothing without one', () => {
+    const checked = mixed.rows.find((r) => r.validation.length > 0)!
+    expect(checked.watched).toBe(false)
+    const { unmount } = renderCard(checked)
+    const [b] = checked.validation
+    const badge = card().querySelector(`[data-validation="${b.level}"][data-method="${b.method}"]`) as HTMLElement
+    expect(badge).toHaveTextContent(b.label)
+    expect(b.detail).toMatch(/Checked on demand 2026-09-21 14:20\.$/)
+    expect(within(card()).getByText(b.detail)).toBeVisible()
+    unmount()
+    renderCard(mixed.rows.find((r) => r.rank === 'S' && r.validation.length === 0)!)
+    expect(card().querySelector('[data-validation]')).toBeNull()
+  })
+
   it('shows read support by its word and icon in a neutral or caution tone', () => {
     for (const [row, tone] of [[tularensis, 'neutral'], [ecoli, 'neutral'], [undetected, 'neutral']] as const) {
       const { unmount } = renderCard(row)
@@ -108,6 +122,8 @@ describe('OrganismCard', () => {
     renderCard(undetected)
     expect(card().querySelector('[data-star="empty"]')).not.toBeNull()
     expect(card().querySelector('[data-star="filled"]')).toBeNull()
+    // Outside the shell (the catalogue) the star is a mark: nothing to press.
+    expect(within(card()).queryByRole('button')).toBeNull()
   })
 
   it('a subspecies row reads Subspecies', () => {

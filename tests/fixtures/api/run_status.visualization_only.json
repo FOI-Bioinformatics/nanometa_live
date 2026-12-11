@@ -3,7 +3,8 @@
     "start": {
       "available": false,
       "label": "Start Analysis",
-      "reason": "Not available in visualization mode - displaying existing results only"
+      "reason": "Not available in visualization mode - displaying existing results only",
+      "recheck": false
     },
     "stop": {
       "available": false,

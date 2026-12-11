@@ -12,10 +12,54 @@ banner, and a report over a stopped or still-active run must say so.
 
 import json
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional
+
+from nanometa_live.core.utils.task_names import process_name
 
 RUN_METADATA_FILENAME = ".nanometa.run.json"
 LOCK_FILENAME = ".nanometa.lock"
+
+
+#: The processes of nanometanf's validation subworkflow
+#: (``subworkflows/local/validation/main.nf``, under the names it includes
+#: them by). They read what was classified already: a failure loses no input.
+CONFIRMATION_STAGES = frozenset({
+    "EXTRACT_READS_BY_TAXID", "BLASTN_VALIDATION", "MINIMAP2_VALIDATION",
+    "CONSENSUS_VALIDATION", "AGGREGATE_VALIDATION_RESULTS",
+    "AGGREGATE_VALIDATION_LIVE", "CANONICAL_VALIDATION_WRITER",
+    "MINIMAP2_CUMULATIVE_AGGREGATOR", "BLAST_CUMULATIVE_AGGREGATOR"})
+
+
+def _is_confirmation(label: str) -> bool:
+    """Whether ``label`` (``[WORKFLOW:]PROCESS [(tag)]``) is of one."""
+    return process_name(label) in CONFIRMATION_STAGES
+
+
+class FailedTasks(NamedTuple):
+    """The failed tasks of a run. ``losing_reads`` counts those whose reads
+    are in no count and ``losing`` names them; ``checks`` names those of
+    confirmation testing, which take no read out of a count."""
+    losing_reads: int
+    losing: List[str]
+    checks: List[str]
+
+
+def split_failed_tasks(record: Mapping[str, Any]) -> FailedTasks:
+    """The failed tasks of a run's record or status (``processes_failed``,
+    which counts every failed attempt, and the labels ``failed_tasks``).
+    Without labels, or when no check is among them, the recorded count
+    stands; otherwise the labels are counted."""
+    labels = record.get("failed_tasks")
+    labels = [str(t) for t in labels] if isinstance(labels, (list, tuple)) else []
+    checks = [t for t in labels if _is_confirmation(t)]
+    losing = [t for t in labels if not _is_confirmation(t)]
+    if checks:
+        return FailedTasks(len(losing), losing, checks)
+    try:
+        count = int(record.get("processes_failed") or 0)
+    except (TypeError, ValueError):
+        count = len(losing)
+    return FailedTasks(count, losing, [])
 
 
 LOST_INPUTS_SUBDIR = os.path.join("pipeline_info", "lost_inputs")
@@ -32,7 +76,9 @@ def read_lost_inputs(results_dir: str) -> List[Dict[str, Any]]:
     can see it (round-4 audit, H20); these markers are the record of which
     input files are absent from every count. Each entry carries ``stage``,
     ``sample``, ``exit_status`` and ``input_files``; unreadable markers are
-    skipped, and a tree without the directory yields an empty list.
+    skipped, and a tree without the directory yields an empty list. The marker
+    of a failed confirmation check (``CONFIRMATION_STAGES``) is left out: no
+    read is missing from a count.
     """
     out: List[Dict[str, Any]] = []
     marker_dir = os.path.join(results_dir, LOST_INPUTS_SUBDIR)
@@ -48,9 +94,12 @@ def read_lost_inputs(results_dir: str) -> List[Dict[str, Any]]:
             continue
         if not isinstance(data, dict):
             continue
+        stage = str(data.get("stage") or data.get("process") or "unknown")
+        if _is_confirmation(stage):
+            continue
         files = data.get("input_files")
         out.append({
-            "stage": str(data.get("stage") or data.get("process") or "unknown"),
+            "stage": stage,
             "sample": str(data.get("sample") or "unknown"),
             "exit_status": data.get("exit_status"),
             "input_files": [str(x) for x in files] if isinstance(files, list) else [],
@@ -144,6 +193,7 @@ def read_final_run_status(results_dir: str) -> Dict[str, Any]:
         "files_processed": None,
         "failed_tasks": [],
         "processes_failed": 0,
+        "failures": FailedTasks(0, [], []),
         "lost_inputs": [],
     }
     # Markers do not depend on the run metadata: a tree the CLI produced has
@@ -172,13 +222,15 @@ def read_final_run_status(results_dir: str) -> Dict[str, Any]:
 
     result["stop_reason"] = meta.get("stop_reason")
     result["ended_at"] = meta.get("ended_at")
-    # Tasks the pipeline failed and skipped under error isolation; their
-    # reads are absent from every count in the report (round-4, H20).
+    # Tasks the pipeline failed and skipped under error isolation. The reads
+    # of those are absent from every count in the report (round-4, H20),
+    # except of the confirmation checks (``split_failed_tasks``).
     failed = meta.get("failed_tasks")
     result["failed_tasks"] = [str(t) for t in failed] if isinstance(failed, list) else []
     pf = meta.get("processes_failed")
     result["processes_failed"] = (
         int(pf) if isinstance(pf, (int, float)) else len(result["failed_tasks"]))
+    result["failures"] = split_failed_tasks(result)
     fp = meta.get("files_processed")
     result["files_processed"] = int(fp) if isinstance(fp, (int, float)) else None
     inbox = meta.get("input_files_at_end")

@@ -1,4 +1,15 @@
 {
+  "acknowledgement": {
+    "button": "Acknowledge",
+    "can": true,
+    "text": null
+  },
+  "alert_reads": 100,
+  "alert_reads_text": "The alert counts 100 reads in all samples.",
+  "entry": {
+    "db_taxid": 4000549,
+    "taxid": 562
+  },
   "epoch": 7,
   "opened_from": "alert",
   "report": {
@@ -36,6 +47,7 @@
         "url": "https://www.selectagents.gov/sat/list.htm"
       }
     ],
+    "result": null,
     "samples": [
       {
         "display_name": "barcode01",

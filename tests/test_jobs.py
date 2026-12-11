@@ -167,7 +167,8 @@ def test_job_events_reach_clients_in_order_with_hub_events(test_datasets):
 
 
 def test_only_job_types_go_through_the_job_publish_path(test_datasets):
-    from nanometa_live.api.hub import HUB_EVENT_TYPES, StateHub
+    from nanometa_live.api.event_types import HUB_EVENT_TYPES
+    from nanometa_live.api.hub import StateHub
     assert {"job.progress", "job.done"} <= HUB_EVENT_TYPES
     hub = StateHub(MagicMock(), MagicMock())
     with pytest.raises(ValueError):

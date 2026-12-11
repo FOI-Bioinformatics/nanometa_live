@@ -19,12 +19,15 @@ from uvicorn.config import STARTUP_FAILURE
 from fastapi import FastAPI
 
 from nanometa_live import web
+from nanometa_live.api.acknowledgements import announce_acknowledgements
 from nanometa_live.api.app import create_api
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.jobs import JobManager
 from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re-export)
 from nanometa_live.api.config_service import install_config_service
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
+from nanometa_live.app.utils.validation_worker import ending_validation
+from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.service import install_watchlist_service
 from nanometa_live.viewmodels.readiness import (
     get_readiness_service, watchlist_change_hook)
@@ -41,6 +44,21 @@ GRACEFUL_SHUTDOWN_S = 5
 DEFAULT_WSGI_WORKERS = 32
 
 
+def _end_work(dash_app, config_service, jobs: JobManager) -> None:
+    """Stop what runs, before the hub: a job's last event still reaches it.
+
+    A running cancellable job (a bundle export, a preparation) is cancelled,
+    so it ends its child processes and removes what it wrote (waited for at
+    most 15 s; others 5 s). Dash's on-demand validation runs in a process of
+    its own and is cancelled beside them, within the same 15 s.
+    """
+    def data_dir():
+        return NanometaPaths.from_config(config_service.config()).data_dir
+
+    with ending_validation(dash_app, data_dir):
+        jobs.shutdown()
+
+
 def build_asgi_app(dash_app, backend_manager,
                    config: Optional[Mapping[str, Any]],
                    *, wsgi_workers: int = DEFAULT_WSGI_WORKERS,
@@ -53,13 +71,11 @@ def build_asgi_app(dash_app, backend_manager,
     ``source_name`` is the name of the file ``--config`` read, which the
     Configuration page states as the configuration's source.
 
-    Registers the configuration service (``install_config_service``) so the
-    Dash callbacks reach the one configuration of the process. The hub reads the process's
-    readiness service (``get_readiness_service``), the one the Dash
-    readiness callbacks use. The hub's thread and the service's probe
-    thread are started by the lifespan on server startup, not here; the hub
-    is stopped on shutdown, and the probe thread is a daemon. The job
-    manager is made here and shut down by the lifespan before the hub.
+    Registers the configuration service (``install_config_service``), the one
+    configuration of the process, for the Dash callbacks. The hub reads the
+    process's readiness service, as those callbacks do. The lifespan starts
+    the hub's thread, the service's probe thread (a daemon) and the announcing
+    of acknowledgements, and shuts down the job manager before the hub.
 
     Registers the watchlist service (``install_watchlist_service``) with the
     raw boot configuration, ``watchlist`` block included: it loads the
@@ -97,6 +113,7 @@ def build_asgi_app(dash_app, backend_manager,
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         hub.start()
+        stop_announcing = announce_acknowledgements(hub)
         readiness.ensure_started()
         try:
             readiness.submit(config_service.effective_config())
@@ -106,11 +123,8 @@ def build_asgi_app(dash_app, backend_manager,
         try:
             yield
         finally:
-            # Jobs first: a job's last event still reaches the hub, stopped
-            # after them. A running cancellable job (a bundle export, a
-            # preparation) is cancelled, so it ends its child processes and
-            # removes what it wrote (waited for at most 15 s; others 5 s).
-            jobs.shutdown()
+            _end_work(dash_app, config_service, jobs)
+            stop_announcing()
             hub.stop()
 
     api = create_api(backend_manager, config_service, hub, lifespan=lifespan,

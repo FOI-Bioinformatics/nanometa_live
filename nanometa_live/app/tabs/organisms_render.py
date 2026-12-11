@@ -2,9 +2,9 @@
 
 ``update_main_results`` (``main_tab.py``) gathers one view and hands it to
 ``render_organisms``; the HTTP API serialises the same view. Every count,
-word, row and badge the tab shows is therefore the view's: this module
-decides only layout, which rows the filters select (through the view
-model's own rule) and whether a card offers the Validate button.
+word, row and badge the tab shows, and whether a card offers Validate, is
+therefore the view's: this module decides only layout and which rows the
+filters select (through the view model's own rule).
 
 The DOM holds roughly the visible set (CLAUDE.md, "Large-watchlist
 invariants"): cards past ``MAX_VISIBLE_CARDS`` and the not-detected cards
@@ -92,6 +92,8 @@ def card_cols(card_dicts):
         annotation=card.get("annotation", ""),
         threat_level=card.get("threat_level"),
         show_validate_button=card.get("show_validate", False),
+        show_watch_button=card.get("show_watch", True),
+        entry_id=card.get("entry_id"),
     ), md=6, lg=4, className="mb-3") for card in card_dicts or []]
 
 
@@ -121,15 +123,19 @@ def _watched_card_data(row: WatchedRow) -> Dict[str, Any]:
             "threat_level": row.threat_level,
             "validation": [asdict(b) for b in row.validation]}
     if row.detected:
-        data.update(confidence=row.read_support, rank="S", is_watched=True)
+        data.update(confidence=row.read_support, rank="S", is_watched=True,
+                    show_validate=row.can_validate)
+        if row.can_validate:
+            data["entry_id"] = row.entry_id
     return data
 
 
-def _organism_card_data(row: OrganismRow, show_validate: bool
-                        ) -> Dict[str, Any]:
+def _organism_card_data(row: OrganismRow) -> Dict[str, Any]:
     return {"name": row.name, "abundance": row.abundance, "reads": row.reads,
             "confidence": row.read_support, "taxid": row.taxid,
-            "rank": row.rank, "show_validate": show_validate}
+            "rank": row.rank, "show_validate": row.can_validate,
+            "show_watch": row.can_watch,
+            "validation": [asdict(b) for b in row.validation]}
 
 
 def _summary(view: OrganismsView, selected: Sequence[OrganismRow]):
@@ -243,14 +249,10 @@ def _watched_section(view: OrganismsView):
     return SHOWN, html.Div(content)
 
 
-def _organism_cards(selected: Sequence[OrganismRow],
-                    blast_validation_enabled: bool,
-                    min_reads_for_validation: int):
+def _organism_cards(selected: Sequence[OrganismRow]):
     """Cards of the selected rows that are not watched (the watched ones
     have their own section); "No Matches" when none is left."""
-    data = [_organism_card_data(r, show_validate=(
-        blast_validation_enabled and r.reads >= min_reads_for_validation
-        and r.rank == "S")) for r in selected if not r.watched]
+    data = [_organism_card_data(r) for r in selected if not r.watched]
     if not data:
         return EmptyStateMessage(title=NO_MATCHES_TITLE,
                                  message=NO_MATCHES_MESSAGE, icon="bi-funnel")
@@ -291,9 +293,8 @@ def _state_outputs(view: OrganismsView) -> tuple:
             _watched_count(view))
 
 
-def render_organisms(view: OrganismsView, *, ranks, min_abundance, top,
-                     blast_validation_enabled: bool,
-                     min_reads_for_validation: int) -> tuple:
+def render_organisms(view: OrganismsView, *, ranks, min_abundance, top
+                     ) -> tuple:
     """The nine display outputs of ``update_main_results``, in its order:
     summary, organism cards, table rows, the two row counts, the watched
     banner, the watched section's style, its content and its count.
@@ -310,8 +311,7 @@ def render_organisms(view: OrganismsView, *, ranks, min_abundance, top,
     style, watched = _watched_section(view)
     return (
         _summary(view, selected),
-        _organism_cards(selected, blast_validation_enabled,
-                        min_reads_for_validation),
+        _organism_cards(selected),
         _table_rows(selected),
         count,
         count,

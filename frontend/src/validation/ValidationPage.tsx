@@ -1,8 +1,8 @@
 import './validation.css'
 
 import { VisuallyHidden } from '@mantine/core'
-import { Link, useNavigate, useSearch } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError, validationQuery } from '../api/client'
 import {
@@ -40,8 +40,10 @@ export function UnknownSample({ detail }: { detail: string | null }) {
 /** The URL keys that name one result of a selection (BLAST per-read, coverage, consensus). */
 const RESULT_KEYS = ['read', 'coverage', 'consensus'] as const
 
-function holdsResultKeys(search: ValidationSearch): boolean {
-  return RESULT_KEYS.some((name) => search[name] !== undefined)
+type ResultKeys = Pick<ValidationSearch, (typeof RESULT_KEYS)[number]>
+
+function resultKeys({ read, coverage, consensus }: ValidationSearch): ResultKeys {
+  return { read, coverage, consensus }
 }
 
 /**
@@ -50,22 +52,52 @@ function holdsResultKeys(search: ValidationSearch): boolean {
  * sample is not in the new sample's view, which then showed "The result
  * chosen is not in this view." in place of its own default. The keys stay
  * dropped (on screen at once, in the URL by a replacing navigation) until the
- * URL holds none, after which a choice under the new sample is kept.
+ * URL holds none of them, after which a choice under the new sample is kept.
+ * A result that the new selection holds stays: one whose key names the new
+ * sample (the link to one result, also when that result was already open), and
+ * any result when All Samples is chosen (also by Back).
  */
 function useSearchOfSample(sample: string | null, search: ValidationSearch): ValidationSearch {
   const navigate = useNavigate()
-  const [keysOf, setKeysOf] = useState(sample)
-  const held = holdsResultKeys(search)
-  if (keysOf !== sample && !held) setKeysOf(sample)
-  const dropping = keysOf !== sample && held
+  const keys = resultKeys(search)
+  const [last, setLast] = useState({ sample, keys })
+  const dropped = last.sample === sample || sample === null ? [] : RESULT_KEYS.filter((name) =>
+    keys[name] !== undefined && keys[name] === last.keys[name] && !keys[name].startsWith(`${sample}|`))
+  const names = dropped.join(' ')
+  if (names === '' && (last.sample !== sample || RESULT_KEYS.some((name) => keys[name] !== last.keys[name]))) setLast({ sample, keys })
   useEffect(() => {
-    if (!dropping) return
+    if (names === '') return
     void navigate({
       to: '.', replace: true,
-      search: (prev: Record<string, unknown>) => ({ ...prev, read: undefined, coverage: undefined, consensus: undefined }),
+      search: (prev: Record<string, unknown>) => ({ ...prev, ...without(names) }),
     } as never)
-  }, [dropping, navigate])
-  return dropping ? { ...search, read: undefined, coverage: undefined, consensus: undefined } : search
+  }, [names, navigate])
+  return names === '' ? search : { ...search, ...without(names) }
+}
+
+function without(names: string): ResultKeys {
+  return Object.fromEntries(names.split(' ').map((name) => [name, undefined]))
+}
+
+/**
+ * The result that a link from a finished validation leads to: its navigation
+ * carries a `result` in the history state, by which the page opens the
+ * closed per-read section (the Genome Coverage detail has none) and shows it
+ * once its sub-tab is drawn. The same URL without it leaves the page as it is.
+ */
+function useLandedResult(drawn: boolean, show: () => void): void {
+  const landed = useRouterState({ select: (s) => (s.location.state as { result?: string }).result })
+  const [opened, setOpened] = useState<string>()
+  if (landed !== undefined && landed !== opened) {
+    setOpened(landed)
+    show()
+  }
+  const scrolled = useRef<string>(undefined)
+  useEffect(() => {
+    if (!drawn || landed === undefined || scrolled.current === landed) return
+    scrolled.current = landed
+    document.querySelector('[data-val-part="coverage-detail"], [data-val-part="reads"]')?.scrollIntoView({ block: 'start' })
+  }, [drawn, landed])
 }
 
 /** The 404 of a query that has no answer to show, else undefined. */
@@ -81,7 +113,8 @@ function notFound(query: { data: unknown; error: Error | null }): ApiError | und
  * the summary (or the state the API describes), the result cards, the three
  * closed "Advanced" sections (the match-quality chart, the results table
  * and the per-read detail, each drawn and requested only while open; their
- * open state lasts across samples and views) and the help card. The view and batch in the URL are sent as their literal text
+ * open state lasts across samples and views; a link to one result opens the
+ * per-read detail) and the help card. The view and batch in the URL are sent as their literal text
  * and the server states what it applied; the card filter and sort are
  * applied in the browser over the rows the API sent. Each selection and view
  * has its own query: a new sample starts from loading, and another view or
@@ -115,6 +148,8 @@ export function ValidationPageBody({ exportHrefs = API_EXPORTS }: { exportHrefs?
   const lastCoverage = useLastValidationCoverageOfSelection(sample ?? undefined)
   const [open, setOpen] = useState({ chart: false, table: false, reads: false })
   const toggle = (part: keyof typeof open) => () => setOpen((o) => ({ ...o, [part]: !o[part] }))
+  useLandedResult(tab === 'coverage' ? coverage.data !== undefined : answer.data !== undefined,
+    () => setOpen((o) => ({ ...o, reads: true })))
   // A 404 of the request shown (no such sample) is the server's sentence.
   const unknownError = notFound(tab === 'coverage' ? coverage : tab === 'consensus' ? consensus : answer)
   const unknown = unknownError !== undefined

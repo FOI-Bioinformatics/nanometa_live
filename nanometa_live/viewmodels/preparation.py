@@ -148,7 +148,7 @@ def _gather(config: Dict[str, Any], status: Mapping[str, Any], page: Any,
             watchlist_entries_snapshot)
         entries = watchlist_entries_snapshot(config)
     manager = (genome_manager if genome_manager is not None
-               else _genome_manager(config, paths))
+               else _genome_manager(config))
     metadata = pg.cached_metadata(manager)
     count = pg.count_genomes(entries, manager, metadata)
     number, chosen = normalise_preparation_query(page, show)
@@ -161,15 +161,14 @@ def _gather(config: Dict[str, Any], status: Mapping[str, Any], page: Any,
         database=database, genomes=genomes, tools=tools, offline=offline,
         running=_running(paths.data_dir),
         delete_all=delete_all_view(entries, metadata),
-        delete_refused=texts.delete_refusal(status))
+        delete_refused=texts.delete_refusal(status, paths.data_dir))
 
 
-def _genome_manager(config: Mapping[str, Any], paths: NanometaPaths):
+def _genome_manager(config: Mapping[str, Any]):
     """The genome cache of the folder preparation uses (the configured
     genome folder, else the data folder, as ``after_preparation`` and the
     preparer), read without constructing a manager (``genome_cache``)."""
-    return pg.genome_cache(config.get("genome_cache_dir")
-                           or str(paths.data_dir))
+    return pg.genome_cache(pg.cache_dir_of(config))
 
 
 def delete_all_view(entries: Sequence[Mapping[str, Any]],

@@ -3,9 +3,8 @@
 1. ``validation_method="both"`` produced a SECOND coverage entry for a pair
    that already had one. ``collect_minimap2_results`` deduped on the literal
    string ``"minimap2"`` while the rest of the parser dedups on the method
-   CLASS, so a "both" result (written by on-demand validation, and by an
-   aggregate entry that carries no per-entry method) never suppressed the
-   on-disk stats file. The Coverage tab then rendered two cards for one
+   CLASS, so a "both" result (an aggregate entry that carries no per-entry
+   method) never suppressed the on-disk stats file. The Coverage tab then rendered two cards for one
    organism, with conflicting numbers and the same pattern-matching DOM id.
 
 2. The Coverage empty state could not tell "minimap2 never ran" from
@@ -43,14 +42,11 @@ class TestBothMethodDoesNotDuplicateCoverage:
             "mapped_reads": 95, "hit_rate": 0.95, "avg_identity": 99.0,
             "avg_coverage": 0.9, "avg_mapq": 55,
         }))
-        # An on-demand result claiming method="both" for the same pair.
-        od = tmp_path / "on_demand_validation"
-        od.mkdir(parents=True)
-        (od / "bc01_263_validation.json").write_text(json.dumps({
-            "sample_id": "bc01", "taxid": 263, "validation_method": method,
-            "total_reads": 100, "validated_reads": 90,
-            "percent_validated": 90.0, "percent_identity_mean": 98.0,
-        }))
+        # The aggregate's entry of the same pair, by ``method``.
+        (tmp_path / "validation" / "validation_results.json").write_text(
+            json.dumps({"results": {"bc01": {"263": {
+                "validation_method": method, "kraken_reads": 100,
+                "blast_hits": 90, "hit_rate": 0.9, "avg_identity": 98.0}}}}))
         return tmp_path
 
     def test_both_does_not_yield_two_coverage_entries(self, tmp_path):

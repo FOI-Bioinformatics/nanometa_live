@@ -5,8 +5,10 @@ Provides prominent, unmissable alert banners for dangerous pathogen detection.
 Designed for non-expert operators who need immediate visual feedback on threats.
 """
 
+from __future__ import annotations
+
 import hashlib
-from typing import Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, List, Dict, Any
 from dash import html
 import dash_bootstrap_components as dbc
 
@@ -16,6 +18,7 @@ from nanometa_live.core.utils.read_support import (
 )
 
 
+from nanometa_live.app.components.acknowledge import ack_button, ack_text
 from nanometa_live.app.components.attribution import (  # noqa: F401
     _attribution_pill_id,
     _build_attribution_popover,
@@ -23,6 +26,12 @@ from nanometa_live.app.components.attribution import (  # noqa: F401
     _render_sample_attribution,
     attribution_popover_rows,
 )
+
+if TYPE_CHECKING:
+    # Not at run time: viewmodels.alerts imports app.utils, whose package
+    # import reaches this module through app.components.
+    from nanometa_live.viewmodels.acknowledgements import AckState
+    from nanometa_live.viewmodels.alerts import EntryIdentity
 
 # Threat level definitions with visual specifications.
 # Derived from the single threat-level definition in
@@ -154,6 +163,8 @@ def CriticalPathogenAlert(
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
     report_key: Optional[int] = None,
+    acknowledgement: Optional[AckState] = None,
+    identity: EntryIdentity = (None, None),
 ) -> html.Div:
     """
     Full-width critical pathogen alert banner.
@@ -174,6 +185,9 @@ def CriticalPathogenAlert(
         blast_verified: Whether BLAST validation confirmed identity
         taxid: NCBI taxonomy ID
         recommendation: Custom action recommendation
+        acknowledgement: What the card states of its acknowledgement and
+            whether it offers the button; None below ACTION REQUIRED
+        identity: The watchlist entry's two taxids, which the button names
 
     Returns:
         Dash HTML Div containing the alert banner
@@ -322,27 +336,25 @@ def CriticalPathogenAlert(
                     html.I(className="bi bi-exclamation-diamond me-2"),
                     html.Strong("Recommended Action: "),
                     html.Span(action_text)
-                ], className="alert-recommendation", style={"fontSize": "14px"})
+                ], className="alert-recommendation", style={"fontSize": "14px"}),
+                *ack_text(acknowledgement, identity),
 
             ], className="flex-grow-1 ps-4"),
 
-            # Action buttons: only for a card with a key (AlertCard.report_key)
+            # View Report only for a card with a key (AlertCard.report_key);
+            # Acknowledge names the entry and needs none.
             html.Div([
-                dbc.Button(
+                *([dbc.Button(
                     [html.I(className="bi bi-file-medical me-2"), "View Report"],
                     color="danger",
                     className="mb-2 w-100",
                     size="lg",
                     style={"padding": "10px 24px", "fontWeight": "bold"},
                     id={"type": "pathogen-view-report", "taxid": report_key}
-                ),
-                dbc.Button(
-                    [html.I(className="bi bi-check-lg me-2"), "Acknowledge"],
-                    color="outline-danger",
-                    className="w-100",
-                    id={"type": "pathogen-acknowledge", "taxid": report_key}
-                )
-            ] if report_key else [], style={"minWidth": "150px"})
+                )] if report_key else []),
+                *ack_button(acknowledgement, identity, read_count,
+                            color="danger", outline=True, className="w-100"),
+            ], style={"minWidth": "150px"})
 
         ], className="pathogen-alert-critical d-flex align-items-start gap-3 p-4")
     ], className="mb-4", role="alert", **{"aria-live": "assertive"})
@@ -360,6 +372,8 @@ def HighRiskPathogenAlert(
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
     report_key: Optional[int] = None,
+    acknowledgement: Optional[AckState] = None,
+    identity: EntryIdentity = (None, None),
 ) -> html.Div:
     """
     High-risk pathogen alert (less severe than critical).
@@ -375,6 +389,7 @@ def HighRiskPathogenAlert(
         taxid: NCBI taxonomy ID
         recommendation: Action recommendation for operator
         samples: Per-sample attribution list (sorted descending by reads)
+        acknowledgement, identity: As for ``CriticalPathogenAlert``
     """
     threat = THREAT_LEVELS["high"]
     action_text = recommendation or threat["action"]
@@ -418,26 +433,22 @@ def HighRiskPathogenAlert(
                 ], className="text-muted"),
                 # Per-sample attribution row (always visible for high-risk tier)
                 *([attr_row] if attr_row else []),
+                *ack_text(acknowledgement, identity),
             ], className="flex-grow-1"),
 
-            # Action buttons: only for a card with a key (AlertCard.report_key)
+            # The same two controls as on a critical card.
             html.Div([
-                dbc.Button(
+                *([dbc.Button(
                     [html.I(className="bi bi-file-medical me-1"), "Report"],
                     color="warning",
                     outline=True,
                     size="sm",
                     className="me-2",
                     id={"type": "pathogen-view-report", "taxid": report_key}
-                ),
-                dbc.Button(
-                    html.I(className="bi bi-x-lg"),
-                    color="link",
-                    className="text-muted",
-                    id={"type": "pathogen-dismiss", "taxid": report_key},
-                    title="Dismiss alert"
-                )
-            ] if report_key else [], className="d-flex align-items-center")
+                )] if report_key else []),
+                *ack_button(acknowledgement, identity, read_count,
+                            color="secondary", outline=True, size="sm"),
+            ], className="d-flex align-items-center")
 
         ], className="d-flex align-items-center p-3",
            style={

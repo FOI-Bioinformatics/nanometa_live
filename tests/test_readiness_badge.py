@@ -153,3 +153,16 @@ def test_the_route_sends_checking_before_any_check():
     assert service.adopt({**state, "computed_at": 5000.0}, "fp")
     assert client(service).get("/api/v1/run/readiness").json()["badge"] == {
         "label": "2 blocking", "level": "blocking", "note": None}
+
+
+def test_the_page_claims_nothing_before_the_first_answer(render):
+    """The layout said "Ready" beside an enabled Start until the first
+    callbacks had answered, 1 to 5 s after a page was opened, whatever the
+    checks found (Task 14 review of plan 4g, R31)."""
+    from nanometa_live.app.components.header import create_header
+    header = create_header()
+    badge, start = header["readiness-badge"], header["start-stop-button"]
+    children, color, _popover = render(None)
+    assert [str(c) for c in badge.children] == [str(c) for c in children]
+    assert badge.color == color
+    assert start.disabled is True

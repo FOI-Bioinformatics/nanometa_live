@@ -54,7 +54,7 @@ def _run(panel_fn, dangerous, subthreshold, attribution_counter):
         mock_os.path.isdir.return_value = True
         with patch.object(dt, "ctx") as mock_ctx:
             mock_ctx.triggered_id = "results-fingerprint"
-            panel_fn({"fp": "1"}, None, 1, CONFIG, {}, ["barcode01"])
+            panel_fn({"fp": "1"}, None, 1, None, CONFIG, {}, ["barcode01"])
 
 
 def test_no_hits_skips_attribution(panel_fn):

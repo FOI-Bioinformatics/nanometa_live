@@ -1,4 +1,11 @@
 {
+  "acknowledgement": null,
+  "alert_reads": null,
+  "alert_reads_text": null,
+  "entry": {
+    "db_taxid": 4000558,
+    "taxid": 562
+  },
   "epoch": 7,
   "opened_from": "watched",
   "report": {
@@ -36,6 +43,7 @@
         "url": "https://www.selectagents.gov/sat/list.htm"
       }
     ],
+    "result": null,
     "samples": [],
     "samples_total_reads": 0,
     "shown_taxid": 562,

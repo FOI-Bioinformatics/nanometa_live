@@ -1,21 +1,27 @@
-"""At which rates a BLAST validation counts as validated, partial or failed.
+"""When a validation result counts as verified, and the word of its badge.
 
-One definition for the Organisms tab: the badge status read from disk, the
-on-demand results card, the button colour and the sentences that explain the
-colours all take their numbers from here. The Validation tab's
-``ValidationResult.determine_status`` is a different rule (it also requires
-a mean identity) and is not built on these.
+The numbers are those of ``ValidationResult.determine_status``, the one rule
+that decides a result's status. The Validation page shows that status; the
+badges of the Organisms page and the result of an on-demand validation show
+the same status in their own words (``badge_level``), and the legends that
+explain those words are built from the same numbers.
 """
 
 from __future__ import annotations
 
-from numbers import Real
-from typing import Optional
-
-#: A rate at or above this many percent of reads validated is "validated".
+#: A result is confirmed from this many percent of reads validated ...
 VALIDATED_RATE = 80.0
 
-#: A rate at or above this (and below ``VALIDATED_RATE``) is "partial".
+#: ... with at least this mean identity in percent ...
+MIN_IDENTITY_FOR_CONFIRMED = 90.0
+
+#: ... and at least this many validated reads, whatever the percentages say.
+#: Mirrors the dashboard's low-read-floor doctrine: a detection resting on a
+#: handful of reads is reported, but not as a confirmation.
+MIN_READS_FOR_CONFIRMED = 10
+
+#: A rate at or above this is partial; so is a higher one that lacks the
+#: identity or the reads.
 PARTIAL_RATE = 50.0
 
 
@@ -26,42 +32,40 @@ BLAST_LEVEL_LABELS = {"validated": "BLAST Verified", "partial": "Partial Match",
                       "failed": "Low Match", "no_data": "Not Verified"}
 
 
-def validation_level(rate: Optional[float], has_data: bool) -> str:
-    """Return ``validated``, ``partial``, ``failed`` or ``no_data``.
+#: The badge level of each status of the Validation page
+#: (``ValidationResult.status_display``). A check that failed measured
+#: nothing, so its badge says so and not that the organism was not found.
+_LEVEL_OF_STATUS = {"confirmed": "validated", "partial": "partial",
+                    "low": "failed", "no_data": "no_data", "failed": "no_data"}
 
-    ``has_data`` is False when nothing was validated and no result file
-    exists; the rate is then not a measurement. A rate that is None, not a
-    real number (a string included: no caller passes one), a ``bool`` or NaN
-    is also ``no_data``: an unknown rate is not a failed validation. Any
-    ``numbers.Real`` counts, numpy scalars included (numpy registers its
-    integer and floating types, so a rate read from a frame classifies).
-    A negative rate is ``failed`` and a rate above 100 is ``validated``.
-    """
-    if not has_data:
-        return "no_data"
-    if isinstance(rate, bool) or not isinstance(rate, Real) or rate != rate:
-        return "no_data"
-    if rate >= VALIDATED_RATE:
-        return "validated"
-    if rate >= PARTIAL_RATE:
-        return "partial"
-    return "failed"
+
+def badge_level(status: str) -> str:
+    """The badge level (a key of ``BLAST_LEVEL_LABELS``) of a result whose
+    status on the Validation page is ``status``."""
+    return _LEVEL_OF_STATUS.get(status, "no_data")
 
 
 def _pct(value: float) -> str:
     return f"{value:g}"
 
 
+def _at_most(level: str) -> str:
+    """Why a rate of 80% or more can read as no more than ``level``."""
+    return (f"under {MIN_READS_FOR_CONFIRMED} verified reads or "
+            f"{_pct(MIN_IDENTITY_FOR_CONFIRMED)}% identity, {level} at most")
+
+
 def validation_legend(all_capitalised: bool = True) -> str:
     """The colour legend shown beside the BLAST badge.
 
     The tooltip capitalises every colour name ("Green = 80%+ verified,
-    Amber = 50-80%, Red = <50%"); the help line capitalises only the first
-    ("Green = 80%+ verified, amber = 50-80%, red = <50%").
+    Amber = 50-80%, Red = <50%"); the help line capitalises only the first.
+    Both end with what keeps a higher rate from being green.
     """
     v, p = _pct(VALIDATED_RATE), _pct(PARTIAL_RATE)
     amber, red = ("Amber", "Red") if all_capitalised else ("amber", "red")
-    return f"Green = {v}%+ verified, {amber} = {p}-{v}%, {red} = <{p}%"
+    return (f"Green = {v}%+ verified, {amber} = {p}-{v}%, {red} = <{p}%; "
+            f"{_at_most('amber')}")
 
 
 def validation_label_legend() -> str:
@@ -74,4 +78,5 @@ def validation_label_legend() -> str:
     v, p = _pct(VALIDATED_RATE), _pct(PARTIAL_RATE)
     labels = BLAST_LEVEL_LABELS
     return (f"{labels['validated']} = {v}%+ of reads verified, "
-            f"{labels['partial']} = {p}-{v}%, {labels['failed']} = below {p}%")
+            f"{labels['partial']} = {p}-{v}%, {labels['failed']} = below {p}%; "
+            f"{_at_most(labels['partial'])}")

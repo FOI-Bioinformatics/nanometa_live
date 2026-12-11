@@ -6,6 +6,9 @@ type Schemas = components['schemas']
 type Bodies = {
   verdict: Schemas['VerdictResponse']
   alerts: Schemas['AlertsResponse']
+  // The answers of POST /alerts/acknowledge: 200 (changed) and 409 (refusal).
+  acknowledge_changed: Schemas['AckChanged']
+  acknowledge_refusal: Schemas['AckRefusal']
   run_status: Schemas['RunStatusResponse']
   samples: Schemas['SamplesResponse']
   readiness: Schemas['ReadinessResponse']
@@ -63,6 +66,13 @@ type Bodies = {
   deployment_detail: Schemas['DeploymentDetail']
   deployment_job_started: Schemas['DeploymentJobStarted']
   deployment_refusal: Schemas['DeploymentRefusal']
+  // GET /validation/on-demand and /validation/on-demand/jobs/{job_id}; the
+  // answers of POST /organisms/{taxid}/validate: 202 (a job started) and 409
+  // (refusal).
+  on_demand: Schemas['OnDemandView']
+  on_demand_job_started: Schemas['OnDemandJobStarted']
+  on_demand_refusal: Schemas['OnDemandRefusal']
+  on_demand_result: Schemas['OnDemandResult']
 }
 type Index = Record<keyof Bodies, string[]>
 export type BodyOf<G extends keyof Bodies> = Bodies[G]

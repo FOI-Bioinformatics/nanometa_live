@@ -59,7 +59,7 @@ def _call(panel_fn, trigger, fp):
         mock_os.path.isdir.return_value = True
         mock_ctx.triggered_id = trigger
         mock_ctx.triggered = [{"prop_id": f"{trigger}.data"}]
-        return panel_fn({"fp": fp}, None, 1, CONFIG, {}, ["barcode01"])
+        return panel_fn({"fp": fp}, None, 1, None, CONFIG, {}, ["barcode01"])
 
 
 def test_debounced_interval_tick_is_retried_by_the_next_interval_tick(panel_fn):

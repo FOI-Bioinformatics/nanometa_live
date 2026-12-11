@@ -365,7 +365,7 @@ def test_the_callbacks_decide_through_the_plan(tmp_path):
     def recording_controls(**kwargs):
         controls.append(kwargs)
         return {"start": {"available": True, "label": "Start Analysis",
-                          "reason": None},
+                          "reason": None, "recheck": False},
                 "stop": {"available": False, "label": "Stop Analysis"}}
 
     with process_readiness(FAILING, config) as held, \

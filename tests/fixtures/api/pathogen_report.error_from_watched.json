@@ -1,4 +1,8 @@
 {
+  "acknowledgement": null,
+  "alert_reads": null,
+  "alert_reads_text": null,
+  "entry": null,
   "epoch": 7,
   "opened_from": "watched",
   "report": {
@@ -27,6 +31,7 @@
     "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
     "reads": null,
     "references": [],
+    "result": null,
     "samples": [],
     "samples_total_reads": 0,
     "shown_taxid": null,

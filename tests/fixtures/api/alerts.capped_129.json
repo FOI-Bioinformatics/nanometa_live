@@ -4,12 +4,21 @@
     "cards": [
       {
         "abundance_pct": 17.6,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100000,
         "common_name": "common name 0",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100000
+        },
         "name": "Organism 000",
         "reads": 6000,
         "recommendation": "Contact your safety officer immediately",
@@ -58,12 +67,21 @@
       },
       {
         "abundance_pct": 17.48,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100001,
         "common_name": "common name 1",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100001
+        },
         "name": "Organism 001",
         "reads": 5960,
         "recommendation": "Contact your safety officer immediately",
@@ -112,12 +130,21 @@
       },
       {
         "abundance_pct": 17.36,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100002,
         "common_name": "common name 2",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100002
+        },
         "name": "Organism 002",
         "reads": 5920,
         "recommendation": "Contact your safety officer immediately",
@@ -166,12 +193,21 @@
       },
       {
         "abundance_pct": 17.25,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100003,
         "common_name": "common name 3",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100003
+        },
         "name": "Organism 003",
         "reads": 5880,
         "recommendation": "Contact your safety officer immediately",
@@ -220,12 +256,21 @@
       },
       {
         "abundance_pct": 17.13,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100004,
         "common_name": "common name 4",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100004
+        },
         "name": "Organism 004",
         "reads": 5840,
         "recommendation": "Contact your safety officer immediately",
@@ -274,12 +319,21 @@
       },
       {
         "abundance_pct": 17.01,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100005,
         "common_name": "common name 5",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100005
+        },
         "name": "Organism 005",
         "reads": 5800,
         "recommendation": "Contact your safety officer immediately",
@@ -328,12 +382,21 @@
       },
       {
         "abundance_pct": 16.89,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100006,
         "common_name": "common name 6",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100006
+        },
         "name": "Organism 006",
         "reads": 5760,
         "recommendation": "Contact your safety officer immediately",
@@ -382,12 +445,21 @@
       },
       {
         "abundance_pct": 16.78,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100007,
         "common_name": "common name 7",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100007
+        },
         "name": "Organism 007",
         "reads": 5720,
         "recommendation": "Contact your safety officer immediately",
@@ -436,12 +508,21 @@
       },
       {
         "abundance_pct": 16.66,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100008,
         "common_name": "common name 8",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100008
+        },
         "name": "Organism 008",
         "reads": 5680,
         "recommendation": "Contact your safety officer immediately",
@@ -490,12 +571,21 @@
       },
       {
         "abundance_pct": 16.54,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100009,
         "common_name": "common name 9",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100009
+        },
         "name": "Organism 009",
         "reads": 5640,
         "recommendation": "Contact your safety officer immediately",
@@ -544,12 +634,21 @@
       },
       {
         "abundance_pct": 16.42,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100010,
         "common_name": "common name 10",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100010
+        },
         "name": "Organism 010",
         "reads": 5600,
         "recommendation": "Follow your safety protocols",
@@ -598,12 +697,21 @@
       },
       {
         "abundance_pct": 16.31,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100011,
         "common_name": "common name 11",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100011
+        },
         "name": "Organism 011",
         "reads": 5560,
         "recommendation": "Follow your safety protocols",
@@ -652,12 +760,21 @@
       },
       {
         "abundance_pct": 16.19,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100012,
         "common_name": "common name 12",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100012
+        },
         "name": "Organism 012",
         "reads": 5520,
         "recommendation": "Follow your safety protocols",
@@ -706,12 +823,21 @@
       },
       {
         "abundance_pct": 16.07,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100013,
         "common_name": "common name 13",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100013
+        },
         "name": "Organism 013",
         "reads": 5480,
         "recommendation": "Follow your safety protocols",
@@ -760,12 +886,21 @@
       },
       {
         "abundance_pct": 15.95,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100014,
         "common_name": "common name 14",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100014
+        },
         "name": "Organism 014",
         "reads": 5440,
         "recommendation": "Follow your safety protocols",
@@ -814,12 +949,21 @@
       },
       {
         "abundance_pct": 15.84,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100015,
         "common_name": "common name 15",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100015
+        },
         "name": "Organism 015",
         "reads": 5400,
         "recommendation": "Follow your safety protocols",
@@ -868,12 +1012,21 @@
       },
       {
         "abundance_pct": 15.72,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100016,
         "common_name": "common name 16",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100016
+        },
         "name": "Organism 016",
         "reads": 5360,
         "recommendation": "Follow your safety protocols",
@@ -922,12 +1075,21 @@
       },
       {
         "abundance_pct": 15.6,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100017,
         "common_name": "common name 17",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100017
+        },
         "name": "Organism 017",
         "reads": 5320,
         "recommendation": "Follow your safety protocols",
@@ -976,12 +1138,21 @@
       },
       {
         "abundance_pct": 15.49,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100018,
         "common_name": "common name 18",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100018
+        },
         "name": "Organism 018",
         "reads": 5280,
         "recommendation": "Follow your safety protocols",
@@ -1030,12 +1201,21 @@
       },
       {
         "abundance_pct": 15.37,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100019,
         "common_name": "common name 19",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100019
+        },
         "name": "Organism 019",
         "reads": 5240,
         "recommendation": "Follow your safety protocols",
@@ -1084,12 +1264,21 @@
       },
       {
         "abundance_pct": 15.25,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100020,
         "common_name": "common name 20",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100020
+        },
         "name": "Organism 020",
         "reads": 5200,
         "recommendation": "Follow your safety protocols",
@@ -1138,12 +1327,21 @@
       },
       {
         "abundance_pct": 15.13,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100021,
         "common_name": "common name 21",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100021
+        },
         "name": "Organism 021",
         "reads": 5160,
         "recommendation": "Follow your safety protocols",
@@ -1192,12 +1390,21 @@
       },
       {
         "abundance_pct": 15.02,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100022,
         "common_name": "common name 22",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100022
+        },
         "name": "Organism 022",
         "reads": 5120,
         "recommendation": "Follow your safety protocols",
@@ -1246,12 +1453,21 @@
       },
       {
         "abundance_pct": 14.9,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100023,
         "common_name": "common name 23",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100023
+        },
         "name": "Organism 023",
         "reads": 5080,
         "recommendation": "Follow your safety protocols",
@@ -1300,12 +1516,21 @@
       },
       {
         "abundance_pct": 14.78,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100024,
         "common_name": "common name 24",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100024
+        },
         "name": "Organism 024",
         "reads": 5040,
         "recommendation": "Follow your safety protocols",
@@ -1354,12 +1579,21 @@
       },
       {
         "abundance_pct": 14.66,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100025,
         "common_name": "common name 25",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100025
+        },
         "name": "Organism 025",
         "reads": 5000,
         "recommendation": "Follow your safety protocols",
@@ -1408,12 +1642,21 @@
       },
       {
         "abundance_pct": 14.55,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100026,
         "common_name": "common name 26",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100026
+        },
         "name": "Organism 026",
         "reads": 4960,
         "recommendation": "Follow your safety protocols",
@@ -1462,12 +1705,21 @@
       },
       {
         "abundance_pct": 14.43,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100027,
         "common_name": "common name 27",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100027
+        },
         "name": "Organism 027",
         "reads": 4920,
         "recommendation": "Follow your safety protocols",
@@ -1516,12 +1768,21 @@
       },
       {
         "abundance_pct": 14.31,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100028,
         "common_name": "common name 28",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100028
+        },
         "name": "Organism 028",
         "reads": 4880,
         "recommendation": "Follow your safety protocols",
@@ -1570,12 +1831,21 @@
       },
       {
         "abundance_pct": 14.2,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
         "ambiguous_with": [],
         "attribution_taxid": 100029,
         "common_name": "common name 29",
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100029
+        },
         "name": "Organism 029",
         "reads": 4840,
         "recommendation": "Follow your safety protocols",

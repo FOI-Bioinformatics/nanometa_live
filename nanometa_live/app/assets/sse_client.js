@@ -20,6 +20,11 @@
  * preparation change made elsewhere (follow_preparation_elsewhere) asks at
  * once instead of at the next polling tick. It bumps no sse-tick.
  *
+ * alerts.acknowledged writes the tab's "acknowledgements-announced" Store:
+ * the Dash callback that follows an acknowledgement made elsewhere
+ * (follow_acknowledgements) compares the log's stamp at once. It bumps no
+ * sse-tick.
+ *
  * The polling interval stays as the fallback. This script has no retry or
  * polling of its own: when the app runs on the legacy server there is no
  * stream, and the request is answered with the Dash index page (HTTP 200,
@@ -41,7 +46,8 @@
     var URL_PATH = '/api/v1/events';
     var TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
                  'samples.changed', 'verdict.changed', 'readiness.changed',
-                 'resync', 'heartbeat', 'job.progress', 'job.done'];
+                 'resync', 'heartbeat', 'job.progress', 'job.done',
+                 'alerts.acknowledged'];
     // Event types that cause a refresh. A heartbeat only keeps the stream
     // alive. readiness.changed is forwarded on the channel for other clients
     // of the stream and causes no refresh here: the Dash readiness Stores
@@ -55,14 +61,20 @@
     // reaches Dash as run.status. job.done marks the tab's job-announced
     // Store (ANNOUNCE below), which makes the preparation follow gate
     // compare two file stamps.
+    // alerts.acknowledged is forwarded and causes no refresh: no result
+    // changed, and a write to sse-tick would walk the results tree. It marks
+    // the tab's acknowledgements-announced Store (ANNOUNCE below).
     var REFRESH = {
         'hello': true, 'run.status': true, 'results.changed': true,
         'samples.changed': true, 'verdict.changed': true, 'resync': true
     };
     // Event types that make the tab follow the configuration service.
     var FOLLOW = {'config.changed': true};
-    // Event types that make the tab ask whether a preparation changed.
-    var ANNOUNCE = {'job.done': true};
+    // Event types that mark a Store of their own, whose callback asks whether
+    // something this tab shows has changed: a preparation, an
+    // acknowledgement.
+    var ANNOUNCE = {'job.done': 'job-announced',
+                    'alerts.acknowledged': 'acknowledgements-announced'};
     var DEBOUNCE_MS = 250;
     var SET_ATTEMPTS = 10;
     var SET_RETRY_MS = 500;
@@ -110,7 +122,7 @@
             writeStore('config-announced', {announced: Date.now()}, 1);
         }
         if (ANNOUNCE[type]) {
-            writeStore('job-announced', {announced: Date.now()}, 1);
+            writeStore(ANNOUNCE[type], {announced: Date.now()}, 1);
         }
     }
 

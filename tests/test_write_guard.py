@@ -331,9 +331,12 @@ def test_every_api_write_route_takes_the_guard(dist):
     writes = [r for r in _api_routes(production)
               if r.methods - {"GET", "HEAD"}]
     assert not [r.path for r in writes if not _guarded(r)]
-    # The write routes of plans 4a to 4d are among them.
+    # The write routes of plans 4a to 4d, the Acknowledge and the on-demand
+    # validation are among them.
     assert {"/api/v1/run/start", "/api/v1/run/stop", "/api/v1/config",
             "/api/v1/exports", "/api/v1/jobs/{job_id}/cancel",
+            "/api/v1/alerts/acknowledge",
+            "/api/v1/organisms/{taxid}/validate",
             "/api/v1/watchlist/lists/{list_id}",
             "/api/v1/watchlist/entries/enabled",
             "/api/v1/watchlist/entries/{entry_id}",

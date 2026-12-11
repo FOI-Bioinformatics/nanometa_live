@@ -71,7 +71,7 @@ import math
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from nanometa_live.app.tabs.dashboard_helpers import (
     SELECT_AGENTS_URL,
@@ -82,6 +82,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
 from nanometa_live.app.utils import organisms_memo
 from nanometa_live.core.config.threat_levels import threat_level_info
 from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+from nanometa_live.core.taxonomy.validation_taxids import validation_taxids
 from nanometa_live.core.utils import pathogen_database
 from nanometa_live.core.utils.attribution import samples_for_detection
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
@@ -90,6 +91,10 @@ from nanometa_live.core.utils.read_support import (
     read_support_level,
 )
 from nanometa_live.core.utils.sample_labels import display_sample_name
+from nanometa_live.core.workflow.on_demand_helpers import (
+    validation_minimum,
+    validation_offered,
+)
 from nanometa_live.viewmodels.alerts import (
     EMPTY_ALERT_PANEL,
     AlertCard,
@@ -99,6 +104,7 @@ from nanometa_live.viewmodels.alerts import (
     _validation,
     entry_identity,
     validation_badge_text,
+    watched_nodes,
 )
 from nanometa_live.viewmodels.organisms import (
     _ensure_watchlist_loaded,
@@ -114,6 +120,7 @@ from nanometa_live.viewmodels.pathogen_report_opening import (
     taxids_are_ncbi,
     with_counted_row,
 )
+from nanometa_live.viewmodels.report_result import ReportResult, result_of
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +209,12 @@ class PathogenReport:
     validation never ran. ``tone`` is the dialog's colour (``_tone``):
     ``alarm``, ``warning`` or ``neutral``; the threat level is stated in
     words only. ``generated_at`` is when this report was built.
+    ``identity`` is the watchlist entry the report is of, which an
+    acknowledgement names (``viewmodels/acknowledgements.hit_of`` finds its
+    alert); None for an organism on no watchlist and in the ``error`` state.
+    ``result`` is the row of the Validation page that states the result in
+    the sample in view, or for all samples the one the badge states; None
+    without one.
     """
     state: str
     taxid: Optional[int]
@@ -237,6 +250,8 @@ class PathogenReport:
     generated_at_text: str
     entry_key: Optional[int] = None
     read_support_tooltip: str = READ_SUPPORT_TOOLTIP
+    identity: Optional[EntryIdentity] = None
+    result: Optional[ReportResult] = None
 
 
 def reference_links(ncbi_taxid: Optional[int] = None,
@@ -302,18 +317,19 @@ def _report_row(main_dir: str, sample: Optional[str],
 
 def _breakdown_rows(main_dir: str, config: Mapping[str, Any],
                     candidates: Sequence[int]
-                    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+                    ) -> Tuple[List[Dict[str, Any]], Optional[str], Set[int]]:
     """Per-sample rows over all samples, with the second look the banner
-    and the cards apply, and None; ``([], reason)`` when the read failed
-    (supplementary detail: the report still opens, and says so)."""
+    and the cards apply, None, and the report taxids found in the samples;
+    ``([], reason, set())`` when the read failed (supplementary detail: the
+    report still opens, and says so)."""
     from nanometa_live.core.utils.sample_detector import get_available_samples
     if not main_dir or not candidates:
-        return [], None
+        return [], None, set()
     try:
         samples = [s for s in get_available_samples(main_dir)
                    if s != "All Samples"]
         if not samples:
-            return [], None
+            return [], None, set()
         taxid_to_samples = organisms_memo.get_per_sample_organisms_cached(
             main_dir, samples, dict(config))
         detections = [{"detected_taxid": t} for t in candidates]
@@ -322,11 +338,11 @@ def _breakdown_rows(main_dir: str, config: Mapping[str, Any],
         for detection in detections:
             found = samples_for_detection(detection, taxid_to_samples)
             if found:
-                return found, None
+                return found, None, set(taxid_to_samples)
     except Exception as exc:
         logger.debug("Pathogen report: samples for %s: %s", candidates, exc)
-        return [], f"{type(exc).__name__}: {str(exc)[:160]}"
-    return [], None
+        return [], f"{type(exc).__name__}: {str(exc)[:160]}", set()
+    return [], None, set()
 
 
 def _card_rows(card: AlertCard) -> List[Dict[str, Any]]:
@@ -363,15 +379,32 @@ def _sample_texts(samples: Sequence[ReportSample]
             f"{total:,} reads in {len(samples)} sample{plural}", total)
 
 
+def _result_taxids(opening: Opening, seen: Set[int]) -> Tuple[int, ...]:
+    """The taxids the organism's results can stand under; ``seen`` are the
+    report taxids of the samples."""
+    return validation_taxids(
+        counted=opening.reads_taxids[0] if opening.reads_taxids else None,
+        db_taxid=getattr(opening.entry, "db_taxid", None),
+        ncbi=opening.ncbi_taxid, taxids_are_ncbi=taxids_are_ncbi(),
+        others=watched_nodes() | seen)
+
+
 def _validation_badges(card: Optional[AlertCard],
-                       rows: List[Dict[str, Any]], ncbi_taxid: int,
-                       main_dir: str) -> Tuple[ValidationBadgeText, ...]:
-    """The card's validation badge, or the one its card would show."""
+                       rows: List[Dict[str, Any]], opening: Opening,
+                       row: Mapping[str, Any], taxids: Tuple[int, ...],
+                       lookup: Mapping[Any, Any], config: Mapping[str, Any]
+                       ) -> Tuple[ValidationBadgeText, ...]:
+    """The card's validation badge, or the one its card would show. ``row``
+    is the organism's report row in the sample in view, which decides
+    whether its card there offers Validate."""
     if card is not None:
         summary = card.validation
     else:
-        summary = _validation(rows, ncbi_taxid,
-                              _load_validation_lookup(main_dir))
+        summary = _validation(
+            rows, taxids, lookup,
+            validation_offered(
+                validation_minimum(config), row.get("reads") or 0,
+                rank=row.get("rank", ""), watched=opening.entry is not None))
     badge = validation_badge_text(summary)
     return (badge,) if badge else ()
 
@@ -555,12 +588,15 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
     """The report of ``opening`` (may raise)."""
     row = _report_row(main_dir, sample, opening.reads_taxids)
     card = opening.card if opening.card_samples else None
-    unread = None
+    rows, unread, seen = _breakdown_rows(
+        main_dir, config, opening.reads_taxids)
     if card is not None:
-        rows = _card_rows(card)
-    else:
-        rows, unread = _breakdown_rows(main_dir, config, opening.reads_taxids)
+        rows, unread = _card_rows(card), None
+    taxids = _result_taxids(opening, seen)
+    lookup = _load_validation_lookup(main_dir)
     samples = _report_samples(rows)
+    in_view = ([s.name for s in samples] if sample in (None, "", "All Samples")
+               else [sample])
     detected_in, across, total = _sample_texts(samples)
     record = _record(opening, row)
     if unread is not None:
@@ -573,11 +609,13 @@ def _build_report(config: Mapping[str, Any], main_dir: str,
         tone=_tone(opening, panel, row.get("reads"), total),
         samples=samples, samples_total_reads=total,
         detected_in_text=detected_in, across_samples_text=across,
-        validation=_validation_badges(card, rows, opening.ncbi_taxid,
-                                      main_dir),
+        validation=_validation_badges(card, rows, opening, row, taxids,
+                                      lookup, config),
+        result=result_of(taxids, in_view, lookup),
         generated_at=generated_at,
         generated_at_text=datetime.fromtimestamp(generated_at).strftime(
-            GENERATED_AT_FORMAT))
+            GENERATED_AT_FORMAT),
+        identity=_opened_identity(opening))
 
 
 def _error_report(taxid: Optional[int], reason: str, generated_at: float,

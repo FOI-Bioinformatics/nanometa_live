@@ -976,6 +976,19 @@ def _validation_params(config: Dict[str, Any], run_validation_enabled: bool,
     }
 
 
+def confirmation_params(config: Dict[str, Any]) -> Dict[str, Any]:
+    """The settings the pipeline's validation tasks take, as the main launch
+    sends them for ``config``: thresholds, e-value, identity, preset, MAPQ and
+    the consensus. Each is an input of a task, so an on-demand validation has
+    to send the same values with the same types (``confirmation_settings``).
+    Which method is run is the operator's choice there, and is left out.
+    """
+    params = _validation_params(config, True, True)
+    for key in ("run_validation", "blast_validation", "validation_method"):
+        del params[key]
+    return params
+
+
 def _build_base_params(config: Dict[str, Any], main_dir: str, kraken_db: str,
                        analysis_name: str, run_validation_enabled: bool,
                        blast_validation_enabled: bool,

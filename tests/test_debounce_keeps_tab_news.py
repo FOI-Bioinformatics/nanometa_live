@@ -89,7 +89,8 @@ def _panel(app, ctx, fp, watchlist_state=None):
          patch.object(dt, "os") as mock_os, \
          patch.object(dt, "ctx", ctx):
         mock_os.path.isdir.return_value = True
-        return fn({"fp": fp}, watchlist_state, 1, CONFIG, {}, ["barcode01"])
+        return fn({"fp": fp}, watchlist_state, 1, None, CONFIG, {},
+                  ["barcode01"])
 
 
 def _quality(app, ctx, fp):
@@ -310,6 +311,7 @@ class TestWhatCountsAsTheIntervalTick:
 #: the interval can be the one ``triggered_id`` names.
 NON_INTERVAL_INPUTS = [
     "results-fingerprint", "run-state", "watchlist-tab-state", "tabs",
+    "acknowledgements-seen",
     "dashboard-overall-status-cache",
     "selected-sample", "apply-organism-filters", "main-watchlist-store",
     "apply-classification-settings", "classification-view-type",
@@ -368,7 +370,7 @@ class TestAnIdleTickIsOneFiredByTheIntervalAlone:
         def banner(ctx, watchlist_state):
             with patch.object(dt, "ctx", ctx):
                 return fn(fp, watchlist_state, 7, "x", {"analysis_name": "x"},
-                          done, None, None)
+                          done, None)
 
         assert _rendered(lambda: banner(_ctx(INTERVAL), 1))
         # The idle tick is still skipped...

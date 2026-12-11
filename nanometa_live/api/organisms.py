@@ -10,7 +10,7 @@ the sample list and the data of one response agree.
 import base64
 import logging
 import re
-from typing import List, Literal, Optional
+from typing import Any, List, Literal, Mapping, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Query, Response
 
@@ -20,7 +20,7 @@ from nanometa_live.api.models import (
 from nanometa_live.api.config_service import ConfigService
 from nanometa_live.app.tabs.main_tab_helpers import build_organism_export
 from nanometa_live.viewmodels.organisms import (
-    OrganismsView, error_organisms_view, gather_organisms,
+    ALL_SAMPLES, OrganismsView, error_organisms_view, gather_organisms,
     NO_ROWS_TO_EXPORT, normalise_organism_filters, select_organism_rows)
 
 logger = logging.getLogger(__name__)
@@ -93,11 +93,42 @@ def export_response(view: OrganismsView, rows: list, fmt: str,
         "Content-Disposition": f'attachment; filename="{payload["filename"]}"'})
 
 
+def _listed(snap, sample: str):
+    """The sample of the hub's list named ``sample``, or None."""
+    return next((s for s in snap.samples if s.name == sample), None)
+
+
+def organism_of_request(taxid: str, sample: Any
+                        ) -> Optional[Tuple[int, Optional[str]]]:
+    """``(taxid, sample or None for all samples)`` as a write that acts on
+    one organism of the page names them, or None when they cannot be read."""
+    number = (int(taxid) if taxid.isascii() and taxid.isdigit()
+              and len(taxid) <= 18 else 0)
+    if not number or not (sample is None or isinstance(sample, str)):
+        return None
+    return number, None if sample in (None, "", ALL_SAMPLES) else sample
+
+
+def organisms_in_view(snap, config: Mapping[str, Any], sample: Optional[str]
+                      ) -> Optional[OrganismsView]:
+    """The Organisms view that a write from the page of ``sample`` (None: all
+    samples) acts on, or None for a sample that the hub does not list: the
+    list is asked before any report is read."""
+    has_output = True
+    if sample is not None:
+        entry = _listed(snap, sample)
+        if entry is None:
+            return None
+        has_output = entry.has_output
+    return gather_organisms(config=config, sample=sample,
+                            main_dir=snap.results_dir, has_output=has_output)
+
+
 def _find_sample(snap, sample: str):
     """The sample of the hub's list named ``sample``, else HTTP 404. Every
     route that takes a sample from the URL goes through here, before any
     loader."""
-    entry = next((s for s in snap.samples if s.name == sample), None)
+    entry = _listed(snap, sample)
     if entry is None:
         raise HTTPException(
             status_code=404,

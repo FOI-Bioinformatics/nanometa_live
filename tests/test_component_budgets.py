@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 from dash.development.base_component import Component
 
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
 from nanometa_live.core.watchlist.watchlist_manager import (
     WatchlistManager,
     get_watchlist_manager,
@@ -339,7 +340,8 @@ class TestAlertPanelBudget:
         from nanometa_live.viewmodels.alerts import build_alert_panel
         detections = self._detections(n_detections)
         return render_alert_panel(build_alert_panel(
-            detections, self._samples_map(detections, n_samples), None))
+            detections, self._samples_map(detections, n_samples), None),
+            EMPTY_LOG)
 
     def test_panel_stays_under_budget_at_scale(self):
         panel, _style = self._panel(129, 96)

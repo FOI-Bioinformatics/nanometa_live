@@ -39,7 +39,6 @@ Nothing here runs in the hub's tick.
 from __future__ import annotations
 
 import errno
-import json
 import logging
 import os
 import threading
@@ -50,7 +49,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
-from nanometa_live.api.configuration import AsciiJSONResponse
+from nanometa_live.api.configuration import AsciiJSONResponse, read_body
 from nanometa_live.api.export_registry import (  # noqa: F401 -- re-exported
     EXPORTS_MAX, ExportRegistry, get_export_registry, reset_export_registry)
 from nanometa_live.api.jobs import (
@@ -166,11 +165,8 @@ def _refusal(code: str, detail: str) -> ExportRefusal:
 def read_export_body(raw: bytes) -> Tuple[Optional[Tuple[str, bool]], str]:
     """``((folder text, include_raw), "")``, or ``(None, sentence)`` for a
     body that cannot be used."""
-    try:
-        body = json.loads(raw) if raw and raw.strip() else None
-    except (ValueError, UnicodeDecodeError):
-        return None, NOT_UNDERSTOOD
-    if not isinstance(body, dict) or not isinstance(body.get("folder"), str):
+    body = read_body(raw)
+    if body is None or not isinstance(body.get("folder"), str):
         return None, NOT_UNDERSTOOD
     include_raw = body.get("include_raw", True)
     if not isinstance(include_raw, bool):

@@ -18,6 +18,8 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from nanometa_live.core.watchlist.watchlist_manager import EDITABLE_FIELDS
+from nanometa_live.core.workflow.preparation_records import (
+    STAGE_LABELS, PrepStage)
 
 #: Rows per page of the entry table (Dash's ``WATCHLIST_TABLE_PAGE_SIZE``).
 PAGE_SIZE = 25
@@ -134,9 +136,9 @@ def import_exists_sentence(name: str, kind: str) -> str:
 INDEX_MISSING_SENTENCE = (
     "Taxonomy index is empty or stale. The 'In Database' column cannot be "
     "checked against the Kraken2 database until the taxonomy index has been "
-    "built: Scan Database, in the 'Verify Watchlist Against Database' card "
-    "of the Watchlist tab in the Dash interface, (re)builds it. Enabled "
-    "organisms are still screened by name in the meantime.")
+    f"built: run '{STAGE_LABELS[PrepStage.BUILD_INDEX]}' and "
+    f"'{STAGE_LABELS[PrepStage.GENERATE_MAPPINGS]}' on the Preparation page. "
+    "Enabled organisms are still screened by name in the meantime.")
 
 
 _YAML_PREFIX = "Invalid YAML syntax: "

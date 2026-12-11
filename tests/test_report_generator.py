@@ -968,6 +968,43 @@ class TestRunStateParity:
         assert "CHOPPER (barcode06_chunk3.fastq.gz)" in content
         assert "absent from every count" in content
 
+    #: Every process of nanometanf's validation subworkflow, as the trace
+    #: names them.
+    CHECKS = [
+        "EXTRACT_READS_BY_TAXID (barcode01:taxid263)",
+        "BLASTN_VALIDATION (barcode01:taxid263)",
+        "MINIMAP2_VALIDATION (barcode01:taxid263)",
+        "CONSENSUS_VALIDATION (barcode01:taxid263)",
+        "AGGREGATE_VALIDATION_RESULTS (aggregate)",
+        "AGGREGATE_VALIDATION_LIVE (aggregate)",
+        "CANONICAL_VALIDATION_WRITER (barcode01:taxid263)",
+        "MINIMAP2_CUMULATIVE_AGGREGATOR (barcode01:taxid263:minimap2)",
+        "BLAST_CUMULATIVE_AGGREGATOR (barcode01:taxid263:blast)"]
+
+    def test_a_failed_confirmation_check_takes_no_read_out_of_a_count(
+            self, batch_output_dir, tmp_path):
+        """It is named, and no read is said to be missing because of it."""
+        self._write_meta(batch_output_dir, final_status="completed",
+                         processes_failed=len(self.CHECKS),
+                         failed_tasks=self.CHECKS)
+        content = self._content(batch_output_dir, tmp_path)
+        assert "absent from every count" not in content
+        assert ("9 confirmation testing tasks failed: " + ", ".join(self.CHECKS)
+                + " - the counts in this report are not affected") in content
+
+    def test_a_lost_input_beside_a_failed_check_is_told_apart(
+            self, batch_output_dir, tmp_path):
+        lost = "CHOPPER (barcode06_chunk3.fastq.gz)"
+        self._write_meta(batch_output_dir, final_status="completed",
+                         processes_failed=3,       # the check was retried
+                         failed_tasks=[lost, "BLASTN_VALIDATION (barcode01)"])
+        content = self._content(batch_output_dir, tmp_path)
+        assert (f"1 pipeline task failed and was skipped: {lost} - reads from "
+                "it are absent from every count") in content
+        assert ("1 confirmation testing task failed: BLASTN_VALIDATION "
+                "(barcode01) - the counts in this report are not affected"
+                ) in content
+
 
 class TestUnassignedBarcodeLabel:
     """The exported report names MinKNOW's unassigned folder for what it

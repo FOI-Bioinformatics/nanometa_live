@@ -154,7 +154,7 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
 
         with _request_from(LOOPBACK):
             out, request, disabled = gate(1)
-            assert request == 1 and out is no_update and disabled is True
+            assert request["clicks"] == 1 and out is no_update and disabled is True
             _assert_not_refused("import finalize", lambda: finalize(payload))
         assert init_off.called and adopt_wl.called
     assert service.config()["kraken_db"] == "/field/db"
@@ -164,23 +164,46 @@ def test_the_bundle_import_refuses_a_page_from_another_machine(tmp_path, hold):
 # 3. On-demand validation
 # --------------------------------------------------------------------------- #
 
-def test_on_demand_validation_refuses_a_page_from_another_machine():
+def test_on_demand_validation_refuses_a_page_from_another_machine(tmp_path, hold):
+    """Start's gate and Cancel's; opening the dialog changes nothing."""
+    from nanometa_live.app.tabs import on_demand_dialog as od
     from nanometa_live.app.tabs.main_tab import register_main_callbacks
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    from nanometa_live.core.workflow.validation_models import ValidationTarget
 
+    config = _config(tmp_path, data_dir=str(tmp_path / "data"))
+    hold(config)
     app = make_callback_app(register_main_callbacks)
-    assert _inputs_of(app, "on-demand-validation-results.data",
+    assert _inputs_of(app, "validation-results-section.children",
                       "on-demand-validation-request") == ["on-demand-validation-request.data"]
     gate = get_callback_fn(app, "on-demand-validation-request.data",
                            input_contains="start-on-demand-validation")
-    with patch("nanometa_live.core.workflow.on_demand_validator.OnDemandValidator") as validator:
+    target = ValidationTarget(263, "Francisella tularensis", "blast")
+    chosen = {"taxid": 263, "name": target.name, "sample": None, "entry_id": None}
+    args = (1, False, chosen, "blast", config, {})
+    with patch.object(od, "ask", return_value=od.Asked(target=target)) as asked:
         with _request_from(LAN_PEER):
-            status, request, _disabled = gate(1)
+            status, _style, request, *_rest = gate(*args)
         _assert_refused("on-demand", (status, request))
-        assert request is no_update
+        assert request is no_update and not asked.called
         with _request_from(LOOPBACK):
-            status, request, disabled = gate(1)
-        assert request == 1 and status is no_update and disabled is True
-    assert not validator.called
+            status, _style, request, disabled, *_rest = gate(*args)
+        assert request["target"]["taxid"] == 263 and disabled is True
+        assert _sentence() not in status
+
+    cancel = get_callback_fn(app, "validation-cancel-status.children",
+                             input_contains="cancel-on-demand-validation")
+    with validation_lock(tmp_path / "data", holder="dash", organism="x",
+                         token="t") as held:
+        shown = {"organism": "x", "holder": "dash", "orphaned": False,
+                 "token": "t"}
+        args = (1, chosen, shown, False, None, config, {})
+        with _request_from(LAN_PEER):
+            _assert_refused("cancel", cancel(*args))
+        assert not held.cancel_asked()
+        with _request_from(LOOPBACK):
+            cancel(*args)
+        assert held.cancel_asked()
 
 
 # --------------------------------------------------------------------------- #
@@ -224,13 +247,15 @@ SERVICE_OPERATIONS = ("set_list_enabled", "set_entries_enabled", "set_all_enable
                       "adopt_state_file", "dismiss_startup_note")
 MUTATORS = SERVICE_OPERATIONS + (
     "toggle_entry", "add_custom_entry", "enable_watchlist", "disable_watchlist",
-    "apply_validation_results", "reload_custom_yaml_file", "import_watchlist")
+    "apply_validation_results", "reload_custom_yaml_file", "import_watchlist",
+    "set_row_watched")
 
 
 def _entry(**extra):
     fields = dict(name="Bacillus anthracis", common_name="", threat_level=None,
                   bsl_level=None, alert_threshold=10, enabled=True, notes="",
-                  organism_type=None, annotation="", taxid=1392)
+                  organism_type=None, annotation="", taxid=1392,
+                  db_taxid=None)
     fields.update(extra)
     return SimpleNamespace(**fields)
 
@@ -299,7 +324,7 @@ def _watchlist_actions(tmp_path):
         ("organism star", main_tab, "main-watchlist-store.data", "toggle-watch",
          {"type": "toggle-watch", "taxid": 1392},
          ([1], [{"type": "toggle-watch", "taxid": 1392}], ["off"], {}, {}, None),
-         lambda m, r: r["service"].set_entries_enabled.called),
+         lambda m, r: r["service"].set_row_watched.called),
         ("watched star", main_tab, "main-watchlist-store.data", "toggle-watch-entry",
          {"type": "toggle-watch-entry", "key": 1392},
          ([1], [{"type": "toggle-watch-entry", "key": 1392}], ["off"], {}, {}, None),
@@ -342,10 +367,12 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
     # The watchlist service every change goes through (plan 4d): each
     # operation answers ok.
     service = MagicMock()
-    for name in SERVICE_OPERATIONS:
+    for name in (*SERVICE_OPERATIONS, "set_row_watched"):
         getattr(service, name).return_value = SimpleNamespace(
-            ok=True, code="ok", sentence=f"{name} done.", version="v-1")
+            ok=True, code="ok", sentence=f"{name} done.", version="v-1",
+            changed=True)
     service.entry_id_of.return_value = "id-1392"
+    service.manager.entries_by_id.return_value = {"id-1392": (1392, entry)}
     service.key_of.return_value = 1392
     service.custom_keys.return_value = set()
     target = SimpleNamespace(id="mine", source="user", name="Mine", file_path=MagicMock())
@@ -363,7 +390,7 @@ def _run_watchlist_action(tmp_path, app, module, output, inp, trigger, args, pee
         patch.object(main_tab, "get_watchlist_manager", return_value=manager),
         patch.object(wt, "get_watchlist_service", return_value=service),
         patch.object(main_tab, "get_watchlist_service", return_value=service),
-        patch.object(main_tab, "_entry_key_of_row", return_value=1392),
+        patch.object(main_tab, "set_row_watched", service.set_row_watched),
         patch.object(main_tab, "_watchlist_store_data", return_value={}),
         patch("nanometa_live.core.watchlist.watchlist_loader.get_watchlist_loader",
               return_value=loader),
@@ -489,9 +516,13 @@ def _assert_gate(name, gate):
     _assert_refused(name, out)
     assert out[-2:] == (no_update, no_update), name
     with _request_from(LOOPBACK):
-        out = gate(1)
+        out, again = gate(1), gate(1)
     assert not any(_sentence() in t for t in _texts(out)), name
-    assert out[-2:] == (1, True), name
+    assert (out[-2]["clicks"], out[-1]) == (1, True), name
+    # The click count starts again with a page that is loaded again; two
+    # equal requests would name one job to Dash, which then answers with the
+    # result an earlier page left uncollected.
+    assert out[-2] != again[-2], name
     assert all(v is no_update for v in out[:-2]), name
 
 
@@ -556,7 +587,8 @@ def test_a_single_genome_download_is_refused_and_not_asked_twice():
         _assert_refused("single download", out)
         assert out[-1] is no_update
         with _request_from(LOOPBACK):
-            assert gate([1], None)[-1] == {"taxid": 562, "n": 1}
+            asked = gate([1], None)[-1]
+            assert (asked["taxid"], asked["n"]) == (562, 1)
             # While a download runs (its note is shown) a click asks for none.
             with pytest.raises(PreventUpdate):
                 gate([1], "Downloading the selected genome...")
@@ -780,19 +812,6 @@ def test_every_changing_background_job_is_refused_at_its_start(tmp_path):
         changing_job_names(names)
 
 
-def test_the_on_demand_validation_job_name_is_a_registered_job(tmp_path):
-    """The name ``on_demand_validation_running`` looks for is the name of a
-    background job the app registers (D13: a delete is refused while it
-    runs); a renamed callback would leave the refusal silent."""
-    from nanometa_live.app.utils import background_manager as bm
-
-    _all_callbacks_app()
-    manager = _manager(tmp_path)
-    names = {getattr(job, "__nanometa_job__", None)
-             for job in manager.func_registry.values()}
-    assert bm.ON_DEMAND_VALIDATION_JOB in names
-
-
 def test_the_read_only_jobs_are_read_only_and_no_picker_is_among_them():
     """M1 and C1: the allow-list holds only jobs that change nothing, each
     with its reason; the native pickers are not on it."""
@@ -914,7 +933,8 @@ def test_the_taxid_mappings_follow_the_services_database(tmp_path, hold):
 # --------------------------------------------------------------------------- #
 
 #: A call that changes the configuration, a run, the watchlist, the genome
-#: cache or the database profile from a main-process callback.
+#: cache, the database profile or the run's acknowledgements from a
+#: main-process callback.
 WRITE_CALLS = re.compile(
     r"\b(?:service|config_service\(\))\.(?:apply|reset|load_preset|save_preset|"
     r"delete_preset|set_offline|view_folder|adopt_import)\("
@@ -924,6 +944,10 @@ WRITE_CALLS = re.compile(
     r"|\b_write_pending_upload\(|\b_discard_pending_upload\("
     r"|\.adopt\(|\bopen_in_file_manager\(|\.consume_transition_result\("
     r"|\badopt_imported_bundle\("
+    r"|\bva\.acknowledge\("
+    r"|\bset_row_watched\("
+    r"|\bswitch_entry_off\("
+    r"|\bask_cancel\("
     r"|\bpio\.write_html\(|\bpio\.write_image\(|\.write_html\(|\.write_image\("
     r"|\bentry\.(?:common_name|threat_level|bsl_level|alert_threshold|enabled|notes|"
     r"organism_type|annotation)\s*=(?!=)")
@@ -1049,6 +1073,9 @@ def test_every_changing_dash_callback_refuses_a_page_from_another_machine():
     assert missing == []
     for key in UNREFUSED_CHANGES:
         assert any((f, n) == key for f, n, *_r in callbacks), key
+    # The scan follows a callback into its module's helpers.
+    assert any(n == "acknowledge_alert" and WRITE_CALLS.search(text)
+               for _f, n, text, *_r in callbacks)
 
     writers = {}
     for f, n, text, bg, _i, outputs in callbacks:

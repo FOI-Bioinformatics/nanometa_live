@@ -3137,11 +3137,6 @@ body {
     font-size: var(--font-size-sm);
   }
 
-  /* Validation progress log - was 12px, hard to read */
-  #validation-progress-log {
-    font-size: var(--font-size-sm) !important;
-  }
-
   /* ---- 3. CONTRAST FIXES (WCAG AA) ---- */
 
   /* Warning text on light bg: Bootstrap default #ffc107 is ~1.6:1 on
@@ -3887,4 +3882,9 @@ body {
 [data-theme="dark"] .on-light-surface .btn-outline-secondary {
   color: #7A4D00;
   border-color: #B98900;
+}
+
+/* No alert, no line: no space below the verdict banner either. */
+#dashboard-acknowledgement-line:empty {
+  margin: 0 !important;
 }

@@ -71,6 +71,9 @@ from nanometa_live.viewmodels.alerts import (
     attribution_failure_text, build_alert_panel, build_failure_text,
     failed_alert_panel,
 )
+from nanometa_live.app.tabs.dashboard_acknowledge import dialog_alert
+from nanometa_live.core.workflow.acknowledgements import read_log
+from nanometa_live.viewmodels.acknowledgements import summary_line
 from nanometa_live.app.tabs.dashboard_render import (
     notice_list_component, notices_badge_colour, quality_card_children,
     sample_table_rows, tile_texts)
@@ -86,6 +89,7 @@ from nanometa_live.viewmodels.verdict import (
     batch_progress_verdict_clause as _batch_progress_verdict_clause,
     gather_verdict,
     resolve_samples,
+    validation_has_results,
 )
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.app import background_callback_manager
@@ -180,7 +184,8 @@ def _dash_alert_panel(main_dir, available_samples, config):
     # main_dir lets the panel load validation_results.json so each card
     # can show whether the detection has been validated.
     try:
-        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir)
+        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir,
+                                  config or {})
     except Exception as exc:  # noqa: BLE001 - the hits stay known
         # A panel without cards that keeps the hits' identities, as the
         # API's does: the Pathogen Report of an ACTION REQUIRED entry keeps
@@ -189,30 +194,6 @@ def _dash_alert_panel(main_dir, available_samples, config):
         logger.error("Dashboard: %s", error)
         return failed_alert_panel(dangerous, error)
     return replace(panel, error=error) if error else panel
-
-
-def _shown_card(key, config):
-    """The alert card a control's number names on the panel the Dashboard
-    shows (``card_by_report_key``: its ``report_key``, no other field), or
-    None when no shown card carries it."""
-    from nanometa_live.viewmodels.alerts import card_by_report_key
-    main_dir = resolve_outdir_for_fingerprint(config) if config else ""
-    try:
-        panel = (_dash_alert_panel(main_dir, None, config) if main_dir
-                 else None)
-    except Exception as exc:  # noqa: BLE001 - the click is answered anyway
-        logger.debug("Alert panel for an alert card's control: %s", exc)
-        panel = None
-    return card_by_report_key(panel, key) if panel is not None else None
-
-
-def _card_not_shown(key):
-    """The notification of a control whose card the panel no longer shows:
-    the sentence the API answers an alert report request for it with."""
-    from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
-    logger.info("Alert card control for %s: no shown card carries it", key)
-    return {"message": NOT_SHOWN["alert"].format(key=key), "type": "warning",
-            "timestamp": datetime.now().isoformat()}
 
 
 #: The report opening of each View Report id type: the Dashboard's alert
@@ -247,7 +228,8 @@ def _report_outputs(number, opened_from, config, selected_sample):
         opened_from=opened_from)
     if report is None:
         report = not_shown_report(number, opened_from)
-    return report_dialog_outputs(report)
+    return report_dialog_outputs(
+        report, alert=dialog_alert(panel, report.identity, main_dir))
 
 
 def register_dashboard_callbacks(app: Dash):
@@ -359,13 +341,12 @@ def register_dashboard_callbacks(app: Dash):
         [
             State("app-config", "data"),
             State("backend-status", "data"),
-            State("validation-data-store", "data"),
             State("available-samples", "data"),
         ]
     )
     def update_verdict_banner(_fingerprint, watchlist_state, _n_intervals,
                               _run_state, config, status,
-                              validation_data, available_samples):
+                              available_samples):
         """Update the clinical verdict banner based on analysis status and pathogen screening."""
         # While the pipeline is running we must re-render every interval tick so
         # the wall-clock auto-stop countdown and elapsed time keep advancing. The
@@ -415,11 +396,6 @@ def register_dashboard_callbacks(app: Dash):
         auto_stop_remaining_s = remaining_from_deadline(
             status.get("auto_stop_deadline") if status else None, time.time())
 
-        # Check whether any validation results exist (used for confidence qualifier)
-        validation_has_results = bool(
-            validation_data and validation_data.get("results")
-        )
-
         run_view = resolve_run_state(config, status)
         run_state, run_state_color = run_view.run_state, run_view.color
         if run_view.from_previous_run:
@@ -430,7 +406,10 @@ def register_dashboard_callbacks(app: Dash):
         result = gather_verdict(
             config=config, status=status,
             dir_seen=_fingerprint_marks_dir_seen(_fingerprint),
-            validation_has_results=validation_has_results,
+            # Asked of the results, as the API does. The page's Store is
+            # written by another callback of the same change, after this one.
+            validation_has_results=validation_has_results(
+                resolve_outdir_for_fingerprint(config)),
             available_samples=available_samples,
         )
         descriptor = result.descriptor
@@ -667,7 +646,9 @@ def register_dashboard_callbacks(app: Dash):
     @app.callback(
         [
             Output("dashboard-pathogen-alert-container", "children"),
-            Output("dashboard-pathogen-alert-container", "style")
+            Output("dashboard-pathogen-alert-container", "style"),
+            Output("dashboard-acknowledgement-line", "children"),
+            Output("alert-panel-dir", "data"),
         ],
         [
             # Mirrors the verdict banner's trigger set. With only the
@@ -679,6 +660,9 @@ def register_dashboard_callbacks(app: Dash):
             Input("results-fingerprint", "data"),
             Input("watchlist-tab-state", "data"),
             Input("update-interval", "n_intervals"),
+            # An acknowledgement, made in this tab or elsewhere
+            # (dashboard_acknowledge.follow_acknowledgements).
+            Input("acknowledgements-seen", "data"),
         ],
         [
             State("app-config", "data"),
@@ -691,17 +675,21 @@ def register_dashboard_callbacks(app: Dash):
         _fingerprint: Dict[str, Any],
         _watchlist_state: Dict[str, Any],
         _n_intervals: int,
+        _acknowledgements: Optional[List[int]],
         config: Dict[str, Any],
         status: Dict[str, Any],
         available_samples: Optional[List[str]]
-    ) -> Tuple[html.Div, Dict[str, str]]:
+    ) -> Tuple[html.Div, Dict[str, str], Optional[str], Optional[str]]:
         """
         Update the pathogen alert panel with detected dangerous organisms.
 
         Checks CDC Category A/B/C agents, WHO priority pathogens, and the
         configured watchlist. Per-sample attribution (which barcodes carry
         each pathogen) comes from the shared per-tick organisms memo, and
-        only when something is hit.
+        only when something is hit. The line on the acknowledgements is of
+        the same hits, the ones that put the verdict in ACTION REQUIRED, and
+        stands in an element of its own below the banner. The last output is
+        the folder these cards are of, which an Acknowledge carries.
         """
         # Interval ticks re-render only when the fingerprint moved; direct
         # triggers (fingerprint change, watchlist toggle) always render.
@@ -717,7 +705,7 @@ def register_dashboard_callbacks(app: Dash):
         mark_rendered("dashboard_pathogen_alert", _fingerprint)
 
         if not config:
-            return html.Div(), {"display": "none"}
+            return html.Div(), {"display": "none"}, None, None
 
         visualization_mode = config.get("visualization_only", False)
         pipeline_running = status.get("running", False) if status else False
@@ -727,17 +715,19 @@ def register_dashboard_callbacks(app: Dash):
         # Only check when we have data
         if not (visualization_mode or pipeline_running or pipeline_completed):
             if not (main_dir and os.path.isdir(main_dir)):
-                return html.Div(), {"display": "none"}
+                return html.Div(), {"display": "none"}, None, None
 
         try:
             panel = _dash_alert_panel(main_dir, available_samples, config)
             if panel is None:
-                return html.Div(), {"display": "none"}
-            return render_alert_panel(panel)
+                return html.Div(), {"display": "none"}, None, None
+            log = read_log(main_dir)
+            return (*render_alert_panel(panel, log),
+                    summary_line(panel, log), main_dir)
 
         except Exception as e:
             logger.error(f"Error updating pathogen alert panel: {e}")
-            return html.Div(), {"display": "none"}
+            return html.Div(), {"display": "none"}, None, None
 
     @app.callback(
         Output({"type": "attr-popover-body", "taxid": MATCH}, "children"),
@@ -804,11 +794,8 @@ def register_dashboard_callbacks(app: Dash):
             Input({"type": "pathogen-view-report", "taxid": ALL}, "n_clicks"),
             Input({"type": "organism-view-report", "taxid": ALL}, "n_clicks"),
             Input("pathogen-modal-close", "n_clicks"),
-            Input("pathogen-modal-acknowledge", "n_clicks"),
         ],
         [
-            State("pathogen-report-modal", "is_open"),
-            State("pathogen-report-data", "data"),
             State("app-config", "data"),
             State("sample-selector", "value"),
         ],
@@ -818,9 +805,6 @@ def register_dashboard_callbacks(app: Dash):
         view_clicks: List[Optional[int]],
         organism_clicks: List[Optional[int]],
         close_clicks: Optional[int],
-        ack_clicks: Optional[int],
-        is_open: bool,
-        report_data: dict,
         config: dict,
         selected_sample: str,
     ):
@@ -828,22 +812,12 @@ def register_dashboard_callbacks(app: Dash):
         Handle 'View Report' button clicks on pathogen alerts.
 
         Opens a modal with detailed pathogen information from the database.
-        Also handles modal close and acknowledge actions.
+        Also handles the modal's close button.
         """
         triggered = ctx.triggered_id
 
         # Handle close button
         if triggered == "pathogen-modal-close":
-            return [False] + [no_update] * 16
-
-        # Handle acknowledge button - close modal and log acknowledgment
-        if triggered == "pathogen-modal-acknowledge":
-            taxid = report_data.get("taxid", "unknown") if report_data else "unknown"
-            name = report_data.get("name", f"TaxID {taxid}") if report_data else f"TaxID {taxid}"
-            logger.warning(
-                f"PATHOGEN ALERT ACKNOWLEDGED (modal): {name} (TaxID {taxid}) "
-                f"at {datetime.now().isoformat()}"
-            )
             return [False] + [no_update] * 16
 
         # Handle view report buttons (either surface)
@@ -878,82 +852,6 @@ def register_dashboard_callbacks(app: Dash):
         if taxid is None or opened_from is None:
             return [no_update] * 17
         return _report_outputs(taxid, opened_from, config, selected_sample)
-
-    @app.callback(
-        Output("notification-trigger", "data", allow_duplicate=True),
-        Input({"type": "pathogen-acknowledge", "taxid": ALL}, "n_clicks"),
-        State("app-config", "data"),
-        prevent_initial_call=True
-    )
-    def handle_acknowledge_pathogen(n_clicks_list: List[Optional[int]],
-                                    config=None):
-        """
-        Handle 'Acknowledge' button clicks on critical pathogen alerts.
-
-        Logs the acknowledgment for audit purposes.
-        """
-        if not n_clicks_list or not any(n_clicks_list):
-            return no_update
-
-        triggered_id = ctx.triggered_id
-        if not triggered_id:
-            return no_update
-
-        # The card's number is its report_key; the card it names gives the
-        # name (fork entries share an NCBI taxid, and a database node can
-        # equal another card's NCBI taxid).
-        taxid = triggered_id.get("taxid", 0)
-        card = _shown_card(taxid, config)
-        if card is None:
-            return _card_not_shown(taxid)
-        pathogen_name = card.name
-
-        # Log the acknowledgment
-        logger.warning(f"PATHOGEN ALERT ACKNOWLEDGED: {pathogen_name} "
-                       f"(card {taxid}) at {datetime.now().isoformat()}")
-
-        return {
-            "message": f"Alert acknowledged for {pathogen_name}. This action has been logged for audit purposes.",
-            "type": "success",
-            "timestamp": datetime.now().isoformat()
-        }
-
-    @app.callback(
-        Output("notification-trigger", "data", allow_duplicate=True),
-        Input({"type": "pathogen-dismiss", "taxid": ALL}, "n_clicks"),
-        State("app-config", "data"),
-        prevent_initial_call=True
-    )
-    def handle_dismiss_pathogen(n_clicks_list: List[Optional[int]],
-                                config=None):
-        """
-        Handle 'Dismiss' button clicks on high-risk pathogen alerts.
-
-        Allows dismissing alerts for pathogens that have been reviewed.
-        """
-        if not n_clicks_list or not any(n_clicks_list):
-            return no_update
-
-        triggered_id = ctx.triggered_id
-        if not triggered_id:
-            return no_update
-
-        taxid = triggered_id.get("taxid", 0)
-        card = _shown_card(taxid, config)
-        if card is None:
-            return _card_not_shown(taxid)
-        pathogen_name = card.name
-
-        # Log the dismissal
-        logger.info(f"Pathogen alert dismissed: {pathogen_name} (card {taxid}) "
-                    f"at {datetime.now().isoformat()}")
-
-        return {
-            "message": f"Alert for {pathogen_name} dismissed. The pathogen will still appear in classification results.",
-            "type": "info",
-            "timestamp": datetime.now().isoformat()
-        }
-
 
     @app.callback(
         [

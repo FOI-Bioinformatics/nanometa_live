@@ -20,7 +20,7 @@ export const STREAM_URL = '/api/v1/events'
 export const POLL_INTERVAL_MS = 10_000
 export const EVENT_TYPES = ['hello', 'run.status', 'results.changed', 'config.changed',
   'samples.changed', 'verdict.changed', 'readiness.changed', 'resync', 'heartbeat',
-  'job.progress', 'job.done'] as const
+  'job.progress', 'job.done', 'alerts.acknowledged'] as const
 export type StreamEventType = (typeof EVENT_TYPES)[number]
 
 /** The query keys each event type makes stale; 'all' means every query. */
@@ -42,9 +42,10 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // The Configuration form states whether a run keeps its folders, which a
   // run's start and end change without changing the configuration. The
   // Deployment page states an analysis that starts or runs (an import is
-  // refused then, an export competes with it).
+  // refused then, an export competes with it), and an organism is validated
+  // only while none does.
   'run.status': [keys.runStatus, keys.dashboardAll, keys.notices, keys.reports, keys.qcViewAll,
-    keys.validationAll, keys.config, keys.deploymentAll],
+    keys.validationAll, keys.config, keys.deploymentAll, keys.validationOffer],
   'results.changed': [keys.verdict, keys.alerts, keys.samples, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll],
@@ -58,7 +59,7 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   'config.changed': [keys.runStatus, keys.verdict, keys.alerts, keys.samples, keys.readiness, keys.organismsAll,
     keys.dashboardAll, keys.sampleTable, keys.notices, keys.reportAll, keys.reports, keys.qcAll,
     keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll, keys.configAll, keys.watchlistAll,
-    keys.preparationAll, keys.deploymentAll],
+    keys.preparationAll, keys.deploymentAll, keys.validationOffer],
   // The Taxonomy chart follows the results, the configuration (the watchlist
   // marks watched taxa, the minimum-reads default) and the sample list (the
   // default minimum of All Samples scales with it); not the run status. The
@@ -84,7 +85,12 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
   // Genome/BLAST columns, F14). The event carries no kind: the connection
   // asks GET /jobs which job ended and marks the two pages stale only for a
   // kind that can change them (jobEnds.ts), not after an export or a lookup.
-  'job.done': [keys.jobsAll, keys.runStatus],
+  // Whether an organism can be validated is asked after every job: a
+  // validation or a bundle import that ended was the reason it could not.
+  'job.done': [keys.jobsAll, keys.runStatus, keys.validationOffer],
+  // An alert was acknowledged, in either interface: the three queries that
+  // state it. No count, card or verdict changed.
+  'alerts.acknowledged': [keys.verdict, keys.alerts, keys.reportAll],
 }
 
 const KNOWN: ReadonlySet<unknown> = new Set(EVENT_TYPES)

@@ -35,6 +35,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 from unittest.mock import patch
@@ -49,7 +50,10 @@ READINESS_COMPUTED_AT = 1790000000.0
 #: ``SamplesResponse.server_time`` of the sample fixtures; each sample's
 #: ``last_data_at`` is this minus an age chosen to fall in each age band.
 SAMPLES_SERVER_TIME = 1790000000.0
-GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
+#: When the acknowledgement fixtures are read (the day of the server time).
+ACK_NOW = datetime(2026, 9, 21, 15, 0, tzinfo=timezone.utc)
+GROUPS = ("verdict", "alerts", "acknowledge_changed", "acknowledge_refusal",
+          "run_status", "samples", "readiness",
           "organisms", "dashboard", "dashboard_samples", "notices",
           "pathogen_report", "reports", "qc", "qc_samples", "qc_charts",
           "taxonomy", "validation", "validation_reads", "validation_coverage",
@@ -61,10 +65,12 @@ GROUPS = ("verdict", "alerts", "run_status", "samples", "readiness",
           "preparation_refusal", "preparation_job_started",
           "preparation_changed", "preparation_unrecognised", "deployment",
           "deployment_defaults", "deployment_estimate", "deployment_refusal",
-          "deployment_job_started", "deployment_detail")
+          "deployment_job_started", "deployment_detail", "on_demand",
+          "on_demand_refusal", "on_demand_job_started", "on_demand_result")
 
 #: A configuration with a watchlist loaded and the run's own read floor.
 CONFIG: Dict[str, Any] = {"analysis_name": "demo",
+                          "blast_validation": True,
                           "min_reads_for_validation": 10}
 
 
@@ -280,16 +286,51 @@ def verdict_cases() -> Dict[str, Case]:
     }
 
 
-def verdict_response(result) -> Dict[str, Any]:
+def ack_log(*acknowledged: Tuple[Any, int], error: Optional[str] = None):
+    """A run's log with one line per (``ActionHit``, reads), each made at
+    14:32 on the fixtures' day (``ACK_NOW``); ``error`` for one that could
+    not be read."""
+    from nanometa_live.core.workflow.acknowledgements import (
+        AckLog, Acknowledgement)
+    return AckLog(records=tuple(
+        Acknowledgement(time=ACK_NOW.replace(hour=14, minute=32),
+                        name=h.name, taxid=h.identity[0],
+                        db_taxid=h.identity[1], threat_level=h.threat_level,
+                        reads=reads, made_in="v2")
+        for h, reads in acknowledged), skipped=0, error=error)
+
+
+def _panel_of_hits(result):
+    from nanometa_live.viewmodels.alerts import build_alert_panel
+    return build_alert_panel([dict(h) for h in result.dangerous or ()], {},
+                             None)
+
+
+def verdict_response(result, log=None) -> Dict[str, Any]:
+    """``log``: the run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import VerdictResponse, VerdictView
+    from nanometa_live.viewmodels.acknowledgements import summary_line
+    view = VerdictView.from_result(result)
+    line = (summary_line(_panel_of_hits(result), log or ack_log())
+            if view.state == "ACTION_REQUIRED" else None)
     return VerdictResponse(
-        epoch=EPOCH, results_dir=RESULTS_DIR,
-        verdict=VerdictView.from_result(result)).model_dump(mode="json")
+        epoch=EPOCH, results_dir=RESULTS_DIR, verdict=view,
+        acknowledgements=line).model_dump(mode="json")
 
 
 def verdict_fixtures(root: Path) -> Dict[str, dict]:
-    return {f"verdict.{name}": verdict_response(gather(case, root)[0])
-            for name, case in verdict_cases().items()}
+    out = {f"verdict.{name}": verdict_response(gather(case, root)[0])
+           for name, case in verdict_cases().items()}
+    # What the verdict states of its acknowledgements; "action_required" has
+    # none yet.
+    result = gather(_many_case(), root)[0]
+    first, second, third = _panel_of_hits(result).action_hits[:3]
+    out["verdict.action_required_acknowledged"] = verdict_response(
+        result, ack_log((first, first.reads), (second, second.reads),
+                        (third, third.reads - 1)))
+    out["verdict.action_required_acknowledgements_unreadable"] = (
+        verdict_response(result, ack_log(error="PermissionError")))
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -345,11 +386,13 @@ def _raise_build_error(*args: Any, **kwargs: Any):
     raise ValueError("a hit has no threat level")
 
 
-def alerts_response(panel) -> Dict[str, Any]:
+def alerts_response(panel, log=None) -> Dict[str, Any]:
+    """``log``: the run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import AlertPanelView, AlertsResponse
     return AlertsResponse(
         epoch=EPOCH, results_dir=RESULTS_DIR,
-        panel=AlertPanelView.from_panel(panel)).model_dump(mode="json")
+        panel=AlertPanelView.from_panel(
+            panel, log=log or ack_log(), now=ACK_NOW)).model_dump(mode="json")
 
 
 def _mixed_case() -> Case:
@@ -413,7 +456,69 @@ def alert_fixtures(root: Path) -> Dict[str, dict]:
     add("capped_129", _capped_case())
     add("panel_error", _mixed_case(), fail="build")
     add("attribution_error", _mixed_case(), fail="attribution")
+
+    # One panel with each thing a card states of an acknowledgement: one
+    # acknowledged, one with more reads since, one below ACTION REQUIRED.
+    # "mixed_tiers" has none acknowledged.
+    panel, _ = alert_panel_for(_mixed_case(), root, name="acknowledged")
+    critical, high = panel.action_hits
+    out["alerts.acknowledged"] = alerts_response(panel, ack_log(
+        (critical, critical.reads), (high, high.reads)))
+    out["alerts.more_reads_since"] = alerts_response(panel, ack_log(
+        (critical, critical.reads), (high, high.reads - 160)))
+    out["alerts.acknowledgements_unreadable"] = alerts_response(
+        panel, ack_log(error="PermissionError"))
     return out
+
+
+def acknowledge_fixtures() -> Dict[str, dict]:
+    """The answers of ``POST /alerts/acknowledge``: 200
+    (``acknowledge_changed``) and each 409 (``acknowledge_refusal``), in the
+    sentences ``acknowledge`` gives."""
+    import errno
+
+    from nanometa_live.api.models import AckChanged, AckRefusal
+    from nanometa_live.core.workflow import acknowledgements as store
+    from nanometa_live.viewmodels import acknowledgements as va
+    from nanometa_live.viewmodels.alerts import (
+        EMPTY_ALERT_PANEL, build_alert_panel)
+
+    hits = _mixed_case().dangerous
+    panel = build_alert_panel([dict(h) for h in hits], {}, None)
+    hit = panel.action_hits[0]
+    below = next(c for c in panel.cards if c.identity not in
+                 {h.identity for h in panel.action_hits})
+
+    def answer(folder: str, **changed: Any):
+        asked = dict(results_dir=folder, shown_dir=folder,
+                     identity=hit.identity, reads=hit.reads, panel=panel,
+                     made_in="v2", verdict_state="ACTION_REQUIRED",
+                     total_reads=34096)
+        return va.acknowledge(**{**asked, **changed})
+
+    def full(*args: Any, **kwargs: Any):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    with tempfile.TemporaryDirectory(prefix="nm-fixtures-") as folder, \
+            patch.object(va, "logger"):
+        outcomes = [
+            answer(folder), answer(folder),
+            answer(folder, identity=None),
+            answer(folder, shown_dir=RESULTS_DIR),
+            answer(folder, identity=below.identity),
+            answer(folder, reads=hit.reads + 1),
+            answer(folder, panel=EMPTY_ALERT_PANEL, total_reads=None,
+                   verdict_state="RESULTS_UNAVAILABLE"),
+            va.starting_refusal(None, "start")]
+        with patch.object(store, "_write", full):
+            # A folder of its own: in this one the alert is recorded already.
+            fresh = tempfile.mkdtemp(dir=folder)
+            outcomes.append(answer(fresh, shown_dir=fresh))
+    return {
+        f"acknowledge_{'changed' if o.ok else 'refusal'}.{o.code}": (
+            AckChanged(sentence=o.sentence) if o.ok else
+            AckRefusal(code=o.code, title=va.NOT_RECORDED, detail=o.sentence)
+        ).model_dump(mode="json") for o in outcomes}
 
 
 # --------------------------------------------------------------------------- #
@@ -773,7 +878,12 @@ def _shallow_frame(total: int):
         columns=["%", "cumul_reads", "reads", "rank", "taxid", "name"])
 
 
-#: One result per method and level, keyed by the detected entry's taxid.
+#: An organism on no watchlist that was validated on demand.
+_CHECKED_TAXID = 1000049
+
+
+#: One result per method and level, keyed by the detected entry's taxid, and
+#: the one of ``_CHECKED_TAXID``.
 def _validation_data() -> Dict[int, Dict[str, Any]]:
     return {
         4004711: {"status": "validated", "validation_rate": 92.4,
@@ -783,13 +893,23 @@ def _validation_data() -> Dict[int, Dict[str, Any]]:
                   "minimap2_validation_rate": 0},
         4005020: {"status": "failed", "validation_rate": 12.0,
                   "validated_reads": 22, "total_reads": 180,
-                  "minimap2_status": "rejected",
+                  "minimap2_status": "failed",
                   "minimap2_validated_reads": 18,
                   "minimap2_validation_rate": 10.0,
                   "minimap2_avg_mapq": 17},
         4000549: {"status": "partial", "validation_rate": 64.0,
                   "validated_reads": 14, "total_reads": 22},
+        _CHECKED_TAXID: {"status": "validated", "validation_rate": 88.9,
+                         "validated_reads": 271, "total_reads": 305},
     }
+
+
+def _checks():
+    """The record of the check of ``_CHECKED_TAXID``, made at 14:20."""
+    from nanometa_live.core.workflow.on_demand_helpers import CheckRecord
+    when = ACK_NOW.replace(hour=14, minute=20)
+    return {_CHECKED_TAXID: CheckRecord(when, "Genus0009 sp00049",
+                                        _CHECKED_TAXID, "blast")}
 
 
 def _many_views() -> Any:
@@ -857,7 +977,7 @@ def organism_fixtures(root: Path) -> Dict[str, dict]:
             _generated_frame(_watch_set(310, 0, 7), seed=6), "barcode03")
         views["watched_detected_and_not"] = _build_view(
             _generated_frame(_watch_set(), seed=5), "All Samples",
-            validation=_validation_data())
+            validation=_validation_data(), checks=_checks())
         views.update(_state_views(root))
     with _installed_watchlist(_watch_set(0, 0, 0)):
         views["shallow_with_caveat"] = _build_view(
@@ -1501,14 +1621,26 @@ _FORK_REPORTS = {"barcode01": ([(4000549, "Escherichia coli", 100),
                                 (4000553, "Escherichia coli_F", 11)], 1000)}
 
 
-def report_body(report, opened_from: str,
-                sample: Optional[str] = None) -> Dict[str, Any]:
+def report_body(report, opened_from: str, sample: Optional[str] = None,
+                *, panel=None, log=None) -> Dict[str, Any]:
+    """``panel``: the alert panel the report was read against; ``log``: the
+    run's acknowledgements, an empty log without one."""
     from nanometa_live.api.models import (
-        PathogenReportResponse, PathogenReportView)
+        AckStateView, EntryRef, PathogenReportResponse, PathogenReportView)
+    from nanometa_live.viewmodels.acknowledgements import (
+        alert_reads_text, hit_of)
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    panel = panel or EMPTY_ALERT_PANEL
+    hit = hit_of(panel, report.identity)
     return PathogenReportResponse(
         epoch=EPOCH, results_dir=RESULTS_DIR, opened_from=opened_from,
         sample=sample or "All Samples",
-        report=PathogenReportView.from_report(report)
+        report=PathogenReportView.from_report(report),
+        entry=EntryRef.from_identity(report.identity),
+        acknowledgement=AckStateView.for_entry(
+            panel, report.identity, log or ack_log(), ACK_NOW),
+        alert_reads=hit.reads if hit else None,
+        alert_reads_text=alert_reads_text(hit) if hit else None,
     ).model_dump(mode="json")
 
 
@@ -1545,8 +1677,8 @@ class _Opener:
         card = next(c for c in self.panel.cards if c.name == name)
         return card.attribution_taxid or card.taxid
 
-    def body(self, key: int, opened_from: str,
-             sample: Optional[str] = None) -> Dict[str, Any]:
+    def body(self, key: int, opened_from: str, sample: Optional[str] = None,
+             log=None) -> Dict[str, Any]:
         from nanometa_live.viewmodels import pathogen_report
         with patch.object(pathogen_report.time, "time", lambda: MADE_AT):
             report = pathogen_report.gather_pathogen_report(
@@ -1554,7 +1686,8 @@ class _Opener:
                 sample=sample, snapshot_alerts=self.panel,
                 opened_from=opened_from)
         assert report is not None, (key, opened_from)
-        return report_body(report, opened_from, sample)
+        return report_body(report, opened_from, sample, panel=self.panel,
+                           log=log)
 
 
 def _ncbi_reports(root: Path) -> Dict[str, dict]:
@@ -1569,6 +1702,8 @@ def _ncbi_reports(root: Path) -> Dict[str, dict]:
         return {
             "alert_with_negative_control": o.body(tularensis, "alert"),
             "alert_one_sample": o.body(tularensis, "alert", "barcode02"),
+            "alert_acknowledged": o.body(tularensis, "alert", log=ack_log(
+                *((h, h.reads) for h in o.panel.action_hits))),
             "below_threshold_watched": o.body(
                 o.entry_key("Bacillus anthracis"), "watched"),
             "watched_not_detected": o.body(
@@ -2549,6 +2684,16 @@ def _import_running_plan():
             return _plan(config=dict(RUN_CONTROL_CONFIG, data_dir=data_dir))
 
 
+def _validation_running_plan():
+    """The plan of a Start while an on-demand validation holds the
+    validation lock of a scratch installation."""
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    with tempfile.TemporaryDirectory() as data_dir:
+        with validation_lock(Path(data_dir), holder="dash",
+                             organism="Francisella tularensis"):
+            return _plan(config=dict(RUN_CONTROL_CONFIG, data_dir=data_dir))
+
+
 def _decided(backend, decision):
     """The plan of ``decision`` for the collision a first press showed."""
     shown = _plan(backend).collision
@@ -2635,6 +2780,7 @@ def run_control_fixtures() -> Dict[str, dict]:
         "start_refused_running": start(_plan(status={"running": True})),
         "start_refused_orphan": start(_plan(_PlanBackend(orphan=True))),
         "start_refused_import_running": start(_import_running_plan()),
+        "start_refused_validation_running": start(_validation_running_plan()),
         "start_refused_no_folder": start(no_folder),
         "start_refused_resume_without_record": start(
             _decided(_PlanBackend(**no_record), "continue")),
@@ -2823,6 +2969,7 @@ def job_fixtures() -> Dict[str, dict]:
         **_watchlist_job_views(),
         **_preparation_job_views(),
         **_deployment_job_views(),
+        **_on_demand_job_views(),
     }
     out = {f"jobs.{name}": _job_body(view) for name, view in views.items()}
     out["jobs.list"] = JobsResponse(jobs=list(views.values())).model_dump(
@@ -3120,10 +3267,13 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
     """The answers of the watchlist write routes, made by the routes' own
     handlers over a real service: ``watchlist_changed.*`` (200) and one
     ``watchlist_refusal.*`` (409) per refusal code."""
+    from types import SimpleNamespace
+
     from nanometa_live.api import watchlist as aw
     from nanometa_live.core.taxonomy import taxid_mapping
     from nanometa_live.core.watchlist import service as wsvc
     from nanometa_live.core.watchlist.state_file import stable_entry_id
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL, raised_alerts
 
     tularensis = stable_entry_id(263, None, "Francisella tularensis")
     fictiva = stable_entry_id(999991, None, "Examplea fictiva")
@@ -3133,6 +3283,16 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         assert status == code, (status, model)
         return model.model_dump(mode="json")
 
+    #: The alerts that the results raise; no report is read for them.
+    raised = {"now": EMPTY_ALERT_PANEL}
+    hub = SimpleNamespace(snapshot=lambda: SimpleNamespace(
+        status={}, dir_seen=True))
+    held = SimpleNamespace(effective_config=lambda status: {})
+
+    def set_entries(**body):
+        with patch.object(aw, "alerts_now", lambda *_session: raised["now"]):
+            return aw._set_entries(hub, held, body)
+
     out: Dict[str, dict] = {}
     with _watchlist_project(root) as service:
         taxid_mapping._mapping_collection = _wl_mappings()
@@ -3140,7 +3300,15 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
         out["watchlist_changed.list_on"] = body(
             aw._set_list("foodborne", {"enabled": True}), 200)
         out["watchlist_changed.entries_off"] = body(
-            aw._set_entries({"entry_ids": [tularensis], "enabled": False}), 200)
+            set_entries(entry_ids=[tularensis], enabled=False), 200)
+        set_entries(entry_ids=[tularensis], enabled=True)
+        raised["now"] = raised_alerts([{
+            "taxid": 263, "db_taxid": None, "name": "Francisella tularensis",
+            "threat_level": "critical", "reads": 34096}])
+        star = {"entry_ids": [tularensis], "enabled": False}
+        asked = set_entries(**star, confirmed=False)
+        out["watchlist_changed.alert_gone"] = body(
+            set_entries(**star, confirmed=True), 200)
         opened = wsvc.entry_values(
             service.manager.get_all_entries()[service.key_of(tularensis)])
         out["watchlist_changed.edit_saved"] = body(
@@ -3162,6 +3330,7 @@ def watchlist_change_fixtures(root: Path) -> Dict[str, dict]:
             "file_not_removed": aw._refusal(
                 wsvc.FILE_NOT_REMOVED, wsvc.FILE_NOT_REMOVED_SENTENCE.format(
                     name="Imported list", kind="PermissionError")),
+            "confirm_alert": asked,
         }
         for code, answer in refusals.items():
             out[f"watchlist_refusal.{code}"] = body(answer, 409)
@@ -3816,6 +3985,133 @@ def deployment_write_fixtures() -> Dict[str, dict]:
     return out
 
 
+#: The organism of the on-demand validation fixtures, as the Organisms
+#: fixtures count it.
+VALIDATED = (263, "Francisella tularensis")
+
+
+def _validated(method: str, *lines, failed=()):
+    """A finished validation of ``VALIDATED``: (sample, method, status,
+    reads confirmed, reads checked, mean identity) per result."""
+    from nanometa_live.core.workflow.validation_models import (
+        FailedPart, ResultLine, ValidationOutcome)
+    return ValidationOutcome(*VALIDATED, method,
+                             tuple(ResultLine(*line) for line in lines),
+                             tuple(FailedPart(*part) for part in failed))
+
+
+def _on_demand_outcomes() -> Dict[str, Any]:
+    """name -> the words of a finished validation: confirmed, a weaker
+    result, both methods with a check that failed, and no result."""
+    from nanometa_live.viewmodels.on_demand import outcome_words
+    deep = ("barcode01", "blast", "confirmed", 1180, 1200, 97.5)
+    return {
+        "confirmed": outcome_words(_validated("blast", deep), None),
+        "partial": outcome_words(_validated(
+            "minimap2", ("barcode02", "minimap2", "partial", 25, 40, 91.0)),
+            "barcode02"),
+        "both_with_a_failed_check": outcome_words(_validated(
+            "both", deep,
+            ("barcode01", "minimap2", "confirmed", 1150, 1200, 96.4),
+            failed=[("barcode02", "minimap2")]), "barcode01"),
+        "no_result": outcome_words(_validated("blast"), None),
+    }
+
+
+def _on_demand_job_views() -> Dict[str, Any]:
+    """The on-demand validation jobs of ``GET /jobs``: each step, done with
+    and without a result, failed and cancelled."""
+    from nanometa_live.api.jobs import type_failure_text
+    from nanometa_live.api.on_demand_jobs import KIND
+    from nanometa_live.core.workflow import on_demand_validator as engine
+    from nanometa_live.viewmodels.on_demand import CANCELLED
+    said = _on_demand_outcomes()
+    name = VALIDATED[1]
+
+    def view(state, **texts):
+        return _job(KIND, state, cancellable=True, **texts)
+    return {
+        "on_demand_fetching": view(
+            "running", progress=engine.FETCHING.format(name=name)),
+        "on_demand_running": view("running", progress=engine.RUNNING),
+        "on_demand_done": view("done", progress=engine.READING,
+                               outcome=said["confirmed"].sentence),
+        "on_demand_no_result": view("done", progress=engine.READING,
+                                    outcome=said["no_result"].sentence),
+        "on_demand_failed": view(
+            "failed", progress=engine.RUNNING,
+            outcome=engine.PIPELINE_FAILED.format(name=name) + engine._SEE_LOG),
+        "on_demand_failed_unexpected": view(
+            "failed", outcome=type_failure_text(KIND, "RuntimeError")),
+        "on_demand_cancelled": view("cancelled", progress=engine.RUNNING,
+                                    outcome=CANCELLED.format(name=name)),
+    }
+
+
+def _on_demand_refusals(config: Dict[str, Any], genomes: Path
+                        ) -> Dict[str, Any]:
+    """code -> a refusal of ``POST /organisms/{taxid}/validate``."""
+    from nanometa_live.core.workflow.on_demand_genomes import offline_sentence
+    from nanometa_live.core.workflow.validation_lock import VALIDATION_RUNNING
+    from nanometa_live.core.workflow.validation_models import ValidationTarget
+    from nanometa_live.viewmodels import on_demand as od
+    sentences = dict(
+        od.SENTENCES, orphan=od.ORPHAN.format(pid=48213),
+        busy=VALIDATION_RUNNING.format(organism="Yersinia pestis"),
+        invalid=od.not_offered_sentence(config, "barcode02"),
+        offline_genome=offline_sentence(
+            ValidationTarget(562, "Escherichia coli", "blast"), genomes,
+            taxids_are_ncbi=True),
+        unexpected=od.UNEXPECTED.format(kind="PermissionError"))
+    titles = dict(od.TITLES, unexpected=od.UNEXPECTED_TITLE)
+    return {code: od.RunRefusal(code, titles[code], sentence)
+            for code, sentence in sentences.items()}
+
+
+def on_demand_fixtures(root: Path) -> Dict[str, dict]:
+    """``GET /validation/on-demand`` (possible, possible with settings changed
+    since the run, refused during an analysis and for want of a pipeline
+    source, another validation running, and unreadable), and the answers of
+    ``POST /organisms/{taxid}/validate`` and
+    ``GET /validation/on-demand/jobs/{id}``."""
+    from nanometa_live.api.models.on_demand import (
+        OnDemandJobStarted, OnDemandRefusal, OnDemandResult, OnDemandView)
+    from nanometa_live.api.on_demand_jobs import KIND
+    from nanometa_live.core.workflow.validation_lock import validation_lock
+    from nanometa_live.viewmodels import on_demand as od
+
+    folder = Path(tempfile.mkdtemp(prefix="on-demand-", dir=root))
+    reads = folder / "results" / "kraken2"
+    reads.mkdir(parents=True)
+    (reads / "barcode01.kraken2.classified.fastq.gz").write_bytes(b"")
+    config = {"data_dir": str(folder), "pipeline_source": "remote:dev",
+              "results_output_directory": str(folder / "results"),
+              "blast_validation": True, "min_reads_for_validation": 10}
+    offers = {
+        "available": od.gather_on_demand(config, {}),
+        "refused": od.gather_on_demand(config, {"running": True}),
+        "no_pipeline": od.gather_on_demand(
+            dict(config, pipeline_source=""), {}),
+        "unreadable": od.unread_offer(OSError()),
+    }
+    with validation_lock(folder, holder="dash", organism="Yersinia pestis"):
+        offers["running"] = od.gather_on_demand(config, {})
+    (folder / "results" / ".nanometa.run.json").write_text(json.dumps(
+        {"analysis_settings": {"validation_identity_threshold": 80,
+                               "minimap2_min_mapq": 10}}), encoding="utf-8")
+    offers["settings_changed"] = od.gather_on_demand(config, {})
+    out = {f"on_demand.{name}": OnDemandView.from_offer(offer)
+           for name, offer in offers.items()}
+    for code, refusal in _on_demand_refusals(config, folder).items():
+        out[f"on_demand_refusal.{code}"] = OnDemandRefusal.from_refusal(refusal)
+    out["on_demand_job_started.default"] = OnDemandJobStarted(
+        job=_job(KIND, "queued", cancellable=True))
+    for name, said in _on_demand_outcomes().items():
+        out[f"on_demand_result.{name}"] = OnDemandResult.from_words(
+            VALIDATED[0], said)
+    return {name: body.model_dump(mode="json") for name, body in out.items()}
+
+
 def build_fixtures() -> Dict[str, dict]:
     """Fixture name (``<group>.<name>``) to response body."""
     _ensure_path()
@@ -3823,6 +4119,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures: Dict[str, dict] = {}
         fixtures.update(verdict_fixtures(root))
         fixtures.update(alert_fixtures(root))
+        fixtures.update(acknowledge_fixtures())
         fixtures.update(run_status_fixtures(root))
         fixtures.update(sample_fixtures())
         fixtures.update(readiness_fixtures(root))
@@ -3850,6 +4147,7 @@ def build_fixtures() -> Dict[str, dict]:
         fixtures.update(preparation_write_fixtures())
         fixtures.update(deployment_fixtures(root))
         fixtures.update(deployment_write_fixtures())
+        fixtures.update(on_demand_fixtures(root))
         fixtures.update(rule_fixtures())
     return fixtures
 

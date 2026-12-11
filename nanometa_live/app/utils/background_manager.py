@@ -22,7 +22,6 @@ pipes are closed at once.
 """
 
 import logging
-import weakref
 
 import multiprocess
 import psutil
@@ -34,35 +33,6 @@ logger = logging.getLogger(__name__)
 #: A job that has not ended by then (a process blocked on a stalled volume)
 #: keeps its handle and is collected by a later ``active_children()`` call.
 JOIN_TIMEOUT_S = 1.0
-
-#: The job name of Dash's on-demand validation (``remote_gate.job_name``).
-ON_DEMAND_VALIDATION_JOB = "nanometa_live.app.tabs.main_tab.run_on_demand_validation"
-
-#: The managers that started a job in this process: the app has one.
-_started = weakref.WeakSet()
-
-
-def running_job_names() -> set:
-    """The names of the background jobs this process started whose process
-    is still alive. ``multiprocess.active_children()`` collects the ended
-    ones, as the readiness reaping does."""
-    alive = {p.pid for p in multiprocess.active_children()}
-    names = set()
-    for manager in list(_started):
-        for pid, name in list(manager._job_names().items()):
-            if pid in alive and name:
-                names.add(name)
-    return names
-
-
-def on_demand_validation_running() -> bool:
-    """Whether an on-demand validation job started by this process runs (a
-    delete of genomes is refused meanwhile, D13)."""
-    try:
-        return ON_DEMAND_VALIDATION_JOB in running_job_names()
-    except Exception as exc:  # noqa: BLE001 -- the caller decides without it
-        logger.debug("Background jobs could not be listed: %s", exc)
-        return False
 
 
 def _kill_descendants(pid: int) -> None:
@@ -76,6 +46,16 @@ def _kill_descendants(pid: int) -> None:
             process.kill()
         except psutil.Error:
             pass
+
+
+def kill_job_process(process) -> None:
+    """Kill a job and the processes it started, and collect it."""
+    _kill_descendants(process.pid)
+    try:
+        process.kill()
+    except OSError as exc:
+        logger.debug("Could not kill background job %s: %s", process.pid, exc)
+    process.join(JOIN_TIMEOUT_S)
 
 
 class ReapingDiskcacheManager(DiskcacheManager):
@@ -110,7 +90,6 @@ class ReapingDiskcacheManager(DiskcacheManager):
         refuse_remote_job(name)
         job = super().call_job_fn(key, job_fn, args, context)
         self._job_names()[job] = name
-        _started.add(self)
         return job
 
     def _job_names(self):
@@ -119,6 +98,12 @@ class ReapingDiskcacheManager(DiskcacheManager):
         if names is None:
             names = self._nanometa_job_names = {}
         return names
+
+    def running_jobs(self, name):
+        """The live processes of the job named ``name`` (``job_name``)."""
+        names = self._job_names()
+        return [process for process in multiprocess.active_children()
+                if names.get(process.pid) == name]
 
     def terminate_job(self, job):
         """End a running job this process started; ignore anything else.
@@ -153,11 +138,6 @@ class ReapingDiskcacheManager(DiskcacheManager):
                 None)
             if process is None:
                 return
-            _kill_descendants(pid)
-            try:
-                process.kill()
-            except OSError as exc:
-                logger.debug("Could not kill background job %s: %s", pid, exc)
-            process.join(JOIN_TIMEOUT_S)
+            kill_job_process(process)
             if process.exitcode is not None:
                 process.close()

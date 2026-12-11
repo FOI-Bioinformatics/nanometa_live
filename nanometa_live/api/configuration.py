@@ -92,10 +92,11 @@ def _failed(template: str, exc: BaseException) -> str:
 
 
 def read_body(raw: bytes) -> Optional[Dict[str, Any]]:
-    """The body as a JSON object, or None when it is not one."""
+    """The body as a JSON object, or None when it is not one (a body nested
+    too deeply for the parser included)."""
     try:
         body = json.loads(raw) if raw and raw.strip() else None
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         return None
     return body if isinstance(body, dict) else None
 

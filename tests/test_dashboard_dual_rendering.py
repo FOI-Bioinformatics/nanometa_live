@@ -27,6 +27,7 @@ from dash import html
 
 from nanometa_live.app.tabs import dashboard_tab as dash_mod
 from nanometa_live.app.tabs.dashboard_tab import register_dashboard_callbacks
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 from tests.organism_trees import backdate, scale_watchlist, write_results_tree
 from tests.test_api_dashboard import (  # noqa: F401
@@ -547,8 +548,8 @@ def _click(app, ident, config, sample):
     click = MagicMock(triggered_id=ident, triggered=[{"value": 1}])
     alert = ident["type"] == "pathogen-view-report"
     with patch.object(dash_mod, "ctx", click):
-        out = fn([1] if alert else [], [] if alert else [1], None, None,
-                 False, {}, config, sample)
+        out = fn([1] if alert else [], [] if alert else [1], None, config,
+                 sample)
     assert len(out) == 17
     return out
 
@@ -616,9 +617,12 @@ def test_the_dialog_states_what_the_api_states(app, tree, case):
     out = _click(app, {"type": source, "taxid": taxid}, config, sample)
     report = _api_report(config, _ROUTES[source], taxid, sample)
     assert _same_minute(_dash_texts(out)) == _same_minute(_api_texts(report))
-    # One rule for the stored taxid: the Taxonomy ID the dialog states.
-    assert out[16] == {"taxid": report["shown_taxid"], "name": report["name"],
-                       "threat_level": report["threat_level"]}
+    # One rule for the stored taxid: the Taxonomy ID the dialog states. The
+    # alert it can acknowledge is compared in tests/test_acknowledge_dash.py.
+    stored = dict(out[16])
+    assert (stored.pop("alert") is not None) == (report["tone"] == "alarm")
+    assert stored == {"taxid": report["shown_taxid"], "name": report["name"],
+                      "threat_level": report["threat_level"]}
 
 
 def test_red_only_for_the_alarm_tone(app, tree):
@@ -641,7 +645,7 @@ def _panel_ids(results, config):
     from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
     from nanometa_live.app.tabs.dashboard_tab import _dash_alert_panel
     panel = _dash_alert_panel(str(results), None, config)
-    rendered, _style = render_alert_panel(panel)
+    rendered, _style = render_alert_panel(panel, EMPTY_LOG)
     from tests.test_reports_helpers import _walk
     ids = {}
     buttons = [n for n in _walk(rendered)
@@ -731,7 +735,7 @@ def test_the_dialog_renders_the_report_view():
 
 
 # --------------------------------------------------------------------------- #
-# Acknowledge and Dismiss name the card's own entry
+# A card's controls name its own entry
 # --------------------------------------------------------------------------- #
 
 #: Three fork entries on NCBI 562, each on its own database node, detected.
@@ -759,46 +763,27 @@ def _rendered_panel(results, config):
     from nanometa_live.app.tabs.dashboard_tab import _dash_alert_panel
     from tests.test_reports_helpers import _walk
     panel = _dash_alert_panel(str(results), None, config)
-    rendered, _style = render_alert_panel(panel)
+    rendered, _style = render_alert_panel(panel, EMPTY_LOG)
     ids = [n.id for n in _walk(rendered)
            if isinstance(getattr(n, "id", None), dict)]
     return panel, ids
 
 
-def _press_with(app, output_type, ident, config):
-    """The notification an Acknowledge or Dismiss click on ``ident`` gives."""
-    fn = get_callback_fn(app, "notification-trigger",
-                         input_contains=output_type)
-    click = MagicMock(triggered_id=ident, triggered=[{"value": 1}])
-    with patch.object(dash_mod, "ctx", click):
-        return fn([1], config)
-
-
 @pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
-@pytest.mark.parametrize("level, control", [
-    ("critical", "pathogen-acknowledge"), ("high", "pathogen-dismiss")])
-def test_each_fork_card_acknowledges_and_dismisses_its_own_entry(
-        app, world, monkeypatch, profile, level, control):
-    """With the three E. coli fork cards shown, Acknowledge (critical) or
-    Dismiss (high) on E. coli_F names E. coli_F and leaves E. coli and
-    E. coli_E as they were. Keyed on the NCBI taxid 562 the three cards
-    shared their ids, and the record named whatever 562 resolved to."""
+@pytest.mark.parametrize("level", ["critical", "high"])
+def test_each_fork_card_has_controls_of_its_own_entry(
+        app, world, monkeypatch, profile, level):
+    """With the three E. coli fork cards shown (one NCBI taxid, 562), no two
+    controls share an id, and each card's Acknowledge names its own entry and
+    reads. What a click records is in tests/test_acknowledge_dash.py."""
+    from nanometa_live.app.components.acknowledge import ack_button_id
     results, config = _fork_world(world, monkeypatch, profile, level)
     panel, ids = _rendered_panel(results, config)
     assert sorted(c.name for c in panel.cards) == [
         "Escherichia coli", "Escherichia coli_E", "Escherichia coli_F"]
-    assert len({(i["type"], str(i["taxid"])) for i in ids}) == len(ids)
-    by_card = {c.name: {"type": control, "taxid": c.report_key}
-               for c in panel.cards}
-    assert all(i in ids for i in by_card.values())
-    out = _press_with(app, control, by_card["Escherichia coli_F"], config)
-    assert "Escherichia coli_F" in out["message"]
-    for other in ("Escherichia coli ", "Escherichia coli_E"):
-        assert other not in out["message"] + " "
-    panel_after, ids_after = _rendered_panel(results, config)
-    assert ids_after == ids
-    assert [(c.name, c.reads) for c in panel_after.cards] == [
-        (c.name, c.reads) for c in panel.cards]
+    assert len({str(sorted(i.items())) for i in ids}) == len(ids)
+    assert [i for i in ids if i["type"] == "pathogen-acknowledge"] == [
+        ack_button_id(c.identity, c.reads) for c in panel.cards]
 
 
 def test_a_config_with_only_the_override_resolves_the_dialogs_folder(app,
@@ -902,40 +887,18 @@ def test_the_dash_controls_name_the_card_their_key_names(app, colliding):
     from nanometa_live.viewmodels.pathogen_report import NOT_SHOWN
     results, config = colliding
     _cards, panel = _colliding_panel(results, config)
-    rendered, _style = render_alert_panel(panel)
+    rendered, _style = render_alert_panel(panel, EMPTY_LOG)
     ids = [n.id for n in _walk(rendered)
            if isinstance(getattr(n, "id", None), dict)]
     yp = {"type": "pathogen-view-report", "taxid": 632}
-    assert yp in ids and len({(i["type"], i["taxid"]) for i in ids}) == len(ids)
+    assert yp in ids
+    assert len({str(sorted(i.items())) for i in ids}) == len(ids)
     out = _click(app, yp, config, "barcode01")
     assert (out[1], out[6]) == ("Yersinia pestis", "50")
-    for control in ("pathogen-acknowledge",):
-        notice = _press_with(app, control, {"type": control, "taxid": 632},
-                             config)
-        assert "Yersinia pestis" in notice["message"]
-        assert "Francisella" not in notice["message"]
     unknown = _click(app, {"type": "pathogen-view-report", "taxid": 1392},
                      config, "barcode01")
     assert NOT_SHOWN["alert"].format(key=1392) in unknown[12]
     assert "anthracis" not in str(unknown)
-    for control in ("pathogen-acknowledge", "pathogen-dismiss"):
-        notice = _press_with(app, control, {"type": control, "taxid": 1392},
-                             config)
-        assert NOT_SHOWN["alert"].format(key=1392) in notice["message"]
-        assert "anthracis" not in notice["message"]
-
-
-def test_a_high_card_dismisses_the_card_its_key_names(app, colliding,
-                                                      monkeypatch):
-    from nanometa_live.core.watchlist import watchlist_manager as wm
-    from tests.organism_trees import build_watchlist_manager
-    results, config = colliding
-    monkeypatch.setattr(wm, "_watchlist_manager", build_watchlist_manager(
-        [dict(e, threat_level="high") for e in COLLIDING_ENTRIES]))
-    notice = _press_with(app, "pathogen-dismiss",
-                         {"type": "pathogen-dismiss", "taxid": 632}, config)
-    assert "Yersinia pestis" in notice["message"]
-    assert "Francisella" not in notice["message"]
 
 
 def test_the_api_opens_the_card_its_key_names(colliding):
@@ -1061,10 +1024,11 @@ def test_a_cards_key_does_not_depend_on_the_order_of_the_cards():
         "Yersinia pestis": 632, "Francisella tularensis": 5000}
 
 
-def test_a_card_whose_numbers_another_card_lists_has_no_control(app):
+def test_a_card_whose_numbers_another_card_lists_has_no_view_report(app):
     """Two cards that each list the other's numbers (node 263 and NCBI 632,
-    node 632 and NCBI 263) get no key, and no View Report, Acknowledge or
-    Dismiss is drawn for them."""
+    node 632 and NCBI 263) get no key, and no View Report is drawn for them.
+    Their Acknowledge names the entry and needs no key
+    (tests/test_acknowledge_dash.py)."""
     from dataclasses import replace
     from nanometa_live.app.tabs.dashboard_helpers import render_alert_panel
     from nanometa_live.viewmodels.alerts import (
@@ -1085,10 +1049,9 @@ def test_a_card_whose_numbers_another_card_lists_has_no_control(app):
              {"taxid": 263, "detected_taxid": 632}])
         assert [c.report_key for c in cards] == [None, None]
         rendered, _style = render_alert_panel(replace(
-            EMPTY_ALERT_PANEL, cards=tuple(cards), critical_count=2))
+            EMPTY_ALERT_PANEL, cards=tuple(cards), critical_count=2),
+            EMPTY_LOG)
         controls = [n.id for n in _walk(rendered)
                     if isinstance(getattr(n, "id", None), dict)
-                    and n.id.get("type") in ("pathogen-view-report",
-                                             "pathogen-acknowledge",
-                                             "pathogen-dismiss")]
+                    and n.id.get("type") == "pathogen-view-report"]
         assert controls == [], tier

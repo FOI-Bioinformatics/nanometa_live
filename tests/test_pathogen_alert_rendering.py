@@ -46,6 +46,7 @@ from nanometa_live.app.tabs.dashboard_helpers import (
     _generate_alerts,
     render_alert_panel,
 )
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
 from nanometa_live.viewmodels.alerts import build_alert_panel
 
 pytestmark = pytest.mark.unit
@@ -196,7 +197,8 @@ def _panel(detections, taxid_to_samples=None, main_dir=None):
     taxid-mapping cache.
     """
     return render_alert_panel(
-        build_alert_panel(detections, taxid_to_samples or {}, main_dir))
+        build_alert_panel(detections, taxid_to_samples or {}, main_dir),
+        EMPTY_LOG)
 
 
 class TestCriticalDetectionContent:
@@ -545,10 +547,12 @@ class TestDegradedInput:
                 patch.object(dt, "interval_tick_is_redundant",
                              return_value=False), \
                 patch.object(dt, "interval_tick_debounced", return_value=False):
-            panel, style = fn({"fp": "1"}, None, 1,
-                              {"visualization_only": True,
-                               "results_output_directory": "/x"},
-                              {}, ["barcode01"])
+            panel, style, line, _dir = fn({"fp": "1"}, None, 1, None,
+                                    {"visualization_only": True,
+                                     "results_output_directory": "/x"},
+                                    {}, ["barcode01"])
+        # The hit stays known (failed_alert_panel), so the line stands.
+        assert line == "No alerts acknowledged yet"
         assert style == {"display": "none"}, (
             "a malformed detection must degrade to a hidden panel, not raise "
             "into the callback and blank the dashboard"

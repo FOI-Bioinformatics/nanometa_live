@@ -407,6 +407,74 @@ describe('ValidationPage', () => {
     expect(within(main()).queryByText(one.view.scope_text)).toBeNull()
   })
 
+  it('a link to one result keeps its key with the new sample, and shows it in the opened per-read section', async () => {
+    const one = fixture('validation', 'one_sample')
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    const group = { ...one.view.read_groups[0], sample: 'barcode02', label: 'barcode02' }
+    const other = withRows({ ...one, view: { ...one.view, read_groups: [group] } }, [row({ sample_id: 'barcode02', taxid: 1639 })])
+    const { router } = await renderApp({
+      url: `/validation?sample=barcode01&read=${encodeURIComponent('barcode01|1773|blast')}`,
+      answers: answers({
+        '/samples/barcode01/validation': () => Response.json(one),
+        '/samples/barcode02/validation': () => Response.json(other),
+        '/samples/barcode02/validation/1639/reads': () => Response.json(fixture('validation_reads', 'ok')),
+      }),
+    })
+    await within(main()).findAllByRole('article')
+    const section = () => within(main()).getByRole('button', { name: WORDS.readsTitle })
+    // The parameter alone opens nothing.
+    expect(section()).toHaveAttribute('aria-expanded', 'false')
+    await act(async () => {
+      await router.navigate({
+        to: '/validation', search: { sample: 'barcode02', read: 'barcode02|1639|blast' }, state: { result: 'job-1' },
+      } as never)
+    })
+    await waitFor(() => expect(section()).toHaveAttribute('aria-expanded', 'true'))
+    expect(router.state.location.search).toMatchObject({ sample: 'barcode02', read: 'barcode02|1639|blast' })
+    const asked = () => vi.mocked(fetch).mock.calls.filter((c) => String(c[0]).startsWith('/api/v1/samples/barcode02/validation/1639/reads'))
+    await waitFor(() => expect(asked()).toHaveLength(1))
+    expect(scroll).toHaveBeenCalledTimes(1)
+    // It can be closed again, and stays closed.
+    await userEvent.click(section())
+    await emit('results.changed')
+    expect(section()).toHaveAttribute('aria-expanded', 'false')
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
+  it('a link to the result that is already open keeps it, whether or not the sample changes with it, and Back restores it', async () => {
+    const one = fixture('validation', 'one_sample')
+    // Not the sample's first result, which a dropped key would show.
+    const key = 'barcode01|1280|blast'
+    expect(one.view.rows.findIndex((r) => r.key === key)).toBeGreaterThan(0)
+    const { router } = await renderApp({
+      url: `/validation?read=${encodeURIComponent(key)}`,
+      answers: answers({
+        '/validation': () => Response.json(populated),
+        '/samples/barcode01/validation': () => Response.json(one),
+      }),
+    })
+    const section = () => within(main()).getByRole('button', { name: WORDS.readsTitle })
+    const chosen = () => within(main()).getByLabelText(OWN_WORDS.readsOrganism)
+    const follow = (result: string) => act(async () => {
+      await router.navigate({ to: '/validation', search: { sample: 'barcode01', read: key }, state: { result } } as never)
+    })
+    await within(main()).findAllByRole('article')
+    await follow('job-1')
+    await waitFor(() => expect(section()).toHaveAttribute('aria-expanded', 'true'))
+    expect(chosen()).toHaveValue(key)
+    expect(router.state.location.search).toMatchObject({ sample: 'barcode01', read: key })
+    // Again, with the same address open and the section closed.
+    await userEvent.click(section())
+    await follow('job-2')
+    await waitFor(() => expect(section()).toHaveAttribute('aria-expanded', 'true'))
+    expect(chosen()).toHaveValue(key)
+    await act(async () => { router.history.go(router.history.length > 2 ? -2 : -1) })
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('sample'))
+    expect(router.state.location.search).toMatchObject({ read: key })
+    await waitFor(() => expect(chosen()).toHaveValue(key))
+  })
+
   it('results.changed refetches the summary', async () => {
     const later: ValidationResponse = {
       ...populated, view: { ...populated.view, blast: { ...populated.view.blast, checks_text: 'Checks: 5 (sample and organism pairs); species: 4' } },

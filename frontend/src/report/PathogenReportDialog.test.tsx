@@ -1,21 +1,20 @@
 import { MantineProvider } from '@mantine/core'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AlertCard } from '../dashboard/AlertCard'
 import { OrganismCard } from '../organisms/OrganismCard'
 import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
-import { renderWithData, stubFetch, type Answers } from '../test/render'
+import { renderWithData, type Answers } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
 import reportCss from './report.css?raw'
-import { ConnectionProvider } from '../api/connection'
-import { keys } from '../api/keys'
 import { theme } from '../theme/theme'
 import { PathogenReportDialog } from './PathogenReportDialog'
 import { ReportHost } from './ReportHost'
+import { WORDS } from './words'
 
 const base: Answers = {
   '/health': () => Response.json({ status: 'ok', version: 'test', api: 'v1' }),
@@ -359,25 +358,52 @@ describe('PathogenReportDialog', () => {
 
   it('keeps the report on screen while the dialog closes, and drops it after', async () => {
     // Transitions on (no test environment), so the close animation runs.
-    stubFetch(base)
-    const client = new QueryClient()
-    const body = fixture('pathogen_report', 'alert_one_sample')
-    client.setQueryData(keys.report('alert', 263, undefined), body)
-    const at = (opening: { kind: 'alert'; key: number } | null) => (
-      <MantineProvider theme={theme}>
-        <QueryClientProvider client={client}>
-          <ConnectionProvider>
-            <PathogenReportDialog opening={opening} sample={undefined} onClose={() => {}} />
-          </ConnectionProvider>
-        </QueryClientProvider>
-      </MantineProvider>
-    )
-    const view = render(at({ kind: 'alert', key: 263 }))
-    await screen.findByText('CRITICAL THREAT LEVEL')
-    view.rerender(at(null))
+    function Closable() {
+      const [opening, setOpening] = useState<{ kind: 'alert'; key: number } | null>({ kind: 'alert', key: 263 })
+      return (
+        <MantineProvider theme={theme}>
+          <PathogenReportDialog opening={opening} sample={undefined} onClose={() => setOpening(null)} />
+        </MantineProvider>
+      )
+    }
+    const view = await renderWithData(<Closable />, {
+      answers: recording({ '/alerts/263/report': fixture('pathogen_report', 'alert_one_sample') }, []),
+    })
+    fireEvent.click(within(await loadedDialog('CRITICAL THREAT LEVEL')).getByRole('button', { name: WORDS.close }))
     expect(screen.getByText('CRITICAL THREAT LEVEL')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('CRITICAL THREAT LEVEL')).toBeNull(), { timeout: 2000 })
     view.unmount()
+  })
+
+  it('Go to Validation keeps the sample and closes the dialog', async () => {
+    const report = fixture('pathogen_report', 'alert_one_sample')
+    const route = '/organisms/100001/report'
+    const show = async (result: typeof report.report.result, query: string) => {
+      const { router, unmount } = await renderWithData(<ReportHost />, {
+        url: `/organisms${query}report=organism:100001`,
+        answers: recording({
+          [route]: { ...report, report: { ...report.report, result } },
+          [`${route}?sample=barcode02`]: { ...report, report: { ...report.report, result } },
+        }, []),
+      })
+      const dialog = await loadedDialog(report.report.threat_label)
+      await userEvent.click(within(dialog).getByRole('link', { name: WORDS.goToValidation }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      const { pathname, search, state } = router.state.location
+      unmount()
+      return { pathname, search, landed: (state as { result?: string }).result }
+    }
+    // The organism's result in the sample in view is the one selected there.
+    expect(await show({ sample: 'barcode02', method: 'blast', result_key: 'barcode02|263|blast' }, '?sample=barcode02&')).toEqual({
+      pathname: '/validation', search: { sample: 'barcode02', read: 'barcode02|263|blast' }, landed: 'barcode02|263|blast',
+    })
+    expect(await show({ sample: 'barcode02', method: 'minimap2', result_key: 'barcode02|263|minimap2' }, '?')).toEqual({
+      pathname: '/validation', search: { tab: 'coverage', coverage: 'barcode02|263|minimap2' }, landed: 'barcode02|263|minimap2',
+    })
+    // Without a result, the page for the sample.
+    expect(await show(null, '?sample=barcode02&')).toEqual({
+      pathname: '/validation', search: { sample: 'barcode02' }, landed: undefined,
+    })
   })
 
   it('Print prints the dialog only', async () => {

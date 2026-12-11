@@ -455,14 +455,14 @@ def _dash_panel(tmp_path):
             patch.object(dt, "_check_pathogens_both",
                          return_value=([dict(_ABOVE)], [dict(_BELOW)])), \
             patch.object(dt, "render_alert_panel",
-                         side_effect=lambda p: rendered.append(p) or (
+                         side_effect=lambda p, _log: rendered.append(p) or (
                              None, {})), \
             patch.object(dt, "interval_tick_is_redundant",
                          return_value=False), \
             patch.object(dt, "interval_tick_debounced", return_value=False), \
             patch.object(dt, "ctx") as mock_ctx:
         mock_ctx.triggered_id = "results-fingerprint"
-        panel_fn({"fp": "1"}, None, 1,
+        panel_fn({"fp": "1"}, None, 1, None,
                  {"visualization_only": True, "main_dir": str(tmp_path)},
                  {}, ["All Samples", "barcode01", "barcode02"])
     (panel,) = rendered
@@ -558,7 +558,7 @@ _BADGE_GOLDEN = [
      "Validation pipeline error; check pipeline logs . 1/1 samples have "
      "validation results . Method: blast"),
     ({"status": "pending", "identity": 0.0, "method": "",
-      "n_validated": 0, "n_samples": 2}, True,
+      "n_validated": 0, "n_samples": 2, "can_validate": True}, True,
      "Pending",
      f"{_PENDING} . 0 of 2 samples have validation results"),
 ]

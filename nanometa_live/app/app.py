@@ -439,16 +439,35 @@ def create_app(
         # brings follow_config_service at once without touching the version
         # the tab's copy holds (config-version).
         dcc.Store(id='config-announced', data=None),
+        # The stamp of the acknowledgement log this tab last followed
+        # (dashboard_acknowledge); the alert panel and the report dialog
+        # take it as an Input.
+        dcc.Store(id='acknowledgements-seen', data=None),
+        # The results folder the alert cards on the page were drawn from,
+        # written in the same answer as the cards. An acknowledgement
+        # carries it: results-dir-path can have moved to another run already.
+        dcc.Store(id='alert-panel-dir', data=None),
+        # The Acknowledge clicks without an answer, written in the browser
+        # (assets/acknowledge_client.js), and the time stamp of the last one
+        # the server answered.
+        dcc.Store(id='acknowledge-request', data=None),
+        dcc.Store(id='acknowledge-answered', data=None),
+        # Written by sse_client.js when an alert was acknowledged; the
+        # follow compares the stamp at once instead of at the next tick.
+        dcc.Store(id='acknowledgements-announced', data=None),
         # Round 3: export-watchdog tracking (progress value + since-when).
         dcc.Store(id='export-watchdog-state', data=None),
         # Written by the main-process gate request_export for a page on this
-        # machine; the Export Results worker starts from it.
-        dcc.Store(id='export-request', data=None),
+        # machine; the Export Results worker starts from it. Without ``data``,
+        # as every Store a background worker starts from: a Store given None
+        # writes it when it mounts, which starts the worker on every page
+        # load (tests/test_no_worker_at_page_load.py).
+        dcc.Store(id='export-request'),
         # Round 3: bumps only when a readiness recompute is genuinely due,
         # so the background worker is not spawned once per tick.
-        dcc.Store(id='readiness-recompute-due', data=None),
-        dcc.Store(id='main-results-due', data=None),
-        dcc.Store(id='qc-stats-due', data=None),
+        dcc.Store(id='readiness-recompute-due'),
+        dcc.Store(id='main-results-due'),
+        dcc.Store(id='qc-stats-due'),
 
         # Shared stores for cross-tab communication (Watchlist <-> Preparation)
         dcc.Store(id='taxmap-collection', data=None),
@@ -757,17 +776,25 @@ def create_app(
                 html.Div(id="pathogen-modal-references")
             ]),
             dbc.ModalFooter([
+                # The acknowledgement of the alert the report is about, and
+                # its button; empty for any other organism.
+                html.Div([
+                    html.Span(id="pathogen-modal-acknowledgement",
+                              className="small me-auto"),
+                    dbc.Button(
+                        [html.I(className="bi bi-check-lg me-2"),
+                         html.Span(id="pathogen-modal-acknowledge-label")],
+                        id="pathogen-modal-acknowledge",
+                        color="danger",
+                        outline=True,
+                        style={"display": "none"},
+                    ),
+                ], className="d-flex align-items-center w-100"),
                 dbc.Button(
                     [html.I(className="bi bi-shield-check me-2"), "View in Validation"],
                     id="pathogen-modal-goto-validation",
                     color="primary",
                     outline=True,
-                    className="me-2"
-                ),
-                dbc.Button(
-                    [html.I(className="bi bi-check-lg me-2"), "Acknowledge Alert"],
-                    id="pathogen-modal-acknowledge",
-                    color="success",
                     className="me-2"
                 ),
                 dbc.Button(
@@ -934,6 +961,9 @@ def register_callbacks(app: Dash, backend_manager: BackendManager):
     from nanometa_live.app.tabs.main_tab import register_main_callbacks
     from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
     from nanometa_live.app.tabs.classification_tab import register_classification_callbacks
+    from nanometa_live.app.tabs.dashboard_acknowledge import (
+        register_acknowledge_callbacks,
+    )
     from nanometa_live.app.tabs.dashboard_tab import register_dashboard_callbacks
     from nanometa_live.app.tabs.watchlist_tab import register_watchlist_callbacks
     from nanometa_live.app.tabs.validation_tab import register_validation_callbacks
@@ -948,6 +978,7 @@ def register_callbacks(app: Dash, backend_manager: BackendManager):
     register_core_callbacks(app, backend_manager)
     register_worker_watchdog(app)
     register_dashboard_callbacks(app)
+    register_acknowledge_callbacks(app, backend_manager)
     register_config_callbacks(app, backend_manager)
     register_main_callbacks(app)
     register_qc_callbacks(app)

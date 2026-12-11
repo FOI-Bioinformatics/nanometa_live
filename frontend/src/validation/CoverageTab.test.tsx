@@ -386,6 +386,25 @@ describe('Genome Coverage tab', () => {
       .toBe('barcode02|1639|minimap2')
   })
 
+  it('a link to the open result with its sample keeps the result', async () => {
+    const one = fixture('validation_coverage', 'one_sample')
+    const key = one.section.cards.at(-1)!.key
+    const { router } = await renderApp({
+      url: `/validation?tab=coverage&coverage=${encodeURIComponent(key)}`,
+      answers: answers({
+        '/validation/coverage': () => Response.json(populated),
+        '/samples/barcode01/validation/coverage': () => Response.json(one),
+      }),
+    })
+    await within(main()).findAllByRole('article')
+    await act(async () => {
+      await router.navigate({ to: '/validation', search: { tab: 'coverage', sample: 'barcode01', coverage: key }, state: { result: 'job-1' } } as never)
+    })
+    await within(main()).findAllByRole('article')
+    expect(search(router)).toMatchObject({ sample: 'barcode01', coverage: key })
+    expect(main().querySelector('[data-val-part="coverage-detail"]')?.getAttribute('data-coverage-key')).toBe(key)
+  })
+
   it('the coverage tab reads only its own route: the banner and the view controls come from it', async () => {
     const body: ValidationCoverageResponse = {
       ...populated, scope_text: 'SENTINEL scope line', criteria_text: 'SENTINEL criteria line',

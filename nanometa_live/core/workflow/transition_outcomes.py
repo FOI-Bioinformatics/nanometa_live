@@ -24,13 +24,14 @@ import logging
 import os
 import threading
 import time
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # Windows: file locking not available
 from collections import OrderedDict
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional, Tuple
+
+from nanometa_live.core.utils.paths import NanometaPaths
+from nanometa_live.core.workflow import run_lock
+from nanometa_live.core.workflow.validation_lock import (
+    running_sentence, running_validation)
 
 OUTCOMES_KEPT = 50
 
@@ -187,9 +188,20 @@ class BackendTransitions:
         moving a live run's folders aside splits its results. The refusals
         of ``setup_project`` and the pipeline launch come after the archive,
         and their message names where the results went.
+
+        Nothing is archived or launched either while an on-demand validation
+        runs: the start plan refuses then, and one may have begun between
+        the plan and this thread. ``start()`` asks once more when it holds
+        the run lock; this check is what keeps the archive from being made
+        for a start that is then refused.
         """
         archive_path = None
-        if archive_outdir and self.config and not self.status.get("running"):
+        startable = bool(self.config) and not self.status.get("running")
+        if startable:
+            validation = self._validation_sentence()
+            if validation:
+                return False, validation
+        if archive_outdir and startable:
             busy = self._folder_in_use(archive_outdir)
             if busy:
                 return False, busy
@@ -206,26 +218,25 @@ class BackendTransitions:
             message = f"{message} {RESUME_FELL_BACK}"
         return success, message
 
+    def _validation_sentence(self) -> Optional[str]:
+        """The refusal while an on-demand validation runs in the configured
+        installation, or None."""
+        running = running_validation(
+            NanometaPaths.from_config(self.config).data_dir)
+        return running_sentence(running) if running is not None else None
+
     def _folder_in_use(self, outdir: str) -> Optional[str]:
         """The refusal ``_acquire_lock`` would give for ``outdir``, or None.
 
-        The lock is probed, not taken: an existing lock file is opened for
-        reading (no file is created), a non-blocking exclusive ``flock`` is
-        tried and released at once, and the file is not written.
+        The lock is probed, not taken (``run_lock.flock_held``).
         """
         orphan = self.read_orphan_run(outdir)
         if orphan:
             return self._orphan_message(orphan)
-        lock_file = os.path.join(outdir, ".nanometa.lock")
-        if fcntl is None or not os.path.exists(lock_file):
-            return None
         try:
-            with open(lock_file, "r") as probe:
-                try:
-                    fcntl.flock(probe.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return self._held_lock_message(lock_file)
-                fcntl.flock(probe.fileno(), fcntl.LOCK_UN)
+            if run_lock.flock_held(outdir):
+                return self._held_lock_message(
+                    os.path.join(outdir, run_lock.LOCK_NAME))
         except OSError as exc:
             # The lock cannot be checked, so the folder is left as it is;
             # _acquire_lock gives the same refusal when it cannot open it.
@@ -271,6 +282,17 @@ class BackendTransitions:
         with self._transition_lock:
             return (self._transition is not None
                     and not self._transition.get("done"))
+
+    def transition_kind_in_flight(self) -> Optional[str]:
+        """``"start"`` or ``"stop"`` while one is in progress, else None.
+
+        For a request that asks only this: ``get_status()`` answers it too,
+        but can list the input folder first.
+        """
+        with self._transition_lock:
+            if self._transition is None or self._transition.get("done"):
+                return None
+            return self._transition.get("kind")
 
     def consume_transition_result(self) -> Optional[Dict[str, Any]]:
         """The finished transition's result, exactly once, else None.

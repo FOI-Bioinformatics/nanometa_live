@@ -3,7 +3,8 @@
     "start": {
       "available": false,
       "label": "Start Analysis",
-      "reason": "A start or stop is already in progress."
+      "reason": "A start or stop is already in progress.",
+      "recheck": false
     },
     "stop": {
       "available": false,

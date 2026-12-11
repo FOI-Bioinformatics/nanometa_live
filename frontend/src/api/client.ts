@@ -30,6 +30,15 @@ export type RunStartResponse = Schemas['RunStartResponse']
 export type RunStopResponse = Schemas['RunStopResponse']
 export type CollisionView = Schemas['CollisionView']
 export type RefusalView = Schemas['RefusalView']
+export type AckStateView = Schemas['AckStateView']
+export type AckChanged = Schemas['AckChanged']
+export type AckRefusal = Schemas['AckRefusal']
+/** What POST /alerts/acknowledge takes: the results folder, the entry and the reads of one answer, as received. */
+export interface AcknowledgeRequest {
+  results_dir: string
+  entry: Schemas['EntryRef']
+  reads: number
+}
 export type JobView = Schemas['JobView']
 export type JobsResponse = Schemas['JobsResponse']
 export type WriteRefusalView = Schemas['WriteRefusalView']
@@ -86,6 +95,18 @@ export type DeploymentRefusal = Schemas['DeploymentRefusal']
 export type DeploymentJobStarted = Schemas['DeploymentJobStarted']
 export type DeploymentDetail = Schemas['DeploymentDetail']
 export type DeploymentStageLink = Schemas['DeploymentStageLink']
+export type OnDemandView = Schemas['OnDemandView']
+export type OnDemandJobStarted = Schemas['OnDemandJobStarted']
+export type OnDemandRefusal = Schemas['OnDemandRefusal']
+export type OnDemandResult = Schemas['OnDemandResult']
+/** The answer of POST /organisms/{taxid}/validate: 202 with the job, or 409 with why none was started. */
+export type OnDemandJobAnswer = WriteAnswer<OnDemandJobStarted | OnDemandRefusal>
+/** What it sends: the sample in view (null: all samples) and the method; a watched card names its entry too (R20). */
+export interface OnDemandRequest {
+  sample: string | null
+  method: OnDemandResult['method']
+  entry_id?: string
+}
 /** A containerization engine of a bundle. */
 export type DeploymentEngine = DeploymentEngineView['engine']
 /** The answer of a Deployment route that starts a job: 202 with the job, or 409 with why none was started. */
@@ -289,7 +310,7 @@ async function apiError(response: Response, message: string): Promise<ApiError> 
 }
 
 /** How long a write waits for its answer before it is abandoned as failed. */
-const WRITE_TIMEOUT_MS = 30_000
+export const WRITE_TIMEOUT_MS = 30_000
 
 /**
  * A signal that aborts after WRITE_TIMEOUT_MS with a TimeoutError, and the
@@ -445,9 +466,13 @@ export const api = {
   /** Switch every entry on or off (Enable All, Disable All). */
   watchlistAllEnabled: (enabled: boolean) =>
     put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { all: true, enabled }),
-  /** Switch these entries, by their stable ids, on or off. */
-  watchlistEntriesEnabled: (entryIds: string[], enabled: boolean) =>
-    put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { entry_ids: entryIds, enabled }),
+  /**
+   * Switch these entries, by their stable ids, on or off. A star says
+   * whether its question was `confirmed` (409 `confirm_alert` asks it);
+   * without it nothing is asked.
+   */
+  watchlistEntriesEnabled: (entryIds: string[], enabled: boolean, confirmed?: boolean) =>
+    put<WatchlistChanged | WatchlistRefusal>('/watchlist/entries/enabled', { entry_ids: entryIds, enabled, confirmed }),
   /** Save an entry's edited fields, with the values the dialog opened with (refused when they changed since). */
   watchlistEntryEdit: (entryId: string, fields: WatchlistEntryValues, opened: WatchlistEntryValues) =>
     put<WatchlistChanged | WatchlistRefusal>(`/watchlist/entries/${encodeURIComponent(entryId)}`, { fields, opened }),
@@ -541,10 +566,22 @@ export const api = {
   samples: () => get<SamplesResponse>('/samples'),
   alerts: () => get<AlertsResponse>('/alerts'),
   alertSamples: (taxid: number) => get<AlertSamplesResponse>(`/alerts/${encodeURIComponent(taxid)}/samples`),
+  /** Acknowledge one alert: 200 with the sentence, or 409 with the refusal. */
+  alertAcknowledge: (request: AcknowledgeRequest) => post<AckChanged | AckRefusal>('/alerts/acknowledge', request),
   readiness: () => get<ReadinessResponse>('/run/readiness'),
   /** Undefined sample means All Samples. */
   organisms: (sample: string | undefined) =>
     get<OrganismsResponse>(sample === undefined ? '/organisms' : `/samples/${encodeURIComponent(sample)}/organisms`),
+  /** Whether an organism can be validated now and why not, the methods, and the validation that runs. */
+  validationOffer: () => get<OnDemandView>('/validation/on-demand'),
+  /** Validate the organism whose reads are counted under `taxid`. */
+  organismValidate: (taxid: number, request: OnDemandRequest) =>
+    post<OnDemandJobStarted | OnDemandRefusal>(`/organisms/${encodeURIComponent(taxid)}/validate`, request),
+  /** Put the organism whose reads are counted under `taxid` on the watchlist, or take it off (409 `confirm_alert` asks first). */
+  organismWatched: (taxid: number, request: { sample: string | null; watched: boolean; confirmed?: boolean }) =>
+    put<WatchlistChanged | WatchlistRefusal>(`/organisms/${encodeURIComponent(taxid)}/watched`, request),
+  /** What a finished validation said; 404 when the server holds no result of this job. */
+  validationOutcome: (jobId: string) => get<OnDemandResult>(`/validation/on-demand/jobs/${encodeURIComponent(jobId)}`),
   /** Undefined sample means All Samples. */
   dashboard: (sample: string | undefined) =>
     get<DashboardResponse>(sample === undefined ? '/dashboard' : `/samples/${encodeURIComponent(sample)}/dashboard`),

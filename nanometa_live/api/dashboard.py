@@ -26,6 +26,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from nanometa_live.api.acknowledgements import report_fields
 from nanometa_live.api.hub import StateHub
 from nanometa_live.api.models import (
     DashboardResponse, DashboardViewModel, NoticesResponse,
@@ -183,6 +184,7 @@ def add_report_routes(router: APIRouter, hub: StateHub,
                     status_code=404,
                     detail=NOT_SHOWN[opened_from].format(key=key))
             view = PathogenReportView.from_report(built)
+            ack = report_fields(snap, built.identity)
         except HTTPException:
             raise
         except Exception as exc:  # the dialog can say it could not be built
@@ -192,10 +194,11 @@ def add_report_routes(router: APIRouter, hub: StateHub,
             view = PathogenReportView.from_report(error_report(
                 None if watched else key, _message(exc),
                 entry_key=key if watched else None))
+            ack = report_fields(snap, None)
         return PathogenReportResponse(
             epoch=snap.epoch, results_dir=snap.results_dir,
             opened_from=opened_from, sample=name or ALL_SAMPLES,
-            report=view)
+            report=view, **ack)
 
     responses = {404: {"description": "No such sample in the current "
                                       "results, or the opening control "

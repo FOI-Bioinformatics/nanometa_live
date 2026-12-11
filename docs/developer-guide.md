@@ -245,9 +245,12 @@ A second interface is being built in React beside the Dash app
 by the same server, reads the HTTP API under `/api/v1` (see
 `docs/api-reference.md`, "HTTP API (v1)"). Since plan 4a it also changes
 state, through guarded write routes: run control (plan 4a), the
-Configuration page (plan 4b), Export (plan 4c) and the Watchlist page
-(`/v2/watchlist`, plan 4d, 2026-12-04). As of
-2026-11-30 it covers the application shell (run state, throughput tile,
+Configuration page (plan 4b), Export (plan 4c), the Watchlist page
+(`/v2/watchlist`, plan 4d, 2026-12-04), the Preparation page
+(`/v2/preparation`, plan 4e), the Deployment page (`/v2/deployment`, plan 4f),
+and Acknowledge, on-demand validation and the star of the Organisms page
+(plan 4g, 2026-12-10). Plan 4g completes Phase 4 of the migration. As of
+2026-11-30 it covered the application shell (run state, throughput tile,
 verdict strip, readiness, sample selector), the Dashboard tab apart from its
 help, export and refresh controls (verdict banner, waiting banner, alert
 panel, freshness badge, figures with the run time, sample table, general
@@ -716,6 +719,50 @@ Preparation, Watchlist, Configuration and Deployment pages stale
 an import refused during a run, `/v2` and Dash refusing each other, a LAN
 peer, axe).
 
+### On-demand validation, Acknowledge and the star
+
+Plan 4g (CLAUDE.md, "On-demand validation" and "API and state hub"; the routes
+in `docs/api-reference.md`). To change them:
+
+1. **One engine**: `OnDemandValidator.validate(target, config, *, held,
+   cancelled, say)` (`core/workflow/on_demand_validator.py`). Dash's worker and
+   the `/v2` job call it with a held validation lock. It reads results through
+   `ValidationParser` and writes no figures of its own. The launch is given
+   the confirmation settings the run recorded (`confirmation_settings.py`). A
+   new setting that a validation task of nanometanf takes goes into
+   `parameter_mapping.confirmation_params` and `CONFIRMATION_SETTING_KEYS`;
+   without it the other organisms of the run are checked again with the
+   pipeline's default.
+2. **Take the lock, then check.** Whatever must not run beside an analysis
+   takes its own lock first and asks for the other one afterwards
+   (`viewmodels/on_demand.conflict_refusal`,
+   `BackendManager._claim_results_folder`). The other order leaves a window in
+   which both start
+   (`tests/test_validation_lock.py::test_a_start_and_a_validation_at_once_never_both_launch`).
+   A new file lock goes through `core/workflow/process_lock.py`.
+3. **Refusals and outcomes are worded in `viewmodels/on_demand.py`**, and name
+   no path.
+4. **A result's taxid comes from `core/taxonomy/validation_taxids.py`** and its
+   badge from `validation_levels.badge_level`. Do not compare a result's taxid
+   with a watchlist entry's NCBI taxid elsewhere.
+5. **Acknowledgements are written by `viewmodels/acknowledgements.acknowledge`
+   only**, and what is stated of them by `ack_state` and the functions beside
+   it.
+6. **The star calls `viewmodels/organism_watch.set_row_watched`** in both
+   interfaces.
+7. **In Dash, a Store that starts a background callback has no `data` in the
+   layout.** `data=None` starts the worker at every page load
+   (`tests/test_no_worker_at_page_load.py`). Give its request a value that
+   never repeats (`register_request_gate` does), because Dash names a job by
+   its Inputs' values.
+8. **A new context of the React shell goes into `SHELL_CONTEXTS`**
+   (`frontend/src/catalogue/fixed.tsx`), so that no catalogue example reaches
+   the live run.
+
+The browser tests (`tests/e2e/test_v2_on_demand.py`, `test_v2_acknowledge.py`,
+`test_v2_watch_star.py`) run the engine with a fake `nextflow` that publishes
+files in nanometanf's layout (`tests/e2e/on_demand_rig.py`).
+
 ### Adding a configuration field
 
 Plan 4b made the field registry the one list of Configuration fields
@@ -873,7 +920,9 @@ refusing each other, Remove All with a changed cache, a LAN peer, the
 129-entry budgets and axe), and the Deployment page
 (`tests/e2e/test_v2_deployment.py`: an export, verify and import round
 trip, a Cancel during a held child process, `/v2` and Dash refusing each
-other, a LAN peer and axe). They need the build, the
+other, a LAN peer and axe), acknowledgements, on-demand validation and the
+star in both interfaces (plan 4g), and which background workers opening a
+Dash page starts (`tests/e2e/test_dash_page_load.py`). They need the build, the
 `e2e` extra, Chromium and `frontend/node_modules/axe-core`:
 
 ```bash

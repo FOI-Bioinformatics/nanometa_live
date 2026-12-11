@@ -18,6 +18,11 @@
   background: var(--nm-tone-neutral-bg);
 }
 
+.nm-report-control-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 .nm-report-control-button:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 2px;
@@ -190,6 +195,34 @@
   margin-top: 16px;
 }
 
+/* The link stands apart from the dialog's two buttons. */
+.nm-report-validation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  color: var(--mantine-color-text);
+}
+
+/* The alert's reads and acknowledgement, with its button beside them. */
+.nm-report-ack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.nm-report-ack-control-text {
+  margin: 0;
+}
+
+/* In the dialog the notices stand in its flow, without the banner's inset. */
+.nm-report-print .nm-ack-notices:has(> div:not(:empty)) {
+  padding: 8px 0 0;
+}
+
 /* Print Report prints the dialog alone: while the dialog is in the
    document, every part of the page that does not hold it is left out, the
    rest is hidden but for the dialog's content, which is laid out as a page
@@ -214,4 +247,5 @@
     box-shadow: none !important;
   }
   .nm-report-actions { display: none !important; }
+  .nm-report-ack-control, .nm-ack-notices { display: none !important; }
 }

@@ -16,6 +16,7 @@ Dash app imports it.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -345,8 +346,9 @@ class WatchlistOperations:
                                **{k: payload.get(k) for k in VERIFICATION_FIELDS}}
             records[ref.id]["validated"] = bool(payload.get("validated", False))
         if not records:
-            return self._outcome(True, NOTHING_APPLIED,
-                                 "No verification result named an entry.")
+            return replace(self._outcome(
+                True, NOTHING_APPLIED,
+                "No verification result named an entry."), changed=False)
 
         def change(held: Optional[WatchlistState]) -> WatchlistState:
             state = _copy(held if held is not None else self._state)

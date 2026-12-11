@@ -1,0 +1,5 @@
+{
+  "code": "invalid",
+  "detail": "Validation is not offered for this organism in barcode02: it is offered for a species, or a detected watched organism, with at least 10 reads there.",
+  "title": "Not available for this organism"
+}

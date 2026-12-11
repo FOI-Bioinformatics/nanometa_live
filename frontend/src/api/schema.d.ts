@@ -16,11 +16,34 @@ export interface paths {
          * @description The alert panel held beside the verdict, of the same epoch.
          *
          *     A failure to build it is reported in ``panel.error``, not as an
-         *     HTTP error.
+         *     HTTP error. Each card's ``acknowledgement`` is read from the run's
+         *     log when the response is made, so it can be newer than the epoch.
          */
         get: operations["alerts_api_v1_alerts_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Alert Acknowledge
+         * @description Record that the operator has seen an ACTION REQUIRED alert, in the
+         *     run's ``logs/alert_acknowledgements.tsv``. No verdict, card or count
+         *     changes.
+         */
+        post: operations["alert_acknowledge_api_v1_alerts_acknowledge_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -465,7 +488,8 @@ export interface paths {
          *     service's ``watchlist_version``.
          *     job.progress and job.done are published when a job's progress text or
          *     outcome changed (data ``{"job_id": ...}``); a client refetches the
-         *     job from ``GET /jobs/{job_id}``.
+         *     job from ``GET /jobs/{job_id}``. alerts.acknowledged is published
+         *     when an alert was acknowledged (data ``{}``); no result changed.
          *
          *     Events published by the hub (a tick's and a job's) arrive in the
          *     order they were made; ``hello``, ``heartbeat`` and ``resync`` are
@@ -707,6 +731,60 @@ export interface paths {
          */
         get: operations["organism_report_api_v1_organisms__taxid__report_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organisms/{taxid}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Organism Validate
+         * @description Validate one organism against its reference genome, in every
+         *     sample of the current results, as a cancellable job of kind
+         *     ``on_demand_validation``. ``taxid`` is the one its reads are counted
+         *     under, and the Organisms page of ``sample`` must offer it
+         *     (``can_validate``). ``entry_id`` names the watched card: two watched
+         *     organisms can be counted under one taxid.
+         */
+        post: operations["organism_validate_api_v1_organisms__taxid__validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organisms/{taxid}/watched": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Organism Watched
+         * @description Put an organism row on the watchlist or take it off. ``taxid`` is
+         *     the one its reads are counted under in the Organisms view of
+         *     ``sample``. One that is on no watchlist becomes a custom species
+         *     (threat level moderate, alert threshold 10); one whose entry is
+         *     switched off has it switched on. A taxid that several watched
+         *     organisms share, or that is not recorded for the organism that
+         *     counts the row, switches nothing off (``invalid``): the watched card
+         *     names its entry. An organism behind ACTION REQUIRED, or one of
+         *     which that could not be checked, is switched off only with
+         *     ``confirmed`` true (else ``confirm_alert``, the question).
+         */
+        put: operations["organism_watched_api_v1_organisms__taxid__watched_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1700,6 +1778,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/validation/on-demand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * On Demand Offer
+         * @description Whether an organism can be validated now and why not, the methods
+         *     on offer, and the validation that runs. What can change it is
+         *     announced by ``run.status``, ``config.changed`` and ``job.done``, but
+         *     what another process runs by no event: while ``recheck`` is true the
+         *     page asks again.
+         */
+        get: operations["on_demand_offer_api_v1_validation_on_demand_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/validation/on-demand/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * On Demand Result
+         * @description What a finished validation said; the last 50 are held.
+         */
+        get: operations["on_demand_result_api_v1_validation_on_demand_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/verdict": {
         parameters: {
             query?: never;
@@ -1835,7 +1957,8 @@ export interface paths {
         /**
          * Watchlist Entries Set
          * @description Switch the named entries, or every entry, on or off in one
-         *     write.
+         *     write. Switching off a single entry whose alert is raised says that
+         *     the alert ends with it.
          */
         put: operations["watchlist_entries_set_api_v1_watchlist_entries_enabled_put"];
         post?: never;
@@ -2029,6 +2152,53 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AckChanged
+         * @description 200 from ``POST /alerts/acknowledge``: the acknowledgement is on disk,
+         *     by this request or, as ``sentence`` then says, by an earlier one.
+         */
+        AckChanged: {
+            /** Sentence */
+            sentence: string;
+        };
+        /**
+         * AckRefusal
+         * @description 409 from ``POST /alerts/acknowledge``: nothing was recorded.
+         *
+         *     ``invalid``: the request could not be read. ``folder_changed``: the page
+         *     showed another results folder. ``not_an_alert``: the entry has no ACTION
+         *     REQUIRED hit in the current results. ``alert_changed``: the page showed
+         *     more reads than the alert has now. ``results_unread``: it has none
+         *     because the results could not be read, which says nothing about the
+         *     organism. ``starting``: an analysis is starting. ``not_recorded``: the
+         *     line could not be written; ``detail`` names the exception's type only.
+         */
+        AckRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "invalid" | "folder_changed" | "not_an_alert" | "alert_changed" | "results_unread" | "not_recorded" | "starting";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AckStateView
+         * @description What an alert states of its acknowledgement: ``can`` offers a button
+         *     with the label ``button``; ``text`` says when it was acknowledged and at
+         *     how many reads, or that this could not be read, null when there is
+         *     nothing to state. It changes nothing else of the alert.
+         */
+        AckStateView: {
+            /** Button */
+            button: string | null;
+            /** Can */
+            can: boolean;
+            /** Text */
+            text: string | null;
+        };
+        /**
          * AlertCardView
          * @description One alert card.
          *
@@ -2045,11 +2215,15 @@ export interface components {
          *     ``confidence_label`` and ``confidence_detail`` are the read-support
          *     words of the Dash cards (``read_support_label`` and
          *     ``READ_SUPPORT_TOOLTIP``; the Dash high-risk card writes the label in
-         *     lower case), null where ``confidence`` is null.
+         *     lower case), null where ``confidence`` is null. ``entry`` names the
+         *     card's watchlist entry to ``POST /alerts/acknowledge`` (with ``reads``);
+         *     ``acknowledgement`` is what the card states of one, null on a card below
+         *     ACTION REQUIRED, which offers none.
          */
         AlertCardView: {
             /** Abundance Pct */
             abundance_pct: number;
+            acknowledgement: components["schemas"]["AckStateView"] | null;
             /** Ambiguous With */
             ambiguous_with: string[];
             /** Attribution Taxid */
@@ -2062,6 +2236,7 @@ export interface components {
             confidence_detail: string | null;
             /** Confidence Label */
             confidence_label: string | null;
+            entry: components["schemas"]["EntryRef"] | null;
             /** Name */
             name: string;
             /** Reads */
@@ -2902,6 +3077,23 @@ export interface components {
             value: string;
         };
         /**
+         * EntryRef
+         * @description The watchlist entry an alert is of, as ``POST /alerts/acknowledge``
+         *     names it: return both numbers as they were received.
+         *
+         *     ``taxid`` is the entry's NCBI taxid and ``db_taxid`` its node in the
+         *     loaded database, each null when the entry has none. ``taxid`` is the
+         *     number the watchlist keys the entry by, so for an entry without an NCBI
+         *     taxid it can be a synthetic one, which no taxonomy service knows: it is
+         *     for this request, not for display or a link.
+         */
+        EntryRef: {
+            /** Db Taxid */
+            db_taxid: number | null;
+            /** Taxid */
+            taxid: number | null;
+        };
+        /**
          * ExportDefaults
          * @description What the export dialog opens with.
          */
@@ -3158,6 +3350,117 @@ export interface components {
             results_dir: string;
         };
         /**
+         * OnDemandJobStarted
+         * @description 202: the validation's job, followed through ``GET /jobs/{id}``.
+         */
+        OnDemandJobStarted: {
+            job: components["schemas"]["JobView"];
+        };
+        /**
+         * OnDemandMethodView
+         * @description One method of validation: the value a request sends, its label and
+         *     what it does.
+         */
+        OnDemandMethodView: {
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+            /**
+             * Value
+             * @enum {string}
+             */
+            value: "blast" | "minimap2" | "both";
+        };
+        /**
+         * OnDemandRefusal
+         * @description 409 from ``POST /organisms/{taxid}/validate``: nothing was started.
+         *
+         *     ``starting``, ``running`` and ``orphan``: an analysis, or the pipeline
+         *     an earlier session left; ``import_running``: a bundle import; ``busy``:
+         *     another validation; ``visualization_only``, ``no_pipeline`` and
+         *     ``no_reads``: what this session or the run lacks; ``invalid``: a request
+         *     that cannot be read, an organism the Organisms page of that sample does
+         *     not offer, or a taxid that several watched organisms are counted under
+         *     without the ``entry_id`` of one; ``offline_genome``: its reference genome is not stored
+         *     and offline mode fetches none; ``unexpected``: an exception while
+         *     deciding, named by its type.
+         */
+        OnDemandRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "starting" | "running" | "orphan" | "lock_unread" | "import_running" | "busy" | "visualization_only" | "no_pipeline" | "no_reads" | "invalid" | "offline_genome" | "unexpected";
+            /** Detail */
+            detail: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * OnDemandResult
+         * @description What a finished validation said. ``level``: ``info`` when every check
+         *     it states confirmed the organism, else ``warning`` (a weaker result, a
+         *     check that failed, or no result). ``taxid`` (the one the organism's reads
+         *     are counted under), ``sample`` and ``method`` name the result stated and
+         *     ``result_key`` its row on the Validation page (in the Genome Coverage
+         *     section when ``method`` is ``minimap2``); ``sample`` and ``result_key``
+         *     are null without a result.
+         */
+        OnDemandResult: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "info" | "warning";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "blast" | "minimap2" | "both";
+            /** Result Key */
+            result_key: string | null;
+            /** Sample */
+            sample: string | null;
+            /** Sentence */
+            sentence: string;
+            /** Taxid */
+            taxid: number;
+        };
+        /**
+         * OnDemandRunningView
+         * @description The validation that runs, whichever interface started it.
+         */
+        OnDemandRunningView: {
+            /** Organism */
+            organism: string;
+        };
+        /**
+         * OnDemandView
+         * @description Whether an organism can be validated now; ``reason`` says why not.
+         *     For which organisms it is offered is ``can_validate`` of the Organisms
+         *     rows, and a reason about one organism (its genome) is given when it is
+         *     asked for. ``running`` is the validation that runs, else null.
+         *     ``recheck``: the reason ends without an event (a validation, a bundle
+         *     import or an analysis of another process), so the page has to ask
+         *     again. ``note``, beside an available validation: it uses the
+         *     confirmation settings the run was made with, and these are not the
+         *     present ones; else null.
+         */
+        OnDemandView: {
+            /** Available */
+            available: boolean;
+            /** Methods */
+            methods: components["schemas"]["OnDemandMethodView"][];
+            /** Note */
+            note: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Recheck */
+            recheck: boolean;
+            running: components["schemas"]["OnDemandRunningView"] | null;
+        };
+        /**
          * OrganismFiltersView
          * @description The page's filter defaults and limits, as Python holds them.
          */
@@ -3193,13 +3496,18 @@ export interface components {
         /**
          * OrganismRowView
          * @description One report row. ``abundance`` is a number for sorting and bars,
-         *     ``abundance_text`` the page's wording of it.
+         *     ``abundance_text`` the page's wording of it. ``validation`` holds the
+         *     organism's result, empty without one and for a watched row, whose
+         *     result is on its own card; ``can_validate`` says whether Validate is
+         *     offered for it, not whether a validation can start now.
          */
         OrganismRowView: {
             /** Abundance */
             abundance: number;
             /** Abundance Text */
             abundance_text: string;
+            /** Can Validate */
+            can_validate: boolean;
             /** Name */
             name: string;
             /** Rank */
@@ -3213,6 +3521,8 @@ export interface components {
             reads: number;
             /** Taxid */
             taxid: number;
+            /** Validation */
+            validation: components["schemas"]["ValidationBadgeView"][];
             /** Watched */
             watched: boolean;
         };
@@ -3232,6 +3542,8 @@ export interface components {
          *     ``state`` is "ok" or the reason there are no rows; in every other state
          *     ``title`` and ``message`` say why. ``rows`` holds what the filters can
          *     choose from, not what is shown (the page applies the filters).
+         *     ``watch_ranks`` are the ranks alerts are raised for: the Watch star is
+         *     offered for a row of one of them, and for one that is watched.
          */
         OrganismsViewModel: {
             /** Classification Rate */
@@ -3271,6 +3583,8 @@ export interface components {
             total_reads: number | null;
             /** Validation Enabled */
             validation_enabled: boolean;
+            /** Watch Ranks */
+            watch_ranks: string[];
             /** Watched */
             watched: components["schemas"]["WatchedRowView"][];
             watched_banner: components["schemas"]["WatchedBannerView"] | null;
@@ -3311,8 +3625,23 @@ export interface components {
          *     its taxid), "organism" (an Organisms row, by its report taxid) or
          *     "watched" (a watched card, by its entry key). ``sample`` is the sample
          *     the reads are of ("All Samples": the aggregate).
+         *
+         *     ``entry`` is the watchlist entry the report is of (null for an organism
+         *     on no watchlist and for a report that could not be built) and
+         *     ``acknowledgement`` what its alert states of one, null when the entry is
+         *     not among the hits that put the verdict in ACTION REQUIRED; a hit no card
+         *     shows has both. ``alert_reads`` is set with it: the reads the alert
+         *     counts, over all samples, which an acknowledgement made from the report
+         *     names (``report.reads`` are those of ``sample``), and
+         *     ``alert_reads_text`` is the sentence that states them.
          */
         PathogenReportResponse: {
+            acknowledgement: components["schemas"]["AckStateView"] | null;
+            /** Alert Reads */
+            alert_reads: number | null;
+            /** Alert Reads Text */
+            alert_reads_text: string | null;
+            entry: components["schemas"]["EntryRef"] | null;
             /** Epoch */
             epoch: number;
             /**
@@ -3333,7 +3662,9 @@ export interface components {
          *     and ``read_support_tooltip`` the explanation of the bands (the title of
          *     the dialog's Read support label); ``generated_at`` when it was built.
          *     From a watched card ``taxid`` is null and ``entry_key`` holds the card's
-         *     key.
+         *     key. ``result`` is the organism's result on the Validation page in the
+         *     sample in view (all samples: the one ``validation`` states), null
+         *     without one.
          */
         PathogenReportView: {
             /** Abundance */
@@ -3385,6 +3716,7 @@ export interface components {
             reads: number | null;
             /** References */
             references: components["schemas"]["ReferenceLinkView"][];
+            result?: components["schemas"]["ReportResultView"] | null;
             /** Samples */
             samples: components["schemas"]["ReportSampleView"][];
             /** Samples Total Reads */
@@ -4202,7 +4534,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "no_config" | "not_ready" | "readiness_other_config" | "visualization_only" | "in_progress" | "orphan" | "no_folder" | "resume_without_record" | "input_differs" | "not_running" | "not_understood" | "import_running" | "unexpected";
+            code: "no_config" | "not_ready" | "readiness_other_config" | "visualization_only" | "in_progress" | "orphan" | "no_folder" | "resume_without_record" | "input_differs" | "not_running" | "not_understood" | "import_running" | "validation_running" | "unexpected";
             /**
              * Level
              * @enum {string}
@@ -4212,6 +4544,23 @@ export interface components {
             message: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ReportResultView
+         * @description The organism's result on the Validation page: its sample, its method
+         *     and its row there (``result_key``), in the Genome Coverage section when
+         *     ``method`` is ``minimap2``.
+         */
+        ReportResultView: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "blast" | "minimap2";
+            /** Result Key */
+            result_key: string;
+            /** Sample */
+            sample: string;
         };
         /** ReportSampleView */
         ReportSampleView: {
@@ -4475,6 +4824,8 @@ export interface components {
             label: string;
             /** Reason */
             reason: string | null;
+            /** Recheck */
+            recheck: boolean;
         };
         /** StopControlView */
         StopControlView: {
@@ -4648,6 +4999,7 @@ export interface components {
         /**
          * ValidationBadgeView
          * @description One validation method's badge. ``method`` is "BLAST" or "minimap2".
+         *     The detail of a result made on demand ends with when that was.
          */
         ValidationBadgeView: {
             /** Detail */
@@ -5429,8 +5781,15 @@ export interface components {
             /** Status Filters */
             status_filters: components["schemas"]["ValidationChoiceView"][];
         };
-        /** VerdictResponse */
+        /**
+         * VerdictResponse
+         * @description The verdict, and beside it the line on how many of its alerts are
+         *     acknowledged: ``acknowledgements``, set under ACTION REQUIRED only. The
+         *     verdict does not depend on it.
+         */
         VerdictResponse: {
+            /** Acknowledgements */
+            acknowledgements: string | null;
             /** Epoch */
             epoch: number;
             /** Results Dir */
@@ -5499,7 +5858,9 @@ export interface components {
          *     when not detected); ``taxid`` the one the card is shown and opened by,
          *     null when no report taxid is known; ``entry_key`` the watchlist
          *     manager's key of the entry (as ``manager_key`` elsewhere), null for an
-         *     entry the manager does not hold.
+         *     entry the manager does not hold; ``entry_id`` the entry's stable id, which
+         *     names it in a request, null with ``entry_key``; ``can_validate`` whether Validate is
+         *     offered for a detected entry, by its ``counted_taxid``.
          */
         WatchedRowView: {
             /** Abundance */
@@ -5508,10 +5869,14 @@ export interface components {
             abundance_text: string;
             /** Annotation */
             annotation: string;
+            /** Can Validate */
+            can_validate: boolean;
             /** Counted Taxid */
             counted_taxid?: number | null;
             /** Detected */
             detected: boolean;
+            /** Entry Id */
+            entry_id?: string | null;
             /** Entry Key */
             entry_key?: number | null;
             /** Name */
@@ -5542,11 +5907,14 @@ export interface components {
         };
         /**
          * WatchlistChanged
-         * @description 200 from a watchlist write route: the change was made and saved.
-         *     ``version`` is the watchlist service's after it; ``sentence`` says what
-         *     changed.
+         * @description 200 from a watchlist write route: the watchlist is as asked, and
+         *     saved. ``version`` is the watchlist service's after it; ``sentence`` says
+         *     what changed, or with ``changed`` false that the watchlist held this
+         *     already and nothing was changed.
          */
         WatchlistChanged: {
+            /** Changed */
+            changed: boolean;
             /** Sentence */
             sentence: string;
             /** Version */
@@ -5813,7 +6181,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved" | "file_not_removed";
+            code: "invalid" | "unknown_entry" | "unknown_list" | "not_custom" | "builtin_list" | "changed_since_opened" | "not_saved" | "file_not_removed" | "confirm_alert";
             current?: components["schemas"]["WatchlistEntryView"] | null;
             /** Detail */
             detail: string;
@@ -5967,6 +6335,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AlertsResponse"];
+                };
+            };
+        };
+    };
+    alert_acknowledge_api_v1_alerts_acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The alert as the page showed it */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The card's or the report's entry, unchanged */
+                    entry: {
+                        db_taxid: number | null;
+                        taxid: number | null;
+                    };
+                    /** @description The card's reads, or the report's alert_reads */
+                    reads: number;
+                    /** @description The response's results_dir */
+                    results_dir: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was recorded */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AckRefusal"];
                 };
             };
         };
@@ -7257,6 +7678,128 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organism_validate_api_v1_organisms__taxid__validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        /** @description {sample, method, entry_id} */
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The watched card's entry_id; needed where several watched organisms are counted under the taxid */
+                    entry_id?: string | null;
+                    /** @enum {string} */
+                    method: "blast" | "minimap2" | "both";
+                    /** @description The sample in view; null or "All Samples" for all samples together. Every sample is validated; this one's result is stated */
+                    sample?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandJobStarted"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Nothing was started */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandRefusal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organism_watched_api_v1_organisms__taxid__watched_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taxid: string;
+            };
+            cookie?: never;
+        };
+        /** @description {sample, watched, confirmed} */
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description The operator confirmed that an organism with a present alert is switched off; without it such a request is answered with the question (confirm_alert) */
+                    confirmed?: boolean;
+                    /** @description The sample in view; null or "All Samples" for all samples together */
+                    sample?: string | null;
+                    /** @description The wanted state (never a flip) */
+                    watched: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistChanged"];
+                };
+            };
+            /** @description Refused by the write guard */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteRefusalView"];
+                };
+            };
+            /** @description Refused; nothing was changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistRefusal"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -9024,6 +9567,64 @@ export interface operations {
             };
         };
     };
+    on_demand_offer_api_v1_validation_on_demand_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandView"];
+                };
+            };
+        };
+    };
+    on_demand_result_api_v1_validation_on_demand_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnDemandResult"];
+                };
+            };
+            /** @description No result is held for this job */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     verdict_api_v1_verdict_get: {
         parameters: {
             query?: never;
@@ -9263,6 +9864,8 @@ export interface operations {
                      * @enum {boolean}
                      */
                     all?: true;
+                    /** @description Sent by a star, with one entry id: false asks before an organism that has a present alert, or may have one, is switched off (confirm_alert), true does it. Without it nothing is asked. */
+                    confirmed?: boolean;
                     /** @description The wanted state (never a flip) */
                     enabled: boolean;
                     /** @description The entries' stable ids */

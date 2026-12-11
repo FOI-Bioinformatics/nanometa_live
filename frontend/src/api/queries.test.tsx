@@ -8,6 +8,7 @@ import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../te
 import { ConnectionProvider } from './connection'
 import { ApiError } from './client'
 import {
+  START_RECHECK_MS,
   keys,
   useAlertSamples,
   useAlerts,
@@ -58,8 +59,49 @@ describe('queries', () => {
     expect(observer?.options.staleTime).toBe(Infinity)
     expect(observer?.options.retry).toBe(2)
     expect(observer?.options.refetchOnWindowFocus).toBe(false)
-    expect(observer?.options.refetchInterval).toBeUndefined()   // the provider drives refetches
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/run/status', expect.anything())
+  })
+
+  it('reads the run status again every 10 s only while the reason of Start ends without an event', async () => {
+    const standby = fixture('run_status', 'standby')
+    const status = (recheck: boolean) => ({
+      ...standby,
+      controls: { ...standby.controls, start: { available: !recheck, label: 'Start', reason: recheck ? 'busy' : null, recheck } },
+    })
+    let recheck = false
+    fetchMock.mockImplementation(async (url: string) =>
+      Response.json(url === '/api/v1/run/status' ? status(recheck) : { status: 'ok' }))
+    const reads = () => fetchMock.mock.calls.filter(([url]) => url === '/api/v1/run/status').length
+    const pass = (ms: number) => act(async () => {
+      await vi.advanceTimersByTimeAsync(ms)
+    })
+    function User() {
+      return <span data-testid="start">{useRunStatus().data?.controls.start.available ? 'on' : 'off'}</span>
+    }
+    const client = new QueryClient()
+    render(<QueryClientProvider client={client}><User /></QueryClientProvider>)
+    await settle()
+    expect(reads()).toBe(1)
+    await pass(60_000)
+    expect(reads()).toBe(1)                          // an event marks it stale, nothing else
+
+    recheck = true
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: keys.runStatus })
+    })
+    expect(reads()).toBe(2)
+    await pass(START_RECHECK_MS - 1)
+    expect(reads()).toBe(2)
+    await pass(1)
+    expect(reads()).toBe(3)
+    expect(document.querySelector('[data-testid="start"]')?.textContent).toBe('off')
+
+    recheck = false                                  // the lock was released: no event says so
+    await pass(START_RECHECK_MS + 100)               // and the answer is drawn
+    expect(reads()).toBe(4)
+    expect(document.querySelector('[data-testid="start"]')?.textContent).toBe('on')
+    await pass(60_000)
+    expect(reads()).toBe(4)
   })
 
   it('fetches the samples of an alert only when enabled and given a taxid', async () => {

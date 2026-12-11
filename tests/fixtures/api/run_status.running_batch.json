@@ -3,7 +3,8 @@
     "start": {
       "available": false,
       "label": "Start Analysis",
-      "reason": "An analysis is already running."
+      "reason": "An analysis is already running.",
+      "recheck": false
     },
     "stop": {
       "available": true,

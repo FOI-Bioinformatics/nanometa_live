@@ -123,8 +123,8 @@ def collect_minimap2_results(
     the aggregate never carries are backfilled from disk; fields it does
     carry stay authoritative.
     """
-    # Dedup on the method CLASS, not the literal string: an on-demand run
-    # (or an aggregate entry with no per-entry method) carries
+    # Dedup on the method CLASS, not the literal string: an
+    # aggregate entry with no per-entry method carries
     # validation_method="both", which IS a coverage result. Matching only
     # "minimap2" let it through as a second entry for the same pair, so the
     # Coverage tab rendered two cards for one organism with conflicting

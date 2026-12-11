@@ -77,7 +77,7 @@ def banner_fn(dashboard_app):
 
 
 def _banner(fn, status):
-    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status, None, None)
+    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status, None)
 
 
 # --------------------------------------------------------------------------- #
@@ -184,7 +184,7 @@ class TestBannerFollowsRunStateInEveryTab:
         with _ctx("run-state"):
             out = banner_fn(FP, None, 7, "COMPLETE",
                             {"results_output_directory": str(cfg_dir)}, DONE,
-                            None, None)
+                            None)
         text = json.dumps(out[0], default=str)
         assert "SCREENING" not in text
 
@@ -204,7 +204,7 @@ class TestStartIntoAFolderNotYetCreated:
         never_seen = {"fp": "new", "ts": 1.0, "dir_seen": False}
         with _ctx("run-state"):
             out = banner_fn(never_seen, None, 7, "ACTIVE", config, RUNNING,
-                            None, None)
+                            None)
         text = json.dumps(out, default=str)
         assert "SCREENING IN PROGRESS" in text
         assert "STANDBY" not in text
@@ -411,8 +411,7 @@ class TestNewDataReachesEveryTab:
         for _tab in (1, 2):
             with _ctx("update-interval", "results-fingerprint"):
                 outs.append(banner_fn(FP2, None, 8, "COMPLETE",
-                                      {"analysis_name": "x"}, DONE, None,
-                                      None))
+                                      {"analysis_name": "x"}, DONE, None))
         assert all(o[3] == "COMPLETE" for o in outs)
 
     def test_the_second_tab_recomputes_the_status_cache(self, dashboard_app,

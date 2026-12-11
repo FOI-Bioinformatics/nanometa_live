@@ -82,6 +82,10 @@ class VerdictView(BaseModel):
 
 
 class VerdictResponse(BaseModel):
+    """The verdict, and beside it the line on how many of its alerts are
+    acknowledged: ``acknowledgements``, set under ACTION REQUIRED only. The
+    verdict does not depend on it."""
     epoch: int
     results_dir: str
     verdict: VerdictView
+    acknowledgements: Optional[str]

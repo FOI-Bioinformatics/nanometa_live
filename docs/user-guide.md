@@ -117,9 +117,38 @@ input_directory/
 Operator-facing summary view. Four zones, top to bottom:
 
 - **Zone 1 — Clinical verdict banner**. A full-width card whose background color is the answer: green "ALL CLEAR", red "ACTION REQUIRED", amber "MONITORING", blue "SCREENING IN PROGRESS", grey "STANDBY". Shows run state, elapsed time, last-updated timestamp, and (when applicable) a "pending confirmatory validation" qualifier.
-- **Zone 2 — Pathogen alert cards** (shown only when alerts exist). Each alert card names the detected organism, read count and abundance, confidence level, and a "DETECTED IN:" row with per-sample chips indicating which samples the pathogen was found in. Chips are colored by severity tier. Samples marked as negative controls appear as flat gray chips with an `(NC)` suffix.
+- **Zone 2 — Pathogen alert cards** (shown only when alerts exist). Each alert card names the detected organism, read count and abundance, confidence level, and a "DETECTED IN:" row with per-sample chips indicating which samples the pathogen was found in. Chips are colored by severity tier. Samples marked as negative controls appear as flat gray chips with an `(NC)` suffix. Critical and high-risk cards have an **Acknowledge** button; see [Acknowledging an alert](#acknowledging-an-alert).
 - **Zone 3 — Supporting metrics** (four cards): Sequences Analyzed, Sample Quality (Excellent / Good / Fair / Poor with Q-score subtitle), Species Detected, Run Time.
 - **Zone 4 — Sample Details** (collapsed accordion). Per-sample table with plain-language column names: "Sequences Analyzed", "Sample Quality", "Read Length", "Match Rate".
+
+#### Acknowledging an alert
+
+**Acknowledge**, on a critical or high-risk alert card and in its report,
+records that the alert was seen, and at how many reads. The card then states
+the time and the reads ("Acknowledged 14:02 at 120 reads"), the line under the
+verdict states how many alerts are acknowledged, and every open page of either
+interface shows the same.
+
+- It does not change the verdict. ACTION REQUIRED stays red, the card stays
+  where it is, and the counts are the same: an acknowledged detection is still
+  a detection.
+- When more reads of the organism arrive, the card says so ("; now 300") and
+  offers **Acknowledge again**.
+- The record holds no name, because Nanometa Live has no user accounts. Note
+  who acknowledged an alert where your laboratory keeps such records.
+- An acknowledgement cannot be changed or removed in the program.
+- If the record could not be saved (for example on a full disk), the page says
+  so, and the alert stays unacknowledged.
+
+The record is the text file `<results folder>/logs/alert_acknowledgements.tsv`,
+one line per acknowledgement, which a spreadsheet can open. The exported report
+lists it in its section "Alert acknowledgements", with the reads then and now,
+and names the alerts that were not acknowledged. The report written when a run
+ends holds what was acknowledged until then; export the report again for later
+ones. Moving earlier results aside at Start ("Archive") moves the file with
+them.
+
+The earlier **Dismiss** button was removed: it changed nothing on the page.
 
 ### Organisms tab
 
@@ -128,9 +157,68 @@ Detected organisms and classification results:
 - **Organism cards**: each detected organism with abundance bars and confidence badges
 - **Summary card**: total organisms, DNA sequences (cumulative across all batches), classification rate
 - **Watchlist matches**: organisms matching active watchlist entries are highlighted
-- **On-demand validation**: validate unexpected organisms with BLAST
+- **Validate**: check one organism against its reference genome after a run;
+  see [Validating an organism after a run](#validating-an-organism-after-a-run)
+- **Star**: add a species to the watchlist, or switch its entry on or off. An
+  added species that belongs to an organism already on the watchlist takes that
+  organism's threat level and alert threshold; otherwise it is added as
+  moderate with a threshold of 10 reads. Switching a
+  species **on** never lowers an alarm: where it would, nothing is changed and a
+  message says why. Switching it **off** stops its alerts, also one that is
+  shown now. If the organism is one of those behind ACTION REQUIRED, the star
+  asks first: it names the organism and its reads, and nothing changes until
+  you choose **Switch off** (**Keep watching** leaves everything as it is).
+  Afterwards the message says that the alert is no longer raised, and the
+  verdict no longer counts the organism. If the results cannot be read, the
+  star of an organism with threat level critical or high asks too and says that
+  it could not be checked for an alert. A moderate alert ends with the message
+  and without a question. A genus or family has a star only when
+  it is on the watchlist itself, because alerts are raised for species.
 - **Rank filter**: Species, Subspecies, Genus, Family. Subspecies is off by
   default -- see [Subspecies and strains](#subspecies-and-strains)
+
+#### Validating an organism after a run
+
+Confirmation testing checks the watched organisms during a run. **Validate**, on
+an organism's card, checks one organism afterwards, for example a species that
+was not on the watchlist.
+
+It is offered when confirmation testing is on and the organism has at least
+the configured minimum number of reads (10 unless changed), for a species or a
+watched organism. The run must have ended, because a validation uses the same
+working folder as an analysis.
+
+1. Press **Validate** on the organism's card and choose the method: sequence
+   matching (BLAST), read mapping (minimap2) or both.
+2. Press **Start Validation**. The organism's reference genome is downloaded
+   first if this computer does not have it. In offline mode nothing is
+   downloaded, and the dialog says when a genome is missing.
+3. The dialog shows the progress. Closing it does not stop the validation; open
+   the dialog again to see it or to cancel it.
+4. The outcome is stated in the dialog and on the organism's card. The dialog
+   of the new interface (`/v2`) links to the result on its Validation page; the
+   current interface names the Validation tab to open.
+
+A validation uses the settings the run was made with (identity, hit rate,
+E-value, mapping quality), not the present ones of the Configuration tab. Where
+the two differ, the dialog names them before you start.
+
+**Cancel validation** stops the check and the pipeline it started; nothing of it
+is kept as a result. Only one validation runs at a time on a computer, and Start
+Analysis is refused while it runs.
+
+If the dialog says that the run kept no classified reads, the organism cannot
+be checked: the reads are kept when confirmation testing is on and the analysis
+runs to its end.
+
+#### What "Verified" means on a card
+
+"BLAST Verified" needs at least 80% of the checked reads to match, with at
+least 90% mean identity, and at least 10 matching reads. This is the rule of
+the Validation page, which calls such a result Confirmed. In earlier versions
+the card asked for the 80% only, so **some organisms that read "BLAST Verified"
+before now read "Partial Match"**, with the same data. The result did not
+change; the card now says what the Validation page says.
 
 ### Quality Control tab
 
@@ -245,7 +333,8 @@ counted as present.
 Genomes and BLAST databases are made for switched-on organisms only; the
 taxid mappings are made for every watchlist entry, so an organism switched
 on later already has its mapping. Genomes cannot be deleted while an
-analysis is running or starting, or while an on-demand validation runs.
+analysis is running or starting, or while an on-demand validation runs,
+whichever interface started it.
 Remove All deletes every genome in the cache, also those of organisms that
 are not switched on, and its confirmation says how many those are; if the
 cache changed after the confirmation was shown, nothing is deleted and the
@@ -268,7 +357,7 @@ A bundle is written under a temporary name and gets its own name only when
 it is complete; an existing file of that name is replaced only when you
 choose Replace. An export or import is refused while a preparation, or
 another export or import, runs on the computer. An import is refused while
-an analysis runs, and Start Analysis is refused while an import runs. An
+an analysis or an on-demand validation runs, and Start Analysis is refused while an import runs. An
 import can be cancelled until it starts copying into the installation; one
 that stops partway is stated by the readiness row "Bundle Import". The
 steps, and what travels in a bundle, are in

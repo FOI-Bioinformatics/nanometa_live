@@ -354,7 +354,7 @@ def test_every_preparation_cancel_refuses_a_page_from_another_machine():
                 for o in out[:-1]), (name, out)
             with _request_from(LOOPBACK):
                 out = gate(1)
-            assert out[-1] == 1, (name, out)
+            assert out[-1]["clicks"] == 1, (name, out)
             assert all(o is no_update for o in out[:-1]), (name, out)
             with pytest.raises(PreventUpdate):
                 gate(None)

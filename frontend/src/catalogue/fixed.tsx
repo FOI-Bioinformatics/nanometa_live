@@ -1,7 +1,8 @@
 // Fixed surroundings for one catalogue entry: its own query cache, filled
 // before the first render, a connection state that does not change, and its
 // own router on a memory history. Nothing here reaches the server: no stream,
-// no lock, no probe and no request. A request that a component would send
+// no lock, no probe and no request; nor the live shell the catalogue stands
+// in (SHELL_CONTEXTS). A request that a component would send
 // (on mount without data, or from Retry) goes to a function that either never
 // answers (`pending`) or fails at once.
 
@@ -23,11 +24,36 @@ import {
   type AnyRouter,
   type ErrorComponentProps,
 } from '@tanstack/react-router'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type Context, type ReactNode } from 'react'
 
 import { FixedConnectionProvider, type Connection } from '../api/connection'
 import { FixedNow } from '../components/serverClock'
+import { AcknowledgeContext } from '../dashboard/acknowledge'
+import { ExportFollowContext } from '../dashboard/exportContext'
+import { DeploymentTasksContext } from '../deployment/tasksContext'
+import { ValidateOpener, ValidationTasksContext } from '../organisms/validationTasks'
+import { WatchContext } from '../organisms/watch'
+import { PreparationTasksContext } from '../preparation/tasksContext'
+import { ReportOpener } from '../report/opener'
+import { RunContext } from '../run/context'
+import { OfflineContext } from '../run/offline'
 import { rootSearchOptions, validateRootSearch } from '../router'
+import { WatchlistTasksContext } from '../watchlist/tasksContext'
+
+/**
+ * What the live shell hands to the pages below it, emptied for an example:
+ * its controls act on the current run (the report dialog, with the live
+ * Acknowledge in it; a start; a job), and the catalogue's page may write. A
+ * control that needs one is then not drawn. catalogue.test.tsx finds every
+ * context of the source and fails for one that is missing here.
+ */
+const SHELL_CONTEXTS = [ReportOpener, AcknowledgeContext, ExportFollowContext, RunContext, OfflineContext,
+  WatchlistTasksContext, PreparationTasksContext, DeploymentTasksContext,
+  ValidateOpener, ValidationTasksContext, WatchContext] as unknown as Context<null>[]
+
+function WithoutShell({ children }: { children: ReactNode }) {
+  return SHELL_CONTEXTS.reduce((inner, Shell) => <Shell.Provider value={null}>{inner}</Shell.Provider>, <>{children}</>)
+}
 
 /** The time every held answer was received: 14:32:05 local time on 27 November 2026. */
 const RECEIVED_AT = new Date(2026, 10, 27, 14, 32, 5).getTime()
@@ -116,7 +142,7 @@ export function Fixed({ setup, children }: { setup: Setup; children: ReactNode }
         {/* The clock stands at the time the answers were received, so an
             example's ages are those of its fixture. */}
         <FixedNow.Provider value={RECEIVED_AT}>
-          <RouterProvider router={router} />
+          <WithoutShell><RouterProvider router={router} /></WithoutShell>
         </FixedNow.Provider>
       </FixedConnectionProvider>
     </QueryClientProvider>
