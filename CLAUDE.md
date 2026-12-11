@@ -437,6 +437,73 @@ The distinction is clinical: a Bioshield report resolves *F. tularensis* into
 holarctica (Type B, the LVS lineage), tularensis (Type A, markedly more
 virulent), novicida and mediasiatica, all at `S1`.
 
+**A watched family or genus counts its own row (2026-12-11; do not regress).**
+A watchlist entry may name a rank above species, and the shipped lists hold
+eight such entries (the families *Adenoviridae* and *Astroviridae*; the genera
+*Norovirus*, *Sapovirus*, *Parechovirus*, *Enterovirus*, *Rotavirus*,
+*Acanthamoeba*). The verdict read species rows only, so such an entry was
+reached only where a species name contained the entry's name: of the 141
+adenovirus species NCBI lists, none carries the family's name, so a run with
+1,800 adenovirus reads read ALL CLEAR beside a card that read DETECTED (owner
+question 1 of plan 4g, measured again with a Kraken2 virus database and
+simulated reads of real genomes: an adenovirus and an astrovirus sample now
+read MONITORING).
+
+`core/watchlist/broad_taxa.py` owns the rule, `entry_owns_row(entry, row name,
+row taxid, db_is_ncbi)`: a row above species rank (`ranks.is_above_species_rank`
+-- D, K, P, C, O, F, G and their numbered forms, never R or U) is a detection of
+each switched-on entry whose own `name` it carries in the matcher's normalised
+form, or whose NCBI taxid it carries on a database whose taxids are NCBI's.
+**Nothing else reaches such a row**: no `names_alt`, name variant, genus-and-
+species form, substring, taxid mapping or `db_taxid`. A genus holds species that
+are other organisms (*Ebolavirus* is an alternative name of the critical Zaire
+entry, and the genus holds Sudan virus, whose reads an Organisms card and the
+exported report did claim for Zaire), and a species absent from a database can
+be mapped to its genus node. A species entry is still never alarmed by the row
+above it. Entries sharing one normalised name each own the row and keep their
+own threshold (`own_row_owners` answers a list, not one entry: a built-in and a
+custom *Norovirus* are two entries). The count is the row's `cumul_reads`, which
+already contains its species; one alert per entry stands, the entry's own row
+winning a tie (`wins_tie`, `drop_covered`, `merge_detections`).
+
+One definition reaches every surface: `app/tabs/screened_rows.py` (the species
+rows as before, plus the rows above species rank, marked `above_species`) for the
+verdict, the alert panel, the Dashboard notices and the exported report's alert
+section; `broad_taxa.own_row_lookup` (names normalised once per frame) for
+`core/export/watchlist_screen.EntryRowResolver` and, through
+`app/tabs/watched_broad_rows.py`, for the Organisms cards and the watched banner.
+The per-sample organism build stays species-only; attribution finds such a row
+through `resolve_below_floor_samples`. The Organisms card states the rank of the
+row it counts ("Family"), the banner's footnote names both kinds of hit, the
+coverage summary no longer says "at species level", and the star still ADDS a
+species only (R25): it switches a switched-off entry that owns the row on, and
+refuses a row no entry owns with the way to watch it (Add Custom Species on the
+Watchlist page). Measured cost: the warm verdict tick 3.9 -> 4.4 ms, the
+Organisms paths within about 10%, the report's row choice 0.011 -> 0.023 s per
+sample at 3,100 species, 1,250 rows above species and 129 entries. Fences:
+`tests/test_watched_taxa_above_species.py`, `::_review.py`,
+`tests/test_watched_taxa_duplicate_names.py`,
+`tests/test_organisms_watched_above_species.py`.
+
+**The shipped lists are checked against NCBI's present names.**
+`tests/fixtures/watchlist_ncbi_names.json` (rebuilt by hand with
+`scripts/refresh_watchlist_ncbi_names.py`, which the suite never calls) holds
+NCBI's name, rank, synonyms and merged-into taxid for every taxid the shipped
+lists name, the examples included. `tests/test_shipped_watchlist_names.py`
+requires each entry to match its taxon's present name and its species' name, and
+each entry's own name or an alternative name to be one of NCBI's names for that
+taxid: a number that belongs to another organism is a wrong NAME on an NCBI
+database, not a missed match. It found *Enterovirus C* renamed to *Enterovirus
+coxsackiepol* (so the critical Poliovirus entry raised no alert on a current
+database), *Aspergillus fumigatus* 5085 merged into 746128, and four example
+entries carrying another organism's number (Zika with West Nile's, chikungunya
+with Bebaru's, *Klebsiella granulomatis* with a *S. agalactiae* strain's, citrus
+greening with a strain's). A corrected taxid gives the entry a new stable id, so
+an operator's switch-off of it is not applied and the entry is screened again,
+which the startup note states. The example lists are not discoverable in the
+app: an operator copies the file out and imports it, so a copy already imported
+keeps the old number.
+
 **Reads are not double counted by including them, but summing across ranks
 would be.** Kraken2's `reads` is what was assigned directly at a node and
 `cumul_reads` is that node plus descendants: on that report the species row is
