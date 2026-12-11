@@ -23,7 +23,7 @@ import dash_bootstrap_components as dbc
 from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
 from nanometa_live.core.taxonomy.database_profile import profile_flags
 from nanometa_live.app.tabs.watched_broad_rows import (
-    WATCHED_BANNER_FOOTNOTE, broad_rank_codes, larger_detection, own_row_finder, with_own_rows)
+    WATCHED_BANNER_FOOTNOTE, broad_rank_codes, is_broad_rank, larger_detection, own_row_finder, with_own_rows)
 from nanometa_live.app.tabs.watched_names import (
     _gtdb_forms, _gtdb_variant_detection, _normalised_name,
     _normalised_name_forms, _row_variant_lookup,
@@ -275,6 +275,11 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None,
     return with_broad(result_df.to_dict('records'))
 
 
+def _clean_rank(rank) -> str:
+    """A report rank code as text: stripped, '' for a missing one."""
+    return '' if pd.isna(rank) else str(rank).strip()
+
+
 def _entries_from_snapshot(entries_snapshot):
     """Active entries rebuilt from the ``watchlist-entries-snapshot`` Store.
 
@@ -412,16 +417,17 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
         raw_ranks = (kraken_df.loc[valid_mask, 'rank'].tolist()
                      if 'rank' in kraken_df.columns
                      else [''] * int(valid_mask.sum()))
-        clean = {r: ('' if pd.isna(r) else str(r).strip())
-                 for r in set(raw_ranks)}
-        ranks = [clean[r] for r in raw_ranks]
-        broad_codes = broad_rank_codes(pd.Series(list(set(ranks)), dtype=object))
+        # The rank codes are few and the rows many: decide per distinct raw
+        # code, and clean a code only where a card shows it.
+        broad_codes = frozenset(
+            r for r in set(raw_ranks)
+            if not pd.isna(r) and is_broad_rank(r))
         for taxid, reads, abundance, name, rank in zip(
             kraken_df.loc[valid_mask, 'taxid_int'],
             kraken_df.loc[valid_mask, cumul_col].fillna(0).astype(int),
             kraken_df.loc[valid_mask, '%'].fillna(0.0).astype(float),
             kraken_df.loc[valid_mask, 'name'].fillna(''),
-            ranks,
+            raw_ranks,
         ):
             entry = {'reads': int(reads), 'abundance': float(abundance),
                      'name': name, 'taxid': int(taxid), 'rank': rank}
@@ -544,7 +550,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             'taxid': _shown_taxid(counted, own_db_taxid or mapped_db_taxid,
                                   entry.taxid, trust_raw),
             'counted_taxid': counted,
-            'rank': detection['rank'] if counted is not None else '',
+            'rank': _clean_rank(detection['rank']) if counted is not None else '',
             'db_taxid': getattr(entry, 'db_taxid', None),
             'entry_key': entry_id if isinstance(entry_id, int) else None,
             'ncbi_taxid': entry.taxid,
@@ -582,7 +588,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
                 'taxid': _shown_taxid(counted, ncbi_to_db.get(taxid), taxid,
                                       trust_raw),
                 'counted_taxid': counted,
-                'rank': detection['rank'] if counted is not None else '',
+                'rank': _clean_rank(detection['rank']) if counted is not None else '',
                 'db_taxid': None,
                 'entry_key': None,
                 'ncbi_taxid': taxid,

@@ -18,6 +18,7 @@ Imports no pydantic and no ``api/`` module: Dash imports it.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
                     Tuple)
 
@@ -27,8 +28,17 @@ from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
 OWN_ROW = "own_row"
 
 
+@lru_cache(maxsize=32768)
+def _norm(text: str) -> str:
+    """The matcher's normalised form of a name. The rule is fixed and the
+    names of a report repeat from poll to poll, so the answer is kept."""
+    from nanometa_live.core.watchlist.taxonomy_matcher import (
+        get_taxonomy_matcher)
+    return get_taxonomy_matcher().normalize_name(text)
+
+
 def _field(entry: Any, key: str) -> Any:
-    if isinstance(entry, Mapping):
+    if type(entry) is dict or isinstance(entry, Mapping):
         return entry.get(key)
     return getattr(entry, key, None)
 
@@ -45,11 +55,8 @@ def entry_owns_row(entry: Any, row_name: Any, row_taxid: Any,
     form, substring, taxid mapping or ``db_taxid``. ``entry`` is a
     ``WatchlistEntry`` or an entry dict.
     """
-    from nanometa_live.core.watchlist.taxonomy_matcher import (
-        get_taxonomy_matcher)
-    matcher = get_taxonomy_matcher()
-    name = matcher.normalize_name(str(_field(entry, "name") or ""))
-    if name and name == matcher.normalize_name(str(row_name or "").strip()):
+    name = _norm(str(_field(entry, "name") or ""))
+    if name and name == _norm(str(row_name or "").strip()):
         return True
     taxid = _field(entry, "taxid")
     return bool(db_is_ncbi and row_taxid and is_real_ncbi_taxid(row_taxid)
@@ -67,21 +74,21 @@ def own_row_lookup(rows: Iterable[Tuple[Any, Any, Any, Any]],
     ``entry_owns_row`` stays the definition of the rule; a test holds the
     two together.
     """
-    from nanometa_live.core.watchlist.taxonomy_matcher import (
-        get_taxonomy_matcher)
-    matcher = get_taxonomy_matcher()
     by_name: Dict[str, Tuple[Any, Any]] = {}
     by_taxid: Dict[Any, Tuple[Any, Any]] = {}
     for name, taxid, reads, payload in rows:
-        key = matcher.normalize_name(str(name or "").strip())
+        key = _norm(str(name or "").strip())
         if key and (key not in by_name or reads > by_name[key][0]):
             by_name[key] = (reads, payload)
         if (db_is_ncbi and taxid and is_real_ncbi_taxid(taxid)
                 and (taxid not in by_taxid or reads > by_taxid[taxid][0])):
             by_taxid[taxid] = (reads, payload)
 
+    if not by_name and not by_taxid:
+        return lambda entry: None
+
     def lookup(entry: Any) -> Any:
-        key = matcher.normalize_name(str(_field(entry, "name") or ""))
+        key = _norm(str(_field(entry, "name") or ""))
         named = by_name.get(key) if key else None
         taxid = _field(entry, "taxid")
         keyed = by_taxid.get(taxid) if taxid else None
@@ -94,27 +101,45 @@ def own_row_lookup(rows: Iterable[Tuple[Any, Any, Any, Any]],
     return lookup
 
 
-def own_row_entry(organism: Mapping[str, Any], matcher: Any, match_index: Any,
-                  active_entries: Mapping[Any, Any],
-                  db_is_ncbi: bool) -> Optional[Any]:
-    """The active entry that this row above species rank is, or None.
+def own_row_owners(entries: Iterable[Any], db_is_ncbi: bool
+                   ) -> Callable[[Any, Any], List[Any]]:
+    """A function (row name, row taxid) -> every entry of ``entries`` that
+    the row above species rank is, in entry order.
 
-    Constant time per row: a lookup in the entry index's exact-name table
-    (built once per watchlist state) and, on an NCBI database, in the entry
-    table by NCBI taxid; ``entry_owns_row`` decides.
+    Built once per watchlist state: a map from normalised name to the entries
+    carrying it and, on an NCBI database, one from NCBI taxid. Several
+    entries can share a name (a built-in and a custom "Norovirus"), and each
+    of them owns the row, so a lookup answers a list and costs a dictionary
+    access whatever the number of entries. ``entry_owns_row`` decides.
     """
-    name = organism.get("name", "")
-    taxid = organism.get("taxid")
-    hit = match_index.exact.get(matcher.normalize_name(str(name).strip()))
-    candidates = [hit[1]] if hit is not None else []
-    if db_is_ncbi and taxid and is_real_ncbi_taxid(taxid):
-        entry = active_entries.get(taxid)
-        if entry is not None:
-            candidates.append(entry)
-    for entry in candidates:
-        if entry_owns_row(entry, name, taxid, db_is_ncbi):
-            return entry
-    return None
+    by_name: Dict[str, List[Any]] = {}
+    by_taxid: Dict[Any, List[Any]] = {}
+    for entry in entries:
+        key = _norm(str(_field(entry, "name") or ""))
+        if key:
+            by_name.setdefault(key, []).append(entry)
+        taxid = _field(entry, "taxid")
+        if db_is_ncbi and taxid and is_real_ncbi_taxid(taxid):
+            by_taxid.setdefault(taxid, []).append(entry)
+
+    def owners(name: Any, taxid: Any) -> List[Any]:
+        found = list(by_name.get(
+            _norm(str(name or "").strip()), ()))
+        if db_is_ncbi and taxid and is_real_ncbi_taxid(taxid):
+            seen = {id(e) for e in found}
+            found += [e for e in by_taxid.get(taxid, ())
+                      if id(e) not in seen]
+        return [e for e in found
+                if entry_owns_row(e, name, taxid, db_is_ncbi)]
+
+    return owners
+
+
+def own_row_entries(organism: Mapping[str, Any],
+                    owners: Callable[[Any, Any], List[Any]]) -> List[Any]:
+    """The active entries that this row above species rank is, in entry
+    order (none for a row no entry owns)."""
+    return owners(organism.get("name", ""), organism.get("taxid"))
 
 
 def _entry_key(alert: Mapping[str, Any]) -> Tuple[Any, Any]:
@@ -150,57 +175,46 @@ def broad_detections(rows: List[Mapping[str, Any]],
     """Detections of the watched entries (dicts, as ``species_of_interest``
     carries them) that the rows above species rank are, in the shape of
     ``check_for_dangerous_pathogens``. The notices' counterpart of
-    ``own_row_entry``: the same rule, on entry dicts. With no watchlist there
+    ``own_row_entries``: the same rule, on entry dicts. With no watchlist there
     is nothing a row can be an entry of.
     """
     if not rows or not watched:
         return []
-    from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
     from nanometa_live.core.utils.pathogen_database import (
         default_alert_threshold)
-    from nanometa_live.core.watchlist.taxonomy_matcher import (
-        get_taxonomy_matcher)
-    matcher = get_taxonomy_matcher()
-    by_name: Dict[str, Mapping[str, Any]] = {}
-    by_taxid: Dict[int, Mapping[str, Any]] = {}
-    for item in watched:
-        if not item.get("enabled", True) or not item.get("name"):
-            continue
-        by_name.setdefault(matcher.normalize_name(item["name"]), item)
-        if is_real_ncbi_taxid(item.get("taxid")):
-            by_taxid.setdefault(int(item["taxid"]), item)
+    owners = own_row_owners(
+        [i for i in watched if i.get("enabled", True) and i.get("name")],
+        db_is_ncbi)
     found: List[Dict[str, Any]] = []
     for row in rows:
-        item = by_name.get(
-            matcher.normalize_name(str(row.get("name", "")).strip()))
-        if item is None and db_is_ncbi and is_real_ncbi_taxid(row.get("taxid")):
-            item = by_taxid.get(int(row["taxid"]))
-        if item is None:
-            continue
-        level = item.get("threat_level", "moderate")
-        threshold = item.get("alert_threshold")
-        if threshold is None:
-            threshold = default_alert_threshold(level)
-        reads = row.get("reads", 0)
-        if reads < int(threshold):
-            continue
-        found.append({
-            "taxid": item.get("taxid") or row.get("taxid"),
-            **({"db_taxid": item["db_taxid"]} if item.get("db_taxid") else {}),
-            "detected_taxid": row.get("taxid"),
-            "name": item["name"],
-            "common_name": item.get("common_name"),
-            "reads": reads,
-            "abundance": row.get("abundance", 0.0),
-            "threat_level": level,
-            "bsl": item.get("bsl_level") or item.get("bsl"),
-            "category": "Custom Watchlist",
-            "notes": item.get("notes", ""),
-            "action_required": item.get(
-                "action_required", "Review and follow laboratory protocols"),
-            "source": "custom_watchlist",
-            "match_method": OWN_ROW,
-        })
+        for item in owners(str(row.get("name", "")).strip(),
+                           row.get("taxid")):
+            level = item.get("threat_level", "moderate")
+            threshold = item.get("alert_threshold")
+            if threshold is None:
+                threshold = default_alert_threshold(level)
+            reads = row.get("reads", 0)
+            if reads < int(threshold):
+                continue
+            found.append({
+                "taxid": item.get("taxid") or row.get("taxid"),
+                **({"db_taxid": item["db_taxid"]}
+                   if item.get("db_taxid") else {}),
+                "detected_taxid": row.get("taxid"),
+                "name": item["name"],
+                "common_name": item.get("common_name"),
+                "reads": reads,
+                "abundance": row.get("abundance", 0.0),
+                "threat_level": level,
+                "bsl": item.get("bsl_level") or item.get("bsl"),
+                "category": "Custom Watchlist",
+                "notes": item.get("notes", ""),
+                "action_required": item.get(
+                    "action_required",
+                    "Review and follow laboratory protocols"),
+                "source": "custom_watchlist",
+                "match_method": OWN_ROW,
+            })
     return found
 
 

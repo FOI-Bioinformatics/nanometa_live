@@ -907,3 +907,32 @@ def test_the_watch_route_answers_within_200_ms(rig, profile, capsys):
         print(f"\nload average {os.getloadavg()[0]:.1f}: PUT watched "
               f"{statistics.median(samples[1:]):.1f} ms")
     assert statistics.median(samples[1:]) < 200, samples
+
+
+def test_the_star_switches_on_a_family_entry_that_is_off(rig, profile):
+    """Adding is rank-bound, the switch is not (probe of 2026-12-11)."""
+    profile("ncbi")
+    _report(rig, ("G", 1386, "Bacillus", 1200), ("S", 1423, "Bacillus subtilis", 900))
+    _add(name="Bacillus", taxid=1386)
+    _switch("Bacillus", False)
+    before = get_watchlist_service().version
+    _changed(_star(rig, 1386, True))
+    assert _entries()["Bacillus"].enabled
+    assert get_watchlist_service().version != before
+    assert sum(1 for e in _entries().values() if e.name == "Bacillus") == 1
+
+
+def test_of_two_off_entries_of_one_name_the_rows_own_taxid_is_switched_on(
+        rig, profile):
+    profile("ncbi")
+    _report(rig, ("G", 1386, "Bacillus", 1200))
+    _add(name="Bacillus", taxid=1386)
+    _add(name="Bacillus", taxid=999777)
+    service = get_watchlist_service()
+    service.set_entries_enabled(
+        [i for i, (_k, x) in service.manager.entries_by_id().items()
+         if x.name == "Bacillus"], False)
+    _changed(_star(rig, 1386, True))
+    on = {x.taxid for _i, (_k, x) in service.manager.entries_by_id().items()
+          if x.name == "Bacillus" and x.enabled}
+    assert on == {1386}

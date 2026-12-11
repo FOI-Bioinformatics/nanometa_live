@@ -447,6 +447,9 @@ def _check_for_dangerous_pathogens_uncached(
             if reads >= pathogen_entry.alert_threshold:
                 alerts.append({
                     "taxid": pathogen_entry.taxid,
+                    **({"db_taxid": custom_entry["db_taxid"]}
+                       if custom_entry and custom_entry.get("db_taxid")
+                       else {}),
                     "detected_taxid": taxid,
                     "name": pathogen_entry.name,
                     "common_name": pathogen_entry.common_name,

@@ -1484,17 +1484,13 @@ class WatchlistManager:
         below = broad_taxa.drop_covered(above, self._finalise_alerts(below))
         return above, below
 
-    def _own_row_alert(self, organism, match_index, active_entries,
-                       db_to_ncbi, db_is_ncbi) -> Optional[Dict[str, Any]]:
-        """The alert of the entry a row above species rank is, or None."""
-        entry = broad_taxa.own_row_entry(
-            organism, _get_taxonomy_matcher(), match_index, active_entries,
-            db_is_ncbi)
-        if entry is None:
-            return None
-        return self._alert_dict(entry, organism, organism.get("taxid"), 1.0,
-                                db_to_ncbi, active_entries,
-                                match_method=broad_taxa.OWN_ROW)
+    def _own_row_alerts(self, organism, owners, active_entries,
+                        db_to_ncbi) -> List[Dict[str, Any]]:
+        """The alerts of the entries a row above species rank is, one each."""
+        return [self._alert_dict(entry, organism, organism.get("taxid"), 1.0,
+                                 db_to_ncbi, active_entries,
+                                 match_method=broad_taxa.OWN_ROW)
+                for entry in broad_taxa.own_row_entries(organism, owners)]
 
     def watchlist_signature(
         self, active_entries: Optional[Dict[int, WatchlistEntry]] = None
@@ -1558,16 +1554,18 @@ class WatchlistManager:
         # but ignored by live detection -- the three disagreed.
         db_to_ncbi = self._build_db_taxid_index(active_entries, None)
 
+        owners = None  # built on the first row above species rank
         for organism in detected_organisms:
             taxid = organism.get("taxid")
             name = organism.get("name", "").strip()
             reads = organism.get("reads", 0)
 
             if organism.get("above_species"):
-                alert = self._own_row_alert(organism, match_index,
-                                            active_entries, db_to_ncbi,
-                                            db_is_ncbi)
-                if alert is not None:
+                if owners is None:
+                    owners = broad_taxa.own_row_owners(
+                        active_entries.values(), db_is_ncbi)
+                for alert in self._own_row_alerts(
+                        organism, owners, active_entries, db_to_ncbi):
                     (above if reads >= alert["threshold"]
                      else below).append(alert)
                 continue
@@ -2496,16 +2494,18 @@ class WatchlistManager:
         # False is the safe default rather than True. Loop-invariant.
         db_is_ncbi = bool(mapping_collection.profile.taxids_are_ncbi)
 
+        owners = None  # built on the first row above species rank
         for organism in detected_organisms:
             detected_taxid = organism.get("taxid")
             name = organism.get("name", "").strip()
             reads = organism.get("reads", 0)
 
             if organism.get("above_species"):
-                alert = self._own_row_alert(organism, match_index,
-                                            active_entries, db_to_ncbi,
-                                            db_is_ncbi)
-                if alert is not None:
+                if owners is None:
+                    owners = broad_taxa.own_row_owners(
+                        active_entries.values(), db_is_ncbi)
+                for alert in self._own_row_alerts(
+                        organism, owners, active_entries, db_to_ncbi):
                     (above if reads >= alert["threshold"]
                      else below).append(alert)
                 continue

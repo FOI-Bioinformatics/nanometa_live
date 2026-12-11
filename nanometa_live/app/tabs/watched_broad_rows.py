@@ -96,9 +96,11 @@ def with_own_rows(records, kraken_df, entries, trust_raw: bool,
         return records
     broad = []
     for taxid, name, reads, pct, rank in zip(
-            above['taxid_int'], above['name'].fillna('Unknown'),
-            above[col].fillna(0).astype(int), above['%'].fillna(0.0),
-            above['rank_clean']):
+            above['taxid_int'].tolist(),
+            above['name'].fillna('Unknown').tolist(),
+            above[col].fillna(0).astype(int).tolist(),
+            above['%'].fillna(0.0).tolist(),
+            above['rank_clean'].tolist()):
         name = str(name).strip()
         broad.append((name, int(taxid), int(reads), {
             'taxid': int(taxid), 'name': name, 'reads': int(reads),

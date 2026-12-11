@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from nanometa_live.core.taxonomy import database_profile, taxid_mapping
 from nanometa_live.core.taxonomy.ranks import is_species_rank, rank_plain_label
 from nanometa_live.core.taxonomy.validation_taxids import entry_node
+from nanometa_live.core.watchlist.broad_taxa import entry_owns_row
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.service_outcomes import (
     CONFIRM_ALERT, CONFIRM_ALERT_TITLE, CONFIRM_UNCHECKED_TITLE, INVALID,
@@ -341,10 +342,16 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     least = COUNTED_SCORE if rank == "S" else NAME_SCORE
     top = max((score for score, _pair in scored), default=0)
     best = _best(scored) if top >= least else []
+    if rank is not None and not is_species_rank(rank):
+        # Above species rank only an entry that owns the row is the row's:
+        # a name that merely matches does not count it.
+        ncbi = database_profile.loaded_database_taxids_are_ncbi()
+        best = [pair for pair in best
+                if entry_owns_row(pair[1], name, taxid, ncbi)]
     on = list(counted_by) or [e.name for _i, e in best if e.enabled]
     if on:
         return _unchanged(service, ALREADY_WATCHED.format(name=on[0]))
-    if rank is not None and not is_species_rank(rank):
+    if rank is not None and not is_species_rank(rank) and not best:
         word = rank_plain_label(rank).lower()
         article = "an" if word[:1] in "aeiou" else "a"
         return _unchanged(service, ABOVE_SPECIES.format(
