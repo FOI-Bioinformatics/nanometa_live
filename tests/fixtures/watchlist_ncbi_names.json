@@ -1,0 +1,477 @@
+{
+ "source": "NCBI Taxonomy, E-utilities efetch (db=taxonomy)",
+ "retrieved": "2026-12-11",
+ "taxa": {
+  "139": {
+   "name": "Borreliella burgdorferi",
+   "rank": "species"
+  },
+  "173": {
+   "name": "Leptospira interrogans",
+   "rank": "species"
+  },
+  "195": {
+   "name": "Campylobacter coli",
+   "rank": "species"
+  },
+  "197": {
+   "name": "Campylobacter jejuni",
+   "rank": "species"
+  },
+  "235": {
+   "name": "Brucella abortus",
+   "rank": "species"
+  },
+  "238": {
+   "name": "Elizabethkingia meningoseptica",
+   "rank": "species"
+  },
+  "263": {
+   "name": "Francisella tularensis",
+   "rank": "species"
+  },
+  "287": {
+   "name": "Pseudomonas aeruginosa",
+   "rank": "species"
+  },
+  "292": {
+   "name": "Burkholderia cepacia",
+   "rank": "species"
+  },
+  "446": {
+   "name": "Legionella pneumophila",
+   "rank": "species"
+  },
+  "470": {
+   "name": "Acinetobacter baumannii",
+   "rank": "species"
+  },
+  "480": {
+   "name": "Moraxella catarrhalis",
+   "rank": "species"
+  },
+  "485": {
+   "name": "Neisseria gonorrhoeae",
+   "rank": "species"
+  },
+  "487": {
+   "name": "Neisseria meningitidis",
+   "rank": "species"
+  },
+  "520": {
+   "name": "Bordetella pertussis",
+   "rank": "species"
+  },
+  "546": {
+   "name": "Citrobacter freundii",
+   "rank": "species"
+  },
+  "550": {
+   "name": "Enterobacter cloacae",
+   "rank": "species"
+  },
+  "562": {
+   "name": "Escherichia coli",
+   "rank": "species"
+  },
+  "573": {
+   "name": "Klebsiella pneumoniae",
+   "rank": "species"
+  },
+  "584": {
+   "name": "Proteus mirabilis",
+   "rank": "species"
+  },
+  "615": {
+   "name": "Serratia marcescens",
+   "rank": "species"
+  },
+  "621": {
+   "name": "Shigella boydii",
+   "rank": "species"
+  },
+  "622": {
+   "name": "Shigella dysenteriae",
+   "rank": "species"
+  },
+  "623": {
+   "name": "Shigella flexneri",
+   "rank": "species"
+  },
+  "624": {
+   "name": "Shigella sonnei",
+   "rank": "species"
+  },
+  "630": {
+   "name": "Yersinia enterocolitica",
+   "rank": "species"
+  },
+  "632": {
+   "name": "Yersinia pestis",
+   "rank": "species"
+  },
+  "666": {
+   "name": "Vibrio cholerae",
+   "rank": "species"
+  },
+  "670": {
+   "name": "Vibrio parahaemolyticus",
+   "rank": "species"
+  },
+  "672": {
+   "name": "Vibrio vulnificus",
+   "rank": "species"
+  },
+  "727": {
+   "name": "Haemophilus influenzae",
+   "rank": "species"
+  },
+  "777": {
+   "name": "Coxiella burnetii",
+   "rank": "species"
+  },
+  "782": {
+   "name": "Rickettsia prowazekii",
+   "rank": "species"
+  },
+  "783": {
+   "name": "Rickettsia rickettsii",
+   "rank": "species"
+  },
+  "945": {
+   "name": "Ehrlichia chaffeensis",
+   "rank": "species"
+  },
+  "948": {
+   "name": "Anaplasma phagocytophilum",
+   "rank": "species"
+  },
+  "1280": {
+   "name": "Staphylococcus aureus",
+   "rank": "species"
+  },
+  "1311": {
+   "name": "Streptococcus agalactiae",
+   "rank": "species"
+  },
+  "1313": {
+   "name": "Streptococcus pneumoniae",
+   "rank": "species"
+  },
+  "1314": {
+   "name": "Streptococcus pyogenes",
+   "rank": "species"
+  },
+  "1351": {
+   "name": "Enterococcus faecalis",
+   "rank": "species"
+  },
+  "1352": {
+   "name": "Enterococcus faecium",
+   "rank": "species"
+  },
+  "1392": {
+   "name": "Bacillus anthracis",
+   "rank": "species"
+  },
+  "1396": {
+   "name": "Bacillus cereus",
+   "rank": "species"
+  },
+  "1491": {
+   "name": "Clostridium botulinum",
+   "rank": "species"
+  },
+  "1496": {
+   "name": "Clostridioides difficile",
+   "rank": "species"
+  },
+  "1502": {
+   "name": "Clostridium perfringens",
+   "rank": "species"
+  },
+  "1639": {
+   "name": "Listeria monocytogenes",
+   "rank": "species"
+  },
+  "1717": {
+   "name": "Corynebacterium diphtheriae",
+   "rank": "species"
+  },
+  "1764": {
+   "name": "Mycobacterium avium",
+   "rank": "species"
+  },
+  "1773": {
+   "name": "Mycobacterium tuberculosis",
+   "rank": "species"
+  },
+  "2104": {
+   "name": "Mycoplasmoides pneumoniae",
+   "rank": "species"
+  },
+  "5037": {
+   "name": "Histoplasma capsulatum",
+   "rank": "species"
+  },
+  "5039": {
+   "name": "Blastomyces dermatitidis",
+   "rank": "species"
+  },
+  "5501": {
+   "name": "Coccidioides immitis",
+   "rank": "species"
+  },
+  "5741": {
+   "name": "Giardia duodenalis",
+   "rank": "species"
+  },
+  "5754": {
+   "name": "Acanthamoeba",
+   "rank": "genus"
+  },
+  "5759": {
+   "name": "Entamoeba histolytica",
+   "rank": "species"
+  },
+  "5763": {
+   "name": "Naegleria fowleri",
+   "rank": "species"
+  },
+  "5807": {
+   "name": "Cryptosporidium parvum",
+   "rank": "species"
+  },
+  "5811": {
+   "name": "Toxoplasma gondii",
+   "rank": "species"
+  },
+  "6210": {
+   "name": "Echinococcus granulosus",
+   "rank": "species"
+  },
+  "10508": {
+   "name": "Adenoviridae",
+   "rank": "family"
+  },
+  "10912": {
+   "name": "Rotavirus",
+   "rank": "genus"
+  },
+  "11292": {
+   "name": "Lyssavirus rabies",
+   "rank": "species"
+  },
+  "11320": {
+   "name": "Influenza A virus",
+   "rank": "no rank",
+   "species": "Alphainfluenzavirus influenzae"
+  },
+  "12059": {
+   "name": "Enterovirus",
+   "rank": "genus"
+  },
+  "12080": {
+   "name": "Poliovirus 1",
+   "rank": "no rank",
+   "species": "Enterovirus coxsackiepol"
+  },
+  "12092": {
+   "name": "Hepatovirus A",
+   "rank": "no rank",
+   "species": "Hepatovirus ahepa"
+  },
+  "12814": {
+   "name": "Respiratory syncytial virus",
+   "rank": "no rank",
+   "species": "Orthopneumovirus hominis"
+  },
+  "13373": {
+   "name": "Burkholderia mallei",
+   "rank": "species"
+  },
+  "28141": {
+   "name": "Cronobacter sakazakii",
+   "rank": "species"
+  },
+  "28450": {
+   "name": "Burkholderia pseudomallei",
+   "rank": "species"
+  },
+  "28901": {
+   "name": "Salmonella enterica",
+   "rank": "species"
+  },
+  "29459": {
+   "name": "Brucella melitensis",
+   "rank": "species"
+  },
+  "29461": {
+   "name": "Brucella suis",
+   "rank": "species"
+  },
+  "38323": {
+   "name": "Bartonella henselae",
+   "rank": "species"
+  },
+  "39733": {
+   "name": "Astroviridae",
+   "rank": "family"
+  },
+  "40324": {
+   "name": "Stenotrophomonas maltophilia",
+   "rank": "species"
+  },
+  "42068": {
+   "name": "Pneumocystis jirovecii",
+   "rank": "species"
+  },
+  "83334": {
+   "name": "Escherichia coli O157:H7",
+   "rank": "no rank",
+   "species": "Escherichia coli"
+  },
+  "83558": {
+   "name": "Chlamydia pneumoniae",
+   "rank": "species"
+  },
+  "88456": {
+   "name": "Cyclospora cayetanensis",
+   "rank": "species"
+  },
+  "90370": {
+   "name": "Salmonella enterica subsp. enterica serovar Typhi",
+   "rank": "no rank",
+   "species": "Salmonella enterica"
+  },
+  "95341": {
+   "name": "Sapovirus",
+   "rank": "genus"
+  },
+  "138954": {
+   "name": "Parechovirus",
+   "rank": "genus"
+  },
+  "142786": {
+   "name": "Norovirus",
+   "rank": "genus"
+  },
+  "199306": {
+   "name": "Coccidioides posadasii",
+   "rank": "species"
+  },
+  "237895": {
+   "name": "Cryptosporidium hominis",
+   "rank": "species"
+  },
+  "318479": {
+   "name": "Dracunculus medinensis",
+   "rank": "species"
+  },
+  "498019": {
+   "name": "Candidozyma auris",
+   "rank": "species"
+  },
+  "746128": {
+   "name": "Aspergillus fumigatus",
+   "rank": "species"
+  },
+  "1678143": {
+   "name": "Paslahepevirus balayani",
+   "rank": "species"
+  },
+  "2169991": {
+   "name": "Mammarenavirus juninense",
+   "rank": "species"
+  },
+  "2697049": {
+   "name": "Severe acute respiratory syndrome coronavirus 2",
+   "rank": "no rank",
+   "species": "Betacoronavirus pandemicum"
+  },
+  "3048170": {
+   "name": "Orthoflavivirus kyasanurense",
+   "rank": "species"
+  },
+  "3048233": {
+   "name": "Orthoflavivirus omskense",
+   "rank": "species"
+  },
+  "3052223": {
+   "name": "Henipavirus hendraense",
+   "rank": "species"
+  },
+  "3052225": {
+   "name": "Henipavirus nipahense",
+   "rank": "species"
+  },
+  "3052299": {
+   "name": "Mammarenavirus brazilense",
+   "rank": "species"
+  },
+  "3052302": {
+   "name": "Mammarenavirus chapareense",
+   "rank": "species"
+  },
+  "3052307": {
+   "name": "Mammarenavirus guanaritoense",
+   "rank": "species"
+  },
+  "3052310": {
+   "name": "Mammarenavirus lassaense",
+   "rank": "species"
+  },
+  "3052314": {
+   "name": "Mammarenavirus lujoense",
+   "rank": "species"
+  },
+  "3052317": {
+   "name": "Mammarenavirus machupoense",
+   "rank": "species"
+  },
+  "3052462": {
+   "name": "Orthoebolavirus zairense",
+   "rank": "species"
+  },
+  "3052465": {
+   "name": "Orthoflavivirus encephalitidis",
+   "rank": "species"
+  },
+  "3052480": {
+   "name": "Orthohantavirus hantanense",
+   "rank": "species"
+  },
+  "3052499": {
+   "name": "Orthohantavirus sinnombreense",
+   "rank": "species"
+  },
+  "3052505": {
+   "name": "Orthomarburgvirus marburgense",
+   "rank": "species"
+  },
+  "3052518": {
+   "name": "Orthonairovirus haemorrhagiae",
+   "rank": "species"
+  },
+  "3052676": {
+   "name": "Phlebovirus riftense",
+   "rank": "species"
+  },
+  "3426299": {
+   "name": "Alphavirus eastern",
+   "rank": "species"
+  },
+  "3426322": {
+   "name": "Alphavirus venezuelan",
+   "rank": "species"
+  },
+  "3431483": {
+   "name": "Orthopoxvirus monkeypox",
+   "rank": "species"
+  },
+  "3431487": {
+   "name": "Orthopoxvirus variola",
+   "rank": "species"
+  }
+ }
+}

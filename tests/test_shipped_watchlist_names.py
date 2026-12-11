@@ -1,0 +1,127 @@
+"""The shipped watchlists name organisms as NCBI names them today.
+
+``tests/fixtures/watchlist_ncbi_names.json`` holds NCBI's scientific name and
+rank for every taxid the shipped watchlists name (rebuilt by hand with
+``scripts/refresh_watchlist_ncbi_names.py``; the suite makes no request).
+Taxonomy is renamed from time to time (*Enterovirus C* became *Enterovirus
+coxsackiepol*, *Norwalk virus* became part of *Norovirus*), and a database
+built later carries the new name, which an entry that knows only the old one
+does not match.
+"""
+
+import glob
+import json
+import os
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from nanometa_live.core.utils import pathogen_database as pdb
+from nanometa_live.core.watchlist.taxonomy_matcher import TaxonomyMatcher
+
+pytestmark = pytest.mark.unit
+
+HERE = os.path.dirname(__file__)
+TABLE = json.load(open(os.path.join(HERE, "fixtures",
+                                    "watchlist_ncbi_names.json")))["taxa"]
+DATA = os.path.join(os.path.dirname(pdb.__file__), os.pardir, "config", "data")
+WATCHLISTS = os.path.join(DATA, "watchlists")
+
+#: Ranks above species. An entry at one of them is the design's decision 1.
+ABOVE_SPECIES = {"genus", "family", "subfamily", "order", "class", "phylum",
+                 "kingdom", "domain", "superkingdom", "tribe", "subgenus"}
+
+#: The taxa of the design whose entries name a rank above species.
+EXPECTED_ABOVE_SPECIES = {
+    "Adenoviridae", "Astroviridae", "Norovirus", "Sapovirus", "Parechovirus",
+    "Enterovirus", "Rotavirus", "Acanthamoeba",
+}
+
+#: The merged taxids a shipped entry may still carry, with the reason.
+MERGED_ALLOWED = {}
+
+
+def _entries():
+    """(file, entry dict) for every entry of the top-level shipped lists."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(WATCHLISTS, "*.yaml"))):
+        data = yaml.safe_load(open(path)) or {}
+        for entry in data.get("pathogens") or []:
+            found.append((os.path.basename(path), entry))
+    return found
+
+
+ENTRIES = _entries()
+IDS = [f"{f[:-5]}:{e['name']}" for f, e in ENTRIES]
+
+
+def _row(entry):
+    return TABLE.get(str(entry.get("taxid_ncbi")))
+
+
+def _matches(entry, row_name):
+    """Is ``row_name`` matched at 0.7 or more by this entry on its own?"""
+    matcher = TaxonomyMatcher()
+    holder = SimpleNamespace(name=entry["name"],
+                             names_alt=list(entry.get("names_alt") or []))
+    index = matcher.build_entry_index([holder])
+    hit, score = matcher.match_row_indexed(row_name, index)
+    return hit is holder and score >= 0.7
+
+
+def test_the_table_is_not_empty_and_dated():
+    doc = json.load(open(os.path.join(HERE, "fixtures",
+                                      "watchlist_ncbi_names.json")))
+    assert doc["retrieved"] and doc["source"]
+    assert len(TABLE) >= 100
+    assert len(ENTRIES) >= 150
+
+
+@pytest.mark.parametrize("filename,entry", ENTRIES, ids=IDS)
+def test_every_entrys_taxid_is_in_the_table(filename, entry):
+    assert _row(entry) is not None, entry["name"]
+
+
+@pytest.mark.parametrize("filename,entry", ENTRIES, ids=IDS)
+def test_an_entry_names_its_own_present_taxid(filename, entry):
+    row = _row(entry)
+    taxid = str(entry["taxid_ncbi"])
+    assert "merged_into" not in row or taxid in MERGED_ALLOWED, (
+        f"{entry['name']}: NCBI merged {taxid} into {row['merged_into']}")
+
+
+@pytest.mark.parametrize("filename,entry", ENTRIES, ids=IDS)
+def test_an_entry_matches_its_present_names(filename, entry):
+    row = _row(entry)
+    if row["rank"] in ABOVE_SPECIES:
+        pytest.skip("above species rank: the design's decision 1")
+    assert _matches(entry, row["name"]), (
+        f"{entry['name']} does not match NCBI's name {row['name']!r}")
+    species = row["name"] if row["rank"] == "species" else row.get("species")
+    assert species, f"{entry['name']}: no species in the table"
+    assert _matches(entry, species), (
+        f"{entry['name']} does not match its species {species!r}")
+
+
+def test_the_entries_above_species_are_the_eight_of_the_design():
+    above = {e["name"] for _f, e in ENTRIES
+             if _row(e)["rank"] in ABOVE_SPECIES}
+    assert above == EXPECTED_ABOVE_SPECIES
+
+
+def test_the_builtin_list_agrees_with_the_table():
+    data = yaml.safe_load(open(os.path.join(DATA, "pathogens.yaml")))
+    checked = 0
+    for group in data["pathogens"].values():
+        for item in group:
+            row = TABLE.get(str(item["taxid"]))
+            if row is None:
+                continue
+            checked += 1
+            names = {item["name"], *(item.get("names_alt") or [])}
+            expected = {row["name"], row.get("species")} - {None}
+            assert names & expected, (
+                f"{item['name']} ({item['taxid']}) is "
+                f"{row['name']!r} at NCBI")
+    assert checked >= 5
