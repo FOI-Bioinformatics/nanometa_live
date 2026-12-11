@@ -79,7 +79,14 @@ def with_own_rows(records, kraken_df, entries, trust_raw: bool,
     Where an entry also has species records, the card counts the larger of
     the two (its own row on equal reads), and so does this list: the own row
     replaces those species records, or is left out when a species record has
-    more reads. ``kraken_df`` carries ``taxid_int`` and ``rank_clean``.
+    more reads. A species record another entry also matches is kept.
+    ``kraken_df`` carries ``taxid_int`` and ``rank_clean``.
+
+    ``_species_hit`` is a second statement of "which species record belongs
+    to this entry", beside the card's steps in
+    ``get_all_watchlist_with_detection``; the two must agree. It cannot ask
+    the card's result: the banner lists rows, the cards one detection per
+    entry, and running the card build here would repeat its whole cost.
     """
     col = 'cumul_reads' if 'cumul_reads' in kraken_df.columns else 'reads'
     above = kraken_df[kraken_df['rank_clean'].isin(
@@ -105,7 +112,11 @@ def with_own_rows(records, kraken_df, entries, trust_raw: bool,
         mine = [r for r in out if _species_hit(entry, r, trust_raw, gtdb_on)]
         if mine and max(r['reads'] for r in mine) > own['reads']:
             continue
-        out = [r for r in out if not any(r is m for m in mine)]
+        # A record another entry also matches stays: it is that entry's.
+        others = [e for e in entries if e is not entry]
+        gone = [m for m in mine if not any(
+            _species_hit(o, m, trust_raw, gtdb_on) for o in others)]
+        out = [r for r in out if not any(r is m for m in gone)]
         out.append({**own, 'ncbi_taxid': getattr(entry, 'taxid', None)})
         added.add(own['taxid'])
     return out

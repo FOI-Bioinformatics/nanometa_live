@@ -235,3 +235,15 @@ def test_a_family_added_through_the_service_is_counted_by_the_verdict(
     assert [(d["name"], d["reads"])
             for d in _verdict(results).dangerous] == [("Adenoviridae", 1800)]
     assert _cards(results)["Adenoviridae"]["reads"] == 1800
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_species_row_another_entry_matches_stays_in_the_banner(
+        scene, profile):
+    entries = [_entry("Norovirus", 142786, names_alt=["Norwalk virus"]),
+               _entry("Norwalk virus", 11983)]
+    _m, results, _c = scene(
+        entries, {"barcode01": [G(142786, "Norovirus", 500),
+                                S(11983, "Norwalk virus", 450)]}, profile)
+    assert sorted(_banner(results)) == [("Norovirus", 500),
+                                        ("Norwalk virus", 450)]

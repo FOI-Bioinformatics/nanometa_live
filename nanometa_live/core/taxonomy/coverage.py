@@ -14,7 +14,8 @@ Four outcomes are distinguished, because they need different operator
 responses:
 
 ``detectable``
-    Mapped to a species-level node. Works as intended.
+    Mapped to a species-level node, or an entry that names a genus or family
+    mapped to its own node (a detection is then that row). Works as intended.
 ``genus_only``
     The watchlist named a *species* but only a genus or broader node matched,
     so a hit says "something in this genus" rather than "this species", and
@@ -72,7 +73,7 @@ class WatchlistCoverage:
         """One line for the status area."""
         if not self.total:
             return "No watchlist entries to check"
-        parts = [f"{len(self.detectable)}/{self.total} detectable at species level"]
+        parts = [f"{len(self.detectable)}/{self.total} detectable"]
         if self.genus_only:
             parts.append(f"{len(self.genus_only)} genus-only")
         if self.ambiguous:
