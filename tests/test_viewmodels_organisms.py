@@ -34,8 +34,9 @@ from tests.organism_trees import (
 pytestmark = pytest.mark.unit
 
 # What OrganismsView.watched_banner's footnote says, as the Dash banner does.
-FOOTNOTE = ("Lists every watchlist hit at species rank. The Dashboard banner "
-            "counts only pathogens above their alert threshold.")
+FOOTNOTE = ("Lists every watchlist hit: species rows, and the own row of a "
+            "watched family or genus. The Dashboard banner counts only "
+            "pathogens above their alert threshold.")
 
 
 @pytest.fixture(autouse=True)
@@ -421,8 +422,8 @@ def test_badge_count_equals_detected_rows(monkeypatch):
     )
     _install(monkeypatch, watched)
     frame = _watched_tree_frame(watched)
-    # A watched genus with reads: a row of the cards, not of the species-rank
-    # banner.
+    # A watched genus with reads: a row of the cards and of the banner (its
+    # own row, design of 2026-12-11).
     genus = frame[frame["rank"] == "G"].iloc[0]
     manager = wm_module._watchlist_manager
     manager.add_custom_entry({"taxid": int(genus["taxid"]),
@@ -431,7 +432,7 @@ def test_badge_count_equals_detected_rows(monkeypatch):
     view = _view(frame)
     assert view.watched_detected == sum(w.detected for w in view.watched) == 2
     assert view.watched_total == len(view.watched) == 3
-    assert view.watched_banner.headline == "1 watched species with reads: "
+    assert view.watched_banner.headline == "2 watched organisms with reads: "
 
 
 def _banner_texts(component):
@@ -450,8 +451,8 @@ def test_watched_banner_wording(monkeypatch, n):
     _install(monkeypatch, watched)
     frame = _watched_tree_frame(watched)
     banner = _view(frame).watched_banner
-    head = "1 watched species with reads" if n == 1 else \
-        f"{n} watched species with reads"
+    head = "1 watched organism with reads" if n == 1 else \
+        f"{n} watched organisms with reads"
     assert banner.headline == f"{head}: "
     assert len(banner.names) == min(n, 5)
     assert banner.more == ("(+2 more)" if n == 7 else None)
@@ -998,7 +999,7 @@ def test_a_watched_subspecies_is_matched_as_a_species(monkeypatch):
     assert {(w.taxid, w.detected, w.reads) for w in view.watched} == {
         (119856, True, 45), (119857, True, 27), (119858, True, 18)}
     assert view.watched_detected == 3
-    assert view.watched_banner.headline == "3 watched species with reads: "
+    assert view.watched_banner.headline == "3 watched organisms with reads: "
     assert set(view.watched_banner.names) == {w.name for w in watched}
     assert "S1" not in om.DEFAULT_RANKS
     shown = om.select_organism_rows(

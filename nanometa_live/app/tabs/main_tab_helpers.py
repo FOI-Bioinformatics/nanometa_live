@@ -22,6 +22,8 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
 from nanometa_live.core.taxonomy.database_profile import profile_flags
+from nanometa_live.app.tabs.watched_broad_rows import (
+    WATCHED_BANNER_FOOTNOTE, broad_rank_codes, larger_detection, own_row_finder, with_own_rows)
 from nanometa_live.app.tabs.watched_names import (
     _gtdb_forms, _gtdb_variant_detection, _normalised_name,
     _normalised_name_forms, _row_variant_lookup,
@@ -124,9 +126,10 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None,
     Uses proper taxid mapping to handle GTDB and custom Kraken2 databases
     where taxids differ from NCBI taxids.
 
-    Returns only SPECIES-level entries that are DETECTED (have reads > 0).
-    Filters out higher taxonomic ranks (class, order, family, etc.) to avoid
-    false positives from parent taxa.
+    Returns the entries that are DETECTED (have reads > 0): species rows, and
+    the row of a watched family or genus that is the entry's own (decision 1
+    of the 2026-12-11 design; ``watched_broad_rows``). No other row above
+    species rank counts, so a parent taxon is no false positive.
 
     ``profile`` is the database's flags as ``loaded_database_flags`` returns
     them; None reads this process's loaded profile (a background worker
@@ -201,8 +204,17 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None,
     species_mask = kraken_df['rank_clean'].map(is_species_rank)
     species_df = kraken_df[species_mask]
 
+    # Families and genera the entries own come with the species records.
+    own_entries = list(active_entries.values()) + [
+        SimpleNamespace(name=s.get("name"), taxid=s.get("taxid"),
+                        names_alt=()) for s in watchlist]
+
+    def with_broad(records):
+        return with_own_rows(records, kraken_df, own_entries, trust_raw,
+                             gtdb_on)
+
     if species_df.empty:
-        return []
+        return with_broad([])
 
     # Map Kraken2 taxids to NCBI taxids for comparison
     # This handles GTDB databases where db_taxid != ncbi_taxid
@@ -249,7 +261,7 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None,
     matched_df = matched_df[matched_df[cumul_col].fillna(0).astype(int) > 0]
 
     if matched_df.empty:
-        return []
+        return with_broad([])
 
     # Convert to list of dicts, preserving the original Kraken2 taxid
     result_df = pd.DataFrame({
@@ -260,7 +272,7 @@ def filter_detected_species(kraken_df, watchlist: list, entries_snapshot=None,
         'abundance': matched_df['%'].fillna(0.0).astype(float),
         'rank': matched_df['rank_clean']
     })
-    return result_df.to_dict('records')
+    return with_broad(result_df.to_dict('records'))
 
 
 def _entries_from_snapshot(entries_snapshot):
@@ -384,6 +396,7 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
     alias_lookup = {}
     name_lookup = {}
     named_rows = []
+    broad_rows = []
     trust_raw, gtdb_on = profile_flags(profile)
     if kraken_df is not None and not kraken_df.empty:
         kraken_df = kraken_df.copy()
@@ -396,14 +409,27 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
 
         # Build lookup vectorized (avoid iterrows for performance with large dataframes)
         valid_mask = kraken_df['taxid_int'] > 0
-        for taxid, reads, abundance, name in zip(
+        raw_ranks = (kraken_df.loc[valid_mask, 'rank'].tolist()
+                     if 'rank' in kraken_df.columns
+                     else [''] * int(valid_mask.sum()))
+        clean = {r: ('' if pd.isna(r) else str(r).strip())
+                 for r in set(raw_ranks)}
+        ranks = [clean[r] for r in raw_ranks]
+        broad_codes = broad_rank_codes(pd.Series(list(set(ranks)), dtype=object))
+        for taxid, reads, abundance, name, rank in zip(
             kraken_df.loc[valid_mask, 'taxid_int'],
             kraken_df.loc[valid_mask, cumul_col].fillna(0).astype(int),
             kraken_df.loc[valid_mask, '%'].fillna(0.0).astype(float),
             kraken_df.loc[valid_mask, 'name'].fillna(''),
+            ranks,
         ):
             entry = {'reads': int(reads), 'abundance': float(abundance),
-                     'name': name, 'taxid': int(taxid)}
+                     'name': name, 'taxid': int(taxid), 'rank': rank}
+            if rank in broad_codes:
+                # Above species rank a row is an entry's own row or nothing:
+                # no step below looks at it, so each goes on searching.
+                broad_rows.append((name, int(taxid), int(reads), entry))
+                continue
             named_rows.append((name, entry))
             kraken_lookup[int(taxid)] = entry
             # Also store by mapped NCBI taxid if different
@@ -465,6 +491,8 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             gtdb_bridge["lookup"] = _row_variant_lookup(named_rows)
         return _gtdb_variant_detection(name, gtdb_bridge["lookup"])
 
+    own_row = own_row_finder(broad_rows, trust_raw)
+
     # Build result list from ALL active watchlist entries. One row per
     # ENTRY: active_entries is keyed by the manager's identity key, which
     # separates entries sharing an NCBI taxid but naming different database
@@ -509,12 +537,14 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
             else:
                 detection = (by_normalised_name(entry_id, entry)
                              or by_gtdb_form(entry.name))
+        detection = larger_detection(detection, own_row(entry))
 
         counted = _counted_taxid(detection)
         result.append({
             'taxid': _shown_taxid(counted, own_db_taxid or mapped_db_taxid,
                                   entry.taxid, trust_raw),
             'counted_taxid': counted,
+            'rank': detection['rank'] if counted is not None else '',
             'db_taxid': getattr(entry, 'db_taxid', None),
             'entry_key': entry_id if isinstance(entry_id, int) else None,
             'ncbi_taxid': entry.taxid,
@@ -545,12 +575,14 @@ def get_all_watchlist_with_detection(kraken_df, watchlist: list,
                 or name_lookup.get((s.get("name") or '').strip().lower())
                 or by_gtdb_form(s.get("name"))
             )
+            detection = larger_detection(detection, own_row(s))
 
             counted = _counted_taxid(detection)
             result.append({
                 'taxid': _shown_taxid(counted, ncbi_to_db.get(taxid), taxid,
                                       trust_raw),
                 'counted_taxid': counted,
+                'rank': detection['rank'] if counted is not None else '',
                 'db_taxid': None,
                 'entry_key': None,
                 'ncbi_taxid': taxid,
@@ -693,9 +725,9 @@ def create_species_alert_banner(detected_species: list) -> html.Div:
     # verdict banner counts only entries above threshold, so the two
     # numbers can legitimately differ -- the footnote spells that out.
     head = (
-        f"{count} watched species with reads"
+        f"{count} watched organisms with reads"
         if count != 1
-        else "1 watched species with reads"
+        else "1 watched organism with reads"
     )
     if count <= 5:
         body = ", ".join(species_names)
@@ -708,8 +740,7 @@ def create_species_alert_banner(detected_species: list) -> html.Div:
         body,
         html.Br(),
         html.Small(
-            "Lists every watchlist hit at species rank. The Dashboard "
-            "banner counts only pathogens above their alert threshold.",
+            WATCHED_BANNER_FOOTNOTE,
             className="text-muted",
         ),
     ], color="warning", className="mb-3")

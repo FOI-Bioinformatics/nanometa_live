@@ -142,7 +142,7 @@ def test_the_star_of_dash_asks_the_same(on_demand, context):
 
 
 def test_a_species_is_added_by_its_star_and_a_genus_has_none(on_demand, context):
-    """Alerts are raised for species only, so a genus row offers no star."""
+    """The star adds species, so a genus row that no entry counts offers none."""
     server = on_demand.serve(full_dash=True)
     page, dash = context.new_page(), context.new_page()
     expect = _expect()

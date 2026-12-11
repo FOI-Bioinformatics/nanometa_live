@@ -771,8 +771,9 @@ def test_a_row_above_species_is_not_watched(rig, profile, rank, word):
     _report(rig, (rank, 1386, "Bacillus", 1200), ("S", 1423, "Bacillus subtilis", 900))
     before = get_watchlist_service().version
     detail = _refused(_star(rig, 1386, True))
-    assert detail == (f"Bacillus is {word}; alerts are raised for species "
-                      "only, so it cannot be watched here.")
+    assert detail == (f"Bacillus is {word}; the star watches species. To "
+                      "watch it, use Add Custom Species on the Watchlist "
+                      "page.")
     view = rig.get("/organisms").json()["view"]
     assert view["watch_ranks"] == ["S", "S1", "S2", "S3"]
     assert {r["rank"] for r in view["rows"]} == {rank, "S"}

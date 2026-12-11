@@ -34,6 +34,8 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pandas as pd
 
 from nanometa_live.app.tabs.dashboard_helpers import DEFAULT_LOW_READ_FLOOR
+from nanometa_live.app.tabs.watched_broad_rows import (  # noqa: F401
+    WATCHED_BANNER_FOOTNOTE)
 from nanometa_live.app.tabs.main_tab_helpers import (
     _entries_from_snapshot,
     filter_detected_species,
@@ -105,11 +107,7 @@ WATCHLIST_LOAD_FAILED = "The watchlist could not be loaded"
 ERROR_TITLE = "Organism data could not be read"
 NEGATIVE_CONTROL_NOTE = "This sample is declared a negative control."
 
-#: The watched banner's footnote: it counts any reads at species rank, where
-#: the Dashboard banner counts only entries above their alert threshold.
-WATCHED_BANNER_FOOTNOTE = (
-    "Lists every watchlist hit at species rank. The Dashboard banner counts "
-    "only pathogens above their alert threshold.")
+#: The watched banner's footnote (one text with Dash's banner).
 WATCHED_BANNER_NAMES = 5
 
 #: The read-support words of this page. An entry without reads reads "Not
@@ -141,8 +139,8 @@ class OrganismRow:
     @property
     def can_watch(self) -> bool:
         """Whether the card offers the Watch star: a row above species rank
-        that no watched entry counts has none, because the verdict reads
-        species rows only."""
+        that no watched entry counts has none (ruling R25: the star adds a
+        species; a family or genus is added on the Watchlist page)."""
         return self.watched or is_species_rank(self.rank)
 
 
@@ -154,8 +152,8 @@ class WatchedRow:
     shown and opened by: that row, else the entry's database taxid, else
     its NCBI taxid on an NCBI database, else None (no report taxid is
     known). ``ncbi_taxid`` is the entry's own. ``rank_label`` is what the
-    card puts after "Identified at" (always "Species", as the card has
-    always said for a watched entry)."""
+    card puts after "Identified at": the rank of the row it counts ("Species"
+    for a card without detection, which shows no such line)."""
     taxid: Optional[int]
     ncbi_taxid: int
     name: str
@@ -187,7 +185,7 @@ class WatchedRow:
 
 @dataclass(frozen=True)
 class WatchedBanner:
-    """The banner over the watched organisms: watchlist hits at species rank."""
+    """The banner over the watched organisms: watchlist hits with reads."""
     headline: str
     names: Tuple[str, ...]
     more: Optional[str]
@@ -473,7 +471,8 @@ def _watched_row(entry: Mapping[str, Any], results: OrganismValidation,
         reads=reads, abundance=abundance,
         abundance_text=_abundance_text(abundance),
         read_support=read_support_level(reads) if detected else "none",
-        rank_label=rank_plain_label("S"), threat_level=level,
+        rank_label=rank_plain_label(entry.get("rank") or "S") if detected
+        else rank_plain_label("S"), threat_level=level,
         threat_label=info["label"], threat_meaning=info["meaning"],
         annotation=str(entry.get("annotation") or ""), validation=badges,
         can_validate=detected and validation_offered(
@@ -486,8 +485,8 @@ def _watched_banner(detected: Sequence[Mapping[str, Any]]
     if not detected:
         return None
     count = len(detected)
-    head = ("1 watched species with reads" if count == 1
-            else f"{count} watched species with reads")
+    head = ("1 watched organism with reads" if count == 1
+            else f"{count} watched organisms with reads")
     names = tuple(str(s["name"]).strip()
                   for s in detected[:WATCHED_BANNER_NAMES])
     more = (f"(+{count - WATCHED_BANNER_NAMES} more)"

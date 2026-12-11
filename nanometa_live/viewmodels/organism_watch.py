@@ -73,8 +73,8 @@ UNCHECKED = (
     "is switched off, no alert is raised for it and the verdict does not "
     "count it.")
 ABOVE_SPECIES = (
-    "{name} is {rank}; alerts are raised for species only, so it cannot be "
-    "watched here.")
+    "{name} is {rank}; the star watches species. To watch it, use Add "
+    "Custom Species on the Watchlist page.")
 
 #: The lowest score at which the verdict counts a row for an entry, and the
 #: lowest that is the entry's own name, an alternative one or a GTDB form of
@@ -317,8 +317,9 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     Without any, the row is added as a custom species. A part of the name is enough
     for a species row only: a subspecies is an organism of its own beside its
     species, and is added with that one's threat level and threshold. A row
-    above species rank that no entry on the watchlist counts is refused,
-    because the verdict reads no such row.
+    above species rank that no entry on the watchlist counts is refused with
+    the way to watch it: Add Custom Species on the Watchlist page (the
+    verdict counts such an entry's own row, ``core/watchlist/broad_taxa``).
 
     Off: only the entry that is certainly the row is switched off, not one of
     several and not one that counts it by name alone. With ``alerts``
