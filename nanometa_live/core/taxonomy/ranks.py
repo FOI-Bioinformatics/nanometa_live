@@ -42,6 +42,24 @@ def is_species_rank(rank: Any) -> bool:
     return str(rank).strip() in SPECIES_RANKS
 
 
+#: Rank letters above species: domain, kingdom, phylum, class, order,
+#: family, genus. Kraken2 numbers the intermediate levels (``G1``, ``F2``).
+_ABOVE_SPECIES_LETTERS = frozenset("DKPCOFG")
+
+
+def is_above_species_rank(rank: Any) -> bool:
+    """True for D, K, P, C, O, F, G and their numbered sub-ranks (``G1``,
+    ``F2``). False for species and below, for the root (``R``, ``R1``), for
+    unclassified (``U``) and for anything that is not a rank code.
+    """
+    if rank is None:
+        return False
+    code = str(rank).strip()
+    if not code or code[0] not in _ABOVE_SPECIES_LETTERS:
+        return False
+    return len(code) == 1 or code[1:].isdigit()
+
+
 def species_rank_mask(df):
     """Boolean mask selecting species-level rows of a Kraken2 report frame.
 

@@ -3375,7 +3375,7 @@
         "type": "object"
       },
       "OrganismsViewModel": {
-        "description": "The Organisms page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason there are no rows; in every other state\n``title`` and ``message`` say why. ``rows`` holds what the filters can\nchoose from, not what is shown (the page applies the filters).\n``watch_ranks`` are the ranks alerts are raised for: the Watch star is\noffered for a row of one of them, and for one that is watched.",
+        "description": "The Organisms page of one sample or of all samples together.\n\n``state`` is \"ok\" or the reason there are no rows; in every other state\n``title`` and ``message`` say why. ``rows`` holds what the filters can\nchoose from, not what is shown (the page applies the filters).\n``watch_ranks`` are the ranks the Watch star adds (species and below): it\nis offered for a row of one of them, and for one that is watched. A\nfamily or genus is added on the Watchlist page.",
         "properties": {
           "classification_rate": {
             "anyOf": [

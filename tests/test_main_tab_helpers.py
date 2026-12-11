@@ -106,7 +106,7 @@ class TestAlertBanner:
         banner = create_species_alert_banner([{"name": "E. coli"}])
         assert isinstance(banner, dbc.Alert)
         assert banner.color == "warning"
-        assert "1 watched species with reads" in str(banner.children)
+        assert "1 watched organism with reads" in str(banner.children)
 
     def test_more_than_five_summarised(self):
         species = [{"name": f"sp{i}"} for i in range(7)]
@@ -152,8 +152,15 @@ class TestFilterDetectedSpecies:
             {"taxid": 561, "name": "Escherichia", "rank": "G",
              "cumul_reads": 100, "reads": 100, "%": 50.0},
         ])
-        # Genus-rank row must not count as a species detection.
-        assert filter_detected_species(df, [{"taxid": 561, "name": "Escherichia"}]) == []
+        # A row above species rank counts only as the own row of an entry
+        # that names it (design of 2026-12-11): a watched genus is listed,
+        # a species entry the genus merely contains is not.
+        assert filter_detected_species(
+            df, [{"taxid": 562, "name": "Escherichia coli"}]) == []
+        (own,) = filter_detected_species(
+            df, [{"taxid": 561, "name": "Escherichia"}])
+        assert (own["name"], own["reads"], own["rank"]) == (
+            "Escherichia", 100, "G")
 
 
 class TestGetAllWatchlistWithDetection:

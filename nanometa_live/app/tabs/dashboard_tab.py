@@ -21,6 +21,7 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.app.tabs.dashboard_helpers import _fingerprint_marks_dir_seen
+from nanometa_live.app.tabs.screened_rows import above_species_organisms
 from nanometa_live.app.utils.countdown import remaining_from_deadline
 from nanometa_live.core.utils.alert_engine import get_alert_engine
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
@@ -166,8 +167,9 @@ def _dash_alert_panel(main_dir, available_samples, config):
     kraken_df = load_kraken_data(main_dir, "All Samples")
     if kraken_df.empty:
         return None
-    detected_organisms = _species_df_to_organisms(
-        _species_discovery_df(kraken_df))
+    detected_organisms = (
+        _species_df_to_organisms(_species_discovery_df(kraken_df))
+        + above_species_organisms(kraken_df))
     # Attribution only when something is hit (the memoized check answers
     # that for free); an all-clear tick used to pay S kraken loads here
     # unconditionally.

@@ -59,10 +59,8 @@ def dashboard_alerts(entries: Optional[Mapping[Any, WatchlistEntry]],
     them from ``_check_pathogens_both``; None when the matching failed
     (logged), which is not the same as no alert."""
     try:
-        from nanometa_live.app.tabs.dashboard_helpers import (
-            _species_df_to_organisms, _species_discovery_df,
-        )
-        organisms = _species_df_to_organisms(_species_discovery_df(kraken_df))
+        from nanometa_live.app.tabs.screened_rows import screened_organisms
+        organisms = screened_organisms(kraken_df)
         above, _below = _DetachedManager(
             entries or {}, mapping_collection
         ).check_organisms_with_mapping_split(organisms, mapping_collection)

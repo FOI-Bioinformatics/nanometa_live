@@ -2,7 +2,7 @@
   "database": {
     "complete": true,
     "configured": true,
-    "coverage_summary": "3/4 detectable at species level; 1 absent from database",
+    "coverage_summary": "3/4 detectable; 1 absent from database",
     "coverage_warnings": [
       "Not in this database: Yersinia pestis"
     ],

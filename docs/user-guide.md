@@ -173,7 +173,9 @@ Detected organisms and classification results:
   star of an organism with threat level critical or high asks too and says that
   it could not be checked for an alert. A moderate alert ends with the message
   and without a question. A genus or family has a star only when
-  it is on the watchlist itself, because alerts are raised for species.
+  it is on the watchlist itself: the star adds a species. To watch a genus or a
+  family, use **Add Custom Species** on the Watchlist page; its entry is then
+  alerted on its own report row, whose count includes every species below it.
 - **Rank filter**: Species, Subspecies, Genus, Family. Subspecies is off by
   default -- see [Subspecies and strains](#subspecies-and-strains)
 
@@ -257,6 +259,16 @@ combined in this single tab):
   notes), add a custom species, remove a custom species you added, and
   verify taxonomy IDs against NCBI and GTDB
 - Kraken2 taxid mapping for database compatibility
+
+An entry may name a species, a subspecies, a genus or a family. A species
+entry is alerted on its own rows and those below it. An entry above species
+rank -- *Adenoviridae*, *Norovirus* -- is alerted on the report row of that
+name alone, whose count already includes every species below it; a species
+entry is never alerted by the genus row above it, and a genus entry is never
+alerted by a species row of another name. This matters where a database names
+the species differently from the organism group: *Adenoviridae* holds no
+species carrying the family's name, and a database may list a norovirus as
+*Norwalk virus*.
 
 The same watchlist can be managed from the newer interface at
 `http://localhost:8050/v2/watchlist` (Set-up > Watchlist). Both interfaces

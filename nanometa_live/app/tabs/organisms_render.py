@@ -123,7 +123,8 @@ def _watched_card_data(row: WatchedRow) -> Dict[str, Any]:
             "threat_level": row.threat_level,
             "validation": [asdict(b) for b in row.validation]}
     if row.detected:
-        data.update(confidence=row.read_support, rank="S", is_watched=True,
+        data.update(confidence=row.read_support, rank=row.rank_label,
+                    is_watched=True,
                     show_validate=row.can_validate)
         if row.can_validate:
             data["entry_id"] = row.entry_id

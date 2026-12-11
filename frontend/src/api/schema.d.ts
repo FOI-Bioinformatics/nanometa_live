@@ -3542,8 +3542,9 @@ export interface components {
          *     ``state`` is "ok" or the reason there are no rows; in every other state
          *     ``title`` and ``message`` say why. ``rows`` holds what the filters can
          *     choose from, not what is shown (the page applies the filters).
-         *     ``watch_ranks`` are the ranks alerts are raised for: the Watch star is
-         *     offered for a row of one of them, and for one that is watched.
+         *     ``watch_ranks`` are the ranks the Watch star adds (species and below): it
+         *     is offered for a row of one of them, and for one that is watched. A
+         *     family or genus is added on the Watchlist page.
          */
         OrganismsViewModel: {
             /** Classification Rate */

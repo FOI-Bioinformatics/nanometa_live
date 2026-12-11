@@ -5,7 +5,7 @@ import './organisms.css'
 type Banner = components['schemas']['WatchedBannerView']
 
 /**
- * The line above the page that counts watched species with reads: the
+ * The line above the page that counts watched organisms with reads: the
  * headline, the names, the "more" phrase and the footnote, each as the API
  * sent it. Nothing without a banner.
  */

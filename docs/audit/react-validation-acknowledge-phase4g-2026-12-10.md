@@ -334,6 +334,21 @@ before it ends a present alert (R32).
    adenoviruses or astroviruses, nor noroviruses and sapoviruses that the database
    lists under a name without the genus; with wastewater_surveillance on it does not
    cover poliovirus where the database lists it as *Enterovirus coxsackiepol*.
+
+   **Answered on 2026-12-11: fixed** on the branch `fix/watched-taxa-above-species`
+   (design `docs/superpowers/specs/2026-12-11-watched-taxa-above-species-design.md`).
+   An entry above species rank counts its own report row, by its name or, on a
+   database whose taxids are NCBI's, by its NCBI taxid, and by nothing else; the
+   verdict, the alert panel, the notices, the Organisms cards, the watched banner and
+   the exported report read one rule. Poliovirus, Norovirus and Sapovirus gained the
+   present names of their species, and every shipped entry is now checked against a
+   committed table of NCBI's names (`tests/fixtures/watchlist_ncbi_names.json`).
+   Checked with a Kraken2 virus database and simulated reads of real genomes: an
+   adenovirus and an astrovirus sample read MONITORING where they read ALL CLEAR.
+   Two faults of the old code were found and fixed in passing: an Organisms card and
+   the exported report could name one organism for another's reads (Sudan ebolavirus
+   reads read as *Orthoebolavirus zairense*), and the Dashboard's notices named
+   *Enterovirus* where the verdict named the critical Poliovirus entry.
 2. **An alert for a watched subspecies shows the species' reads.** With
    *F. tularensis* subsp. *holarctica* watched, and 350 of its reads among 600 of the
    species in each of two samples, the alert names the subspecies at 1,200 reads while

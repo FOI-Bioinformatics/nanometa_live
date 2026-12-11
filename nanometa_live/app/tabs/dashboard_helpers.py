@@ -32,7 +32,9 @@ from nanometa_live.core.utils.qc_loaders import (
 from nanometa_live.core.utils.alert_engine import (
     PASS_RATE_FROM_GRADE, PASS_RATE_FROM_QUALITY_SCORE, get_alert_engine,
 )
-from nanometa_live.core.taxonomy.ranks import species_rank_mask, count_organisms_found
+from nanometa_live.core.taxonomy.ranks import (
+    count_organisms_found, is_above_species_rank, species_rank_mask,
+)
 from nanometa_live.core.taxonomy.database_profile import mapping_collection_signature
 from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
     ATTRIBUTION_LABEL,
@@ -1569,8 +1571,8 @@ def _generate_alerts(
         kraken_df = load_kraken_data(main_dir, "All Samples")
         if not kraken_df.empty:
             # Filter to species level with meaningful read counts (vectorized)
-            species_df = _species_discovery_df(kraken_df)
-            detected_organisms = _species_df_to_organisms(species_df)
+            from nanometa_live.app.tabs.screened_rows import screened_organisms
+            detected_organisms = screened_organisms(kraken_df)
     except Exception as e:
         logger.error(f"Error loading organisms for pathogen check: {e}")
 
@@ -1885,7 +1887,12 @@ def resolve_below_floor_samples(
             kraken_df = load_kraken_data(main_dir, sample)
             if kraken_df.empty:
                 continue
-            species_df = kraken_df[species_rank_mask(kraken_df)]
+            # Species rows, and the wanted taxid where it is a row above
+            # species rank (a watched family or genus counts its own row).
+            keep = species_rank_mask(kraken_df) | (
+                kraken_df["rank"].map(is_above_species_rank)
+                & kraken_df["taxid"].isin(wanted))
+            species_df = kraken_df[keep]
             if species_df.empty:
                 continue
             for org in _species_df_to_organisms(species_df):
@@ -2150,7 +2157,8 @@ def _pathogen_check_memo_key(
     mapping_collection,
 ) -> tuple:
     organisms_digest = hash(tuple(
-        (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"))
+        (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"),
+         o.get("above_species"))
         for o in detected_organisms
     ))
     mapping_sig = mapping_collection_signature(mapping_collection)

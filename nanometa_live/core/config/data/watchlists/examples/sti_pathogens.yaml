@@ -46,7 +46,7 @@ pathogens:
     notes: "Causative agent of syphilis. Cannot be cultured in vitro. Metagenomic reads may be sparse due to low organism burden in clinical samples."
 
   - name: "Mycoplasma genitalium"
-    names_alt: ["Mycoplasma_genitalium", "M. genitalium", "Mgen"]
+    names_alt: ["Mycoplasma_genitalium", "Mycoplasmoides genitalium", "M. genitalium", "Mgen"]
     taxid_ncbi: 2097
     common_name: "M. genitalium"
     threat_level: "high"
@@ -57,7 +57,7 @@ pathogens:
     notes: "Emerging STI pathogen with one of the smallest known bacterial genomes. Macrolide and fluoroquinolone resistance are increasing."
 
   - name: "Haemophilus ducreyi"
-    names_alt: ["Haemophilus_ducreyi", "chancroid"]
+    names_alt: ["Haemophilus_ducreyi", "Pseudactinobacillus ducreyi", "chancroid"]
     taxid_ncbi: 730
     common_name: "Chancroid"
     threat_level: "moderate"
@@ -69,7 +69,7 @@ pathogens:
 
   - name: "Klebsiella granulomatis"
     names_alt: ["Klebsiella_granulomatis", "Calymmatobacterium granulomatis", "donovanosis"]
-    taxid_ncbi: 205921
+    taxid_ncbi: 39824
     common_name: "Donovanosis"
     threat_level: "moderate"
     bsl_level: 2
@@ -101,7 +101,7 @@ pathogens:
     notes: "Eukaryotic parasite. Most prevalent non-viral STI globally. Requires a Kraken2 database that includes protozoa."
 
   - name: "Human alphaherpesvirus 2"
-    names_alt: ["Human_alphaherpesvirus_2", "HSV-2", "herpes simplex virus 2", "HHV-2"]
+    names_alt: ["Human_alphaherpesvirus_2", "Simplexvirus humanalpha2", "HSV-2", "herpes simplex virus 2", "HHV-2"]
     taxid_ncbi: 10310
     common_name: "Genital herpes (HSV-2)"
     threat_level: "moderate"
@@ -112,7 +112,7 @@ pathogens:
     notes: "Primary cause of genital herpes. Lifelong latent infection with periodic reactivation."
 
   - name: "Human alphaherpesvirus 1"
-    names_alt: ["Human_alphaherpesvirus_1", "HSV-1", "herpes simplex virus 1", "HHV-1"]
+    names_alt: ["Human_alphaherpesvirus_1", "Simplexvirus humanalpha1", "HSV-1", "herpes simplex virus 1", "HHV-1"]
     taxid_ncbi: 10298
     common_name: "Herpes (HSV-1)"
     threat_level: "moderate"

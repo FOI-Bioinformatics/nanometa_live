@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from nanometa_live.core.taxonomy import database_profile, taxid_mapping
 from nanometa_live.core.taxonomy.ranks import is_species_rank, rank_plain_label
 from nanometa_live.core.taxonomy.validation_taxids import entry_node
+from nanometa_live.core.watchlist.broad_taxa import entry_owns_row
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.service_outcomes import (
     CONFIRM_ALERT, CONFIRM_ALERT_TITLE, CONFIRM_UNCHECKED_TITLE, INVALID,
@@ -73,8 +74,8 @@ UNCHECKED = (
     "is switched off, no alert is raised for it and the verdict does not "
     "count it.")
 ABOVE_SPECIES = (
-    "{name} is {rank}; alerts are raised for species only, so it cannot be "
-    "watched here.")
+    "{name} is {rank}; the star watches species. To watch it, use Add "
+    "Custom Species on the Watchlist page.")
 
 #: The lowest score at which the verdict counts a row for an entry, and the
 #: lowest that is the entry's own name, an alternative one or a GTDB form of
@@ -317,8 +318,9 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     Without any, the row is added as a custom species. A part of the name is enough
     for a species row only: a subspecies is an organism of its own beside its
     species, and is added with that one's threat level and threshold. A row
-    above species rank that no entry on the watchlist counts is refused,
-    because the verdict reads no such row.
+    above species rank that no entry on the watchlist counts is refused with
+    the way to watch it: Add Custom Species on the Watchlist page (the
+    verdict counts such an entry's own row, ``core/watchlist/broad_taxa``).
 
     Off: only the entry that is certainly the row is switched off, not one of
     several and not one that counts it by name alone. With ``alerts``
@@ -340,10 +342,16 @@ def set_row_watched(*, taxid: int, name: str, rank: Optional[str],
     least = COUNTED_SCORE if rank == "S" else NAME_SCORE
     top = max((score for score, _pair in scored), default=0)
     best = _best(scored) if top >= least else []
+    if rank is not None and not is_species_rank(rank):
+        # Above species rank only an entry that owns the row is the row's:
+        # a name that merely matches does not count it.
+        ncbi = database_profile.loaded_database_taxids_are_ncbi()
+        best = [pair for pair in best
+                if entry_owns_row(pair[1], name, taxid, ncbi)]
     on = list(counted_by) or [e.name for _i, e in best if e.enabled]
     if on:
         return _unchanged(service, ALREADY_WATCHED.format(name=on[0]))
-    if rank is not None and not is_species_rank(rank):
+    if rank is not None and not is_species_rank(rank) and not best:
         word = rank_plain_label(rank).lower()
         article = "an" if word[:1] in "aeiou" else "a"
         return _unchanged(service, ABOVE_SPECIES.format(

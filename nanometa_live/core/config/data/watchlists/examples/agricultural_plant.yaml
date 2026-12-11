@@ -58,7 +58,7 @@ pathogens:
 
   - name: "Candidatus Liberibacter asiaticus"
     names_alt: ["Candidatus_Liberibacter_asiaticus", "HLB agent", "citrus greening agent", "CLas"]
-    taxid_ncbi: 537021
+    taxid_ncbi: 34021
     common_name: "Citrus greening (HLB)"
     threat_level: "critical"
     bsl_level: 1

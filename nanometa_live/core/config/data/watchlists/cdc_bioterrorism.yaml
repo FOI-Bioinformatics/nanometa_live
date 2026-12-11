@@ -101,7 +101,7 @@ pathogens:
   # =========================================================================
 
   - name: "Orthoebolavirus zairense"
-    names_alt: ["Ebola virus", "Ebolavirus", "Ebola_virus", "Zaire ebolavirus"]
+    names_alt: ["Ebola virus", "Ebola_virus", "Zaire ebolavirus"]
     taxid_ncbi: 3052462
     common_name: "Ebola"
     threat_level: "critical"
@@ -110,6 +110,33 @@ pathogens:
     alert_threshold: 1
     action_required: "IMMEDIATE ALERT. BSL-4 containment required. Contact CDC."
     notes: "Viral hemorrhagic fever. Tier 1 Select Agent. Formerly Ebola virus (taxid 186538)."
+
+  # The select agent list names "Ebolavirus" as one entry with no species
+  # breakdown, so Sudan, Bundibugyo, Tai Forest and Reston ebolaviruses are
+  # covered here at genus level. NCBI renamed the genus (Ebolavirus, taxid
+  # 186536, was merged into Orthoebolavirus, taxid 3044781). An entry above
+  # species rank is reached by its own name or taxid only, so a database
+  # built before the rename (row "Ebolavirus") and one built after it (row
+  # "Orthoebolavirus") each need an entry of their own.
+  - name: "Orthoebolavirus"
+    taxid_ncbi: 3044781
+    common_name: "Ebolaviruses (genus)"
+    threat_level: "critical"
+    bsl_level: 4
+    category: "HHS-SA-Tier1"
+    alert_threshold: 1
+    action_required: "IMMEDIATE ALERT. BSL-4 containment required. Contact CDC."
+    notes: "Genus-level cover for the select agent entry Ebolavirus: Zaire, Sudan, Bundibugyo, Tai Forest and Reston ebolaviruses. Matches a report row named Orthoebolavirus."
+
+  - name: "Ebolavirus"
+    taxid_ncbi: 186536
+    common_name: "Ebolaviruses (genus, former name)"
+    threat_level: "critical"
+    bsl_level: 4
+    category: "HHS-SA-Tier1"
+    alert_threshold: 1
+    action_required: "IMMEDIATE ALERT. BSL-4 containment required. Contact CDC."
+    notes: "Same genus as Orthoebolavirus under its former name; NCBI merged taxid 186536 into 3044781. Matches a report row named Ebolavirus, as in a database built before the rename."
 
   - name: "Orthomarburgvirus marburgense"
     names_alt: ["Marburg virus", "Marburgvirus", "Marburg_virus"]

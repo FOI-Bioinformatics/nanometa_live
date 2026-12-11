@@ -369,6 +369,9 @@ def _clear_run_memos():
     # output directory replaces both. Imported here (app from core) because
     # the memo lives beside its only consumers, the three per-tick callbacks.
     from nanometa_live.app.utils.batch_progress import clear_batch_progress_memo
+    from nanometa_live.core.watchlist.broad_taxa import clear_norm_cache
+
+    clear_norm_cache()
     clear_batch_progress_memo()
     # Same reason: the freshness map is keyed on the results fingerprint,
     # which a new run into the same directory can repeat while empty.

@@ -34,6 +34,7 @@ standalone load works (see "One database profile, two axes" in CLAUDE.md).
 from __future__ import annotations
 
 import logging
+import weakref
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 import pandas as pd
@@ -116,6 +117,10 @@ class EntryRowResolver:
             getattr(profile, "generates_gtdb_variants", True)
             if profile is not None else True
         )
+        # Whether a raw taxid may be trusted: the database profile's say,
+        # False without one, as in the verdict.
+        self._db_is_ncbi = bool(getattr(profile, "taxids_are_ncbi", False))
+        self._frame_cache: Optional[Any] = None
         self._build_ids(mapping_collection)
         self._build_names(frames)
 
@@ -194,6 +199,59 @@ class EntryRowResolver:
         if df is None or df.empty:
             return df
 
+        state = self._frame_state(df)
+        if state is None:
+            return self._species_rows(df, entry)
+        above, lookup = state
+        position = lookup(entry)
+        found = self._species_rows(df[~above], entry)
+        if position is None:
+            return found
+        own = df[above].iloc[[position]]
+        # A watched family or genus counts its own row; the larger count
+        # wins and on equal reads the row, as in the verdict.
+        read_col = "cumul_reads" if "cumul_reads" in df.columns else "reads"
+        if found.empty or float(own[read_col].iloc[0]) >= float(
+                found[read_col].astype(float).sum()):
+            return own
+        return found
+
+    def _frame_state(self, df: pd.DataFrame) -> Optional[Any]:
+        """(mask of rows above species rank, own-row lookup) for this frame,
+        built once per frame, or None when it has no such row. Held by a weak
+        reference and compared by identity of the live frame, so it neither
+        keeps a frame alive nor answers for another one."""
+        cached = self._frame_cache
+        if cached is not None and cached[0]() is df:
+            return cached[1]
+        state = self._build_frame_state(df)
+        try:
+            self._frame_cache = (weakref.ref(df), state)
+        except TypeError:
+            self._frame_cache = None
+        return state
+
+    def _build_frame_state(self, df: pd.DataFrame) -> Optional[Any]:
+        if "rank" not in df.columns:
+            return None
+        from nanometa_live.core.taxonomy.ranks import is_above_species_rank
+        from nanometa_live.core.watchlist.broad_taxa import own_row_lookup
+        codes = {r for r in df["rank"].unique() if is_above_species_rank(r)}
+        if not codes:
+            return None
+        above = df["rank"].isin(codes)
+        rows = df[above]
+        read_col = "cumul_reads" if "cumul_reads" in rows.columns else "reads"
+        lookup = own_row_lookup(
+            zip(rows["name"].astype(str).tolist(), rows["taxid"].tolist(),
+                rows[read_col].astype(float).tolist(),
+                range(len(rows))),
+            self._db_is_ncbi)
+        return above, lookup
+
+    def _species_rows(self, df: pd.DataFrame, entry: Any) -> pd.DataFrame:
+        if df.empty:
+            return df
         ids = self.ids_for(entry)
         if ids:
             matched = df[df["taxid"].isin(ids)]

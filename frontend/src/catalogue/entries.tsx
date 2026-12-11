@@ -104,7 +104,7 @@ export interface Group {
 /** The page's components: group id, title, description. Each has the four states of the page's query. */
 const ORGANISM_PARTS: [string, string, string][] = [
   ['organisms-summary', 'Organism summary', 'The summary tiles above the results; a view with no rows says why instead of showing figures.'],
-  ['organisms-watched-banner', 'Watched banner', 'The line above the page that counts watched species with reads. Nothing is drawn without a banner.'],
+  ['organisms-watched-banner', 'Watched banner', 'The line above the page that counts watched organisms with reads. Nothing is drawn without a banner.'],
   ['organisms-freshness', 'Age of the last data', 'The age of the last data of each sample, shown when there are two or more samples.'],
   ['organisms-export', 'Export menu', 'The export of the selected rows; disabled, with its reason, while the view has no rows or is not current.'],
   ['organisms-watched', 'Watched organisms', 'The watched organisms with reads, as cards, and the closed list of those not detected.'],

@@ -1982,8 +1982,8 @@
       }
     ],
     "watched_banner": {
-      "footnote": "Lists every watchlist hit at species rank. The Dashboard banner counts only pathogens above their alert threshold.",
-      "headline": "3 watched species with reads: ",
+      "footnote": "Lists every watchlist hit: species rows, and the own row of a watched family or genus. The Dashboard banner counts only pathogens above their alert threshold.",
+      "headline": "3 watched organisms with reads: ",
       "more": null,
       "names": [
         "Francisella tularensis",

@@ -85,6 +85,9 @@ WATCHED_MODULES = [
 # Names covered by clear_all_loader_caches and/or instrument.reset_caches,
 # or deliberately exempt (with the reason).
 COVERED_OR_EXEMPT = {
+    # broad_taxa._norm: an lru_cache of the matcher's pure, fixed name rule
+    # (own-row lookup costs ~20% more without it); cleared by both reset
+    # paths through clear_norm_cache, never stale.
     # cleared by clear_data_cache / clear_all_loader_caches
     "_kraken_cache", "_fastp_cache", "_file_mtimes", "_parse_locks",
     # sample_detector: both cleared by invalidate_sample_cache, which

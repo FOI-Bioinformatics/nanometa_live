@@ -1447,7 +1447,7 @@
         "entry_key": 4004715,
         "name": "Francisella tularensis subsp. holarctica",
         "ncbi_taxid": 4004715,
-        "rank_label": "Species",
+        "rank_label": "Subspecies",
         "read_support": "moderate",
         "reads": 40,
         "status_label": "DETECTED",
@@ -1627,8 +1627,8 @@
       }
     ],
     "watched_banner": {
-      "footnote": "Lists every watchlist hit at species rank. The Dashboard banner counts only pathogens above their alert threshold.",
-      "headline": "2 watched species with reads: ",
+      "footnote": "Lists every watchlist hit: species rows, and the own row of a watched family or genus. The Dashboard banner counts only pathogens above their alert threshold.",
+      "headline": "2 watched organisms with reads: ",
       "more": null,
       "names": [
         "Francisella tularensis",
