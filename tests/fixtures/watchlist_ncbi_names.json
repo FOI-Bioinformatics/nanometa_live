@@ -1127,6 +1127,14 @@
     "sudden oak death agent"
    ]
   },
+  "186536": {
+   "name": "Orthoebolavirus",
+   "rank": "genus",
+   "synonyms": [
+    "Ebolavirus"
+   ],
+   "merged_into": 3044781
+  },
   "199306": {
    "name": "Coccidioides posadasii",
    "rank": "species"
@@ -1203,6 +1211,13 @@
     "SARS-2",
     "SARS-CoV2",
     "SARS2"
+   ]
+  },
+  "3044781": {
+   "name": "Orthoebolavirus",
+   "rank": "genus",
+   "synonyms": [
+    "Ebolavirus"
    ]
   },
   "3048170": {

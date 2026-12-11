@@ -36,10 +36,17 @@ ABOVE_SPECIES = {"genus", "family", "subfamily", "order", "class", "phylum",
 EXPECTED_ABOVE_SPECIES = {
     "Adenoviridae", "Astroviridae", "Norovirus", "Sapovirus", "Parechovirus",
     "Enterovirus", "Rotavirus", "Acanthamoeba",
+    # Genus cover for the select agent entry "Ebolavirus", under both names.
+    "Orthoebolavirus", "Ebolavirus",
 }
 
 #: The merged taxids a shipped entry may still carry, with the reason.
-MERGED_ALLOWED = {}
+MERGED_ALLOWED = {
+    # The former name of the genus, kept as an entry of its own because a
+    # database built before the rename has a row of that name and an entry
+    # above species rank is reached by its own name or taxid only.
+    "186536": "Ebolavirus, merged into Orthoebolavirus 3044781",
+}
 
 
 def _entries():
@@ -125,7 +132,7 @@ def test_an_entry_is_named_as_its_taxid_is_at_ncbi(filename, entry):
         f"{_row(entry)['name']!r} at NCBI")
 
 
-def test_the_entries_above_species_are_the_eight_of_the_design():
+def test_the_entries_above_species_are_those_of_the_design():
     above = {e["name"] for _f, e in ENTRIES
              if _row(e)["rank"] in ABOVE_SPECIES}
     assert above == EXPECTED_ABOVE_SPECIES
