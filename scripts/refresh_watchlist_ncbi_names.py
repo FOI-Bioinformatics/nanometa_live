@@ -2,9 +2,9 @@
 """Rebuild tests/fixtures/watchlist_ncbi_names.json from NCBI Taxonomy.
 
 The fixture holds, for each NCBI taxid named by a shipped watchlist, the
-scientific name and rank NCBI gives it, the species it belongs to when it
-is below species rank, and the taxid it was merged into when NCBI has
-merged it. It is read by tests/test_shipped_watchlist_names.py.
+scientific name and rank NCBI gives it, its synonyms and common names, the
+species it belongs to when it is below species rank, and the taxid it was
+merged into when NCBI has merged it. The example lists are included. It is read by tests/test_shipped_watchlist_names.py.
 
 Run by hand; the test suite never calls it. The request is a public
 E-utilities request that carries a generic tool name and no contact data.
@@ -34,9 +34,9 @@ BATCH = 100
 
 
 def shipped_taxids():
-    """The NCBI taxids of the top-level shipped watchlists (not examples)."""
+    """The NCBI taxids of the shipped watchlists, examples included."""
     found = set()
-    for path in sorted(WATCHLISTS.glob("*.yaml")):
+    for path in sorted(WATCHLISTS.rglob("*.yaml")):
         data = yaml.safe_load(path.read_text()) or {}
         for entry in data.get("pathogens") or []:
             if entry.get("taxid_ncbi") is not None:
@@ -63,9 +63,15 @@ def parse(xml_bytes, wanted):
             for node in taxon.findall("LineageEx/Taxon"):
                 if node.findtext("Rank") == "species":
                     row["species"] = node.findtext("ScientificName")
-        old_ids = [int(t) for t in
-                   (taxon.findtext("AkaTaxIds") or "").replace(
-                       ",", " ").split()]
+        names = []
+        for tag in ("Synonym", "GenbankSynonym", "EquivalentName",
+                    "CommonName", "GenbankCommonName"):
+            names += [n.text.strip() for n in
+                      taxon.findall(f"OtherNames/{tag}") if n.text]
+        if names:
+            row["synonyms"] = sorted(set(names))
+        old_ids = [int(t.text) for t in taxon.findall("AkaTaxIds/TaxId")
+                   if t.text and t.text.strip()]
         for requested in wanted:
             if requested == new_id:
                 rows[requested] = dict(row)

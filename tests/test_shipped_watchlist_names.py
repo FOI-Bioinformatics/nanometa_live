@@ -43,17 +43,28 @@ MERGED_ALLOWED = {}
 
 
 def _entries():
-    """(file, entry dict) for every entry of the top-level shipped lists."""
+    """(file, entry dict) for every entry of the shipped lists, examples too."""
     found = []
-    for path in sorted(glob.glob(os.path.join(WATCHLISTS, "*.yaml"))):
+    for path in sorted(glob.glob(os.path.join(WATCHLISTS, "**", "*.yaml"),
+                                 recursive=True)):
         data = yaml.safe_load(open(path)) or {}
         for entry in data.get("pathogens") or []:
-            found.append((os.path.basename(path), entry))
+            found.append((os.path.relpath(path, WATCHLISTS), entry))
     return found
 
 
 ENTRIES = _entries()
 IDS = [f"{f[:-5]}:{e['name']}" for f, e in ENTRIES]
+
+
+def _norm(text):
+    return " ".join(str(text).replace("_", " ").casefold().split())
+
+
+def _ncbi_names(row):
+    """NCBI's name, its species and the synonyms it lists, normalised."""
+    names = [row["name"], row.get("species")] + list(row.get("synonyms") or [])
+    return {_norm(n) for n in names if n}
 
 
 def _row(entry):
@@ -75,7 +86,7 @@ def test_the_table_is_not_empty_and_dated():
                                       "watchlist_ncbi_names.json")))
     assert doc["retrieved"] and doc["source"]
     assert len(TABLE) >= 100
-    assert len(ENTRIES) >= 150
+    assert len(ENTRIES) >= 240
 
 
 @pytest.mark.parametrize("filename,entry", ENTRIES, ids=IDS)
@@ -102,6 +113,16 @@ def test_an_entry_matches_its_present_names(filename, entry):
     assert species, f"{entry['name']}: no species in the table"
     assert _matches(entry, species), (
         f"{entry['name']} does not match its species {species!r}")
+
+
+@pytest.mark.parametrize("filename,entry", ENTRIES, ids=IDS)
+def test_an_entry_is_named_as_its_taxid_is_at_ncbi(filename, entry):
+    """A number that belongs to another organism names none of the entry's."""
+    own = {_norm(entry["name"]),
+           *(_norm(n) for n in entry.get("names_alt") or [])}
+    assert own & _ncbi_names(_row(entry)), (
+        f"{entry['name']} ({entry['taxid_ncbi']}) is "
+        f"{_row(entry)['name']!r} at NCBI")
 
 
 def test_the_entries_above_species_are_the_eight_of_the_design():

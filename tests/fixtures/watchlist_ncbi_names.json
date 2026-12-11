@@ -4,39 +4,135 @@
  "taxa": {
   "139": {
    "name": "Borreliella burgdorferi",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Borrelia burgdorferi Johnson et al. 1984",
+    "Borreliella burgdorferi (Johnson et al. 1984) Adeolu and Gupta 2015",
+    "Lyme disease spirochete"
+   ]
+  },
+  "160": {
+   "name": "Treponema pallidum",
+   "rank": "species",
+   "synonyms": [
+    "Microspironema pallidum",
+    "Spirillum pallidum",
+    "Spirochaeta pallida",
+    "Spironema pallidum",
+    "Treponema pallidum (Schaudinn and Hoffmann 1905) Schaudinn 1905 (Approved Lists 1980)"
+   ]
   },
   "173": {
    "name": "Leptospira interrogans",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Leptospira icteroides",
+    "Spirochaeta icterogenes",
+    "Spirochaeta icterohaemorrhagiae",
+    "Spirochaeta interrogans",
+    "Spirochaeta nodosa"
+   ]
   },
   "195": {
    "name": "Campylobacter coli",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Campylobacter hyoilei",
+    "Vibrio coli"
+   ]
   },
   "197": {
    "name": "Campylobacter jejuni",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Campylobacter fetus subsp. jejuni",
+    "Vibrio hepaticus",
+    "Vibrio jejuni"
+   ]
   },
   "235": {
    "name": "Brucella abortus",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "\"Bacillus of abortion\" Bang 1897",
+    "Bacterium abortus",
+    "Brucella melitensis biovar Abortus"
+   ]
   },
   "238": {
    "name": "Elizabethkingia meningoseptica",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Chryseobacterium (Flavobacterium) meningosepticum",
+    "Chryseobacterium meningosepticum",
+    "Flavobacterium menginosepticum",
+    "Flavobacterium meningosepticum"
+   ]
   },
   "263": {
    "name": "Francisella tularensis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium tularense",
+    "Brucella tularensis",
+    "Francisella tularense",
+    "Pasteurella tularensis"
+   ]
+  },
+  "264": {
+   "name": "Francisella tularensis subsp. novicida",
+   "rank": "subspecies",
+   "species": "Francisella tularensis",
+   "synonyms": [
+    "Francisella novicida",
+    "Francisella tularensis (var. novicida)",
+    "Francisella tularensis biogroup novicida",
+    "Francisella tularensis bv. novicida",
+    "Francisella tularensis var. novicida",
+    "Pasteurella novicida"
+   ]
   },
   "287": {
    "name": "Pseudomonas aeruginosa",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus aeruginosus",
+    "Bacillus pyocyaneus",
+    "Bacterium aeruginosum",
+    "Bacterium pyocyaneum",
+    "Micrococcus pyocyaneus",
+    "Pseudomonas aeruginosa (Schroeter 1872) Migula 1900 (Approved Lists 1980)",
+    "Pseudomonas polycolor",
+    "Pseudomonas pyocyanea",
+    "probable synonym or variety: \"Pseudomonas polycolor\" Clara 1930"
+   ]
   },
   "292": {
    "name": "Burkholderia cepacia",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Burkholderia cepacia genomovar I",
+    "Pseudomonas cepacia",
+    "Pseudomonas kingii",
+    "Pseudomonas multivorans"
+   ]
+  },
+  "305": {
+   "name": "Ralstonia solanacearum",
+   "rank": "species",
+   "synonyms": [
+    "Burkholderia solanacearum (Smith 1896) Yabuuchi et al. 1993",
+    "Pseudomonas solanacearum (Smith 1896) Smith 1914 (Approved Lists 1980)",
+    "Ralstonia solanacearum (Smith 1896) Yabuuchi et al. 1996"
+   ]
+  },
+  "346": {
+   "name": "Xanthomonas citri",
+   "rank": "species",
+   "synonyms": [
+    "Xanthomonas axonopodis pv. citri",
+    "Xanthomonas campestris (pv. citri)"
+   ]
   },
   "446": {
    "name": "Legionella pneumophila",
@@ -44,39 +140,120 @@
   },
   "470": {
    "name": "Acinetobacter baumannii",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Acinetobacter genomosp. 2",
+    "Acinetobacter genomospecies 2",
+    "Bacterium anitratum"
+   ]
   },
   "480": {
    "name": "Moraxella catarrhalis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Branhamella catarrhalis",
+    "Mikrokkokus catarrhalis",
+    "Moraxella (subgen. Branhamella Catlin 1970) catarrhalis (Frosch and Kolle 1896) Bovre 1984"
+   ]
   },
   "485": {
    "name": "Neisseria gonorrhoeae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Diplococcus gonorrhoeae",
+    "Gonococcus neisseri",
+    "Merismopedia gonorrhoeae",
+    "Micrococcus der gonorrhoe",
+    "Micrococcus gonococcus",
+    "Micrococcus gonorrhoeae"
+   ]
   },
   "487": {
    "name": "Neisseria meningitidis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Diplokokkus intracellularis meningitidis",
+    "Micrococcus intracellularis",
+    "Micrococcus meningitidis",
+    "Micrococcus meningitidis cerebrospinalis",
+    "Neisseria weichselbaumii"
+   ]
   },
   "520": {
    "name": "Bordetella pertussis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium tussis-convulsivae",
+    "Haemophilus pertussis",
+    "Hemophilus pertussis",
+    "Microbe de la coqueluche"
+   ]
+  },
+  "536": {
+   "name": "Chromobacterium violaceum",
+   "rank": "species",
+   "synonyms": [
+    "Chromobacterium goianiensis",
+    "Chromobacterium janthinum",
+    "Chromobacterium laurentium",
+    "Chromobacterium manilae",
+    "Chromobacterium pseudoviolaceum"
+   ]
   },
   "546": {
    "name": "Citrobacter freundii",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium freundii",
+    "Citrobacter ballerupensis",
+    "Escherichia freundii",
+    "Salmonella ballerup",
+    "Salmonella hormaechei",
+    "the Ballerup group of bacteria",
+    "the Bethesda group of bacteria"
+   ]
   },
   "550": {
    "name": "Enterobacter cloacae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Aerobacter cloacae",
+    "Bacillus cloacae",
+    "Bacterium cloacae",
+    "Cloaca cloacae"
+   ]
+  },
+  "552": {
+   "name": "Erwinia amylovora",
+   "rank": "species",
+   "synonyms": [
+    "Bacillus amylovorus",
+    "Bacterium amylovorus",
+    "Micrococcus amylovorus"
+   ]
   },
   "562": {
    "name": "Escherichia coli",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus coli",
+    "Bacterium coli",
+    "Bacterium coli commune",
+    "E. coli",
+    "Enterococcus coli",
+    "Escherichia/Shigella coli"
+   ]
   },
   "573": {
    "name": "Klebsiella pneumoniae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "'Klebsiella aerogenes' (Kruse) Taylor et al. 1956",
+    "Bacillus pneumoniae",
+    "Bacterium pneumoniae crouposae",
+    "Hyalococcus pneumoniae",
+    "Klebsiella pneumoniae aerogenes"
+   ]
   },
   "584": {
    "name": "Proteus mirabilis",
@@ -84,7 +261,12 @@
   },
   "615": {
    "name": "Serratia marcescens",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus marcescens",
+    "Serratia marcescens subsp. marcescens",
+    "Serratia marcescens subsp. sakuensis"
+   ]
   },
   "621": {
    "name": "Shigella boydii",
@@ -92,43 +274,117 @@
   },
   "622": {
    "name": "Shigella dysenteriae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus dysenteriae",
+    "Bacillus dysentericus",
+    "Bacillus shigae",
+    "Eberthella dysenteriae",
+    "Escherichia/Shigella dysenteriae",
+    "Shigella shigae"
+   ]
   },
   "623": {
    "name": "Shigella flexneri",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Escherichia flexneri",
+    "Escherichia/Shigella flexneri",
+    "Shigella paradysenteriae"
+   ]
   },
   "624": {
    "name": "Shigella sonnei",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium sonnei"
+   ]
   },
   "630": {
    "name": "Yersinia enterocolitica",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium enterocoliticum"
+   ]
   },
   "632": {
    "name": "Yersinia pestis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus pestis",
+    "Pasteurella pestis",
+    "Pestisella pestis",
+    "Yersinia pestis (Lehmann and Neumann 1896) van Loghem 1944 (Approved Lists 1980), nom. cons.",
+    "Yersinia pseudotuberculosis subsp. pestis"
+   ]
   },
   "666": {
    "name": "Vibrio cholerae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillo virgola del Koch",
+    "Bacillus cholerae",
+    "Bacillus cholerae-asiaticae",
+    "Kommabacillus",
+    "Liquidivibrio cholerae",
+    "Microspira comma",
+    "Pacinia cholerae-asiaticae",
+    "Spirillum cholerae",
+    "Spirillum cholerae-asiaticae",
+    "Vibrio albensis",
+    "Vibrio cholera",
+    "Vibrio cholerae biovar albensis",
+    "Vibrio cholerae bv. albensis",
+    "Vibrio cholerae-asiaticae",
+    "Vibrio comma"
+   ]
   },
   "670": {
    "name": "Vibrio parahaemolyticus",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Beneckea parahaemolytica",
+    "Oceanomonas parahaemolytica",
+    "Pasteurella parahaemolytica",
+    "Vibrio parahaemolyticus (Fujino et al. 1951) Sakazaki et al. 1963 (Approved Lists 1980)"
+   ]
   },
   "672": {
    "name": "Vibrio vulnificus",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Beneckea vulnifica",
+    "Vibrio vulnificus (Reichelt et al. 1979) Farmer 1980"
+   ]
   },
   "727": {
    "name": "Haemophilus influenzae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium influenzae",
+    "Coccobacillus pfeifferi",
+    "Haemophilus meningitidis",
+    "Influenza-bacillus",
+    "Mycobacterium influenzae"
+   ]
+  },
+  "730": {
+   "name": "Pseudactinobacillus ducreyi",
+   "rank": "species",
+   "synonyms": [
+    "Bacillus ulceris cancrosi",
+    "Haemophilus ducreyi",
+    "Haemophilus ducreyi (Neveu-Lemaire 1921) Bergey et al. 1923 (Approved Lists 1980)"
+   ]
   },
   "777": {
    "name": "Coxiella burnetii",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Coxiella burnetii corrig. (Derrick 1939) Philip 1948 (Approved Lists 1980)",
+    "Rickettsia burneti",
+    "Rickettsia diaporica"
+   ]
   },
   "782": {
    "name": "Rickettsia prowazekii",
@@ -136,7 +392,19 @@
   },
   "783": {
    "name": "Rickettsia rickettsii",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Dermacentroxenus rickettsii"
+   ]
+  },
+  "813": {
+   "name": "Chlamydia trachomatis",
+   "rank": "species",
+   "synonyms": [
+    "Chlamydozoon trachomatis",
+    "Rickettsia trachomae",
+    "Rickettsia trachomatis"
+   ]
   },
   "945": {
    "name": "Ehrlichia chaffeensis",
@@ -144,87 +412,331 @@
   },
   "948": {
    "name": "Anaplasma phagocytophilum",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Anaplasma phagocytophila",
+    "Cytoecetes bovis",
+    "Cytoecetes phagocytophila",
+    "Ehrlichia equi",
+    "Ehrlichia phagocytophila (Foggie 1949) Philip 1962 (Approved Lists 1980)",
+    "Ehrlichia sp. 'HGE agent'",
+    "HGE agent",
+    "Rickettsia phagocytophila ovis",
+    "agent of human granulocytic ehrlichiosis",
+    "human granulocytic Ehrlichia"
+   ]
   },
   "1280": {
    "name": "Staphylococcus aureus",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Micrococcus aureus",
+    "Micrococcus pyogenes",
+    "Staphylococcus aureus subsp. anaerobius",
+    "Staphylococcus pyogenes aureus",
+    "Staphylococcus pyogenes citreus"
+   ]
   },
   "1311": {
    "name": "Streptococcus agalactiae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Streptoccocus de la mammite",
+    "Streptococcus agalactiae contagiosae",
+    "Streptococcus difficile",
+    "Streptococcus difficilis",
+    "Streptococcus mastitidis"
+   ]
   },
   "1313": {
    "name": "Streptococcus pneumoniae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Diplococcus pneumoniae",
+    "Micrococcus pneumoniae"
+   ]
   },
   "1314": {
    "name": "Streptococcus pyogenes",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Micrococcus scarlatinae",
+    "Streptococcus erysipelatos",
+    "Streptococcus hemolyticus",
+    "Streptococcus scarlatinae"
+   ]
   },
   "1351": {
    "name": "Enterococcus faecalis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Enterococcus proteiformis",
+    "Enterocoque",
+    "Micrococcus ovalis",
+    "Micrococcus zymogenes",
+    "Streptococcus faecalis",
+    "Streptococcus glycerinaceus",
+    "Streptococcus liquefaciens"
+   ]
   },
   "1352": {
    "name": "Enterococcus faecium",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Streptococcus faecium"
+   ]
   },
   "1392": {
    "name": "Bacillus anthracis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus cereus var. anthracis",
+    "Bacteridium anthracis",
+    "anthrax bacterium"
+   ]
   },
   "1396": {
    "name": "Bacillus cereus",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus cereus Frankland and Frankland 1887 (Approved Lists 1980)",
+    "Bacillus endorhythmos",
+    "Bacillus medusa"
+   ]
   },
   "1491": {
    "name": "Clostridium botulinum",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus botulinus",
+    "Bacillus putrificus",
+    "Botulobacillus botulinus",
+    "Clostridium botulinum subsp. botulinum",
+    "Clostridium putrificum",
+    "Ermengemillus botulinus",
+    "Pacinia putrifica"
+   ]
   },
   "1496": {
    "name": "Clostridioides difficile",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Clostridium difficile (Hall and O'Toole 1935) Prevot 1938 (Approved Lists 1980)",
+    "Peptoclostridium difficile"
+   ]
   },
   "1502": {
    "name": "Clostridium perfringens",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium welchii",
+    "Clostridium perfringens (Veillon and Zuber 1898) Hauduroy et al. 1937 (Approved Lists 1980)",
+    "Clostridium plagarum",
+    "s__Sarcina perfringens"
+   ]
   },
   "1639": {
    "name": "Listeria monocytogenes",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacterium monocytogenes",
+    "Bacterium monocytogenes hominis",
+    "Corynebacterium infantisepticum",
+    "Corynebacterium parvulum",
+    "Erysipelothrix monocytogenes",
+    "Listerella hepatolytica"
+   ]
   },
   "1717": {
    "name": "Corynebacterium diphtheriae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus diphtheriae",
+    "Bacterium diphtheriae",
+    "Microsporon diphthericum",
+    "Microsporon diphtheriticum",
+    "Mycobacterium diphtheriae",
+    "Pacinia loeffleri"
+   ]
   },
   "1764": {
    "name": "Mycobacterium avium",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus tuberculosis gallinarum",
+    "Mycobacterium tuberculosis avium",
+    "Mycobacterium tuberculosis typus gallinaceus",
+    "Tuberculose des oiseaux"
+   ]
+  },
+  "1769": {
+   "name": "Mycobacterium leprae",
+   "rank": "species",
+   "synonyms": [
+    "Bacillus leprae"
+   ]
   },
   "1773": {
    "name": "Mycobacterium tuberculosis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus tuberculosis",
+    "Bacterium tuberculosis",
+    "Mycobacterium tuberculosis (Zopf 1883) Lehmann and Neumann 1896 (Approved Lists 1980)",
+    "Mycobacterium tuberculosis typus humanus",
+    "Mycobacterium tuberculosis var. hominis"
+   ]
+  },
+  "2097": {
+   "name": "Mycoplasmoides genitalium",
+   "rank": "species",
+   "synonyms": [
+    "Mycoplasma genitalium"
+   ]
   },
   "2104": {
    "name": "Mycoplasmoides pneumoniae",
+   "rank": "species",
+   "synonyms": [
+    "Filterable agent of primary atypical pneumonia",
+    "Schizoplasma pneumoniae"
+   ]
+  },
+  "2130": {
+   "name": "Ureaplasma urealyticum",
+   "rank": "species",
+   "synonyms": [
+    "Ureaplasma urealyticum biovar 2"
+   ]
+  },
+  "2371": {
+   "name": "Xylella fastidiosa",
    "rank": "species"
+  },
+  "4787": {
+   "name": "Phytophthora infestans",
+   "rank": "species",
+   "synonyms": [
+    "Botrytis infestans",
+    "potato late blight",
+    "potato late blight agent",
+    "potato late blight fungus"
+   ]
   },
   "5037": {
    "name": "Histoplasma capsulatum",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Ajellomyces capsulatus (Kwon-Chung) McGinnis & Katz, 1979",
+    "Cryptococcus capsulatus",
+    "Emmonsiella capsulata"
+   ]
   },
   "5039": {
    "name": "Blastomyces dermatitidis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Ajellomyces dermatitidis",
+    "Blastomycoides dermatitidis"
+   ]
+  },
+  "5059": {
+   "name": "Aspergillus flavus",
+   "rank": "species",
+   "synonyms": [
+    "Aspergillus flavus var. parvisclerotigenus",
+    "Aspergillus parvisclerotigenus",
+    "Petromyces flavus"
+   ]
+  },
+  "5207": {
+   "name": "Cryptococcus neoformans",
+   "rank": "species",
+   "synonyms": [
+    "Blastomyces neoformans",
+    "Cryptococcus neoformans serotype A",
+    "Cryptococcus neoformans var. grubii",
+    "Debaryomyces neoformans",
+    "Filobasidiella neoformans",
+    "Filobasidiella neoformans Kwon-Chung, 1976",
+    "Lipomyces neoformans",
+    "Saccharomyces neoformans",
+    "Torula neoformans",
+    "Torulopsis neoformans"
+   ]
+  },
+  "5297": {
+   "name": "Puccinia graminis",
+   "rank": "species",
+   "synonyms": [
+    "wheat stem rust"
+   ]
+  },
+  "5476": {
+   "name": "Candida albicans",
+   "rank": "species",
+   "synonyms": [
+    "Candida albicans var. stellatoidea",
+    "Candida stellatoidea",
+    "Dematium albicans",
+    "Endomyces albicans",
+    "Monilia albicans",
+    "Monilia stellatoidea",
+    "Myceloblastanon albicans",
+    "Mycotorula albicans",
+    "Oidium albicans",
+    "Parasaccharomyces albicans",
+    "Procandida albicans",
+    "Procandida stellatoidea",
+    "Saccharomyces albicans",
+    "Syringospora albicans"
+   ]
   },
   "5501": {
    "name": "Coccidioides immitis",
    "rank": "species"
   },
+  "5507": {
+   "name": "Fusarium oxysporum",
+   "rank": "species",
+   "synonyms": [
+    "Fusarium oxysporum Schltdl., 1824"
+   ]
+  },
+  "5661": {
+   "name": "Leishmania donovani",
+   "rank": "species",
+   "synonyms": [
+    "Leishmania (Leishmania) donovani"
+   ]
+  },
+  "5691": {
+   "name": "Trypanosoma brucei",
+   "rank": "species",
+   "synonyms": [
+    "Trypanosoma (Trypanozoon) brucei",
+    "Trypanosoma brucei subgroup"
+   ]
+  },
+  "5693": {
+   "name": "Trypanosoma cruzi",
+   "rank": "species"
+  },
+  "5722": {
+   "name": "Trichomonas vaginalis",
+   "rank": "species",
+   "synonyms": [
+    "Tritrichomonas vaginalis"
+   ]
+  },
   "5741": {
    "name": "Giardia duodenalis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Giardia intestinalis",
+    "Giardia lamblia",
+    "Lamblia intestinalis"
+   ]
   },
   "5754": {
    "name": "Acanthamoeba",
@@ -236,7 +748,10 @@
   },
   "5763": {
    "name": "Naegleria fowleri",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "brain-eating amoeba"
+   ]
   },
   "5807": {
    "name": "Cryptosporidium parvum",
@@ -244,83 +759,275 @@
   },
   "5811": {
    "name": "Toxoplasma gondii",
+   "rank": "species",
+   "synonyms": [
+    "Leishmania gondii"
+   ]
+  },
+  "6183": {
+   "name": "Schistosoma mansoni",
    "rank": "species"
   },
   "6210": {
    "name": "Echinococcus granulosus",
+   "rank": "species",
+   "synonyms": [
+    "Echinococcus granulosus G1 strain",
+    "Echinococcus granulosus G2 strain",
+    "Echinococcus granulosus G3 strain",
+    "Echinococcus granulosus Tasmanian sheep strain",
+    "Echinococcus granulosus buffalo strain",
+    "Echinococcus granulosus s. s.",
+    "Echinococcus granulosus sensu stricto",
+    "Echinococcus granulosus sheep strain"
+   ]
+  },
+  "6282": {
+   "name": "Onchocerca volvulus",
    "rank": "species"
+  },
+  "6293": {
+   "name": "Wuchereria bancrofti",
+   "rank": "species",
+   "synonyms": [
+    "Filaria bancrofti",
+    "agent of lymphatic filariasis"
+   ]
+  },
+  "10298": {
+   "name": "Human alphaherpesvirus 1",
+   "rank": "no rank",
+   "species": "Simplexvirus humanalpha1",
+   "synonyms": [
+    "Herpes simplex virus 1",
+    "Herpes simplex virus type 1",
+    "Human herpesvirus 1",
+    "Human herpesvirus type 1",
+    "herpes simplex virus 1 HSV-1",
+    "herpes simplex virus HSV-1",
+    "herpes simplex virus type 1 HSV-1",
+    "herpes simplex virus type 1 HSV1",
+    "herpes simplex virus type-1 HSV-1"
+   ]
+  },
+  "10310": {
+   "name": "Human alphaherpesvirus 2",
+   "rank": "no rank",
+   "species": "Simplexvirus humanalpha2",
+   "synonyms": [
+    "Herpes simplex virus (type 2)",
+    "Herpes simplex virus 2",
+    "Herpes simplex virus II",
+    "Herpes simplex virus type 2",
+    "Herpes simplex virus type 2 (HSV-2)",
+    "Human herpesvirus 2",
+    "herpes simplex virus type 2 HSV-2"
+   ]
   },
   "10508": {
    "name": "Adenoviridae",
    "rank": "family"
   },
+  "10566": {
+   "name": "Human papillomavirus",
+   "rank": "species",
+   "synonyms": [
+    "Human Papilloma Virus",
+    "human papillomavirus HPV"
+   ]
+  },
   "10912": {
    "name": "Rotavirus",
-   "rank": "genus"
+   "rank": "genus",
+   "synonyms": [
+    "Rotaviruses"
+   ]
+  },
+  "11234": {
+   "name": "Measles morbillivirus",
+   "rank": "no rank",
+   "species": "Morbillivirus hominis",
+   "synonyms": [
+    "Cell-associated subacute sclerosing panencephalitis",
+    "Measles virus",
+    "Subacute sclerosing panencephalitis virus",
+    "measles",
+    "measles virus MV",
+    "rougeole virus",
+    "rubeola virus",
+    "subacute sclerose panencephalitis virus",
+    "subacute sclerosing panencephalitis virus, SSPEV"
+   ]
+  },
+  "11250": {
+   "name": "human respiratory syncytial virus",
+   "rank": "no rank",
+   "species": "Orthopneumovirus hominis",
+   "synonyms": [
+    "Human orthopneumovirus",
+    "human RSV"
+   ]
   },
   "11292": {
    "name": "Lyssavirus rabies",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Rabies lyssavirus",
+    "Rabies virus"
+   ]
   },
   "11320": {
    "name": "Influenza A virus",
    "rank": "no rank",
-   "species": "Alphainfluenzavirus influenzae"
+   "species": "Alphainfluenzavirus influenzae",
+   "synonyms": [
+    "Human Influenza A Virus",
+    "Influenza virus type A",
+    "influenza A virus"
+   ]
+  },
+  "11520": {
+   "name": "Influenza B virus",
+   "rank": "no rank",
+   "species": "Betainfluenzavirus influenzae",
+   "synonyms": [
+    "Influenza virus type B"
+   ]
   },
   "12059": {
    "name": "Enterovirus",
-   "rank": "genus"
+   "rank": "genus",
+   "synonyms": [
+    "Enteroviruses"
+   ]
   },
   "12080": {
    "name": "Poliovirus 1",
    "rank": "no rank",
-   "species": "Enterovirus coxsackiepol"
+   "species": "Enterovirus coxsackiepol",
+   "synonyms": [
+    "Human poliovirus 1",
+    "Human poliovirus type 1",
+    "Polio virus 1",
+    "Poliovirus type 1",
+    "poliovirus type 1 PV1"
+   ]
   },
   "12092": {
    "name": "Hepatovirus A",
    "rank": "no rank",
-   "species": "Hepatovirus ahepa"
+   "species": "Hepatovirus ahepa",
+   "synonyms": [
+    "Hepatitis A virus"
+   ]
   },
   "12814": {
    "name": "Respiratory syncytial virus",
    "rank": "no rank",
-   "species": "Orthopneumovirus hominis"
+   "species": "Orthopneumovirus hominis",
+   "synonyms": [
+    "respiratory syncytial virus RS",
+    "respiratory syncytial virus RS virus",
+    "respiratory syncytial virus RSV"
+   ]
   },
   "13373": {
    "name": "Burkholderia mallei",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Acinetobacter mallei",
+    "Actinobacillus mallei",
+    "Bacillus mallei",
+    "Loefferella mallei",
+    "Malleomyces mallei",
+    "Pfeifferella mallei",
+    "Pseudomonas mallei"
+   ]
   },
   "28141": {
    "name": "Cronobacter sakazakii",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Cronobacter sakazakii (Farmer et al. 1980) Iversen et al. 2008",
+    "Cronobacter sakazakii subsp. sakazakii",
+    "Enterobacter sakazakii",
+    "yellow -pigmented Enterobacter cloacae"
+   ]
   },
   "28450": {
    "name": "Burkholderia pseudomallei",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus pseudomallei",
+    "Bacterium whitmori",
+    "Loefflerella pseudomallei",
+    "Malleomyces pseudomallei",
+    "Pseudomonas pseudomallei"
+   ]
   },
   "28901": {
    "name": "Salmonella enterica",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Bacillus cholerae-suis",
+    "Salmonella cholerae-suis",
+    "Salmonella choleraesuis",
+    "Salmonella enterica ser. choleraesuis"
+   ]
   },
   "29459": {
    "name": "Brucella melitensis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Brucella melitensis (Hughes 1893) Meyer and Shaw 1920 (Approved Lists 1980)",
+    "Micrococcus melitensis"
+   ]
   },
   "29461": {
    "name": "Brucella suis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "\"Organism resembling Bacillus abortus\" Traum 1914",
+    "Brucella melitensis biovar Suis"
+   ]
+  },
+  "34021": {
+   "name": "Candidatus Liberibacter asiaticus",
+   "rank": "species",
+   "synonyms": [
+    "Candidatus Liberobacter asiaticus",
+    "Liberibacter asiaticus"
+   ]
   },
   "38323": {
    "name": "Bartonella henselae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Rochalimaea henselae"
+   ]
   },
   "39733": {
    "name": "Astroviridae",
    "rank": "family"
   },
+  "39824": {
+   "name": "Klebsiella granulomatis",
+   "rank": "species",
+   "synonyms": [
+    "Calymmatobacterium granulomatis",
+    "Donovania granulomatis",
+    "Encapsulatus inguinalis"
+   ]
+  },
   "40324": {
    "name": "Stenotrophomonas maltophilia",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Pseudomonas maltophilia (ex Hugh and Ryschenkow 1961) Hugh 1981",
+    "Xanthomonas maltiphilia",
+    "Xanthomonas maltophilia",
+    "Xanthomonas maltophilia (Hugh 1981 ex Hugh and Ryschenkow 1961) Swings et al. 1983"
+   ]
   },
   "42068": {
    "name": "Pneumocystis jirovecii",
@@ -333,7 +1040,10 @@
   },
   "83558": {
    "name": "Chlamydia pneumoniae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Chlamydophila pneumoniae"
+   ]
   },
   "88456": {
    "name": "Cyclospora cayetanensis",
@@ -342,11 +1052,57 @@
   "90370": {
    "name": "Salmonella enterica subsp. enterica serovar Typhi",
    "rank": "no rank",
-   "species": "Salmonella enterica"
+   "species": "Salmonella enterica",
+   "synonyms": [
+    "Bacillus typhi",
+    "Bacterium (subgen. Eberthella) typhi",
+    "Salmonella choleraesuis serovar Typhi",
+    "Salmonella choleraesuis typhi",
+    "Salmonella enterica ser. typhi",
+    "Salmonella enterica serotype Typhi",
+    "Salmonella enterica serovar Typhi",
+    "Salmonella typhi"
+   ]
   },
   "95341": {
    "name": "Sapovirus",
-   "rank": "genus"
+   "rank": "genus",
+   "synonyms": [
+    "Sapporo-like viruses"
+   ]
+  },
+  "100816": {
+   "name": "Madurella mycetomatis",
+   "rank": "species",
+   "synonyms": [
+    "Madurella ikedae",
+    "Streptothrix mycetomatis Laveran, 1902"
+   ]
+  },
+  "119856": {
+   "name": "Francisella tularensis subsp. tularensis",
+   "rank": "subspecies",
+   "species": "Francisella tularensis",
+   "synonyms": [
+    "Francisella tularensis subsp. nearctica",
+    "Francisella tularensis var. tularemia"
+   ]
+  },
+  "119857": {
+   "name": "Francisella tularensis subsp. holarctica",
+   "rank": "subspecies",
+   "species": "Francisella tularensis",
+   "synonyms": [
+    "Francisella tularensis var. palaearctica"
+   ]
+  },
+  "135248": {
+   "name": "Francisella tularensis subsp. mediasiatica",
+   "rank": "subspecies",
+   "species": "Francisella tularensis",
+   "synonyms": [
+    "Francisella tularensis var. mediasiatica"
+   ]
   },
   "138954": {
    "name": "Parechovirus",
@@ -354,7 +1110,22 @@
   },
   "142786": {
    "name": "Norovirus",
-   "rank": "genus"
+   "rank": "genus",
+   "synonyms": [
+    "Norwalk-like viruses"
+   ]
+  },
+  "162145": {
+   "name": "human metapneumovirus",
+   "rank": "no rank",
+   "species": "Metapneumovirus hominis"
+  },
+  "164328": {
+   "name": "Phytophthora ramorum",
+   "rank": "species",
+   "synonyms": [
+    "sudden oak death agent"
+   ]
   },
   "199306": {
    "name": "Coccidioides posadasii",
@@ -366,28 +1137,73 @@
   },
   "318479": {
    "name": "Dracunculus medinensis",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Gordius medinensis",
+    "Guinea worm",
+    "Guinea worm disease nematode",
+    "dracunculiasis worm"
+   ]
+  },
+  "318829": {
+   "name": "Pyricularia oryzae",
+   "rank": "species",
+   "synonyms": [
+    "Magnaporthe oryzae",
+    "Magnaporthe oryzae B.C. Couch, 2002",
+    "rice blast fungus"
+   ]
   },
   "498019": {
    "name": "Candidozyma auris",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Candida auris",
+    "Candida auris Satoh & Makimura, 2009"
+   ]
   },
   "746128": {
    "name": "Aspergillus fumigatus",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Aspergillus fumigatus Fresen., 1863",
+    "Aspergillus fumigatus var. ellipticus",
+    "Aspergillus neoellipticus",
+    "Neosartorya fumigata",
+    "Sartorya fumigata"
+   ]
   },
   "1678143": {
    "name": "Paslahepevirus balayani",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Orthohepevirus A"
+   ]
   },
   "2169991": {
    "name": "Mammarenavirus juninense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Argentinian mammarenavirus",
+    "Junin arenavirus",
+    "Junin mammarenavirus",
+    "Junin virus",
+    "Junn mammarenavirus"
+   ]
   },
   "2697049": {
    "name": "Severe acute respiratory syndrome coronavirus 2",
    "rank": "no rank",
-   "species": "Betacoronavirus pandemicum"
+   "species": "Betacoronavirus pandemicum",
+   "synonyms": [
+    "2019-nCoV",
+    "COVID-19 virus",
+    "HCoV-19",
+    "Human coronavirus 2019",
+    "SARS-2",
+    "SARS-CoV2",
+    "SARS2"
+   ]
   },
   "3048170": {
    "name": "Orthoflavivirus kyasanurense",
@@ -397,40 +1213,85 @@
    "name": "Orthoflavivirus omskense",
    "rank": "species"
   },
+  "3048459": {
+   "name": "Orthoflavivirus zikaense",
+   "rank": "species"
+  },
   "3052223": {
    "name": "Henipavirus hendraense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Equine morbillivirus",
+    "Hendra henipavirus",
+    "Hendra virus"
+   ]
   },
   "3052225": {
    "name": "Henipavirus nipahense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Nipah henipavirus",
+    "Nipah virus",
+    "Nipah-virus"
+   ]
   },
   "3052299": {
    "name": "Mammarenavirus brazilense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Brazilian mammarenavirus"
+   ]
   },
   "3052302": {
    "name": "Mammarenavirus chapareense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Chapare mammarenavirus",
+    "Chapare virus"
+   ]
   },
   "3052307": {
    "name": "Mammarenavirus guanaritoense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Guanarito arenavirus",
+    "Guanarito mammarenavirus",
+    "Guanarito virus"
+   ]
   },
   "3052310": {
    "name": "Mammarenavirus lassaense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Lassa mammarenavirus",
+    "Lassa virus"
+   ]
   },
   "3052314": {
    "name": "Mammarenavirus lujoense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Lujo mammarenavirus",
+    "Lujo virus"
+   ]
   },
   "3052317": {
    "name": "Mammarenavirus machupoense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Machupo mammarenavirus",
+    "Machupo virus"
+   ]
   },
   "3052462": {
    "name": "Orthoebolavirus zairense",
+   "rank": "species",
+   "synonyms": [
+    "Ebola"
+   ]
+  },
+  "3052464": {
+   "name": "Orthoflavivirus denguei",
    "rank": "species"
   },
   "3052465": {
@@ -439,22 +1300,53 @@
   },
   "3052480": {
    "name": "Orthohantavirus hantanense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Hantaan hantavirus",
+    "Hantaan orthohantavirus",
+    "Hantaan virus",
+    "Korean hemorrhagic fever virus"
+   ]
   },
   "3052499": {
    "name": "Orthohantavirus sinnombreense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Orthohantavirus sinnombrense",
+    "Sin Nombre hantavirus",
+    "Sin Nombre orthohantavirus",
+    "Sin Nombre virus"
+   ]
   },
   "3052505": {
    "name": "Orthomarburgvirus marburgense",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Lake Victoria marburgvirus",
+    "Marburg marburgvirus",
+    "Marburg virus MBG"
+   ]
   },
   "3052518": {
    "name": "Orthonairovirus haemorrhagiae",
-   "rank": "species"
+   "rank": "species",
+   "synonyms": [
+    "Crimean-Congo haemorrhagic fever virus",
+    "Crimean-Congo hemorrhagic fever nairovirus",
+    "Crimean-Congo hemorrhagic fever orthonairovirus",
+    "Crimean-Congo hemorrhagic fever virus",
+    "Crimean-Congo hemorrhagic virus"
+   ]
   },
   "3052676": {
    "name": "Phlebovirus riftense",
+   "rank": "species",
+   "synonyms": [
+    "Rift Valley fever phlebovirus"
+   ]
+  },
+  "3426298": {
+   "name": "Alphavirus chikungunya",
    "rank": "species"
   },
   "3426299": {
