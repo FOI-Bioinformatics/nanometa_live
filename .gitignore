@@ -216,3 +216,6 @@ results/
 .nextflow/
 .nextflow.log*
 frontend/node_modules/
+
+# R session history
+.Rhistory
