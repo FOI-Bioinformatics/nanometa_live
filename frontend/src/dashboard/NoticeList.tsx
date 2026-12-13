@@ -1,3 +1,4 @@
+import { VisuallyHidden } from '@mantine/core'
 import { useId } from 'react'
 
 import type { NoticesResponse } from '../api/client'
@@ -42,12 +43,23 @@ function NoticeGroup({ group }: { group: Group }) {
   )
 }
 
-/** The section title, "System Alerts", with the count sent once a list was computed. */
+/**
+ * The section title, "System Alerts", with the count sent once a list was
+ * computed. The count is a badge; for assistive technology it is set in
+ * parentheses, since a bare digit after the title read "System Alerts1".
+ */
 function NoticesHeading({ id, count }: { id?: string; count: number | null }) {
   return (
     <h2 id={id} className="nm-section-heading">
       {WORDS.systemAlerts}
-      {count !== null ? <span className="nm-notice-count" data-testid="notices-count">{count}</span> : null}
+      {count !== null ? (
+        <>
+          {' '}
+          <VisuallyHidden>(</VisuallyHidden>
+          <span className="nm-notice-count" data-testid="notices-count">{count}</span>
+          <VisuallyHidden>)</VisuallyHidden>
+        </>
+      ) : null}
     </h2>
   )
 }

@@ -27,6 +27,9 @@ describe('NoticeList', () => {
     }
     // The count badge is the count sent.
     expect(screen.getByTestId('notices-count')).toHaveTextContent(String(body.count))
+    // The heading's name keeps the count apart from the title (it read
+    // "System Alerts1" on the Phase 5 rehearsal).
+    expect(screen.getByRole('heading', { level: 2, name: `System Alerts (${body.count})` })).toBeInTheDocument()
   })
 
   it('red only for a critical pathogen notice; nothing green', () => {
