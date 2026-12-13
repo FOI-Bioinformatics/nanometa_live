@@ -21,6 +21,7 @@ still classifying (observed 2026-09-16: a completed five-barcode run carried
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -61,18 +62,51 @@ def read_chunk_plan(results_dir: str) -> Dict[str, int]:
     return plan
 
 
-def _done_batches(results_dir: str, sample: str) -> int:
+def read_chunk_files(results_dir: str) -> Dict[str, int]:
+    """Planned input file count per sample, or {} without a readable plan."""
+    path = os.path.join(results_dir or "", "pipeline_info", "batch_chunk_plan.json")
+    try:
+        with open(path) as fh:
+            raw = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    files: Dict[str, int] = {}
+    for sample, entry in (raw or {}).items():
+        try:
+            files[str(sample)] = int(entry["files"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return files
+
+
+def chunk_sizes(n_files: int, first_files: int = 1, growth: float = 2.0) -> List[int]:
+    """The file count of each chunk nanometanf's ``BatchChunkPlanner.chunk``
+    makes of ``n_files`` files: sizes ``first_files * growth**k`` rounded
+    half up (Java's ``Math.round``), the last one cut to what is left."""
+    sizes: List[int] = []
+    left = max(0, int(n_files))
+    size = float(max(1, int(first_files)))
+    while left > 0:
+        n = min(left, max(1, int(math.floor(size + 0.5))))
+        sizes.append(n)
+        left -= n
+        if growth > 1.0:
+            size *= growth
+    return sizes
+
+
+def _done_ids(results_dir: str, sample: str) -> frozenset:
     directory = os.path.join(results_dir, "kraken2", sample, "batch_reports")
     try:
         names = os.listdir(directory)
     except OSError:
-        return 0
+        return frozenset()
     ids = set()
     for name in names:
         m = _BATCH_ID_RE.search(name)
         if m:
             ids.add(int(m.group(1)))
-    return len(ids)
+    return frozenset(ids)
 
 
 @dataclass
@@ -81,6 +115,30 @@ class BatchProgress:
     done: Dict[str, int] = field(default_factory=dict)
     #: ``completed`` / ``stopped`` / ``error`` once the run is over, else None.
     run_state: Optional[str] = None
+    #: Planned input files per sample, and the chunk ids (= batch ids) of
+    #: each sample whose per-batch report is on disk.
+    files: Dict[str, int] = field(default_factory=dict)
+    done_ids: Dict[str, frozenset] = field(default_factory=dict)
+
+    def files_processed(self, first_files: int = 1,
+                        growth: float = 2.0) -> Optional[int]:
+        """Input files in the chunks classified so far, or None without a
+        plan. A batch-mode run writes no real-time snapshot, so this is the
+        only measure of its progress in files; ``first_files`` and
+        ``growth`` must be the values the run was launched with. A finished
+        run counts every planned file (a chunk QC emptied writes no
+        report, see the module note)."""
+        if not self.planned or not self.files:
+            return None
+        total = 0
+        for sample, n_files in self.files.items():
+            if self.finished:
+                total += n_files
+                continue
+            sizes = chunk_sizes(n_files, first_files, growth)
+            total += sum(sizes[k] for k in self.done_ids.get(sample, ())
+                         if 0 <= k < len(sizes))
+        return total
 
     @property
     def finished(self) -> bool:
@@ -202,9 +260,12 @@ def batch_progress(results_dir: str) -> BatchProgress:
         plan = read_chunk_plan(root)
         dir_key = _batch_dir_key(root, plan)
 
-    done = {s: _done_batches(root, s) for s in plan}
+    done_ids = {s: _done_ids(root, s) for s in plan}
+    done = {s: len(ids) for s, ids in done_ids.items()}
     progress = BatchProgress(planned=plan, done=done,
-                             run_state=_run_state(root) if plan else None)
+                             run_state=_run_state(root) if plan else None,
+                             files=read_chunk_files(root) if plan else {},
+                             done_ids=done_ids)
     if root not in _progress_memo and len(_progress_memo) >= _PROGRESS_MEMO_MAX:
         _progress_memo.clear()
     _progress_memo[root] = (plan_mtime, plan, dir_key, progress)

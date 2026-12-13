@@ -1120,12 +1120,42 @@ class BackendManager(BackendTransitions):
         """
         for key, default in (
             ("processes_running", 0), ("processes_complete", 0),
-            ("files_processed", 0), ("current_batch", 0),
+            ("current_batch", 0),
             ("stages", []), ("current_stage", None), ("stage_progress", {}),
             ("processes_failed", 0), ("total_processes", 0),
         ):
             self.status[key] = workflow_status.get(key, default)
+        self.status["files_processed"] = self._files_processed(
+            workflow_status.get("files_processed", 0))
         self.status["failed_tasks"] = list(workflow_status.get("failed_tasks") or [])
+
+    def _files_processed(self, reported: Any) -> Optional[int]:
+        """The run's input files processed so far, or None when not measured.
+
+        The pipeline's figure comes from its real-time snapshots, which a
+        batch run never writes, so it read 0 for every batch run; after a
+        Stop the header, the verdict and the report then stated that every
+        input file was left unprocessed (Phase 5 rehearsal, 2026-12-13). In
+        batch mode the figure is taken from nanometanf's chunk plan and the
+        per-batch reports on disk (``BatchProgress.files_processed``), with
+        the chunk sizes the run was launched with; without a plan (chunking
+        off, an older pipeline) it is not measured.
+        """
+        cfg = self.config or {}
+        if cfg.get("processing_mode") == "realtime":
+            return reported
+        outdir = cfg.get("results_output_directory")
+        if not outdir:
+            return None
+        try:
+            from nanometa_live.app.utils.batch_progress import batch_progress
+
+            return batch_progress(outdir).files_processed(
+                max(1, int(cfg.get("batch_first_chunk_files") or 1)),
+                max(1.0, float(cfg.get("batch_chunk_growth") or 2.0)))
+        except Exception as exc:
+            logging.debug("Batch file progress not read: %s", type(exc).__name__)
+            return None
 
     def get_status(self) -> Dict[str, Any]:
         """
@@ -1516,7 +1546,8 @@ class BackendManager(BackendTransitions):
                     # Update process information
                     self.status["processes_running"] = workflow_status.get("processes_running", 0)
                     self.status["processes_complete"] = workflow_status.get("processes_complete", 0)
-                    self.status["files_processed"] = workflow_status.get("files_processed", 0)
+                    self.status["files_processed"] = self._files_processed(
+                        workflow_status.get("files_processed", 0))
                     self.status["current_batch"] = workflow_status.get("current_batch", 0)
 
                     # Update file counts
@@ -1762,7 +1793,9 @@ class BackendManager(BackendTransitions):
                 meta["stop_reason"] = self.status["stop_reason"]
             meta["ended_at"] = self.status.get("ended_at") or datetime.now().isoformat(
                 timespec="seconds")
-            meta["files_processed"] = int(self.status.get("files_processed") or 0)
+            processed = self.status.get("files_processed")
+            meta["files_processed"] = (int(processed)
+                                       if isinstance(processed, (int, float)) else None)
             # Tasks lost to error isolation, by label. Neither the manifest
             # nor aggregation_stats.json can see a QC-stage loss (batch ids
             # are assigned after QC), so the trace-derived list recorded

@@ -237,13 +237,16 @@ def _running_header(status: Mapping[str, Any],
     total_files = status.get("files_waiting", 0)
     raw_processed = status.get("files_processed", 0)
     processing_mode = (config or {}).get("processing_mode", "batch")
-    if processing_mode == "realtime":
-        files_processed = raw_processed
-    else:
-        files_processed = (min(raw_processed, total_files)
-                           if total_files > 0 else raw_processed)
-
-    details = [f"Files processed: {files_processed} / {total_files}"]
+    details = []
+    # None: not measured (a batch run without a chunk plan). No count is
+    # stated then; "0 / N" read as nothing processed.
+    if raw_processed is not None:
+        if processing_mode == "realtime":
+            files_processed = raw_processed
+        else:
+            files_processed = (min(raw_processed, total_files)
+                               if total_files > 0 else raw_processed)
+        details.append(f"Files processed: {files_processed} / {total_files}")
     details.extend(_running_progress_notes(status, config))
     if status.get("input_layout_mismatch"):
         details.append(str(status["input_layout_mismatch"]))
