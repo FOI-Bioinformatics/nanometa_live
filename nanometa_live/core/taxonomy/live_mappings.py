@@ -192,6 +192,26 @@ def live_store_payloads(kraken_db: str, prior_info: Optional[dict] = None):
     return _store_payloads(collection, key[2], prior_info)
 
 
+def load_configured_mappings(config: Mapping[str, Any]) -> bool:
+    """Load the mappings of ``config["kraken_db"]`` into the process's
+    collection (``load_live_mappings``); a missing or nonexistent database
+    is skipped. Never raises; a failure is logged.
+
+    Returns True when the collection was changed. The API server calls it
+    at start and after every configuration change: until then only Dash's
+    polling tick loaded the mappings, so a session used through ``/v2``
+    alone read "No database scanned" after a restart and launched with
+    raw NCBI taxids (Phase 5 rehearsal, 2026-12-13).
+    """
+    try:
+        kraken_db = (config or {}).get("kraken_db")
+        if isinstance(kraken_db, str) and kraken_db and os.path.isdir(kraken_db):
+            return load_live_mappings(kraken_db) is not None
+    except Exception as exc:
+        logging.warning("Live mappings were not refreshed: %s", type(exc).__name__)
+    return False
+
+
 def after_preparation(config: Mapping[str, Any]) -> None:
     """Make this process follow a finished preparation action.
 
@@ -200,12 +220,7 @@ def after_preparation(config: Mapping[str, Any]) -> None:
     process holds a manager of the configured folder. Call it in the main
     process. Never raises; a failure is logged. Returns None.
     """
-    try:
-        kraken_db = (config or {}).get("kraken_db")
-        if isinstance(kraken_db, str) and kraken_db and os.path.isdir(kraken_db):
-            load_live_mappings(kraken_db)
-    except Exception as exc:
-        logging.warning("Live mappings were not refreshed: %s", type(exc).__name__)
+    load_configured_mappings(config)
     try:
         from pathlib import Path
 

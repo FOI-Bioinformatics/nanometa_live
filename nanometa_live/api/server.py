@@ -11,6 +11,7 @@ import contextlib
 import logging
 import os
 import sys
+import threading
 from typing import Any, Mapping, Optional
 
 import uvicorn
@@ -27,6 +28,7 @@ from nanometa_live.api.server_choice import use_legacy_server  # noqa: F401  (re
 from nanometa_live.api.config_service import install_config_service
 from nanometa_live.api.write_guard import DEFAULT_HOST, DEFAULT_PORT, WriteGuard
 from nanometa_live.app.utils.validation_worker import ending_validation
+from nanometa_live.core.taxonomy import live_mappings
 from nanometa_live.core.utils.paths import NanometaPaths
 from nanometa_live.core.watchlist.service import install_watchlist_service
 from nanometa_live.viewmodels.readiness import (
@@ -101,7 +103,22 @@ def build_asgi_app(dash_app, backend_manager,
     # 10 s later).
     readiness.on_change = hub.wake
 
+    def _follow_database() -> None:
+        # The taxid mappings of the configured database become the
+        # process's at start and after a configuration change, in a thread
+        # of its own (a database on a slow mount must not hold the request
+        # or the start); the hub is woken when they changed, so the verdict
+        # and config.changed follow (matching_inputs).
+        def _load() -> None:
+            if live_mappings.load_configured_mappings(
+                    config_service.effective_config()):
+                hub.wake()
+
+        threading.Thread(target=_load, name="nanometa-live-mappings",
+                         daemon=True).start()
+
     def _config_changed() -> None:
+        _follow_database()
         hub.wake()
         # A new configuration is checked when its fingerprint is not
         # fresh in the service; the result wakes the hub through on_change.
@@ -113,6 +130,7 @@ def build_asgi_app(dash_app, backend_manager,
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         hub.start()
+        _follow_database()
         stop_announcing = announce_acknowledgements(hub)
         readiness.ensure_started()
         try:
