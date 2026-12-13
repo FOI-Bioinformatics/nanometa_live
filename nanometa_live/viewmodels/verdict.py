@@ -71,6 +71,23 @@ def batch_progress_verdict_clause(results_dir: Optional[str]) -> Optional[str]:
     return None
 
 
+def classified_before_stop(results_dir: Optional[str]) -> bool:
+    """Whether a chunked batch run's plan shows every barcode classified.
+
+    Read for a stopped run only: a Stop during confirmation testing leaves
+    complete counts, and the verdict must not call them partial. A chunk
+    whose reads QC removed writes no report, so such a run reads False,
+    the cautious direction. False without a plan (real time, chunking off).
+    """
+    if not results_dir:
+        return False
+    try:
+        p = batch_progress(results_dir)
+        return bool(p.planned) and not p.preliminary and not p.pending
+    except Exception:
+        return False
+
+
 def resolve_samples(main_dir: Optional[str],
                     available_samples: Optional[List[str]]) -> Optional[List[str]]:
     """Resolve available_samples, detecting directly if needed."""
@@ -311,6 +328,8 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         unreadable_reports=len(unreadable),
         run_stopped=run_stopped,
         stop_reason=stop_reason,
+        stopped_after_classification=(
+            run_stopped and classified_before_stop(main_dir)),
         failed_tasks=failed_tasks,
         # What arrived versus what was declared (round-5 drills, C13):
         # the verdict's attribution names the pipeline's grouping.

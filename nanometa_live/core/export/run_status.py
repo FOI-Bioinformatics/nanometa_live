@@ -172,6 +172,22 @@ def count_unprocessed_inputs(results_dir: str, input_dir: str,
     return count
 
 
+def _classified_before_stop(results_dir: str) -> bool:
+    """Whether a stopped chunked batch run had classified every barcode.
+
+    The same rule as the verdict's (``viewmodels.verdict.classified_before_stop``):
+    a Stop during confirmation testing leaves complete counts. A chunk QC
+    emptied writes no report, so such a run reads False.
+    """
+    try:
+        from nanometa_live.app.utils.batch_progress import batch_progress
+
+        p = batch_progress(results_dir)
+        return bool(p.planned) and not p.preliminary and not p.pending
+    except Exception:
+        return False
+
+
 def read_final_run_status(results_dir: str) -> Dict[str, Any]:
     """Return the run's terminal state as the report needs it.
 
@@ -195,6 +211,7 @@ def read_final_run_status(results_dir: str) -> Dict[str, Any]:
         "processes_failed": 0,
         "failures": FailedTasks(0, [], []),
         "lost_inputs": [],
+        "classified_before_stop": False,
     }
     # Markers do not depend on the run metadata: a tree the CLI produced has
     # no .nanometa.run.json and can still have lost inputs.
@@ -220,6 +237,8 @@ def read_final_run_status(results_dir: str) -> Dict[str, Any]:
             os.path.join(results_dir, LOCK_FILENAME)):
         result["run_state"] = "active"
 
+    if result["run_state"] == "stopped":
+        result["classified_before_stop"] = _classified_before_stop(results_dir)
     result["stop_reason"] = meta.get("stop_reason")
     result["ended_at"] = meta.get("ended_at")
     # Tasks the pipeline failed and skipped under error isolation. The reads

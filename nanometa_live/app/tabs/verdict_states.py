@@ -139,6 +139,7 @@ def with_failure_clauses(
     batch_progress_clause: Optional[str] = None,
     disk_low: Optional[str] = None,
     unreadable_reports: int = 0,
+    stopped_after_classification: bool = False,
 ) -> VerdictDescriptor:
     """Append run-health clauses to a data-state descriptor's subtitle.
 
@@ -149,7 +150,11 @@ def with_failure_clauses(
     ``run_stopped`` names a run ended by the operator or by the inactivity
     backstop before its input was exhausted (round-4 audit, H2): an ALL
     CLEAR over such a run is a partial screen, and the banner must not read
-    like one over a finished run.
+    like one over a finished run. ``stopped_after_classification``: the
+    chunk plan shows every barcode classified before the stop (a batch run
+    stopped during confirmation testing), so the counts are complete and
+    only the later steps are not; saying "counts are partial" there was
+    false (Phase 5 rehearsal, 2026-12-13).
     """
     clauses = []
     if pipeline_error:
@@ -157,7 +162,13 @@ def with_failure_clauses(
         if pipeline_error_detail:
             clause += f" ({pipeline_error_detail})"
         clauses.append(clause)
-    if run_stopped:
+    if run_stopped and stopped_after_classification:
+        clause = "run stopped after every barcode was classified"
+        if stop_reason:
+            clause += f" ({stop_reason})"
+        clauses.append(clause + " - confirmation testing and later steps "
+                       "may be incomplete")
+    elif run_stopped:
         clause = "run stopped before its input was exhausted"
         if stop_reason:
             clause += f" ({stop_reason})"

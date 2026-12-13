@@ -94,6 +94,26 @@ argued from this round's real-time numbers in the audit doc). Do not
 reintroduce a per-sample `.collect()` before the classifier, and do not send
 `max_concurrent_batches` (advisory only, retired).
 
+**A chunk's meta carries no launch time (2026-12-13; do not regress).**
+nanometanf stamped every batch-mode chunk with `batch_time` from `new
+Date()`, which changed every task hash, so a Continue (`-resume`) re-ran the
+whole run (1 of its first 55 tasks cached on the Phase 5 rehearsal), and the chopper
+counts and seqkit batch stats it published under the new stamp sat beside
+the previous launch's, which the QC loaders sum (reads before filtering
+208,838 against 104,419 for one barcode). nanometanf now names a chunk by
+`batch_id` alone (`tests/batch_chunking_structure.nf.test`); a `-stub`
+launch pair cached 24 of 25 tasks (MultiQC re-runs by design). Real time
+keeps its stamp. A batch run's "files processed" is the files of the chunks
+whose per-batch report is on disk, with the planner's chunk sizes
+(`BatchProgress.files_processed`, `BackendManager._files_processed`); the
+pipeline's own figure comes from real-time snapshots and read 0 for every
+batch run. Without a plan it is None and no count is stated
+(`tests/test_batch_files_processed.py`). A batch run stopped after every
+barcode was classified reads "run stopped after every barcode was
+classified - confirmation testing and later steps may be incomplete", not
+"counts are partial" (`classified_before_stop`, in the verdict and the
+report; `tests/test_stop_after_classification.py`).
+
 ### Sample Handling
 
 | Mode | Input Structure |
@@ -1451,7 +1471,11 @@ collection (`NO_MAPPINGS`): another database's mappings and profile
 coverage in `taxmap-database-info` are carried over for the same database,
 because a reload cannot recompute them (`build_db_info`).
 `initialize_taxid_mappings` calls it on every polling tick (four
-filesystem calls when nothing moved), and
+filesystem calls when nothing moved), the API server calls it when it
+starts and after every configuration change, in a thread of its own
+(`load_configured_mappings`; a session used through `/v2` alone read "No
+database scanned" after a restart until 2026-12-13,
+`tests/test_mappings_follow_the_server.py`), and
 `adopt_scanned_mappings` (Input `taxmap-rescan-complete`) calls it as soon
 as a Scan Database finishes. Scan Database, Run Preparation and
 "Regenerate mappings" run in background workers, separate processes that

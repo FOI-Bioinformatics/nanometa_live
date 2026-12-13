@@ -249,7 +249,9 @@
     clause qualifies coverage, never the finding.
   #}
   {% set run_partial = data.run_state in ("stopped", "active") %}
-  {% if data.run_state == "stopped" %}
+  {% if data.run_state == "stopped" and data.classified_before_stop %}
+    {% set run_clause = " (run stopped" ~ (" - " ~ data.stop_reason if data.stop_reason else "") ~ " - after every barcode was classified; confirmation testing and later steps may be incomplete)" %}
+  {% elif data.run_state == "stopped" %}
     {% set run_clause = " (run stopped" ~ (" - " ~ data.stop_reason if data.stop_reason else "") ~ " - coverage is partial)" %}
   {% elif data.run_state == "active" %}
     {% set run_clause = " (interim snapshot - the run was still active when this report was generated)" %}
