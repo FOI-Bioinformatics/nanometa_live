@@ -81,7 +81,7 @@ class TestParserAcceptsRealVersions:
         assert _parse_semver(text) == expected
 
     def test_floor_constant_parses(self):
-        assert _parse_semver(_NEXTFLOW_MIN_VERSION) == (26, 4, 0)
+        assert _parse_semver(_NEXTFLOW_MIN_VERSION) == (26, 10, 8)
 
 
 class TestVersionDetectionDoesNotInventVersions:

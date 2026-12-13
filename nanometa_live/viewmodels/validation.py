@@ -41,6 +41,7 @@ from nanometa_live.core.taxonomy.database_profile import (
     profile_flags,
 )
 from nanometa_live.core.utils import loader_utils
+from nanometa_live.core.utils.validation_levels import subsample_clause
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.viewmodels.validation_export import rows_csv, state_csv
 from nanometa_live.viewmodels.validation_texts import (
@@ -401,6 +402,9 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
             explanation = UNRECORDED_TOTAL_EXPLANATION
     elif total == 0:
         pct = None  # nothing examined: no share validated
+    reads_text = f"{validated:,} of {NOT_MEASURED if total is None else f'{total:,}'}"
+    if total is not None:
+        reads_text += subsample_clause(d.get("reads_available"), total)
     length = int(d.get("reference_length", 0) or 0)
     return ValidationRow(
         key=key, sample_id=str(d.get("sample_id", "")), taxid=taxid,
@@ -408,7 +412,7 @@ def _row(d: Mapping[str, Any], names: Mapping[int, str], key: str) -> Validation
         method=method, method_class="minimap2" if method == "minimap2" else "blast",
         status=status, status_rank=status_rank(status), badge=badge,
         explanation=explanation, total_reads=total, validated_reads=validated,
-        reads_text=f"{validated:,} of {NOT_MEASURED if total is None else f'{total:,}'}",
+        reads_text=reads_text,
         percent_validated=pct,
         percent_validated_text=NOT_MEASURED if pct is None else f"{pct:.1f}%",
         identity_mean=mean, identity_min=lo, identity_max=hi,

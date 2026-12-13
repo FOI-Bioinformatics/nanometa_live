@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple, Unio
 import numpy as np
 
 from nanometa_live.core.parsers.blast_confidence import classification_confidence
+from nanometa_live.core.utils.validation_levels import subsample_clause
 from nanometa_live.core.parsers.blast_validation_parser import (
     blast_tsv_path,
     parse_blast_per_read,
@@ -676,9 +677,23 @@ def run_so_far_target(view: ValidationView, shown: ValidationRow,
     return ReadsTarget(shown, row, coverage, RUN_SO_FAR_NOTE, None)
 
 
+def subsample_note(row: Optional[ValidationRow]) -> Optional[str]:
+    """The sentence that says the hit table holds a random subsample's
+    reads only (nanometanf's ``blast_max_reads``), or None."""
+    if row is None or row.total_reads is None:
+        return None
+    available = row.store.get("reads_available") if row.store else None
+    if not subsample_clause(available, row.total_reads):
+        return None
+    return (f"BLAST checked a random subsample of {row.total_reads:,} of the "
+            f"{int(available):,} reads; the reads and figures below are of "
+            "the subsample.")
+
+
 def target_reads(target: ReadsTarget, main_dir: str, offset: Any = 0,
                  limit: int = PAGE_SIZE) -> ReadsView:
-    """The per-read detail of ``target``, with its horizon note."""
+    """The per-read detail of ``target``, with its horizon note and, for a
+    check of a random subsample, the sentence that says so."""
     if target.error is not None:
         reads = error_reads(target.error)
     elif target.row is None:
@@ -686,7 +701,8 @@ def target_reads(target: ReadsTarget, main_dir: str, offset: Any = 0,
     else:
         reads = gather_reads(row=target.row, main_dir=main_dir, offset=offset,
                              breadth_from=target.coverage, limit=limit)
-    return replace(reads, horizon_note=target.note)
+    notes = [n for n in (target.note, subsample_note(target.row)) if n]
+    return replace(reads, horizon_note=" ".join(notes) or None)
 
 
 def target_tsv(target: ReadsTarget, main_dir: str) -> str:

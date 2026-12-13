@@ -86,7 +86,16 @@ def apply_blast_stats(result, stats: Optional[dict]):
     if not stats:
         return result
     total = int(stats.get("total_reads", 0) or 0)
-    if total > 0 and not result.total_reads:
+    available = int(stats.get("reads_available", 0) or 0)
+    if stats.get("subsampled") and 0 < total < available:
+        # BLAST checked a random subsample (nanometanf's blast_max_reads):
+        # its hits are of those reads, which are the denominator, whatever
+        # a sibling result says the organism has.
+        result.total_reads = total
+        result.reads_available = available
+        result.percent_validated = min(
+            100.0, result.validated_reads / total * 100)
+    elif total > 0 and not result.total_reads:
         result.total_reads = total
         if result.total_reads:
             result.percent_validated = (

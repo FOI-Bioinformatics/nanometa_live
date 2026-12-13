@@ -94,7 +94,7 @@ The complete, authoritative list (including the background-callback and
 export dependencies) is in [`requirements.txt`](requirements.txt) and is
 installed automatically by `pip install`.
 
-For pipeline execution: Nextflow 26.04.0 or later (the version nanometanf
+For pipeline execution: Nextflow 26.10.8 or later (the version nanometanf
 floors at). Container engines are not required; nanometanf runs under the
 `conda` profile by default.
 
@@ -109,7 +109,7 @@ command for that home.
 
 | Nanometa Live | nanometanf | Nextflow |
 |---------------|------------|----------|
-| 0.20.x | 1.12.0 | >= 26.04.0 |
+| 0.20.x | 1.12.1 | >= 26.10.8 |
 | 0.19.x | 1.11.0 | >= 26.04.0 |
 | 0.18.x | 1.10.0 | >= 26.04.0 |
 | 0.17.x | 1.9.0 | >= 26.04.0 |

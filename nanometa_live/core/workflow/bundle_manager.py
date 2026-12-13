@@ -97,9 +97,9 @@ _HOME_PLACEHOLDER = "${NANOMETA_HOME}"
 _KRAKEN_DB_PLACEHOLDER = "${KRAKEN_DB}"
 
 # Minimum Nextflow the bundled pipeline requires (mirrors the nanometanf
-# manifest floor ``nextflowVersion = '>=26.04.0'``). Recorded in the manifest
+# manifest floor ``nextflowVersion = '>=26.10.8'``). Recorded in the manifest
 # at export and warned about on import when the field machine is older.
-_NEXTFLOW_MIN_VERSION = "26.04.0"
+_NEXTFLOW_MIN_VERSION = "26.10.8"
 
 # Recognised Nextflow plugin name prefixes. Used both when selecting plugins to
 # bundle and when checking the restored plugins directory is non-empty on import.

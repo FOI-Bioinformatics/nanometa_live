@@ -1270,17 +1270,17 @@ class ReadinessChecker:
     def _check_nextflow_version(self) -> Optional[CheckResult]:
         """Check Nextflow against the real toolchain floor.
 
-        nanometanf's manifest floors at ``_NEXTFLOW_MIN_VERSION`` (26.04.0,
+        nanometanf's manifest floors at ``_NEXTFLOW_MIN_VERSION`` (26.10.8,
         also recorded in every bundle's ``min_versions``). The check used to
         accept anything >= 23.0, so a field machine on 24.x got a green
         checklist and failed at Start Analysis (2026-08-27 audit, GUI
-        finding 7).
+        finding 7). The patch number counts: the floor is a patch release.
         """
         from nanometa_live.core.workflow.bundle_manager import (
             _NEXTFLOW_MIN_VERSION,
         )
 
-        floor = tuple(int(p) for p in _NEXTFLOW_MIN_VERSION.split(".")[:2])
+        floor = tuple(int(p) for p in _NEXTFLOW_MIN_VERSION.split(".")[:3])
         floor_str = _NEXTFLOW_MIN_VERSION
         try:
             result = subprocess.run(
@@ -1291,12 +1291,12 @@ class ReadinessChecker:
             # Nextflow version output typically contains a line like
             # "nextflow version 26.04.6.6018"
             import re
-            match = re.search(r"version\s+(\d+)\.(\d+)", output)
+            match = re.search(r"version\s+(\d+)\.(\d+)(?:\.(\d+))?", output)
             if match:
-                major = int(match.group(1))
-                minor = int(match.group(2))
-                version_str = f"{major}.{minor}"
-                if (major, minor) >= floor:
+                found = (int(match.group(1)), int(match.group(2)),
+                         int(match.group(3) or 0))
+                version_str = ".".join(map(str, found))
+                if found >= floor:
                     return CheckResult(
                         "Nextflow Version", True, Severity.INFO,
                         f"Nextflow {version_str} (>= {floor_str})",

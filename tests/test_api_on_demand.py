@@ -506,7 +506,7 @@ def test_the_job_reports_cancels_and_ends_cancelled(rig):
         "cancelled", CANCELLED)
     assert _gone(launch["pid"]) and _gone(launch["child"])
     assert running_validation(rig.data) is None
-    assert rig.engine.cumulative() in (None, {})
+    assert rig.engine.checks() == []
     assert rig.engine.failure_logs() == []
     missing = rig.get(f"{OFFER}/jobs/{job['id']}")
     assert missing.status_code == 404
@@ -539,7 +539,7 @@ def test_a_cancel_during_the_genome_fetch_starts_no_pipeline(rig):
     assert asked.status_code == 202
     assert (ended["state"], ended["outcome_text"]) == (
         "cancelled", CANCELLED)
-    assert rig.engine.launch() is None and rig.engine.cumulative() in (None, {})
+    assert rig.engine.launch() is None and rig.engine.checks() == []
     assert running_validation(rig.data) is None
     rig.after.assert_called_once()
 

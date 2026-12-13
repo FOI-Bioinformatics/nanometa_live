@@ -17,7 +17,6 @@ from nanometa_live.core.parsers.blast_validation_parser import (
     ValidationStatus,
 )
 from nanometa_live.core.utils.validation_loaders import load_blast_validation_data
-from nanometa_live.core.workflow import pathogen_genomes_store as store
 
 
 def _backdate_mtime(path, seconds: int = 5) -> None:
@@ -484,49 +483,3 @@ class TestBlastValidationParserCache:
         # Next call must re-parse (different fingerprint).
         parser.get_validation_results()
         assert parser._results_cache_mtime != old_mtime
-
-
-
-# ---------------------------------------------------------------------------
-# Cumulative pathogen_genomes for resume-friendly on-demand validation
-# ---------------------------------------------------------------------------
-
-
-class TestCumulativePathogenGenomes:
-    """The 2026-04-30 refactor switched on-demand validation from per-call
-    ``pathogen_genomes_<taxid>.json`` files to a single accumulating
-    ``pathogen_genomes.json`` so Nextflow's per-(sample, taxid) work cache
-    can resume across calls. These tests pin that behaviour."""
-
-    @pytest.fixture
-    def folder(self, tmp_path):
-        return tmp_path / "results" / "on_demand_validation"
-
-    def test_load_returns_empty_dict_when_file_missing(self, folder):
-        assert store.load_pathogen_genomes(folder) == {}
-
-    def test_save_then_load_roundtrip(self, folder):
-        mapping = {"562": "/tmp/562.fasta", "1280": "/tmp/1280.fasta"}
-        path = store.save_pathogen_genomes(folder, mapping)
-        assert path == folder / "pathogen_genomes.json"
-        assert store.load_pathogen_genomes(folder) == mapping
-
-    @pytest.mark.parametrize("content", ["{ this is not json", "[1, 2, 3]"])
-    def test_load_recovers_from_a_damaged_file(self, folder, content):
-        # Corrupt file or a list at the root -> empty mapping (lets the next
-        # call rebuild)
-        folder.mkdir(parents=True)
-        (folder / "pathogen_genomes.json").write_text(content)
-        assert store.load_pathogen_genomes(folder) == {}
-
-    def test_save_atomically_replaces_existing_file(self, folder):
-        store.save_pathogen_genomes(folder, {"562": "/tmp/562.fasta"})
-        # Second save with different content should fully replace
-        store.save_pathogen_genomes(folder, {"1280": "/tmp/1280.fasta"})
-        assert store.load_pathogen_genomes(folder) == {"1280": "/tmp/1280.fasta"}
-        assert [p.name for p in folder.iterdir()] == ["pathogen_genomes.json"]
-
-    def test_pathogen_genomes_filename_is_stable(self):
-        """The on-demand list is seeded from the main run's file of the same
-        name."""
-        assert store.PATHOGEN_GENOMES_FILENAME == "pathogen_genomes.json"

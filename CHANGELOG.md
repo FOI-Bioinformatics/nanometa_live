@@ -13,6 +13,23 @@ Validation pages, run control: Start, Stop and Continue, the Configuration,
 Watchlist, Preparation and Deployment pages, the report export, Acknowledge
 and on-demand validation).
 
+### Changed
+
+- **Nextflow 26.10.8 and nanometanf 1.12.1 are required** (were 26.04.0 and
+  1.12.0). The readiness row "Nextflow Version" now compares the patch
+  number too.
+- **An on-demand check validates the organism asked for, and no other.** It
+  named every organism of the run as well, and in a batch run their earlier
+  results could not be reused, so a check ran every confirmation of the run
+  again (64 on a real run, one of them a 1 h 38 min BLAST) and stopped at
+  the 30-minute limit. The check hands the run's validation results to the
+  pipeline, which keeps the other organisms' results unchanged.
+- **BLAST checks at most 500 reads per organism and sample** (nanometanf's
+  `blast_max_reads`), a random subsample when there are more; the reads
+  checked are the denominator of the share. The Validation page and the
+  Organisms badges say so: "450 of 500, a random subsample of 7,843".
+  minimap2 still aligns every read.
+
 ### Fixed
 
 - **"BLAST Verified" on an organism's card now means what the Validation page

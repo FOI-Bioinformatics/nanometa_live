@@ -10,7 +10,7 @@ Nanometa Live is a real-time visualisation dashboard for Oxford Nanopore metagen
 
 - Python 3.11 or higher
 - Conda or Mamba (the canonical and supported pipeline profile)
-- Nextflow 26.04.0 or newer (the version nanometanf floors at)
+- Nextflow 26.10.8 or newer (the version nanometanf floors at)
 - A Kraken2 database
 - The nanometanf release named in the README compatibility table
 
@@ -675,7 +675,7 @@ blast_validation: false
 - Verify the results directory contains expected output files
 
 **Pipeline errors:**
-- Verify the conda environment is activated and `nextflow -version` reports 26.04.0 or newer
+- Verify the conda environment is activated and `nextflow -version` reports 26.10.8 or newer
 - Verify Kraken2 database path is correct
 - Review Nextflow logs in the results directory
 

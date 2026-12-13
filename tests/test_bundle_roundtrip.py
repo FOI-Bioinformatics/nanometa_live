@@ -48,7 +48,7 @@ def _build_pipeline_checkout(path: Path) -> None:
     path.mkdir(parents=True)
     (path / "main.nf").write_text("// fake pipeline\nworkflow {}\n")
     (path / "nextflow.config").write_text(
-        "plugins { id 'nf-schema@2.4.2' }\nmanifest { nextflowVersion = '>=26.04.0' }\n"
+        "plugins { id 'nf-schema@2.4.2' }\nmanifest { nextflowVersion = '>=26.10.8' }\n"
     )
 
 
@@ -81,7 +81,7 @@ def test_export_import_round_trip(tmp_path, monkeypatch):
     import tarfile
     with tarfile.open(str(out)) as tar:
         manifest = json.loads(tar.extractfile("manifest.json").read())
-    assert manifest["min_versions"]["nextflow"] == "26.04.0"
+    assert manifest["min_versions"]["nextflow"] == "26.10.8"
     assert manifest["export_warnings"] == []  # all genome paths under home
 
     # --- Import onto a fresh field machine ---

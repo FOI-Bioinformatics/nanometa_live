@@ -39,9 +39,9 @@ def test_an_earlier_result_does_not_stand_in_for_a_failed_check(rig):
     assert NAME in failed.value.sentence
     assert "the check itself failed" in failed.value.sentence
     assert "/" not in failed.value.sentence
-    # The log names the task, and the organism is in no later launch.
+    # The log names the task, and no check is recorded as made.
     assert BLAST in rig.failure_logs()[0].read_text()
-    assert rig.cumulative() is None
+    assert rig.checks() == []
 
 
 def test_the_other_samples_results_stand(rig):
@@ -50,7 +50,6 @@ def test_the_other_samples_results_stand(rig):
     outcome = rig.validate()
     assert outcome.failed == (FailedPart("barcode01", "blast"),)
     assert [line.sample for line in outcome.results] == ["barcode02"]
-    assert set(rig.cumulative()) == {"263"}
 
 
 def test_both_with_one_method_failed_names_it(rig):
@@ -77,7 +76,8 @@ def test_an_earlier_launchs_marker_says_nothing_about_this_one(rig):
 
 
 def test_another_organisms_failed_check_is_not_this_ones(rig):
-    """A launch checks the earlier organisms too; 2630 is not 263."""
+    """A marker of another organism or another stage is not this check's;
+    2630 is not 263."""
     rig.ignores((BLAST, "barcode01", 29459), (BLAST, "barcode01", 2630),
                 ("CHOPPER", "barcode01", 263))
     outcome = rig.validate()
@@ -99,8 +99,8 @@ def test_a_marker_that_names_no_organism_counts(rig):
                               FailedPart("barcode02", "minimap2"))
 
 
-def test_a_validation_that_checked_nothing_joins_no_list(rig):
+def test_a_validation_that_checked_nothing_records_no_check(rig):
     rig.mode("empty")
     outcome = rig.validate()
     assert (outcome.results, outcome.failed) == ((), ())
-    assert rig.cumulative() is None
+    assert rig.checks() == []

@@ -30,10 +30,14 @@ from typing import Any, Mapping, Optional, Tuple
 #: 1.12.0 (released 2026-11-24) types ``sample_name`` and ``taxids_to_validate``
 #: as string-or-integer, so a digit-only sample name and the single-taxid
 #: on-demand call pass nf-schema, and runs ``PIPELINE_INITIALISATION`` for
-#: ``--validation_only``; 1.11.0 refused all three. A ``1.12.0dev`` checkout
-#: passes this floor (``check_pipeline_compatibility`` accepts the
-#: development pre-release of exactly the floor version).
-NANOMETANF_MIN_VERSION = "1.12.0"
+#: ``--validation_only``; 1.11.0 refused all three. 1.12.1 takes
+#: ``--validation_previous_aggregate``, which an on-demand check sends since
+#: 2026-12-13: it checks one organism, and an older pipeline would rebuild the
+#: run's validation aggregate over that organism alone (nf-schema only warns
+#: about a parameter it does not know). A ``1.12.1dev`` checkout passes this
+#: floor (``check_pipeline_compatibility`` accepts the development pre-release
+#: of exactly the floor version).
+NANOMETANF_MIN_VERSION = "1.12.1"
 
 #: Where a resolved Nextflow assets root keeps the default remote
 #: repository's checkout (NextflowManager.DEFAULT_REMOTE_REPO).

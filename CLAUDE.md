@@ -144,7 +144,7 @@ and dependencies stay dynamic (`nanometa_live.__version__` and
 `requirements.txt`) so each has one place to edit. Console scripts:
 `nanometa-live`, `nanometa-prepare`, `nanometa-report`.
 
-`nanometa_live_env.yml` includes Nextflow (`>=26.04.0`) — without it the
+`nanometa_live_env.yml` includes Nextflow (`>=26.10.8`) — without it the
 environment yields a working dashboard and a pipeline that fails the moment
 Start Analysis is pressed. It must carry EVERY runtime requirement at the
 same floor as `requirements.txt` (`tests/test_env_yml_covers_requirements.py`
@@ -1893,14 +1893,27 @@ returns a `ValidationOutcome` or raises `ValidationCancelled` or
   dialog leaves the validation running and says so. An application that stops
   cancels its validation and waits up to 15 s (`validation_worker.ending_validation`
   for Dash's, `JobManager.shutdown` for the job).
-- **The genome list is cumulative.** `on_demand_validation/pathogen_genomes.json`
-  holds the organisms of earlier successful checks, and each launch is handed a
-  file of its own (`pathogen_genomes.launch.json`) with the main run's list,
-  those organisms and the new one (`pathogen_genomes_store.py`): nanometanf
-  rebuilds `validation_results.json` over exactly the taxids it is handed, so
-  a shorter list would shrink the aggregate. An organism joins only after a
-  success with a result
-  (`tests/test_on_demand_run.py::test_only_a_success_joins_the_cumulative_list`).
+- **A launch checks the organism asked for, and the aggregate keeps the
+  others (2026-12-13; do not regress).** `pathogen_genomes.launch.json` names
+  that organism's genome alone and `--taxids_to_validate` its taxid
+  (`pathogen_genomes_store.py`). nanometanf rebuilds
+  `validation/validation_results.json` over the organisms a launch checks, so
+  the launch also hands a copy of the run's aggregate,
+  `on_demand_validation/previous_validation_results.json`
+  (`--validation_previous_aggregate`, nanometanf 1.12.1), whose entries for
+  every other organism the pipeline carries over unchanged; none is handed
+  when the run has no readable aggregate. Until then each launch named every
+  organism of the run and of the earlier checks (the cumulative
+  `pathogen_genomes.json`, no longer read or written): in a chunked batch run
+  the main run's tasks carry a chunk number and never served the cache, so a
+  check ran every confirmation again (64, with a 1 h 38 min BLAST, on the
+  Phase 5 rehearsal) and passed the 30 min limit. Narrowing the aggregate
+  instead was rejected: the per-pair files differ from it (mean identity, the
+  name, three minimap2 results Confirmed against Partial on the rehearsal's
+  results) (`tests/test_on_demand_run.py::test_a_launch_names_only_the_organism_asked_for`,
+  `::test_the_other_organisms_stay_in_the_aggregate`; nanometanf
+  `modules/local/aggregate_validation_results/tests`, "an earlier aggregate
+  keeps the organisms not checked now").
 
 **The launch must share the main run's resume context** (2026-08-18): `-resume`
 resolves through `<launch dir>/.nextflow/history` and the `-work-dir` task
@@ -1912,9 +1925,8 @@ the outdir shares nothing `-resume` reads
 **A validation uses the confirmation settings its run was made with (ruling
 R29 of plan 4g; do not regress)** (`core/workflow/confirmation_settings.py`).
 Identity, hit rate, e-value, MAPQ, preset and the consensus settings are
-inputs of the validation tasks, and the launch names every validated organism
-of the run again: with other values all of them miss the cache, run again and
-are published over the run's files. The command used to send none, so the
+inputs of the validation tasks: with other values a repeated check misses the
+cache and is published over the run's files. The command used to send none, so the
 pipeline's defaults applied (MAPQ 10 where the GUI sends 30). It now hands over
 `-params-file <results>/on_demand_validation/confirmation_params.launch.json`,
 built by `parameter_mapping.confirmation_params`, the function the main launch
@@ -1925,9 +1937,7 @@ function and into `CONFIRMATION_SETTING_KEYS`. When the configuration differs
 from what the run recorded, the dialog names the settings (`OnDemandOffer.note`)
 (`tests/test_on_demand_confirmation_settings.py`). Checked in `-stub` mode with
 nanometanf on 2026-12-10: a second organism, with a changed configuration, left
-the first one's 5 tasks cached. In a real-time run the tasks carry a batch
-number, so the cache cannot serve them: the other organisms are checked again,
-with the same settings.
+the first one's 5 tasks cached.
 
 **The env build is inside the failed-result path, not above it.**
 `NextflowManager._build_nextflow_env` `raise`s `RuntimeError` in offline mode
@@ -1956,6 +1966,7 @@ offer then says so (`no_reads`).
 - `subworkflows/local/validation/main.nf` coerces `taxids_to_validate` to string before `.split()`. Nextflow's CLI parser silently promotes all-digit single values to `Integer` regardless of schema; coercion is required for single-taxid GUI calls. nf-schema (2.7.2+) applies the same cast to every command-line AND params-file string before it checks the type, so nanometanf's schema types the parameter `["string", "integer"]` (since 1.12.0dev); typed as string alone it refused the single-taxid `-params-file` the GUI writes for a run with one watched organism. `sample_name` is typed the same way since nanometanf 1.12.0dev (both of its call sites coerce to String, so `007` stays `007`), and `create_nextflow_params` sends it as a string whatever the config carried. nanometanf's `--validation_only` entry runs `PIPELINE_INITIALISATION` since 1.12.0dev as well, so the on-demand launch IS schema-validated now: validation-only is the fifth input mode (`--validation_only` with `--kraken2_output_dir` and `--reads_dir`) and needs no `--kraken2_db`.
 - `modules/local/minimap2_validation/main.nf` double-escapes `\\n` in the awk JSON writer because bare `\n` in a Groovy triple-quoted string expands at parse time.
 - `modules/local/blastn_validation/main.nf` deduplicates BLAST hits by `qseqid` so `hit_rate` stays bounded to `[0, 1]`. Counting raw HSPs produces hit rates above 1.
+- **BLAST checks at most `blast_max_reads` reads per task (nanometanf 1.12.1, default 500; 0 checks every read; 2026-12-13).** BLAST against a large reference costs about a second per read: 7,843 reads of the ricin barcode against a ~350 Mb plant genome took 1 h 38 min on the Phase 5 rehearsal. Above the cap a task checks a random subsample drawn with `seqtk sample -s 11` (the same reads on a resumed run); minimap2 still aligns every read. `blast_stats.json` then holds `total_reads` = the reads checked (the denominator of `hit_rate`), `reads_available` and `subsampled`, and the aggregate `blast_reads_checked`, `blast_reads_available` and `blast_subsampled`. The GUI takes the reads checked as the denominator on both paths (`ValidationResult.reads_available`, `_blast_subsample`, `apply_blast_stats`): against every read a clean 450 of 500 read 6% and Low Confidence. The Validation page's reads text and the Organisms badges add ", a random subsample of N" (`validation_levels.subsample_clause`; `tests/test_blast_subsample.py`). The per-read detail reads the hit table, which then holds the subsample's reads only, and its note says so (`validation_reads.subsample_note`, in `horizon_note`). In a chunked batch run or in real time the cap applies per chunk or batch, and the cumulative aggregator sums both counts.
 
 ## Offline Deployment
 
@@ -2380,16 +2391,19 @@ Three concerns:
    offline mode. `OnDemandValidator.genome_manager` was the one bypass; it now
    delegates to the singleton.
 
-### Toolchain floor (Nextflow 26.04.0)
+### Toolchain floor (Nextflow 26.10.8)
 
-`nanometanf` floors at `nextflowVersion = '>=26.04.0'` (manifest in
-`nanometanf/nextflow.config`). The matching `nf-core` conda env ships
-Nextflow 26.04.0 / nf-core/tools 4.0.2 / nf-test 0.9.5. All three are
-on conda-forge plus bioconda, so an environment without the shipped
-env can reproduce the toolchain with
-`micromamba create -c conda-forge -c bioconda nextflow=26.04.0 nf-test=0.9.5 nf-core`
-(verified 2026-10-27; `nextflow`, `nf-test` and `nf-core` all resolve
-from those two channels). The pipeline
+`nanometanf` floors at `nextflowVersion = '>=26.10.8'` (manifest in
+`nanometanf/nextflow.config`; raised from 26.04.0 on 2026-12-13 at the
+owner's request), and `_NEXTFLOW_MIN_VERSION` (`bundle_manager.py`) holds
+the same value for the readiness row "Nextflow Version", `nanometa-prepare
+doctor` and every bundle's `min_versions`. The readiness row compares the
+patch number too, since the floor is a patch release
+(`tests/test_readiness_offline_checks.py::TestNextflowFloor`). The `nf-core`
+conda env on this machine has Nextflow 26.10.8 / nf-test 0.9.5 since that
+day (Nextflow 26.04.0 before). Nextflow, nf-test and nf-core are on
+conda-forge plus bioconda, so the toolchain can be reproduced with
+`micromamba create -c conda-forge -c bioconda nextflow=26.10.8 nf-test=0.9.5 nf-core`. The pipeline
 parses cleanly under the strict v2 grammar (default in 26+) — no
 `NXF_SYNTAX_PARSER` opt-in needed. Verification is in
 `docs/audit/realtime-2026-05-09.md` sections 13 and 14.
@@ -2438,10 +2452,11 @@ The 25.10.x watchPath JVM cleanup hang (the historical reason for the
 `NXF_VER=25.04.7` workaround) was resolved upstream in 26.04.0.
 
 **nanometanf floor.** `core/workflow/pipeline_compat.py` owns
-`NANOMETANF_MIN_VERSION` (1.12.0 since 2026-11-07: the first nanometanf that
-accepts a digit-only `sample_name`, a single `taxids_to_validate` and a
-schema-validated `--validation_only`, all of which the GUI sends; a
-`1.12.0dev` checkout passes as the development pre-release of the floor).
+`NANOMETANF_MIN_VERSION` (1.12.1 since 2026-12-13: 1.12.0 was the first
+nanometanf that accepts a digit-only `sample_name`, a single
+`taxids_to_validate` and a schema-validated `--validation_only`, and 1.12.1
+takes the `--validation_previous_aggregate` an on-demand check sends; a
+`1.12.1dev` checkout passes as the development pre-release of the floor).
 `NextflowManager.setup`
 refuses a checkout below it by name, the readiness checklist carries a
 "Pipeline Version" row, and the README compatibility matrix names the same
@@ -6599,12 +6614,9 @@ star; note `docs/audit/react-validation-acknowledge-phase4g-2026-12-10.md`):
   more than 2 s between taking a lock and reading it (the holder's creation
   time is compared), was not tested. A run lock without `nextflow_created` (an
   earlier version's) still reads a reused process number as the pipeline.
-- In a real-time run an on-demand validation checks the run's other organisms
-  again, with the run's settings, because their tasks carry a batch number and
-  miss the cache. A run started before 2026-12-10 recorded no hit rate, preset
-  or consensus settings; the present configuration's are used for those.
-  Where one was changed since, every organism of that run is checked again
-  with the new value and the dialog does not say so.
+- A run started before 2026-12-10 recorded no hit rate, preset or consensus
+  settings; an on-demand check of it uses the present configuration's, and
+  the dialog does not say so.
 - A star asks nothing about a results folder that was gone before the
   application started (`/v2`) or the page was opened (Dash): it reads as a
   project without a run, as in the verdict.

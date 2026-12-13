@@ -351,7 +351,7 @@ class TestDoctorHandler:
              patch(
                  "nanometa_live.core.workflow.bundle_manager"
                  "._get_nextflow_version",
-                 return_value="26.04.0 build 1",
+                 return_value="26.10.8 build 1",
              ):
             with pytest.raises(SystemExit) as exc:
                 cli._doctor(args)

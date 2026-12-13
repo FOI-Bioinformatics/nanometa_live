@@ -139,4 +139,6 @@ def _figures(result: Any) -> Dict[str, Any]:
         "validated_reads": result.validated_reads,
         "validation_rate": round(result.percent_validated, 1),
         "status": badge_level(result.status_display),
+        # Set only for a BLAST check of a random subsample.
+        "reads_available": getattr(result, "reads_available", None),
     }

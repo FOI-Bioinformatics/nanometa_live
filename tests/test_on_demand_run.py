@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 
 import psutil
 import pytest
@@ -283,78 +284,92 @@ def test_a_validation_past_its_time_is_stopped(rig, monkeypatch):
     assert _gone(launch["pid"]) and _gone(launch["child"])
     assert "did not finish" in failed.value.sentence
     assert "time" in rig.failure_logs()[0].read_text()
-    assert rig.cumulative() is None
+    assert rig.checks() == []
 
 
-# -- The genome list (V7, planning ruling P1) ----------------------------------
+# -- What a launch is handed (2026-12-13) ---------------------------------------
 
-def _earlier(rig):
-    """A validation that succeeded before: *B. melitensis*."""
-    mapping = {"29459": str(rig.genome(29459))}
-    rig.cumulative(mapping)
-    return mapping
+def _run_aggregate(rig):
+    """The run's aggregate: B. melitensis (29459) in two samples, and 263
+    from the main run."""
+    return rig.aggregate({
+        "barcode01": {"29459": {"taxid": 29459, "validation_method": "blast",
+                                "blast_hits": 40, "validation_status": "confirmed"},
+                      "263": {"taxid": 263, "validation_method": "blast",
+                              "blast_hits": 2, "validation_status": "rejected"}},
+        "barcode03": {"29459": {"taxid": 29459, "validation_method": "minimap2",
+                                "mapped_reads": 12, "validation_status": "partial"}},
+    })
 
 
-def test_only_a_success_joins_the_cumulative_list(rig):
-    before = _earlier(rig)
+def test_a_launch_names_only_the_organism_asked_for(rig):
+    """The main run's organisms are not checked again: in a batch run their
+    tasks carry a chunk number and the cache never served them, so every
+    check ran all of them (64 on the Phase 5 rehearsal) and passed 30 min."""
+    main_run = rig.results / "pipeline_input" / "pathogen_genomes.json"
+    main_run.parent.mkdir(parents=True)
+    main_run.write_text(json.dumps({"29459": str(rig.genome(29459))}))
     mine = str(rig.genome(263))
+    rig.validate()
+    assert rig.flag("--taxids_to_validate") == "263"
+    assert rig.launch()["genomes"] == {"263": mine}
 
+
+def test_the_other_organisms_stay_in_the_aggregate(rig):
+    """nanometanf rebuilds the aggregate over the organism it checks and
+    carries the others over from the copy it is handed; the checked
+    organism's earlier entry is replaced."""
+    before = _run_aggregate(rig)
+    rig.genome(263)
+    rig.validate()
+    handed = Path(rig.flag("--validation_previous_aggregate"))
+    assert handed.parent == rig.results / "on_demand_validation"
+    assert json.loads(handed.read_text())["results"] == before
+    after = rig.aggregate()
+    assert after["barcode01"]["29459"] == before["barcode01"]["29459"]
+    assert after["barcode03"] == before["barcode03"]
+    assert after["barcode01"]["263"]["blast_hits"] == 180
+    assert after["barcode02"]["263"]["blast_hits"] == 10
+
+
+def test_a_run_without_an_aggregate_hands_none(rig):
+    """And a copy left by an earlier launch is not handed in its place."""
+    stale = rig.results / "on_demand_validation" / "previous_validation_results.json"
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text(json.dumps({"results": {"barcode09": {}}}))
+    rig.genome(263)
+    rig.validate()
+    assert "--validation_previous_aggregate" not in rig.launch()["argv"]
+    assert not stale.exists()
+
+
+def test_an_unreadable_aggregate_is_not_handed(rig):
+    """nanometanf stops on a file it cannot read; the other organisms are
+    still shown from their own result files."""
+    path = rig.results / "validation" / "validation_results.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{ not json")
+    rig.genome(263)
+    rig.validate()
+    assert "--validation_previous_aggregate" not in rig.launch()["argv"]
+
+
+def test_a_failed_or_cancelled_check_records_nothing(rig):
+    rig.genome(263)
     rig.mode("fail")
     with pytest.raises(ValidationFailed):
         rig.validate()
-    assert rig.cumulative() == before
-    # The launch was handed the earlier organism and this one.
-    assert rig.launch()["genomes"] == {**before, "263": mine}
-    assert rig.flag("--taxids_to_validate") == "263,29459"
+    assert rig.checks() == []
 
     (rig.fake / "launch.json").unlink()
     rig.mode("hang")
     with pytest.raises(ValidationCancelled):
         rig.validate(cancelled=lambda: rig.launch() is not None)
-    assert rig.cumulative() == before
+    assert rig.checks() == []
 
     rig.mode("ok")
     rig.validate()
-    assert rig.cumulative() == {**before, "263": mine}
-
-
-def test_a_killed_validation_leaves_the_cumulative_list(rig):
-    """A process ended without warning cleans nothing up: the list must be
-    right while Nextflow runs, not only afterwards."""
-    before = _earlier(rig)
-    rig.genome(263)
-    rig.mode("hang")
-    while_running = []
-
-    def look():
-        if rig.launch() is None:
-            return False
-        while_running.append(rig.cumulative())
-        return True
-
-    with pytest.raises(ValidationCancelled):
-        rig.validate(cancelled=look)
-    assert while_running[0] == before
-
-
-def test_the_next_launch_runs_no_failed_organism(rig):
-    rig.genome(263)
-    rig.mode("fail")
-    with pytest.raises(ValidationFailed):
-        rig.validate()
-    rig.mode("ok")
-    rig.genome(1392, "Bacillus anthracis")
-    rig.validate(ValidationTarget(1392, "Bacillus anthracis", "blast"))
-    assert rig.flag("--taxids_to_validate") == "1392"
-
-
-def test_a_listed_genome_that_was_deleted_is_not_launched(rig):
-    """The pipeline stops on a genome path it cannot stage."""
-    _earlier(rig)
-    (rig.data / "genomes" / "29459.fasta").unlink()
-    rig.genome(263)
-    rig.validate()
-    assert rig.flag("--taxids_to_validate") == "263"
+    assert rig.checks() == ["263"]
 
 
 # -- The lock ------------------------------------------------------------------

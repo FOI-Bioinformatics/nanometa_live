@@ -57,4 +57,4 @@ def test_an_environment_that_cannot_be_built_is_a_failure(rig):
     assert "/" not in failed.value.sentence
     (log,) = rig.failure_logs()
     assert "conda cache missing: /field/conda" in log.read_text()
-    assert rig.launch() is None and rig.cumulative() is None
+    assert rig.launch() is None and rig.checks() == []

@@ -5,9 +5,10 @@ nanometanf's ``--validation_only`` entry over the run's own results folder:
 
 1. the organism's genome is looked up, and fetched when it is missing
    (``on_demand_genomes``; the preparation lock is held for the fetch only);
-2. the launch is handed the genome list of the earlier validations with this
-   organism added (``pathogen_genomes_store``), and the confirmation settings
-   the run was made with (``confirmation_settings``);
+2. the launch is handed this organism's genome alone, a copy of the run's
+   validation aggregate whose other organisms nanometanf carries over
+   (``pathogen_genomes_store``), and the confirmation settings the run was
+   made with (``confirmation_settings``);
 3. Nextflow runs with ``-resume`` in the main run's launch and work folder,
    as a child process that a cancel ends with everything it started;
 4. the results the pipeline published into ``<results>/validation/`` are read
@@ -207,6 +208,8 @@ class OnDemandValidator:
         try:
             list_path, genomes = pathogen_genomes_store.write_launch_list(
                 self.validation_dir, target.taxid, genome)
+            previous = pathogen_genomes_store.write_previous_aggregate(
+                self.results_dir, self.validation_dir)
             params_file = write_params_file(
                 self.validation_dir, str(self.results_dir), config)
         except OSError as exc:
@@ -217,7 +220,8 @@ class OnDemandValidator:
         cmd = self._command(source, config, target.method, work_dir=work_dir,
                             reads_dir=reads_dir, genome_list=list_path,
                             taxids=sorted(genomes, key=int),
-                            params_file=params_file)
+                            params_file=params_file,
+                            previous_aggregate=previous)
         before = marker_stamps(self.results_dir)
         say(RUNNING)
         self._run(cmd, launch_dir, target, config, held, cancelled)
@@ -225,8 +229,6 @@ class OnDemandValidator:
         failed, details = failed_checks(self.results_dir, target.taxid, before)
         outcome = self._outcome(target, failed)
         if outcome.results:
-            pathogen_genomes_store.add_taxid_to_pathogen_genomes(
-                self.validation_dir, target.taxid, genome)
             record_check(self.results_dir, target, failed)
         elif failed:
             raise self._failed(cmd, launch_dir,
@@ -292,17 +294,17 @@ class OnDemandValidator:
 
     def _command(self, source: str, config: Dict[str, Any], method: str, *,
                  work_dir: Path, reads_dir: Path, genome_list: Path,
-                 taxids: List[str], params_file: Path) -> List[str]:
+                 taxids: List[str], params_file: Path,
+                 previous_aggregate: Optional[Path] = None) -> List[str]:
         """The Nextflow command.
 
-        Every listed organism is named, not only the new one: the pipeline
-        rebuilds its aggregate over the organisms it is handed. ``-resume``
-        serves the ones an earlier validation checked from the work folder,
-        because ``params_file`` gives the validation tasks the settings of the
-        run, whatever the configuration says now. The main run's own tasks are
-        served only where they were given the same read files; a real-time
-        run's carry a batch number and never are. Those organisms are checked
-        again, over all their reads and by the same settings.
+        Only the organism asked for is named. The pipeline rebuilds its
+        aggregate over the organisms it checks and carries every other
+        organism's entry over from ``previous_aggregate``, the copy of the
+        run's aggregate (None when the run has none). ``params_file`` gives the
+        validation tasks the settings of the run, whatever the configuration
+        says now, so ``-resume`` serves a repeated check of the same organism
+        from the work folder.
         """
         # "remote:dev" is a configuration value, not a project name.
         project, revision = parse_pipeline_source(source)
@@ -321,6 +323,10 @@ class OnDemandValidator:
             "--pathogen_genomes", str(genome_list),
             "--taxids_to_validate", ",".join(taxids),
             "--outdir", str(self.results_dir),
+        ]
+        if previous_aggregate is not None:
+            cmd += ["--validation_previous_aggregate", str(previous_aggregate)]
+        cmd += [
             "-profile", config.get("pipeline_profile", "conda"),
         ]
         return cmd + resource_ceiling_args(config)

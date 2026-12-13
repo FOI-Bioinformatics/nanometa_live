@@ -7,7 +7,8 @@ what ``FAKE_NEXTFLOW_MODE`` says:
 
 - ``ok`` publishes ``validation/validation_results.json`` as nanometanf's
   aggregation writes it (and the alignments of a minimap2 check) with the
-  figures of ``Rig.publishes``, and exits 0;
+  figures of ``Rig.publishes``, carrying over the other organisms of
+  ``--validation_previous_aggregate``, and exits 0;
 - ``empty`` exits 0 and publishes nothing;
 - ``fail`` writes to its error output and exits 1;
 - ``hang`` starts a child of its own and waits;
@@ -114,6 +115,15 @@ if mode == "ok":
                     f"r{i}", 500, 0, 500, "+", "NZ_1", 100000, i * 500,
                     i * 500 + 500, 490, 500, 60))) + "\n" for i in range(hits)))
             entries[sample][taxid] = entry
+    # nanometanf 1.12.1 carries the earlier aggregate's other organisms over.
+    checked = set(given("--taxids_to_validate").split(","))
+    if "--validation_previous_aggregate" in argv:
+        earlier = json.loads(Path(given("--validation_previous_aggregate"))
+                             .read_text()).get("results", {})
+        for sample, held in earlier.items():
+            for taxid, entry in held.items():
+                if taxid not in checked:
+                    entries.setdefault(sample, {}).setdefault(taxid, entry)
     (out / "validation_results.json").write_text(json.dumps(
         {"validation_method": method, "results": entries}))
 '''
@@ -277,12 +287,24 @@ class Rig:
         (self.results / "kraken2" / f"{sample}.kraken2.classified.fastq.gz"
          ).write_bytes(b"\x1f\x8b")
 
-    def cumulative(self, mapping: Optional[Dict[str, str]] = None):
-        path = self.results / "on_demand_validation" / "pathogen_genomes.json"
-        if mapping is not None:
+    def aggregate(self, results: Optional[Dict[str, Any]] = None
+                  ) -> Optional[Dict[str, Any]]:
+        """The ``results`` of the run's validation aggregate, written first
+        when given."""
+        path = self.results / "validation" / "validation_results.json"
+        if results is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(mapping))
-        return json.loads(path.read_text()) if path.exists() else None
+            path.write_text(json.dumps({"results": results}))
+        return (json.loads(path.read_text())["results"]
+                if path.exists() else None)
+
+    def checks(self) -> List[str]:
+        """The taxids of the checks recorded as made (``checks.tsv``)."""
+        path = self.results / "on_demand_validation" / "checks.tsv"
+        if not path.exists():
+            return []
+        return [line.split("\t")[2] for line in
+                path.read_text().splitlines()[1:] if line.strip()]
 
     def launch(self) -> Optional[Dict[str, Any]]:
         path = self.fake / "launch.json"

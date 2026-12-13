@@ -134,6 +134,22 @@ def _stat_digest(folders: List[Path], files: List[Path]) -> tuple:
     return (latest, count, mtimes, sizes, names)
 
 
+def _blast_subsample(entry: Dict[str, Any], method: Any
+                     ) -> Tuple[Optional[int], Optional[int]]:
+    """(reads checked, reads given) of an aggregate entry whose BLAST check
+    was of a random subsample, else (None, None)."""
+    if method == "minimap2" or not entry.get("blast_subsampled"):
+        return None, None
+    try:
+        checked = int(entry.get("blast_reads_checked") or 0)
+        available = int(entry.get("blast_reads_available") or 0)
+    except (TypeError, ValueError):
+        return None, None
+    if checked <= 0 or available <= checked:
+        return None, None
+    return checked, available
+
+
 def _carried_mapq(entry: Dict[str, Any], method: Any) -> Optional[float]:
     """The mean MAPQ a result's source carried. None for a coverage-class
     (minimap2 or both) result whose source carried none: its mapping
@@ -213,6 +229,11 @@ class ValidationResult:
     #: Amplicon-like coverage: a small share of the genome, deeply covered.
     #: Such a result must not be downgraded for thin breadth.
     coverage_concentrated: bool = False
+    #: The reads a BLAST check was given when it checked a random subsample
+    #: of them (nanometanf's ``blast_max_reads``); ``total_reads`` and
+    #: ``validated_reads`` are then of the subsample. None when every read
+    #: was checked.
+    reads_available: Optional[int] = None
     errors: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -753,13 +774,18 @@ class ValidationParser:
                     kraken_reads = entry.get('kraken_reads', 0) or 0
                     hit_rate = entry.get('hit_rate', 0.0) or 0.0
                     validated = entry.get('blast_hits', entry.get('mapped_reads', 0)) or 0
+                    # A BLAST check of a random subsample (nanometanf 1.12.1,
+                    # blast_max_reads): its hits are of the reads it checked,
+                    # which are then the denominator, not every read.
+                    checked, available = _blast_subsample(entry, method)
 
                     result = ValidationResult(
                         sample_id=sample_id,
                         taxid=tid,
                         species=entry.get('species', ''),
-                        total_reads=int(kraken_reads),
+                        total_reads=int(checked or kraken_reads),
                         validated_reads=int(validated),
+                        reads_available=available,
                         percent_validated=min(
                             100.0, hit_rate * 100 if hit_rate <= 1.0 else hit_rate
                         ),

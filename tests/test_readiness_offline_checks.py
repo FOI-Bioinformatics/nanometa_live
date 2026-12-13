@@ -1,6 +1,6 @@
 """Readiness checks for offline deployments (2026-08-27 audit, findings 7/9).
 
-- The Nextflow floor is 26.04.0 (nanometanf's manifest and the bundle's
+- The Nextflow floor is 26.10.8 (nanometanf's manifest and the bundle's
   ``min_versions``), not the 23.0 the checklist used to accept -- a field
   machine on 24.x got a green check and failed at Start Analysis.
 - Offline mode gains two checks the checklist never made: the Nextflow
@@ -40,10 +40,19 @@ class TestNextflowFloor:
     def test_24x_fails_the_floor(self):
         result = self._check("nextflow version 24.10.0.5889")
         assert result.passed is False
-        assert "26.04" in result.message
+        assert "26.10.8" in result.message
 
-    def test_26_04_passes(self):
+    def test_the_release_before_the_floor_fails(self):
         result = self._check("nextflow version 26.04.6.6018")
+        assert result.passed is False
+
+    def test_an_earlier_patch_of_the_floors_release_fails(self):
+        # The floor is a patch release: 26.10.3 is below 26.10.8.
+        result = self._check("nextflow version 26.10.3.6100")
+        assert result.passed is False
+
+    def test_the_floor_passes(self):
+        result = self._check("      version 26.10.8 build 12100")
         assert result.passed is True
 
     def test_27_passes(self):

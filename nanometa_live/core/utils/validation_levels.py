@@ -25,6 +25,24 @@ MIN_READS_FOR_CONFIRMED = 10
 PARTIAL_RATE = 50.0
 
 
+def subsample_clause(available, checked) -> str:
+    """The words that say a BLAST check was of a random subsample: the
+    reads it was given (``available``) beside those it checked. Empty when
+    it checked every read, or ``available`` is not recorded.
+
+    nanometanf checks at most ``blast_max_reads`` reads per task (500 by
+    default), because BLAST against a large reference costs about a second
+    per read; the share and the read counts are then of the subsample.
+    """
+    try:
+        available, checked = int(available or 0), int(checked or 0)
+    except (TypeError, ValueError):
+        return ""
+    if checked <= 0 or available <= checked:
+        return ""
+    return f", a random subsample of {available:,}"
+
+
 #: The words of the BLAST badge for each level, as the Organisms page shows
 #: them (``no_data`` is the badge's "Not Verified"). The view model's badges
 #: and the legend below both take them from here.

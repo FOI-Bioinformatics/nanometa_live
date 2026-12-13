@@ -9,7 +9,8 @@ from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
 from nanometa_live.core.parsers.pair_files import PUBLISH_DELAY_S, written_at
-from nanometa_live.core.utils.validation_levels import BLAST_LEVEL_LABELS
+from nanometa_live.core.utils.validation_levels import (
+    BLAST_LEVEL_LABELS, subsample_clause)
 from nanometa_live.core.workflow.on_demand_helpers import CheckRecord
 
 _BADGE_LEVELS = ("validated", "partial", "failed", "no_data")
@@ -55,22 +56,26 @@ def _blast_only_badge(data: Mapping[str, Any]) -> ValidationBadge:
     else:
         share, total = _share(data.get("validation_rate"),
                               data.get("total_reads"))
+        clause = subsample_clause(data.get("reads_available"),
+                                  data.get("total_reads"))
         detail = (f"{share} verified "
                   f"({int(_number(data.get('validated_reads'))):,} of "
-                  f"{total} reads)")
+                  f"{total} reads{clause})")
     return ValidationBadge(method="BLAST", level=level,
                            label=_BLAST_LABELS[level], detail=detail)
 
 
 def _method_badge(method: str, status: Any, rate: Any, validated: Any,
-                  total: Any, avg_mapq: Any = 0) -> ValidationBadge:
+                  total: Any, avg_mapq: Any = 0,
+                  available: Any = None) -> ValidationBadge:
     """One method's badge beside another's (``ValidationBadge`` today)."""
     level = status if status in _BADGE_LEVELS else "no_data"
     if status == "no_data":
         return ValidationBadge(method=method, level=level, label="N/A",
                                detail=f"{method} validation not available")
+    clause = subsample_clause(available, total)
     label, total = _share(rate, total)
-    detail = f"{label} ({int(_number(validated)):,}/{total})"
+    detail = f"{label} ({int(_number(validated)):,}/{total}{clause})"
     if method == "minimap2" and _number(avg_mapq) > 0:
         detail += f" MapQ:{_number(avg_mapq):.0f}"
     return ValidationBadge(method=method, level=level, label=label,
@@ -92,7 +97,8 @@ def validation_badges(data: Optional[Mapping[str, Any]]
         _method_badge("BLAST", data.get("status", "no_data"),
                       data.get("validation_rate", 0),
                       data.get("validated_reads", 0),
-                      data.get("total_reads", 0)),
+                      data.get("total_reads", 0),
+                      available=data.get("reads_available")),
         _method_badge("minimap2", data.get("minimap2_status", "no_data"),
                       data.get("minimap2_validation_rate", 0),
                       data.get("minimap2_validated_reads", 0),
