@@ -1582,22 +1582,25 @@ class GenomeDownloadManager:
 
     def generate_pathogen_genomes_json(
         self,
-        taxids: List[int],
+        species: List[Dict[str, Any]],
         output_path: Optional[Path] = None,
-        taxid_mapping: Optional[Dict[int, int]] = None
     ) -> Optional[Path]:
         """
         Generate a pathogen_genomes.json file for nanometanf validation.
 
-        Creates a JSON file mapping taxids to genome FASTA paths, suitable
-        for passing to the nanometanf VALIDATION subworkflow.
+        Creates a JSON file mapping each database taxid the reads are
+        extracted for to the reference genome they are checked against,
+        suitable for passing to the nanometanf VALIDATION subworkflow.
 
         Args:
-            taxids: List of NCBI taxids to include (for looking up downloaded genomes)
-            output_path: Where to write the JSON file. Defaults to cache_dir/pathogen_genomes.json
-            taxid_mapping: Optional mapping of NCBI taxid -> Kraken2 database taxid.
-                          If provided, the JSON keys will use the Kraken2 taxids
-                          (for GTDB databases), while file lookup uses NCBI taxids.
+            species: One dict per watched entry, as
+                ``get_validation_species_from_watchlist`` gives it: ``taxid``
+                (the entry's NCBI or pseudo taxid), ``kraken_taxid`` (the
+                database node the reads are extracted for, the JSON key) and
+                ``genome_taxid`` (the taxid the entry's genome is cached
+                under: its own database taxid, else its NCBI taxid; rule F4).
+            output_path: Where to write the JSON file. Defaults to
+                cache_dir/pathogen_genomes.json
 
         Returns:
             Path to the generated JSON file, or None if no genomes available
@@ -1605,25 +1608,37 @@ class GenomeDownloadManager:
         if output_path is None:
             output_path = self.cache_dir / "pathogen_genomes.json"
 
-        # Key is kraken_taxid (what the pipeline filters on). The FILE is
-        # normally cached under the NCBI taxid, but an entry with no NCBI
-        # identity carries a synthetic pseudo-taxid and its genome is cached
-        # under the database node instead -- so try the NCBI taxid first and
-        # fall back to the kraken taxid. Looking up only by the NCBI taxid
-        # returned None here, and the launch disabled validation with "no
-        # pathogen genomes downloaded" while the genome sat in the cache
-        # (2026-08-18 Bioshield exercise run).
-        genome_mapping = {}
-        for ncbi_taxid in taxids:
-            if taxid_mapping and ncbi_taxid in taxid_mapping:
-                key_taxid = taxid_mapping[ncbi_taxid]
-            else:
-                key_taxid = ncbi_taxid
-            genome_path = self.get_genome_path(ncbi_taxid)
-            if (not genome_path or not genome_path.exists()) and key_taxid != ncbi_taxid:
-                genome_path = self.get_genome_path(key_taxid)
-            if genome_path and genome_path.exists():
-                genome_mapping[str(key_taxid)] = str(genome_path)
+        # Built per entry, never through an NCBI taxid -> node map: entries
+        # that share an NCBI taxid (the E. coli forks at 562, the B. mallei
+        # and Brucella subspecies) collapsed to the last one, and the genome
+        # was looked up by the NCBI taxid first, so a fork was checked against
+        # the NCBI genome instead of its own (2026-12-13 rehearsal: 120 of 129
+        # entries, E. coli never confirmation-tested). The genome is the one
+        # the entry's genome is cached under, then the one cached under the
+        # node (an entry with only a pseudo-taxid, 2026-08-18). When several
+        # entries share a node, the node's own entry decides, since the reads
+        # extracted are the node's.
+        genome_mapping: Dict[str, str] = {}
+        owner: Dict[str, bool] = {}
+        for item in species or []:
+            key_taxid = item.get("kraken_taxid") or item.get("taxid")
+            if not key_taxid:
+                continue
+            key = str(key_taxid)
+            own_node = str(item.get("genome_taxid") or "") == key
+            if key in genome_mapping and (owner[key] or not own_node):
+                continue
+            genome_path = None
+            for candidate in (item.get("genome_taxid"), key_taxid, item.get("taxid")):
+                if not candidate:
+                    continue
+                path = self.get_genome_path(candidate)
+                if path and path.exists():
+                    genome_path = path
+                    break
+            if genome_path:
+                genome_mapping[key] = str(genome_path)
+                owner[key] = own_node
 
         if not genome_mapping:
             logger.warning("No downloaded genomes found for provided taxids")

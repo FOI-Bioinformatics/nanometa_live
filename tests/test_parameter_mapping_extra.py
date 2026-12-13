@@ -220,7 +220,7 @@ class TestPathogenGenomesLocation:
         manager.get_genome_path.return_value = None
         manager.blast_db_status.return_value = {"present": [263], "missing": [], "no_genome": []}
 
-        def _gen(taxids, output_path=None, taxid_mapping=None):
+        def _gen(species, output_path=None):
             # Mirror the real manager: write the JSON at the requested path.
             os.makedirs(os.path.dirname(output_path), exist_ok=True)
             with open(output_path, "w") as fh:

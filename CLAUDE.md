@@ -1503,7 +1503,21 @@ or BLAST database that read as present.
   its mapping (F5). An organism's genome is named by
   `genome_taxid_for_entry` (database taxid first) for counting, fetching,
   the one-row download and deleting (F4). Pinned in
-  `tests/test_preparation_stages.py`.
+  `tests/test_preparation_stages.py`. The launch's
+  `pipeline_input/pathogen_genomes.json` follows the same rule
+  (2026-12-13; do not regress): it is built per entry
+  (`GenomeDownloadManager.generate_pathogen_genomes_json(species)`), key
+  the node the reads are extracted for, genome the one cached under the
+  entry's `genome_taxid` (its own database taxid, else its taxid), then
+  the node's; where entries share a node, the node's own entry decides.
+  It was built through an NCBI taxid -> node map, so entries sharing an
+  NCBI taxid collapsed to the last one, and the genome was looked up by
+  NCBI taxid first: on the Phase 5 rehearsal 120 of 129 entries reached
+  the pipeline, E. coli (1,528 reads), E. coli_E, B. mallei subsp.
+  mallei and Brucella melitensis subsp. melitensis were never
+  confirmation-tested, and 20 nodes were checked against an older
+  NCBI-numbered file instead of the genome Preparation had fetched
+  (`tests/test_pathogen_genomes_forks.py`).
 - **The records file** `<project state>/preparation_results.json`
   (`core/workflow/preparation_state.py`, `read_records`, `write_record`)
   holds each stage's last record, whichever process ran it, and survives a
@@ -6746,13 +6760,24 @@ app (function-scoped fixture) to reset a once-per-session guard. Background
 needs DiskcacheManager/`set_progress`/subprocess harnessing that yields brittle
 wiring-only tests; prefer covering the pure helpers they delegate to.
 
-Real test data:
+Real test data (paths checked 2026-12-13):
 ```
-/Users/andreassjodin/Desktop/ONT/demodata_ONT/data/nanometa_testdata/
-├── multiple_fastq/    # Barcoded
-└── single_fastq/      # Flat
-Kraken2 DB: /Users/andreassjodin/Desktop/ONT/demodata_ONT/database/kraken2.gtdb_bac120_4Gb
+Reads (Nanopore, one file per barcode, ~430 MB):
+  /Users/andreassjodin/Documents/Work/Projects/2026_eNOVATION-fastq/
+  LVS (F. tularensis) bc11/15/17/18, D6300 mock bc14/21, ricin bc12/22/23,
+  Turex bc13, negative control bc16. Flat: stage into barcodeNN/ folders
+  for by_barcode input.
+Kraken2 DB (flextaxd, NCBI backbone with grafted GTDB clades, 8.0 GB hash):
+  NAS:   /Volumes/personal_folder/Andreas/work/krakendb/bioshield26.1_8G
+  Local: /Users/andreassjodin/nanometa-phase5/db/bioshield26.1_8G
+  Run from the local copy: classifying from the SMB share or a USB drive
+  pages the memory-mapped hash at random and is very slow.
+Small viral pair (fast checks):
+  /Users/andreassjodin/Code/kraken2-server/testing/virus-zymo-kraken2
+  /Users/andreassjodin/Code/kraken2-server/testing/virus-zymo-kraken.reads.fastq.gz
 ```
+Run folders must be on a local APFS disk: an exFAT volume cannot hold
+Nextflow's LevelDB cache, and macOS writes AppleDouble sidecars there.
 
 ## Documentation
 
