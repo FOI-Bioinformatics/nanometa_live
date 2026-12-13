@@ -83,8 +83,9 @@ class PreparationResult:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     genomes_downloaded: int = 0
-    # Genomes that were attempted but failed to download (usually NCBI/GTDB
-    # unreachable). Explains a low genome/BLAST-DB count to the operator.
+    # Genomes that were attempted but failed to download (no reference genome
+    # at NCBI/GTDB, or the services not reached). Explains a low genome/BLAST-DB
+    # count to the operator.
     genomes_failed: int = 0
     blast_dbs_built: int = 0
     # Honest breakdown so "N genomes, M BLAST DBs" is explainable: DBs already

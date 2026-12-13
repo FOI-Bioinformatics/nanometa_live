@@ -111,7 +111,7 @@
         ],
         "finished_at": "2026-12-04T09:30:00+00:00",
         "level": "warnings",
-        "sentence": "1 reference genome(s) could not be downloaded -- this is usually NCBI/GTDB being unreachable. BLAST will be limited to the genomes already present; minimap2 and classification are unaffected. Re-run Prepare once connectivity is restored."
+        "sentence": "1 reference genome(s) could not be downloaded: NCBI and GTDB may hold no reference genome for these organisms, or could not be reached. Their detections cannot be confirmed by sequence matching or genome alignment; classification is unaffected. If the cause was the network, run Prepare again once connected."
       },
       "stage": "download_genomes",
       "status_label": "Completed with warnings"

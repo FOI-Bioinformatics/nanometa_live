@@ -224,11 +224,18 @@ def mappings_without_entries() -> StageRecord:
 # -- download_genomes -----------------------------------------------------
 
 
+# The cause is not known here: NCBI and GTDB may hold no single reference
+# genome for the organism (a family, a genus, a toxin-producing algal
+# group), or may not have been reached. The sentence used to say "usually
+# NCBI/GTDB being unreachable" and "minimap2 is unaffected"; on the Phase 5
+# rehearsal every miss was a taxon with no reference genome, and both
+# confirmation methods need the genome.
 GENOMES_FAILED_SENTENCE = (
-    "{failed} reference genome(s) could not be downloaded -- this is "
-    "usually NCBI/GTDB being unreachable. BLAST will be limited to the "
-    "genomes already present; minimap2 and classification are unaffected. "
-    "Re-run Prepare once connectivity is restored."
+    "{failed} reference genome(s) could not be downloaded: NCBI and GTDB "
+    "may hold no reference genome for these organisms, or could not be "
+    "reached. Their detections cannot be confirmed by sequence matching or "
+    "genome alignment; classification is unaffected. If the cause was the "
+    "network, run Prepare again once connected."
 )
 
 
