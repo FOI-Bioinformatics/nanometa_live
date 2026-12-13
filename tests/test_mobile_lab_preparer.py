@@ -404,8 +404,9 @@ class TestDownloadAndBlastStages:
         assert result.genomes_downloaded == 2  # 562 and 1280; 999 skipped
 
     def test_download_failures_reported_as_warning(self, tmp_path, monkeypatch):
-        # Operator feedback: with NCBI/GTDB unreachable, downloads return None.
-        # The operator must be told why the genome (and BLAST) count is low.
+        # Operator feedback: a download that returns None (no reference genome
+        # at NCBI or GTDB, or neither reachable) must be stated, with why the
+        # genome (and BLAST) count is low.
         class _Manager:
             def has_genome(self, taxid):
                 return False
@@ -426,7 +427,7 @@ class TestDownloadAndBlastStages:
         prep._run_download_genomes(2, result, True)
         assert result.genomes_downloaded == 1
         assert result.genomes_failed == 1
-        assert any("could not be downloaded" in w and "NCBI/GTDB" in w
+        assert any("could not be downloaded" in w and "NCBI and GTDB" in w
                    for w in result.warnings)
 
     def test_download_genomes_respects_cancel(self, tmp_path, monkeypatch):
