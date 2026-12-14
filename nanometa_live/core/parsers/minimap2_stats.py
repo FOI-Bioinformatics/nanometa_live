@@ -137,7 +137,7 @@ def collect_minimap2_results(
     }
     out: List = []
     for mm2_dir in minimap2_stats_dirs(results_dir, validation_dir):
-        for stats_file in mm2_dir.glob("*.minimap2_stats.json"):
+        for stats_file in sorted(mm2_dir.glob("*.minimap2_stats.json")):
             mm2 = parse_minimap2_stats_json(stats_file)
             if mm2 is None:
                 continue

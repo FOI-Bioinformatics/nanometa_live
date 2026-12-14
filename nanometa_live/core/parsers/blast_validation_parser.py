@@ -975,7 +975,7 @@ class ValidationParser:
         seen_keys = {_result_key(r) for r in results}
 
         # Per-(sample, taxid) individual JSON summaries
-        json_files = list(self.validation_dir.glob('*_validation.json'))
+        json_files = sorted(self.validation_dir.glob('*_validation.json'))
         for json_file in json_files:
             result = self.parse_validation_json(json_file)
             if result:
@@ -1262,7 +1262,7 @@ def parse_blast_per_read(
         df.columns = base[:ncols] + [f"col_{i}" for i in range(len(base), ncols)]
 
         # One row per read: keep the highest-bitscore hit per qseqid.
-        df = df.sort_values('bitscore', ascending=False).drop_duplicates('qseqid')
+        df = df.sort_values('bitscore', ascending=False, kind='stable').drop_duplicates('qseqid')
         total_reads = int(len(df))
         if 'qcovs' not in df.columns:
             df['qcovs'] = 0.0
@@ -1277,7 +1277,7 @@ def parse_blast_per_read(
         grp = df.groupby('sseqid')
         top = (
             grp.agg(reads=('qseqid', 'size'), mean_pident=('pident', 'mean'))
-            .sort_values('reads', ascending=False)
+            .sort_values('reads', ascending=False, kind='stable')
             .reset_index()
         )
         top_subjects = [

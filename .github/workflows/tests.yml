@@ -153,7 +153,11 @@ jobs:
     # nanometa_live/web/dist, so the Node build comes first; the ordinary
     # pytest job skips them (they run only with NANOMETA_E2E=1).
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 190 tests: the first run one at a time was cancelled at 30 minutes
+    # (PR #104, 2026-12-14). On four workers they took 6 min 38 s on an
+    # 11-CPU laptop, and one test waited past its 30 s for a page under that
+    # load; a runner has four CPUs, so the job uses two workers.
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -188,7 +192,7 @@ jobs:
       - name: Run the browser tests
         # NANOMETA_E2E=1 makes a missing playwright, build, Chromium or axe-core
         # an error. -rs lists any skip; the next step fails the job on one.
-        run: NANOMETA_E2E=1 pytest tests/e2e -o addopts="" -rs --junitxml=e2e-junit.xml
+        run: NANOMETA_E2E=1 pytest tests/e2e -o addopts="" -n 2 -rs --junitxml=e2e-junit.xml
 
       - name: Fail when any browser test was skipped
         run: |

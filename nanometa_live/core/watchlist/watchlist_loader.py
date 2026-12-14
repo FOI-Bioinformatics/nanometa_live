@@ -217,7 +217,7 @@ class WatchlistLoader:
             if not search_path.exists():
                 continue
 
-            for file_path in search_path.glob("*.yaml"):
+            for file_path in sorted(search_path.glob("*.yaml")):
                 if file_path.name.startswith("."):
                     continue
 
@@ -229,7 +229,7 @@ class WatchlistLoader:
                     logger.exception(f"Error reading watchlist {file_path}: {e}")
 
             # Also check for .yml files
-            for file_path in search_path.glob("*.yml"):
+            for file_path in sorted(search_path.glob("*.yml")):
                 if file_path.name.startswith("."):
                     continue
 

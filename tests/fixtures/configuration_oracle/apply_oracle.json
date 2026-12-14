@@ -132,7 +132,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -317,7 +317,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/empty",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -470,7 +470,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -605,7 +605,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -766,7 +766,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -981,7 +981,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1095,7 +1095,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1222,7 +1222,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1322,7 +1322,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1434,7 +1434,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1535,7 +1535,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1623,7 +1623,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1719,7 +1719,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1807,7 +1807,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1895,7 +1895,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -1991,7 +1991,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -2106,7 +2106,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -2193,7 +2193,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -2294,7 +2294,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -2419,7 +2419,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [
@@ -2507,7 +2507,7 @@
    "config": {
     "analysis_name": "oracle run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/oracle_run",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],
@@ -2679,7 +2679,7 @@
    "config": {
     "analysis_name": "Second run",
     "nanopore_output_directory": "<root>/input",
-    "results_output_directory": "/Users/andreassjodin/nanometa_results/Second_run",
+    "results_output_directory": "<home>/nanometa_results/Second_run",
     "results_dir_override": "",
     "species_of_interest": [],
     "negative_control_samples": [],

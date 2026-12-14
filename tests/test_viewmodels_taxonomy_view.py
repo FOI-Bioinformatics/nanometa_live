@@ -92,6 +92,20 @@ def trees(tmp_path_factory):
 # The oracle: Dash's figures, recorded before the builders changed
 # --------------------------------------------------------------------------- #
 
+def rounded(value, digits=12):
+    """``value`` with every float rounded to ``digits`` significant digits.
+    The Sankey's node positions are sums of floats whose last digit differs
+    between numpy builds (the CI job on Python 3.11 against this machine,
+    2026-12-14); the oracle states the drawing, not the rounding."""
+    if isinstance(value, float):
+        return float(f"{value:.{digits}g}")
+    if isinstance(value, dict):
+        return {k: rounded(v, digits) for k, v in value.items()}
+    if isinstance(value, list):
+        return [rounded(v, digits) for v in value]
+    return value
+
+
 def _oracle_cases():
     for name in TREES:
         for case in json.loads((ORACLE / f"{name}.json").read_text()):
@@ -106,7 +120,7 @@ def test_decorated_figure_equals_the_oracle(trees, monkeypatch, tree, case):
     got = _view(results, sample, view=view, preset=preset, max_taxa=cap, color=colour)
     assert got.state == "ok"
     expected = json.loads((ORACLE / f"{tree}.json").read_text())[case]
-    assert _json(decorate_figure(got)) == expected
+    assert rounded(_json(decorate_figure(got))) == rounded(expected)
 
 
 def test_the_api_figure_has_no_title_or_annotations(trees, monkeypatch):

@@ -63,7 +63,7 @@ def collect_blast_stats(validation_dir: Optional[Path]) -> Dict[Tuple[str, int],
     out: Dict[Tuple[str, int], dict] = {}
     if validation_dir is None or not validation_dir.is_dir():
         return out
-    for stats_file in validation_dir.glob("*.blast_stats.json"):
+    for stats_file in sorted(validation_dir.glob("*.blast_stats.json")):
         data = parse_blast_stats_json(stats_file)
         if not data:
             continue
@@ -141,7 +141,7 @@ def collect_blast_results(
         stats.update(collect_blast_stats(folder))
 
     out: List = []
-    for tsv in (f for folder in folders for f in folder.glob("*.blast.tsv")):
+    for tsv in (f for folder in folders for f in sorted(folder.glob("*.blast.tsv"))):
         # sample_taxid562.blast.tsv; the bare number is the legacy naming.
         stem = tsv.stem.replace("_blast", "").replace(".blast", "")
         sample, _, number = stem.rpartition("_")

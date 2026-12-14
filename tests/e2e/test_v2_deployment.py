@@ -112,7 +112,7 @@ if TOOL == "kraken2":
 if ARGS[:1] in (["-version"], ["-v"], ["--version"]):
     print("")
     print("      N E X T F L O W")
-    print("      version 26.04.0 build 5965")
+    print("      version 26.10.8 build 5965")
     sys.exit(0)
 
 # nextflow run ...: one conda pre-warm scenario.

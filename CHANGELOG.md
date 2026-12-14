@@ -29,9 +29,19 @@ and on-demand validation).
   checked are the denominator of the share. The Validation page and the
   Organisms badges say so: "450 of 500, a random subsample of 7,843".
   minimap2 still aligns every read.
+- **dash is held below 4.3 and plotly at 6.7.** dash 4.3 imports pydantic
+  for every app, which the server without the API must start without, and
+  with 4.4 and 4.5 the tests of ending a background job and of refusing a
+  job started from another computer fail; the frontend's plotly.js is the
+  one plotly 6.7 bundles.
 
 ### Fixed
 
+- **Validation results, the per-read detail and the watchlist lists are
+  read in the same order on every machine.** Result files and watchlist
+  files were taken in the order the file system listed them, and of a
+  read's BLAST hits with equal scores an arbitrary one was kept, so the
+  read histograms could differ between machines.
 - **An open Dash Configuration tab follows a change made elsewhere without
   falling one change behind.** It could keep the previous
   change's values as unsaved edits, marked stale, until the next change.

@@ -27,7 +27,7 @@ from tests import taxonomy_trees
 from tests.dash_test_utils import get_callback_fn, make_callback_app
 from tests.organism_trees import build_watchlist_manager
 from tests.test_reports_helpers import _all_text
-from tests.test_viewmodels_taxonomy_view import ORACLE, _oracle_cases
+from tests.test_viewmodels_taxonomy_view import ORACLE, _oracle_cases, rounded
 
 pytestmark = pytest.mark.unit
 
@@ -200,7 +200,7 @@ def test_dash_draws_the_oracle(isolated, monkeypatch, tmp_path, app, tree, case)
                                  sample=sample, view=view, preset=preset,
                                  cap=cap, colour=colour)
     expected = json.loads((ORACLE / f"{tree}.json").read_text())[case]
-    assert _json(figure) == expected
+    assert rounded(_json(figure)) == rounded(expected)
 
 
 def test_dash_draws_the_levels_its_box_shows(isolated, monkeypatch, tmp_path, app):

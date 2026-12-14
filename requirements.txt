@@ -1,10 +1,10 @@
-dash>=4.0.0
+dash>=4.0.0,<4.3  # 4.3 imports pydantic itself (the Dash-only server must start without it); with 4.4 and 4.5 the background-job tests fail. Measured 2026-12-14
 dash-ag-grid>=31.0.0
 dash-bootstrap-components>=1.7.1
 dash-daq>=0.6.0
 pandas>=2.2.3
 numpy>=2.0.0  # 1.x is EOL (1.26 ended Sep 2025); suite is tested on numpy 2.x
-plotly>=6.0.0
+plotly>=6.7.0,<6.8  # the frontend's plotly.js (3.5.0) is the one this plotly bundles; tests/test_plotly_versions_agree.py
 ruamel.yaml>=0.18.10
 PyYAML>=6.0.1  # Used by watchlist_loader, pathogen_loader, and other modules
 biopython>=1.85

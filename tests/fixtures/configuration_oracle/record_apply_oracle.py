@@ -37,6 +37,10 @@ from nanometa_live.viewmodels.configuration import form_values  # noqa: E402
 ORACLE = HERE / "apply_oracle.json"
 ROOT_TOKEN = "<root>"
 R = ROOT_TOKEN
+# The derived results folder lies under the home folder of whoever recorded
+# the oracle; it is written as <home> so the oracle holds no personal path
+# and passes on any machine (it failed on the first CI run, 2026-12-14).
+HOME_TOKEN = "<home>"
 
 
 def current_config(root):
@@ -54,7 +58,8 @@ def current_config(root):
 
 def _rooted(value, root):
     if isinstance(value, str):
-        return value.replace(ROOT_TOKEN, root)
+        return value.replace(ROOT_TOKEN, root).replace(
+            HOME_TOKEN, os.path.expanduser("~"))
     if isinstance(value, list):
         return [_rooted(v, root) for v in value]
     if isinstance(value, dict):
@@ -193,7 +198,8 @@ def main():
                 entry["config"] = config
             cases.append(entry)
         text = json.dumps({"current": current, "base": base, "cases": cases})
-        text = text.replace(root, ROOT_TOKEN)
+        text = text.replace(root, ROOT_TOKEN).replace(
+            os.path.expanduser("~"), HOME_TOKEN)
     ORACLE.write_text(json.dumps(json.loads(text), indent=1, ensure_ascii=False) + "\n",
                       encoding="utf-8")
     print(f"wrote {ORACLE}: {len(cases)} cases")
