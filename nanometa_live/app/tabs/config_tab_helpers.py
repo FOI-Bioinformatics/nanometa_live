@@ -91,6 +91,22 @@ def _pipeline_source_from_form(source_type, branch, local_path):
     return compose_pipeline_source(source_type, branch, local_path)
 
 
+def reload_mark_after(mark, form, dirty):
+    """What a form-change check does with the follow's reload mark
+    (``{"reloading_from": <copy>}``, ``follow_config_service``): None to
+    skip the check and keep the mark, False to compare and end it, and
+    ``no_update`` to compare without a mark. The follow moved the baseline
+    and will reload the form; a form that still shows the copy before the
+    follow is not an edit. Anything else (the reloaded form, an edit) is
+    compared."""
+    from dash import no_update
+    if not isinstance(mark, dict):
+        return no_update
+    if dirty and not config_form_dirty(mark.get("reloading_from"), form=form):
+        return None
+    return False
+
+
 def config_form_dirty(snapshot, *, form):
     """Return True when the form state differs from the saved snapshot.
 

@@ -40,6 +40,7 @@ from nanometa_live.app.tabs.config_tab_helpers import (
     _build_config_list_items,
     form_config_values,
     config_form_dirty,
+    reload_mark_after,
     _pipeline_source_from_form,
 )
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
@@ -304,16 +305,12 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         config_form_dirty helper, so all operator-editable fields are covered.
         The draft records the version its edits were made on (``dated_draft``),
         never that of a draft refused as stale (``live_draft``)."""
-        # Form (re)initialization cascades value changes into this callback;
-        # consume the initialized flag and skip the check. Leave the draft
-        # untouched (no_update) so a tab-switch re-init does not wipe it.
-        reloading_from = (form_initialized.get("reloading_from")
-                          if isinstance(form_initialized, dict) else None)
-        if form_initialized and reloading_from is None:
+        # A load's True flag is consumed and the draft left as it is (a
+        # tab-switch re-init must not wipe it); a follow's mark is below.
+        if form_initialized and not isinstance(form_initialized, dict):
             return no_update, False, no_update
         if not saved_snapshot:
             return no_update, no_update, no_update
-
         form = {
             "analysis_name": analysis_name or "",
             "nanopore_output_directory": nanopore_dir or "",
@@ -359,18 +356,10 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                 assembly_batch_interval, assembly_allow_low_depth),
         }
         dirty = config_form_dirty(saved_snapshot, form=form)
-        if reloading_from is not None:
-            # The follow moved the baseline and will reload the form. A form
-            # that still shows the configuration before the follow is not an
-            # edit: skip it, and keep the mark for the next check. Anything
-            # else (the reloaded form, an edit) is compared, and ends the mark.
-            if dirty and not config_form_dirty(reloading_from, form=form):
-                return no_update, no_update, no_update
-            mark = False
-        else:
-            mark = no_update
-        # The session draft holds the edits while the form differs from the
-        # saved snapshot and is cleared once it matches it again.
+        mark = reload_mark_after(form_initialized, form, dirty)
+        if mark is None:
+            return no_update, no_update, no_update
+        # The draft holds the edits while the form differs from the snapshot.
         return dirty, mark, (dated_draft(form, held, live_draft(draft, refused))
                              if dirty else None)
 
