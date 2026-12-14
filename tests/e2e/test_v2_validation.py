@@ -30,6 +30,7 @@ import pytest
 from .conftest import _same_origin, new_context
 from .test_v2_dashboard import wait_until
 from .test_v2_qc import BODY_SIZES, LATENCY_BOUND_S, LATENCY_ROUNDS, STABLE_COUNT, _load1, _spread, _uptime
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -632,7 +633,7 @@ def test_a_report_change_reaches_the_summary_within_3_s(live_server, page, valid
         before = after
     print(f"\nrewritten-TSV-to-summary latency (synthetic tree, run active), s: "
           f"{_spread(elapsed)}; {_load1()}; {_uptime()}")
-    assert max(elapsed) <= LATENCY_BOUND_S, elapsed
+    check_budget(max(elapsed) <= LATENCY_BOUND_S, elapsed)
 
 
 # --------------------------------------------------------------------------- #
@@ -800,7 +801,7 @@ def test_filter_and_sort_redraw_within_100_ms_without_a_request(validation_scale
           f"{[round(t, 1) for t in timings]}; {_spread(timings)}; requests meanwhile: {sent}; "
           f"{_load1()}; {_uptime()}")
     assert sent == [], sent
-    assert max(timings) <= REDRAW_BUDGET_MS, timings
+    check_budget(max(timings) <= REDRAW_BUDGET_MS, timings)
 
 
 def test_payload_budgets_in_the_browser(validation_scale_server, page):
@@ -1125,4 +1126,4 @@ def test_a_report_change_reaches_the_coverage_summary_within_3_s(live_server, pa
         before = after
     print(f"\nminimap2-statistics-to-coverage-summary latency (synthetic tree, run active), s: "
           f"{_spread(elapsed)}; {_load1()}; {_uptime()}")
-    assert max(elapsed) <= LATENCY_BOUND_S, elapsed
+    check_budget(max(elapsed) <= LATENCY_BOUND_S, elapsed)

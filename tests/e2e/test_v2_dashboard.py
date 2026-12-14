@@ -12,6 +12,7 @@ import time
 import pytest
 
 from .conftest import kraken_report, wait_until  # noqa: F401 (imported from here by other modules)
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -147,8 +148,8 @@ def test_a_changed_report_reaches_the_screen_within_3_s(live_server, page,
     elapsed = _latency_of_new_detection(page, server, dataset_clear,
                                         age_s=2.0, timeout_s=15)
     print(f"\nreport-to-screen latency (settled report): {elapsed:.3f} s")
-    assert elapsed <= LATENCY_BOUND_S, (
-        f"the banner showed the detection {elapsed:.3f} s after the report was written")
+    check_budget(elapsed <= LATENCY_BOUND_S, (
+        f"the banner showed the detection {elapsed:.3f} s after the report was written"))
 
 
 def test_a_freshly_written_report_reaches_the_screen(live_server, page,
@@ -167,8 +168,8 @@ def test_a_freshly_written_report_reaches_the_screen(live_server, page,
     elapsed = _latency_of_new_detection(page, server, dataset_clear,
                                         age_s=0.0, timeout_s=20)
     print(f"\nreport-to-screen latency (fresh report): {elapsed:.3f} s")
-    assert elapsed <= FRESH_LATENCY_BOUND_S, (
-        f"the banner showed the detection {elapsed:.3f} s after the report was written")
+    check_budget(elapsed <= FRESH_LATENCY_BOUND_S, (
+        f"the banner showed the detection {elapsed:.3f} s after the report was written"))
 
 
 def _tick_end(hub) -> float:
@@ -248,8 +249,8 @@ def test_a_report_written_just_before_a_tick_is_read_by_the_next(
     print(f"\nreport-to-screen latency (written {LEAD_BEFORE_TICK_S} s before a "
           f"tick): {elapsed:.3f} s; ticks finished {first - written_mono:.3f} s "
           f"and {second - written_mono:.3f} s after the write")
-    assert elapsed <= FRESH_LATENCY_BOUND_S, (
-        f"the banner showed the detection {elapsed:.3f} s after the report was written")
+    check_budget(elapsed <= FRESH_LATENCY_BOUND_S, (
+        f"the banner showed the detection {elapsed:.3f} s after the report was written"))
 
 
 def test_two_tabs_share_one_stream(live_server, context, dataset_with_detection):

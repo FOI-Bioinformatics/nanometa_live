@@ -6767,10 +6767,26 @@ default `TMPDIR`. (A `TMPDIR` on an exFAT volume also breaks the bundle
 tests that count files, through AppleDouble `._*` sidecars; an APFS volume
 does not.)
 
-9779 tests passed on 2026-12-11 (307 skipped by default, 5 strict xfails
+10934 tests passed on 2026-12-14 (320 skipped by default, 5 strict xfails
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
+
+**The browser tests on CI (first run 2026-12-14, PR #104).** They run on two
+workers (`-n 2`, 45-minute limit; one at a time they passed 30 minutes). A
+wall-clock budget goes through `tests/e2e/budgets.check_budget`: it fails by
+default and, with `NANOMETA_E2E_BUDGETS=report` (set only in the CI job), is
+a `BudgetMissed` warning, because the budgets describe the machines the
+application runs on and a shared runner missed some that this laptop meets.
+A bound that tells two behaviours apart (a refusal at once, a change followed
+by its event rather than the idle poll) stays an assertion. One expected
+failure: the reloaded Dash tab's verdict banner in
+`test_v2_acknowledge.py::test_an_acknowledgement_is_seen_in_both_interfaces_and_the_report`
+calls `pytest.xfail` when it still shows the layout's STANDBY text (the
+lost-render finding under "Known limits of Phase 3c"); the job's skip check
+does not count an xfail as a skip. CI resolves the newest dependencies within
+`requirements.txt`'s bounds: dash is held below 4.2 and plotly at 6.7 because
+newer releases failed the suite (see the comment on each line).
 `pytest.ini` enforces a
 `fail_under = 76` floor on coverage runs only (the default `pytest` dev loop
 does not load coverage); the floor ratchets up as coverage rises — keep it ~1

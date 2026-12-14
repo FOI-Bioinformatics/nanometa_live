@@ -32,6 +32,7 @@ from .conftest import new_context
 from .fake_workflow import TRACE_NAME, FailingChecker, run_control_config
 from .test_v2_dashboard import wait_until
 from .test_v2_run_control_shell import _fixture, _opened, _outside, _serious, _serve
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -227,7 +228,7 @@ def test_start_from_v2_reaches_starting_within_1_5_s(run_control_server, page,
     _expect()(_button(page)).to_have_text(RUNNING["controls"]["stop"]["label"])
     assert server.workflow.starts == [{"profile": "conda", "resume": False}]
     assert external_requests == []
-    assert elapsed < START_BUDGET_MS, f"{elapsed} ms at load {load}"
+    check_budget(elapsed < START_BUDGET_MS, f"{elapsed} ms at load {load}")
 
 
 def test_stop_from_v2_reaches_stopped_within_3_s_and_dash_says_stopped(
@@ -276,7 +277,7 @@ def test_stop_from_v2_reaches_stopped_within_3_s_and_dash_says_stopped(
                          / ".nanometa.run.json").read_text())
     assert record["final_status"] == "stopped" and record["stop_reason"] == "operator"
     assert external_requests == []
-    assert elapsed < STOP_BUDGET_MS, f"{elapsed} ms at load {load}"
+    check_budget(elapsed < STOP_BUDGET_MS, f"{elapsed} ms at load {load}")
 
 
 def test_a_run_that_ends_in_error_is_one_error_toast_in_dash(

@@ -29,6 +29,7 @@ from .conftest import (
     dialog_opened, new_context, outside_requests, serious_violations, wait_until)
 from .test_v2_dashboard import banner_title, strip_title
 from .watchlist_rig import FakeTaxonomy, small_list, watchlist_config, write_list
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -864,4 +865,4 @@ def test_the_verdict_follows_a_watchlist_change_from_v2(live_server, context,
     assert after["state"] != "ACTION_REQUIRED", after
     _expect()(strip_title(page)).to_have_text(after["title"])
     _expect()(banner_title(board)).to_have_text(after["title"])
-    assert took <= VERDICT_BOUND_S, took
+    check_budget(took <= VERDICT_BOUND_S, took)

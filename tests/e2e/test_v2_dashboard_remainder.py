@@ -17,6 +17,7 @@ import pytest
 
 from .conftest import SCALE_HITS, SCALE_SAMPLES, WATCHED, kraken_report
 from .test_v2_dashboard import _write_report, wait_until
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -216,8 +217,8 @@ def test_a_report_change_reaches_the_tiles_within_3_s(live_server, page, dataset
     elapsed = shown_at - written
     print(f"\nreport-to-figures latency (settled report): {elapsed:.3f} s "
           f"({before:,} -> {after:,} sequences); {_uptime()}")
-    assert elapsed <= LATENCY_BOUND_S, (
-        f"the figure showed the new count {elapsed:.3f} s after the report was written")
+    check_budget(elapsed <= LATENCY_BOUND_S, (
+        f"the figure showed the new count {elapsed:.3f} s after the report was written"))
 
 
 def test_requests_per_run_status_event(live_server, page, dataset_with_detection):

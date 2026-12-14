@@ -30,6 +30,7 @@ import pytest
 from .conftest import (
     dialog_opened, new_context, outside_requests, serious_violations)
 from .preparation_rig import Organism, PrepRig, wait_for
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -292,7 +293,7 @@ def test_run_all_from_v2_reaches_the_watchlist_and_dash(live_server, context, pr
           f"(from ended_at, to the second), "
           f"{time.monotonic() - observed:.2f} s from the job seen ended; "
           f"load {_load()}")
-    assert followed_s < DASH_FOLLOW_BUDGET_S, followed_s
+    check_budget(followed_s < DASH_FOLLOW_BUDGET_S, followed_s)
     _expect()(dash.locator("#start-prep-btn")).to_contain_text("Start Preparation")
     # Its index banner is gone and its rows carry the In Database labels:
     # the follow gave the tab's mapping Stores the collection in use.

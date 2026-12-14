@@ -21,6 +21,7 @@ import pytest
 
 from .conftest import SCALE_SAMPLES, _same_origin, kraken_report, new_context
 from .test_v2_dashboard import _write_report, wait_until
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -292,7 +293,7 @@ def test_a_report_change_reaches_the_stage_strip_within_3_s(live_server, page, d
         before = after
     print(f"\nreport-to-stage-strip latency (settled report, small tree, run active), s: "
           f"{_spread(elapsed)}; {_load1()}; {_uptime()}")
-    assert max(elapsed) <= LATENCY_BOUND_S, elapsed
+    check_budget(max(elapsed) <= LATENCY_BOUND_S, elapsed)
 
 
 # From the click on a sort control to the first row of the table naming
@@ -346,7 +347,7 @@ def test_sort_redraws_within_100_ms_without_a_request(qc_scale_server, page):
     print(f"\nsort click to redraw at 96 samples, ms: {_spread(timings)}; requests meanwhile: "
           f"{sent}; {_load1()}; {_uptime()}")
     assert sent == [], sent
-    assert max(timings) <= SORT_BUDGET_MS, timings
+    check_budget(max(timings) <= SORT_BUDGET_MS, timings)
 
 
 def test_payload_budgets_in_the_browser(qc_scale_server, page):

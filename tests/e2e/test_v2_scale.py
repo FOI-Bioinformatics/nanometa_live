@@ -20,6 +20,7 @@ from collections import Counter
 import pytest
 
 from .conftest import SCALE_HITS, SCALE_SAMPLES
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -154,5 +155,5 @@ def test_sample_select_stays_responsive_at_96(scale_server, page):
     }""", target["name"])
     print(f"\noption click to URL: {elapsed_ms} ms")
     assert elapsed_ms is not None, "the URL never changed"
-    assert elapsed_ms <= SELECT_BUDGET_MS
+    check_budget(elapsed_ms <= SELECT_BUDGET_MS, elapsed_ms)
     _expect()(select).to_have_value(target["display_name"])

@@ -26,6 +26,7 @@ import pytest
 
 from .conftest import kraken_report
 from .test_v2_dashboard import _write_report, wait_until
+from .budgets import check_budget
 from .test_v2_qc import (
     BODY_SIZES,
     LATENCY_BOUND_S,
@@ -454,7 +455,7 @@ def test_a_report_change_reaches_the_caption_within_3_s(live_server, page, datas
         before = after
     print(f"\nreport-to-caption latency (settled report, small tree, run active), s: "
           f"{_spread(elapsed)}; {_load1()}; {_uptime()}")
-    assert max(elapsed) <= LATENCY_BOUND_S, elapsed
+    check_budget(max(elapsed) <= LATENCY_BOUND_S, elapsed)
 
 
 # --------------------------------------------------------------------------- #
@@ -570,7 +571,7 @@ def test_a_control_change_redraws_within_300_ms_at_96(taxonomy_scale_server, pag
           f"{[round(t, 1) for t in timings]}; {_spread(timings)}; requests {len(sent)}; "
           f"1-minute load average per change {[round(x, 2) for x in loads]}; {_uptime()}")
     assert len(sent) == len(NEW_SETTINGS), sent
-    assert statistics.median(timings) <= REDRAW_BUDGET_MS, timings
+    check_budget(statistics.median(timings) <= REDRAW_BUDGET_MS, timings)
 
 
 @pytest.mark.parametrize("chart", ["sankey", "sunburst"])

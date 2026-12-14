@@ -25,6 +25,7 @@ from tests.test_api_organisms import PAYLOAD_BUDGET_BYTES
 
 from .conftest import _same_origin, kraken_report, new_context
 from .test_v2_dashboard import _write_report, wait_until
+from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
 
@@ -126,8 +127,8 @@ def test_a_report_change_reaches_the_page_within_3_s(live_server, page, dataset_
     shown_at = page.evaluate("window.__nmSeen[0]") / 1000.0
     elapsed = shown_at - written
     print(f"\nreport-to-page latency (settled report, Organisms page): {elapsed:.3f} s; {_uptime()}")
-    assert elapsed <= LATENCY_BOUND_S, (
-        f"the page showed the organism {elapsed:.3f} s after the report was written")
+    check_budget(elapsed <= LATENCY_BOUND_S, (
+        f"the page showed the organism {elapsed:.3f} s after the report was written"))
 
 
 # Everything the results of the page draw: the count, the first and last
@@ -213,7 +214,7 @@ def test_filter_change_is_local_and_fast(live_server, page, dataset_3100_taxa):
     assert failed == [], f"no redraw within 3 s for {failed}"
     assert requests == [], f"requests during the filter changes: {requests}"
     assert len(samples_ms) == 10
-    assert max(samples_ms) <= FILTER_BUDGET_MS, samples_ms
+    check_budget(max(samples_ms) <= FILTER_BUDGET_MS, samples_ms)
 
 
 def test_dom_budget_with_lists_closed(live_server, page, dataset_3100_taxa):
