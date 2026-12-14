@@ -126,6 +126,19 @@ def unreadable_reports_clause(count: int) -> str:
             f"{'its' if one else 'their'} reads are not in these counts")
 
 
+def _stop_clause(stop_reason: Optional[str], after_classification: bool) -> str:
+    """The clause for a run stopped before it finished: after every barcode
+    was classified only the later steps may be incomplete; before that the
+    counts are partial."""
+    if after_classification:
+        head = "run stopped after every barcode was classified"
+        tail = " - confirmation testing and later steps may be incomplete"
+    else:
+        head = "run stopped before its input was exhausted"
+        tail = " - counts are partial"
+    return head + (f" ({stop_reason})" if stop_reason else "") + tail
+
+
 def with_failure_clauses(
     descriptor: VerdictDescriptor,
     *,
@@ -162,17 +175,8 @@ def with_failure_clauses(
         if pipeline_error_detail:
             clause += f" ({pipeline_error_detail})"
         clauses.append(clause)
-    if run_stopped and stopped_after_classification:
-        clause = "run stopped after every barcode was classified"
-        if stop_reason:
-            clause += f" ({stop_reason})"
-        clauses.append(clause + " - confirmation testing and later steps "
-                       "may be incomplete")
-    elif run_stopped:
-        clause = "run stopped before its input was exhausted"
-        if stop_reason:
-            clause += f" ({stop_reason})"
-        clauses.append(clause + " - counts are partial")
+    if run_stopped:
+        clauses.append(_stop_clause(stop_reason, stopped_after_classification))
     if failed_tasks:
         # nanometanf isolates per-sample failures (errorStrategy ignore) and
         # the run carries on; the reads of a failed batch are simply absent

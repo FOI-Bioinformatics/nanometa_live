@@ -61,6 +61,23 @@ def _end_work(dash_app, config_service, jobs: JobManager) -> None:
         jobs.shutdown()
 
 
+def _database_follower(config_service, hub):
+    """A function that makes the configured database's taxid mappings the
+    process's, at start and after a configuration change, in a thread of
+    its own (a database on a slow mount must not hold the request or the
+    start); the hub is woken when they changed, so the verdict and
+    config.changed follow (matching_inputs)."""
+    def _load() -> None:
+        if live_mappings.load_configured_mappings(
+                config_service.effective_config()):
+            hub.wake()
+
+    def follow() -> None:
+        threading.Thread(target=_load, name="nanometa-live-mappings",
+                         daemon=True).start()
+    return follow
+
+
 def build_asgi_app(dash_app, backend_manager,
                    config: Optional[Mapping[str, Any]],
                    *, wsgi_workers: int = DEFAULT_WSGI_WORKERS,
@@ -103,19 +120,7 @@ def build_asgi_app(dash_app, backend_manager,
     # 10 s later).
     readiness.on_change = hub.wake
 
-    def _follow_database() -> None:
-        # The taxid mappings of the configured database become the
-        # process's at start and after a configuration change, in a thread
-        # of its own (a database on a slow mount must not hold the request
-        # or the start); the hub is woken when they changed, so the verdict
-        # and config.changed follow (matching_inputs).
-        def _load() -> None:
-            if live_mappings.load_configured_mappings(
-                    config_service.effective_config()):
-                hub.wake()
-
-        threading.Thread(target=_load, name="nanometa-live-mappings",
-                         daemon=True).start()
+    _follow_database = _database_follower(config_service, hub)
 
     def _config_changed() -> None:
         _follow_database()
