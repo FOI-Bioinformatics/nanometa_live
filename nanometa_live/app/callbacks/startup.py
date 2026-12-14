@@ -55,6 +55,7 @@ def register_startup(app, backend_manager):
         Output("saved-config-snapshot", "data", allow_duplicate=True),
         Output("config-source", "data", allow_duplicate=True),
         Output("refresh-form-trigger", "data", allow_duplicate=True),
+        Output("config-form-initialized", "data", allow_duplicate=True),
         Input("update-interval", "n_intervals"),
         Input("config-announced", "data"),
         State("config-version", "data"),
@@ -89,6 +90,18 @@ def register_startup(app, backend_manager):
         their Apply is refused as stale. The source banner follows the
         service's source.
 
+        The same answer marks the form as being initialised
+        (``config-form-initialized``): the baseline moves before the form is
+        reloaded, and a form-change check that runs in between (each reload
+        sets off a second one about a second after the first) compared the
+        form's previous values with the new baseline, found them changed
+        and saved them as a draft, which the reload then laid over the new
+        configuration. The tab showed the previous change's values, one
+        change behind, until the next one (the flaky browser test
+        ``test_a_v2_apply_reaches_a_dash_tab``, traced 2026-12-14). A check
+        that finds the mark consumes it and compares nothing; once the
+        form is reloaded the comparison is against what it shows.
+
         Replaces the two hydration callbacks of the old model
         (``reseed_config_after_refresh``, ``hydrate_app_config_from_live_run``):
         a new tab, a reloaded tab and a tab whose copy another interface
@@ -118,6 +131,7 @@ def register_startup(app, backend_manager):
             config if differs else no_update,
             source if source != tab_source else no_update,
             (not refresh) if differs else no_update,
+            True if differs else no_update,
         )
         if all(o is no_update for o in outputs):
             raise PreventUpdate

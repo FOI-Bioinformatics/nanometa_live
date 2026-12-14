@@ -32,6 +32,9 @@ and on-demand validation).
 
 ### Fixed
 
+- **An open Dash Configuration tab follows a change made elsewhere without
+  falling one change behind.** It could keep the previous
+  change's values as unsaved edits, marked stale, until the next change.
 - **"BLAST Verified" on an organism's card now means what the Validation page
   calls Confirmed (plan 4g): some organisms that read "BLAST Verified" before
   now read "Partial Match".** The card asked only for 80% of the reads; the

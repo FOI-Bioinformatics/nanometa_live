@@ -210,7 +210,7 @@ def test_dash_states_what_the_api_states(name, hold):
     config = _oracle_config(name)
     service = hold(config, source_name="preset-a" if name == "populated" else None)
     startup = _startup_app()
-    tab_config, held, snapshot, source, _refresh = _follow(startup)(
+    tab_config, held, snapshot, source, _refresh, _init = _follow(startup)(
         0, None, {"analysis_name": "boot"}, None, False)
     assert held["version"] == service.version
     assert snapshot == tab_config
@@ -498,11 +498,14 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
     # A change made elsewhere: the next tick follows it.
     result = service.apply({"negative_control_samples": ["barcode07"]}, service.version)
     assert result.ok
-    tab2, held2, snapshot, source, refresh = follow(2, held, tab, None, False)
+    tab2, held2, snapshot, source, refresh, initialising = follow(2, held, tab, None, False)
     assert tab2["negative_control_samples"] == ["barcode07"]
     assert held2["version"] == service.version
     assert snapshot == tab2, "the dirty baseline moves with the change"
     assert refresh is True, "the form shows the new values"
+    assert initialising is True, (
+        "the form is marked as being reloaded, so a form-change check before "
+        "the reload does not save its previous values as a draft")
 
     # The bridge's mark on config.changed brings the same at once; an
     # announcement the tab already holds writes nothing, and so does one
@@ -510,7 +513,7 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
     # holds no watchlist (plan 4d, decision 7).
     service.apply({"negative_control_samples": ["barcode08"]}, service.version)
     with ctx_with("config-announced"):
-        tab3, held3, _snap, source3, _r = follow(2, held2, tab2, source, False,
+        tab3, held3, _snap, source3, _r, _i = follow(2, held2, tab2, source, False,
                                                  announced={"announced": 1})
         assert tab3["negative_control_samples"] == ["barcode08"]
         with pytest.raises(PreventUpdate):
@@ -638,7 +641,7 @@ def test_an_open_dash_form_marks_its_draft_stale_on_a_new_version(tmp_path, hold
 
     # The configuration changes elsewhere; the tab follows.
     service.apply({"negative_control_samples": ["barcode02"]}, service.version)
-    tab, new_held, snapshot, _source, _refresh = _follow(_startup_app())(
+    tab, new_held, snapshot, _source, _refresh, _init = _follow(_startup_app())(
         3, held, config, None, False)
     assert snapshot["negative_control_samples"] == ["barcode02"]
     # The draft is kept and marked.
@@ -788,7 +791,7 @@ def test_a_save_leaves_the_source_dash_states(tmp_path, hold):
     keeps naming where the configuration came from."""
     service = hold(_config(tmp_path), source_name="boot.yaml")
     follow = _follow(_startup_app())
-    _tab, held, _snap, source, _r = follow(0, None, {}, None, False)
+    _tab, held, _snap, source, _r, _i = follow(0, None, {}, None, False)
     assert source["name"] == "boot.yaml"
     save = get_callback_fn(_config_app(), "notification-trigger.data",
                            input_contains="confirm-save-config")
@@ -1355,3 +1358,28 @@ def test_cfg04_clearing_a_stored_genome_storage_returns_it_to_the_default(tmp_pa
     out = _apply(_config_app())({"version": service.version}, **form)
     assert out[2]["color"] == "success", out[2]
     assert not service.config().get("genome_cache_dir")
+
+
+def test_a_check_between_the_follow_and_the_reload_saves_no_draft(tmp_path, hold):
+    """The follow moves the dirty baseline before the form is reloaded. A
+    form-change check that runs in between sees the form's previous values
+    against the new baseline; it must not save them as a draft, which the
+    reload would lay over the new configuration (traced 2026-12-14 in the
+    browser test ``test_a_v2_apply_reaches_a_dash_tab``: the Dash tab kept
+    the previous Apply's run name)."""
+    service = hold(_config(tmp_path))
+    follow = _follow(_startup_app())
+    tab, held, *_ = follow(0, None, {}, None, False)
+    assert service.apply({"analysis_name": "Changed elsewhere"}, service.version).ok
+    _tab2, held2, snapshot, _source, _refresh, initialising = follow(
+        1, held, tab, None, False)
+    assert snapshot["analysis_name"] == "Changed elsewhere"
+
+    detect = get_callback_fn(_config_app(), "config-form-draft.data",
+                             input_contains="analysis-name-input")
+    # The form still shows the previous values (the check returns before it
+    # reads them when the mark is set; any values do).
+    values = [None] * (detect.__code__.co_argcount - 6)
+    modified, init, draft = detect(*values, snapshot, False, initialising,
+                                   held2, None, None)
+    assert draft is no_update and init is False

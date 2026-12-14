@@ -6382,14 +6382,19 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   attached after the taxid is edited (Dash the same); the replace offer is
   dropped when Watchlist Files is closed.
 - (The Organisms page's star was added by plan 4g, the Preparation actions by
-  plan 4e.) The pre-existing browser test
+  plan 4e.) (Closed 2026-12-14.) The browser test
   `tests/e2e/test_v2_configuration.py::test_a_v2_apply_reaches_a_dash_tab`
-  fails often: plan 4d recorded about 2 of 10 runs under parallel load (3
-  of 10 before plan 4d; a missed `config.changed` falling back to the 60 s
-  tick), and on 2026-12-10, in 10 interleaved serial runs each at load 2.3
-  to 6.4, it failed 6 of 10 at `bd897c5f` (before plan 4f) and 3 of 10 at
-  `227c0524`, every failure the same wait (the Dash control one Apply
-  behind for 26 s). The cause is not investigated.
+  failed in 2 to 6 of 10 runs, the Dash control one Apply behind. Cause, a
+  defect of Dash's form and not of the test: the follow moved the dirty
+  baseline (`saved-config-snapshot`) before the form was reloaded, and a
+  form-change check that ran in between (each reload sets off a second one
+  about a second after the first) compared the form's previous values with
+  the new baseline and saved them as a draft, which the reload laid over the
+  new configuration. `follow_config_service` now also sets
+  `config-form-initialized` when it reloads the form, so that check compares
+  nothing
+  (`tests/test_configuration_dual_rendering.py::test_a_check_between_the_follow_and_the_reload_saves_no_draft`);
+  15 of 15 runs passed after the fix.
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari; the toggle round trip was measured on
   generated data at 129 entries (the audit note).
