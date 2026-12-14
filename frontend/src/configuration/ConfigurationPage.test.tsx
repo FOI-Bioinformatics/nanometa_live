@@ -137,7 +137,11 @@ function sentinelView(): ConfigurationViewModel {
   }
 }
 
-describe('ConfigurationPage', () => {
+// Each test renders the whole form and queries it through jsdom's
+// accessibility tree, which is slow: "every field renders Python's label,
+// help and bounds" takes 1.5 s on a laptop and passed vitest's 5 s default on
+// a CI runner (PR #104, 2026-12-14).
+describe('ConfigurationPage', { timeout: 30_000 }, () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     installStreamFakes()

@@ -29,14 +29,19 @@ and on-demand validation).
   checked are the denominator of the share. The Validation page and the
   Organisms badges say so: "450 of 500, a random subsample of 7,843".
   minimap2 still aligns every read.
-- **dash is held below 4.3 and plotly at 6.7.** dash 4.3 imports pydantic
-  for every app, which the server without the API must start without, and
-  with 4.4 and 4.5 the tests of ending a background job and of refusing a
-  job started from another computer fail; the frontend's plotly.js is the
-  one plotly 6.7 bundles.
+- **dash is held below 4.2 and plotly at 6.7.** With dash 4.2, seven
+  browser tests in which a Dash tab follows a change or shows an answer
+  fail, which pass with 4.1.0; dash 4.3 imports pydantic for every app,
+  which the server without the API must start without; with 4.4 and 4.5
+  the tests of ending a background job and of refusing a job started from
+  another computer fail. The frontend's plotly.js is the one plotly 6.7
+  bundles.
 
 ### Fixed
 
+- **Watchlist > Download as YAML writes with libyaml's emitter** when
+  PyYAML has it (the same text, about 6 times faster: 39 to 7 ms for 133
+  entries).
 - **Validation results, the per-read detail and the watchlist lists are
   read in the same order on every machine.** Result files and watchlist
   files were taken in the order the file system listed them, and of a

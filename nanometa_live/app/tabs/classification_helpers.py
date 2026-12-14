@@ -13,6 +13,7 @@ Dash figure.
 """
 
 import logging
+import math
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -392,14 +393,17 @@ def _calculate_hierarchical_y_positions(nodes, node_ids, tax_levels, nodes_per_l
             val = node_values.get(name, 1)
             values.append(max(val, 1))  # Ensure positive
 
-        total_value = sum(values)
+        # math.fsum, not sum: Python 3.12 made sum() of floats compensated,
+        # so the positions differed in the last digit between 3.11 and 3.12
+        # (the API fixtures on CI, 2026-12-14). fsum is the same everywhere.
+        total_value = math.fsum(values)
 
         # Calculate raw fractions
         raw_fractions = [v / total_value for v in values]
 
         # Apply minimum fraction and normalize
         adjusted_fractions = [max(f, MIN_FRACTION) for f in raw_fractions]
-        total_adjusted = sum(adjusted_fractions)
+        total_adjusted = math.fsum(adjusted_fractions)
         normalized_fractions = [f / total_adjusted for f in adjusted_fractions]
 
         # Calculate positions by stacking proportionally
@@ -722,7 +726,7 @@ def _build_sankey_node_colors(nodes, node_ranks, colors):
 
 def _build_sankey_link_colors(links, values, node_colors):
     """Colour links by their target node with opacity scaled to read share."""
-    total_value = sum(values) if values else 1
+    total_value = math.fsum(values) if values else 1
     link_colors = []
     for i, (source_idx, target_idx) in enumerate(links):
         # Use target node colour for visual continuity into the next level.
