@@ -6391,10 +6391,16 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   about a second after the first) compared the form's previous values with
   the new baseline and saved them as a draft, which the reload laid over the
   new configuration. `follow_config_service` now also sets
-  `config-form-initialized` when it reloads the form, so that check compares
-  nothing
+  `config-form-initialized` when it reloads the form, to
+  `{"reloading_from": <the copy the form showed>}`, and that check skips
+  only a form that still shows that copy; any other form (the reloaded one,
+  an edit) is compared and ends the mark
   (`tests/test_configuration_dual_rendering.py::test_a_check_between_the_follow_and_the_reload_saves_no_draft`);
-  15 of 15 runs passed after the fix.
+  15 of 15 runs passed after the fix. A first version set a bare True, which
+  the next check consumed whatever it was: an edit typed after the tab's own
+  Apply, with the follow requested before that Apply was answered, was kept
+  but not marked Modified (CI of PR #104,
+  `test_an_edit_typed_while_a_dash_apply_is_answered_is_kept`).
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari; the toggle round trip was measured on
   generated data at 129 entries (the audit note).

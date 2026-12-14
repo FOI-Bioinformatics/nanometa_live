@@ -547,7 +547,10 @@ def test_delete_all_with_a_changed_cache(live_server, context, prep):
     assert rig.cache_state() == before
     assert "count=2" in answer.value.url
 
-    # The next confirmation states the cache as it is now.
+    # The next confirmation states the cache as it is now. The refused
+    # dialog's own Remove All stays in the page until its close transition
+    # ends (on a CI runner it was still there, PR #104).
+    _expect()(page.get_by_role("dialog")).to_have_count(0)
     page.get_by_role("button", name=REMOVE_ALL).click()
     dialog = page.get_by_role("dialog")
     _expect()(dialog).to_contain_text(texts.delete_all_sentence(3, 1))

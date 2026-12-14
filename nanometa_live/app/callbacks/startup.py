@@ -49,6 +49,12 @@ def register_startup(app, backend_manager):
     _path_check_lock = threading.Lock()
     _paths_checked = {"done": False}
 
+    def reload_mark(shown):
+        """The ``config-form-initialized`` value of a follow that reloads
+        the form: the configuration the form showed before it, or True when
+        the tab held none (a check then skips once, as after a load)."""
+        return {"reloading_from": shown} if shown else True
+
     @app.callback(
         Output("app-config", "data", allow_duplicate=True),
         Output("config-version", "data", allow_duplicate=True),
@@ -90,17 +96,23 @@ def register_startup(app, backend_manager):
         their Apply is refused as stale. The source banner follows the
         service's source.
 
-        The same answer marks the form as being initialised
-        (``config-form-initialized``): the baseline moves before the form is
-        reloaded, and a form-change check that runs in between (each reload
-        sets off a second one about a second after the first) compared the
-        form's previous values with the new baseline, found them changed
-        and saved them as a draft, which the reload then laid over the new
-        configuration. The tab showed the previous change's values, one
-        change behind, until the next one (the flaky browser test
-        ``test_a_v2_apply_reaches_a_dash_tab``, traced 2026-12-14). A check
-        that finds the mark consumes it and compares nothing; once the
-        form is reloaded the comparison is against what it shows.
+        The same answer marks the form as being reloaded
+        (``config-form-initialized``, ``reload_mark``): the baseline moves
+        before the form is reloaded, and a form-change check that runs in
+        between (each reload sets off a second one about a second after the
+        first) compared the form's previous values with the new baseline,
+        found them changed and saved them as a draft, which the reload then
+        laid over the new configuration. The tab showed the previous
+        change's values, one change behind, until the next one (the flaky
+        browser test ``test_a_v2_apply_reaches_a_dash_tab``, traced
+        2026-12-14). The mark holds the configuration the form showed, and
+        the check skips only a form that still shows it (see
+        ``detect_form_changes``). A bare True mark, which a first version
+        wrote, made the check skip whatever came next, also an edit typed
+        after the tab's own Apply when the follow had been requested before
+        that Apply was answered: the edit was kept but not marked Modified
+        (``test_an_edit_typed_while_a_dash_apply_is_answered_is_kept`` on
+        CI, PR #104).
 
         Replaces the two hydration callbacks of the old model
         (``reseed_config_after_refresh``, ``hydrate_app_config_from_live_run``):
@@ -131,7 +143,7 @@ def register_startup(app, backend_manager):
             config if differs else no_update,
             source if source != tab_source else no_update,
             (not refresh) if differs else no_update,
-            True if differs else no_update,
+            reload_mark(tab_config) if differs else no_update,
         )
         if all(o is no_update for o in outputs):
             raise PreventUpdate

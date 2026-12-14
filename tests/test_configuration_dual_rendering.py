@@ -503,9 +503,10 @@ def test_a_dash_tab_follows_a_change_made_elsewhere(tmp_path, hold):
     assert held2["version"] == service.version
     assert snapshot == tab2, "the dirty baseline moves with the change"
     assert refresh is True, "the form shows the new values"
-    assert initialising is True, (
-        "the form is marked as being reloaded, so a form-change check before "
-        "the reload does not save its previous values as a draft")
+    assert initialising == {"reloading_from": tab}, (
+        "the form is marked as being reloaded from the copy it showed, so a "
+        "form-change check before the reload does not save those values as "
+        "a draft")
 
     # The bridge's mark on config.changed brings the same at once; an
     # announcement the tab already holds writes nothing, and so does one
@@ -1366,20 +1367,40 @@ def test_a_check_between_the_follow_and_the_reload_saves_no_draft(tmp_path, hold
     against the new baseline; it must not save them as a draft, which the
     reload would lay over the new configuration (traced 2026-12-14 in the
     browser test ``test_a_v2_apply_reaches_a_dash_tab``: the Dash tab kept
-    the previous Apply's run name)."""
-    service = hold(_config(tmp_path))
+    the previous Apply's run name). An edit typed meanwhile is still an
+    edit: it is marked Modified and saved (CI of PR #104,
+    ``test_an_edit_typed_while_a_dash_apply_is_answered_is_kept``)."""
+    config = _config(tmp_path)
+    service = hold(config)
     follow = _follow(_startup_app())
     tab, held, *_ = follow(0, None, {}, None, False)
     assert service.apply({"analysis_name": "Changed elsewhere"}, service.version).ok
-    _tab2, held2, snapshot, _source, _refresh, initialising = follow(
+    _tab2, held2, snapshot, _source, _refresh, mark = follow(
         1, held, tab, None, False)
     assert snapshot["analysis_name"] == "Changed elsewhere"
+    assert mark == {"reloading_from": tab}
 
-    detect = get_callback_fn(_config_app(), "config-form-draft.data",
-                             input_contains="analysis-name-input")
-    # The form still shows the previous values (the check returns before it
-    # reads them when the mark is set; any values do).
-    values = [None] * (detect.__code__.co_argcount - 6)
-    modified, init, draft = detect(*values, snapshot, False, initialising,
-                                   held2, None, None)
-    assert draft is no_update and init is False
+    app = _config_app()
+    detect = get_callback_fn(app, "config-form-draft.data",
+                             input_contains="batch-chunking-input")
+    spec = next(s for k, s in app.callback_map.items()
+                if "config-form-draft.data" in k and any(
+                    i.get("id") == "batch-chunking-input" for i in s["inputs"]))
+    ids = [i["id"] for i in spec["inputs"]]
+
+    def check(form):
+        return detect(*[form[i] for i in ids], snapshot, False, mark,
+                      held2, None, None)
+
+    # The form still shows the copy before the follow: nothing is saved and
+    # the mark stays for the next such check.
+    before = _load_form(app, tab)
+    assert check(before) == (no_update, no_update, no_update)
+    # The reloaded form: compared, not modified, and the mark ends.
+    modified, ended, draft = check(_load_form(app, snapshot))
+    assert (modified, ended, draft) == (False, False, None)
+    # An edit typed before the reload: compared, Modified, saved.
+    edited = dict(before, **{"analysis-name-input": "Typed after"})
+    modified, ended, draft = check(edited)
+    assert modified is True and ended is False
+    assert draft["analysis_name"] == "Typed after"

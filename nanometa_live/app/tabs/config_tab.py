@@ -307,7 +307,9 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         # Form (re)initialization cascades value changes into this callback;
         # consume the initialized flag and skip the check. Leave the draft
         # untouched (no_update) so a tab-switch re-init does not wipe it.
-        if form_initialized:
+        reloading_from = (form_initialized.get("reloading_from")
+                          if isinstance(form_initialized, dict) else None)
+        if form_initialized and reloading_from is None:
             return no_update, False, no_update
         if not saved_snapshot:
             return no_update, no_update, no_update
@@ -357,10 +359,20 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                 assembly_batch_interval, assembly_allow_low_depth),
         }
         dirty = config_form_dirty(saved_snapshot, form=form)
+        if reloading_from is not None:
+            # The follow moved the baseline and will reload the form. A form
+            # that still shows the configuration before the follow is not an
+            # edit: skip it, and keep the mark for the next check. Anything
+            # else (the reloaded form, an edit) is compared, and ends the mark.
+            if dirty and not config_form_dirty(reloading_from, form=form):
+                return no_update, no_update, no_update
+            mark = False
+        else:
+            mark = no_update
         # The session draft holds the edits while the form differs from the
         # saved snapshot and is cleared once it matches it again.
-        return dirty, no_update, (dated_draft(form, held, live_draft(draft, refused))
-                                  if dirty else None)
+        return dirty, mark, (dated_draft(form, held, live_draft(draft, refused))
+                             if dirty else None)
 
     @app.callback(
         Output("load-config-modal", "is_open"),
