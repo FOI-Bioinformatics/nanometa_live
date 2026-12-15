@@ -6825,6 +6825,38 @@ it. In Dash a click while the row toggles' added-callback request is
 unanswered was not sent in WebKit, so the watchlist test's search helper
 waits for that answer.
 
+**Linux arm64 (2026-12-15).** CI runs every job on Ubuntu x86_64. In an
+Ubuntu 24.04 arm64 container on this machine
+(`mcr.microsoft.com/playwright/python:v1.58.0-noble`, Docker Desktop, kernel
+6.12 linuxkit; a virtual environment needs the image's `python3.12-venv`,
+without which pip installs into the user's site folder and the tests that
+start a child Python with a cleared environment fail) the browser suite passed
+192 of 192 in Chromium and in Firefox and, after two fixes, the affected pages
+in WebKit: the report link of the Export dialog needed `download` (WebKit on
+Linux does not save an HTML attachment without it), and the page buttons of
+the tables (`.nm-pager`, `.nm-wl-pager`) needed colours of their own (WebKit
+drew them white on light grey in the dark scheme). The Python suite passed
+10,827 to 10,829 of 10,833; four to six tests failed in each of two runs, all
+of one kind: Linux stamps files from a clock that advances once per
+millisecond there (400 writes, 7 distinct folder times), so a change made in
+the same millisecond as a cached read leaves the key unchanged. They are
+`test_sample_handling_modes.py::test_available_samples_cache_sees_new_file`
+and `test_e2e_scenarios.py::TestRealtimeBatchAccumulation::test_sample_appears_dynamically`
+(the sample list's cache, keyed on folder mtimes),
+`test_batch_progress.py::TestProgressMemo::test_a_new_batch_report_invalidates_the_memo`
+(the batch-progress memo, the same kind of key),
+`test_taxpasta_cache.py::test_an_unreadable_profile_is_read_again_when_it_changes`
+and `::test_a_never_readable_profile_is_read_once_per_change` (a permission
+change within the millisecond moves no ctime), and
+`test_integration_data_flow.py::TestSampleDetection::test_resolve_most_recent_analysis_dir`
+(two folders made within one millisecond tie; a test artefact). macOS
+stamps with nanoseconds and CI's runners did not show it. In a run the next
+write in the folder corrects the first three; a change that is the last of
+its folder is missed until a restart. Not fixed: re-reading whenever a key
+is younger than a window (the watchlist state file's `RACY_WINDOW_NS`) would
+bypass these caches for most of an active run, which needs measuring against
+the per-poll budgets first.
+
 **The browser tests on CI (first run 2026-12-14, PR #104).** They run on two
 workers (`-n 2`, 45-minute limit; one at a time they passed 30 minutes). A
 wall-clock budget goes through `tests/e2e/budgets.check_budget`: it fails by

@@ -5,3 +5,21 @@
   gap: 12px;
   font-size: 14px;
 }
+
+/* The page buttons carry the interface's own colours: left to the engine,
+   WebKit on Linux drew them in the dark scheme as white on light grey
+   (contrast about 1.8:1). */
+.nm-pager button {
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-pager button:disabled {
+  color: var(--nm-text-muted);
+  cursor: not-allowed;
+}

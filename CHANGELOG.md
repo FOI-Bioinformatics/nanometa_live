@@ -44,6 +44,14 @@ and on-demand validation).
   engine of Safari) kept only the last, so one file of four was saved. They
   are now handed over 300 ms apart; all four arrive in WebKit, Firefox and
   Chromium.
+- **`/v2`'s report download works in WebKit on Linux.** The Export dialog's
+  "Download report.html" link carried no `download` attribute, and WebKit on
+  Linux (GNOME Web) does not save an HTML attachment from such a link; it
+  now carries it, as every other download link of `/v2` does.
+- **The page buttons of `/v2`'s tables are readable in the dark theme in
+  every engine.** They had no colours of their own, and WebKit on Linux drew
+  them as white text on light grey (contrast about 1.8:1); they now use the
+  interface's text, surface and border colours.
 - **A Dash tab no longer keeps stale content after an answer is lost.**
   When the browser discarded a callback's answer (a newer request of the
   same callback had been sent), later polling ticks were taken as already

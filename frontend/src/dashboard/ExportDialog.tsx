@@ -100,6 +100,9 @@ function outcomeBox(exportId: string, status: UseQueryResult<ExportStatus>): Rea
         <Button
           component="a"
           href={exportReportUrl(exportId)}
+          // As every other download link: WebKit on Linux saves an HTML
+          // attachment only from a link that carries the attribute.
+          download
           size="xs"
           variant="default"
           leftSection={<IconDownload size={16} aria-hidden="true" />}

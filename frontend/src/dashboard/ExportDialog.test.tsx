@@ -130,6 +130,8 @@ describe('DashboardExport', () => {
     expect(within(dialog).queryByText('SENTINEL job outcome')).toBeNull()
     const link = within(dialog).getByRole('link', { name: OWN_WORDS.downloadReport })
     expect(link).toHaveAttribute('href', `/api/v1/exports/${answer.export_id}/report.html`)
+    // WebKit on Linux saves an HTML attachment only from a link marked download.
+    expect(link).toHaveAttribute('download')
     // Another export can be generated; the dialog now closes with Close.
     expect(generate(dialog)).toBeEnabled()
     expect(within(dialog).getByRole('button', { name: WORDS.exportClose })).toBeInTheDocument()
