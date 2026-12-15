@@ -39,6 +39,11 @@ and on-demand validation).
 
 ### Fixed
 
+- **`/v2`'s Export Plots saves all four QC images in Safari's engine.** The
+  four PNG files were handed to the browser in one go, and WebKit (the
+  engine of Safari) kept only the last, so one file of four was saved. They
+  are now handed over 300 ms apart; all four arrive in WebKit, Firefox and
+  Chromium.
 - **A Dash tab no longer keeps stale content after an answer is lost.**
   When the browser discarded a callback's answer (a newer request of the
   same callback had been sent), later polling ticks were taken as already

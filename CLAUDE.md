@@ -6244,8 +6244,10 @@ Known limits of Phase 4c (2026-12-03, Export; note
   "download multiple files" prompt for the second to fourth file was not
   verified (Playwright's headless Chromium received all four with no
   grant); the page says the files were handed to the browser, not that they
-  were saved (F-M2). The Taxonomy file and the PNGs were checked in
-  Chromium only. A Taxonomy 404 sentence (no local plotly.js) is not shown
+  were saved (F-M2). WebKit kept only the last of four downloads handed
+  over at once; the page hands them over 300 ms apart since 2026-12-15
+  (`DOWNLOAD_SPACING_MS`), and the browser test receives all four in
+  Chromium, Firefox and WebKit. A Taxonomy 404 sentence (no local plotly.js) is not shown
   through the plain link; the browser shows its own failed download (F-M4).
 - The LAN-peer test sets the client address of the ASGI app, as
   `tests/test_write_guard.py` does; no connection from another machine was
@@ -6799,6 +6801,29 @@ does not.)
 recording open findings; coverage was ~77% when last measured,
 2026-09-05). The frontend's own suite is
 `npm --prefix frontend test` (vitest); the browser tests need `NANOMETA_E2E=1`.
+
+**The browser tests in Firefox and WebKit (2026-12-15).** `NANOMETA_BROWSER`
+(`chromium`, the default, `firefox` or `webkit`) chooses the engine
+(`tests/e2e/conftest.py`, `browser_name`); CI runs Chromium only. On this
+machine (Playwright 1.58: Firefox 146, WebKit 26) the suite passed 192 of
+192 in Chromium, 191 in Firefox and 190 in WebKit; the three failures were
+intermittent under two workers and passed four times of four alone (the
+Dash star dialog in Firefox, a Dash click in the Deployment LAN-peer test
+and the `/v2` Add Custom Species form in WebKit). WebKit is Safari's engine,
+not Safari. Engine differences the tests now allow for: Playwright makes a
+PDF in Chromium only; a `<select>`'s inner text is empty outside Chromium;
+WebKit moves Tab between form fields only (Option+Tab reaches links and
+buttons, as in Safari by default); only Chromium reports a request that a
+report's policy refused in a page of its own, and WebKit hands one to the
+route before refusing it, so
+`tests/e2e/test_v2_reports.py::test_no_report_request_reaches_another_server`
+counts requests at a real second server (none arrive in any engine). Without
+a SameSite attribute Firefox stores a cookie as SameSite=None and sends it
+with a credentialed request from a report's unique origin; the
+application's write cookie is SameSite=Strict and none of the three sends
+it. In Dash a click while the row toggles' added-callback request is
+unanswered was not sent in WebKit, so the watchlist test's search helper
+waits for that answer.
 
 **The browser tests on CI (first run 2026-12-14, PR #104).** They run on two
 workers (`-n 2`, 45-minute limit; one at a time they passed 30 minutes). A

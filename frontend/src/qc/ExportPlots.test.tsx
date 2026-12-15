@@ -6,13 +6,14 @@ import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
 import { renderWithData } from '../test/render'
 import { installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
-import { plotStamp, QC_PLOT_CHART, QC_PLOT_NAMES, qcPlotFileNames } from './plotFiles'
+import { DOWNLOAD_SPACING_MS, plotStamp, QC_PLOT_CHART, QC_PLOT_NAMES, qcPlotFileNames, saveQcPlots } from './plotFiles'
 import { QcCharts } from './QcCharts'
 import { OWN_WORDS, WORDS } from './words'
 
 // The canvas draw is the browser's (Task 7's Chromium test); here the PNG is
 // a stand-in and the download is recorded.
 const saved: { name: string; svg: SVGSVGElement }[] = []
+const savedAt: number[] = []
 vi.mock('../charts/savePng', async (importOriginal) => {
   const real = await importOriginal<typeof import('../charts/savePng')>()
   const made = new Map<Blob, SVGSVGElement>()
@@ -23,7 +24,10 @@ vi.mock('../charts/savePng', async (importOriginal) => {
       made.set(blob, svg)
       return blob
     }),
-    saveBlob: vi.fn((blob: Blob, name: string) => { saved.push({ name, svg: made.get(blob) as SVGSVGElement }) }),
+    saveBlob: vi.fn((blob: Blob, name: string) => {
+      saved.push({ name, svg: made.get(blob) as SVGSVGElement })
+      savedAt.push(performance.now())
+    }),
   }
 })
 
@@ -62,6 +66,20 @@ describe('qcPlotFileNames', () => {
     // Each file is the drawn chart Dash drew as that figure (cumul-reads-graph,
     // cumul-bp-graph, reads-graph, bp-graph).
     expect(QC_PLOT_NAMES.map((n) => QC_PLOT_CHART[n])).toEqual(['cumul-reads', 'cumul-bases', 'reads', 'bases'])
+  })
+})
+
+describe('saveQcPlots', () => {
+  it('hands the four files over one at a time, DOWNLOAD_SPACING_MS apart', async () => {
+    // WebKit (Safari) keeps only the last of several downloads started in
+    // one task: four clicks in a row saved one file of four.
+    saved.length = 0
+    savedAt.length = 0
+    const names = await saveQcPlots(document.createElement('div'), 'run', '', new Date(2026, 11, 15, 17, 0, 0))
+    expect(saved.map((f) => f.name)).toEqual(names)
+    expect(names).toHaveLength(4)
+    const gaps = savedAt.slice(1).map((t, i) => t - savedAt[i])
+    for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(DOWNLOAD_SPACING_MS - 5)
   })
 })
 

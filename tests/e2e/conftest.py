@@ -4,7 +4,8 @@ Each test starts its own server: ``build_asgi_app`` on a bare Dash app and a
 mock backend whose ``get_status()`` the test controls, run by
 ``uvicorn.Server`` in a thread on a socket bound to a free port on 127.0.0.1
 (a secure context, so the page can take the Web Lock of the shared event
-stream). One headless Chromium is launched per test process; every test
+stream). One headless browser is launched per test process (Chromium, or the
+engine ``NANOMETA_BROWSER`` names: firefox or webkit); every test
 gets its own browser context at 1366 by 768. Every server, context and page
 is closed in teardown, also when the test fails.
 
@@ -699,21 +700,36 @@ def on_demand(live_server, tmp_path, monkeypatch):
 # The browser
 # --------------------------------------------------------------------------- #
 
+BROWSERS = ("chromium", "firefox", "webkit")
+
+
+def browser_name() -> str:
+    """The engine ``NANOMETA_BROWSER`` names; Chromium when it names none.
+
+    WebKit is the engine of Safari, not Safari itself.
+    """
+    name = os.environ.get("NANOMETA_BROWSER", "").strip().lower() or "chromium"
+    if name not in BROWSERS:
+        pytest.fail(f"NANOMETA_BROWSER={name!r}: use one of {', '.join(BROWSERS)}")
+    return name
+
+
 @pytest.fixture(scope="session")
 def browser():
     from playwright.sync_api import sync_playwright
+    name = browser_name()
     playwright = sync_playwright().start()
     try:
         try:
-            chromium = playwright.chromium.launch(headless=True)
+            engine = getattr(playwright, name).launch(headless=True)
         except Exception as exc:
-            pytest.fail("Chromium could not be launched: run "
-                        "python -m playwright install chromium "
+            pytest.fail(f"{name} could not be launched: run "
+                        f"python -m playwright install {name} "
                         f"({str(exc).splitlines()[0] if str(exc) else exc!r})")
         try:
-            yield chromium
+            yield engine
         finally:
-            chromium.close()
+            engine.close()
     finally:
         playwright.stop()
 

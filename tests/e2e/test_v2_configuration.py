@@ -782,7 +782,10 @@ def _reload_with_docker_chosen(server, dash):
     _open_dash_configuration(dash, server)
     select = dash.locator("#pipeline-profile-input")
     _expect()(select).to_have_value("apptainer")
-    assert "apptainer (from the configuration file)" in select.inner_text()
+    # The selected option's label (a <select>'s inner text holds every
+    # option in Chromium and nothing in Firefox or WebKit).
+    assert select.evaluate("(s) => s.options[s.selectedIndex].text") == (
+        "apptainer (from the configuration file)")
     _dash_edit(dash, select, "docker", select=True)
     _expect()(dash.locator("#config-modified-badge")).to_be_visible()
     dash.reload()

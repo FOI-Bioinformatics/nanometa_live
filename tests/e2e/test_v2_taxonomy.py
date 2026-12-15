@@ -135,7 +135,7 @@ def test_plotly_figure_draws_under_the_csp(live_server, page, external_requests,
     # The paper is transparent, as the wrapper sets it: plotly paints the
     # paper colour on the first of its layered SVGs.
     backgrounds = page.evaluate(
-        "(sel) => [...document.querySelectorAll(sel)].map((s) => s.style.background)",
+        "(sel) => [...document.querySelectorAll(sel)].map((s) => s.style.backgroundColor)",
         f"{ENTRY} .svg-container > svg.main-svg:first-child")
     assert backgrounds == ["rgba(0, 0, 0, 0)"] * 2, backgrounds
 
@@ -348,10 +348,9 @@ def test_clicking_a_sunburst_sector_zooms_to_its_sub_categories(live_server, pag
     label = before["labels"][ids.index(target)]
     sector = page.locator(f"{FIGURE} g.slice").filter(
         has=page.locator("text.slicetext", has_text=label)).first
-    sector.scroll_into_view_if_needed()
-    box = sector.locator("text.slicetext").bounding_box()
-    assert box is not None, label
-    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    # The sector's own shape: the point under the middle of its label is
+    # not the sector in every engine (Firefox).
+    sector.locator("path.surface").click()
     page.wait_for_function(f"(sel) => document.querySelector(sel + ' [data-plotly-root]')"
                            f".data[0].level === {json.dumps(target)}", arg=FIGURE,
                            timeout=EXPECT_TIMEOUT_MS)

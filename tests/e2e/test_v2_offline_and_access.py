@@ -6,7 +6,7 @@ reached by the keyboard with a visible focus ring.
 
 import pytest
 
-from .conftest import new_context
+from .conftest import browser_name, new_context
 
 pytestmark = pytest.mark.e2e
 
@@ -185,8 +185,11 @@ def test_every_control_is_reachable_by_keyboard(live_server, page,
     _dashboard_ready(page, server)
     _expect()(page.locator(".nm-dashboard li.nm-card .nm-chip-more").first).to_be_visible()
     reached, no_ring = {}, []
+    # WebKit on macOS, as Safari by default, moves Tab between form fields
+    # only; Option+Tab moves through links and buttons as well.
+    tab = "Alt+Tab" if browser_name() == "webkit" else "Tab"
     for _ in range(60):
-        page.keyboard.press("Tab")
+        page.keyboard.press(tab)
         focus = page.evaluate(DESCRIBE_FOCUS)
         if focus is None:
             continue

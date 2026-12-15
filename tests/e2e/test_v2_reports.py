@@ -21,7 +21,7 @@ import re
 
 import pytest
 
-from .conftest import _same_origin, new_context
+from .conftest import _same_origin, browser_name, new_context
 
 pytestmark = pytest.mark.e2e
 
@@ -29,7 +29,12 @@ EXPECT_TIMEOUT_MS = 20_000
 BANNER = ".nm-dashboard section.nm-verdict"
 DIALOG = "[role=dialog].nm-report-print"
 PROBE_PATH = "/api/v1/verdict"
-COOKIE = {"name": "nm_probe", "value": "session-token"}
+# SameSite=Strict, as the application's own write cookie is set. Without the
+# attribute Firefox stores a cookie as SameSite=None and, as the cookie rules
+# say, sends it with a credentialed request from the report's unique origin;
+# Chromium stores it as Lax and withholds it. No cookie the application sets
+# is SameSite=None.
+COOKIE = {"name": "nm_probe", "value": "session-token", "sameSite": "Strict"}
 
 PROBE_REPORT = """<!doctype html>
 <html><head><meta charset="utf-8"><title>Probe report</title>
@@ -88,26 +93,48 @@ class ExternalWatch:
     network would pass through it and be aborted there). A report page's
     references to the internet are therefore expected among ``attempted``,
     each refused by the policy, and ``sent`` must stay empty.
+
+    Firefox does the same. WebKit hands a report's references to the route
+    before its policy refuses them, so there a request a report page made is
+    kept in ``unproven`` and not counted as sent; that nothing of a report
+    reaches another server is shown in every engine by
+    ``test_no_report_request_reaches_another_server``, against a real one.
     """
 
     def __init__(self, context, page, origin: str):
-        self.attempted, self.failures, self.sent = [], {}, []
+        self.attempted, self.failures, self.sent, self.unproven = [], {}, [], []
+        self.policy_first = browser_name() != "webkit"
         outside = lambda url: not _same_origin(url, {origin})  # noqa: E731
         page.on("request", lambda r: self.attempted.append(r.url) if outside(r.url) else None)
         page.on("requestfailed", lambda r: self.failures.__setitem__(r.url, r.failure)
                 if outside(r.url) else None)
 
         def stop(route):
-            self.sent.append(route.request.url)
+            request = route.request
+            if not self.policy_first and _from_a_report(request):
+                self.unproven.append(request.url)
+            else:
+                self.sent.append(request.url)
             route.abort()
         context.route(lambda url: outside(url), stop)
 
     def assert_none_sent(self, page) -> None:
         page.wait_for_timeout(500)          # the last failures are reported
         print(f"external requests refused by the policy: {sorted(set(self.attempted))}; "
-              f"reached the network: {self.sent}")
+              f"reached the network: {self.sent}; seen by the route before the "
+              f"policy (WebKit): {sorted(set(self.unproven))}")
         assert self.sent == [], self.sent
-        assert {u: self.failures.get(u) for u in self.attempted} == {u: "csp" for u in self.attempted}
+        if self.policy_first:
+            assert {u: self.failures.get(u) for u in self.attempted} == {
+                u: "csp" for u in self.attempted}
+
+
+def _from_a_report(request) -> bool:
+    """Made by a page served from a report file (its own tab or the frame)."""
+    try:
+        return "/api/v1/reports/files/" in request.frame.url
+    except Exception:       # a request of no frame (a worker): not a report's
+        return False
 
 
 def _probe_requests(page) -> list:
@@ -134,7 +161,12 @@ def _assert_probe_refused(outcome: dict, requests: list) -> None:
     # fetch the policy blocked would fail with "csp" and never be sent). Each
     # came from the unique origin and carried no cookie.
     sent = sorted(r.url.split("from=")[1] for r in requests)
-    assert sent == ["api", "api_credentials"], [r.url for r in requests]
+    # WebKit refuses both fetches of the embedded report before sending them
+    # (it reads 'self' of a unique origin as matching nothing), the stricter
+    # reading; it sends those of a report opened in its own tab.
+    allowed = [["api", "api_credentials"], []] if browser_name() == "webkit" else [
+        ["api", "api_credentials"]]
+    assert sent in allowed, [r.url for r in requests]
     for r in requests:
         assert r.failure != "csp", (r.url, r.failure)
         headers = r.all_headers()
@@ -168,9 +200,13 @@ def test_report_page_makes_no_external_request(live_server, context, reports_dat
     # origin, not a cookie that was never there. (This assertion only shows
     # the precondition; the meaningful part is that browser property.)
     assert any(c["name"] == COOKIE["name"] for c in context.cookies(server.origin))
-    # The report's script, style sheet and image were refused before they were sent.
-    assert {u.split("/")[2] for u in watch.attempted} >= {
-        "cdn.example.invalid", "fonts.example.invalid", "img.example.invalid"}, watch.attempted
+    # The report's script, style sheet and image were refused before they were
+    # sent. Only Chromium reports a request its policy refused in a page of
+    # its own; Firefox and WebKit report none, and that none reaches another
+    # server is shown by test_no_report_request_reaches_another_server.
+    if browser_name() == "chromium":
+        assert {u.split("/")[2] for u in watch.attempted} >= {
+            "cdn.example.invalid", "fonts.example.invalid", "img.example.invalid"}, watch.attempted
     watch.assert_none_sent(page)
 
 
@@ -201,6 +237,76 @@ def test_multiqc_embed_loads_sandboxed(live_server, context, reports_dataset):
     assert link.get_attribute("href") == url
     assert link.get_attribute("target") == "_blank"
     watch.assert_none_sent(page)
+
+
+class _OutsideServer:
+    """A second server on this machine, at another origin, that counts what reaches it."""
+
+    def __init__(self):
+        import http.server
+        import socket
+        import threading
+        hits = self.hits = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                hits.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"x")
+            do_POST = do_GET
+
+            def log_message(self, *_args):
+                pass
+
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        # localhost, not 127.0.0.1: another origin by host as well as by port.
+        self.origin = f"http://localhost:{port}"
+
+    def close(self):
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.mark.parametrize("opened", ["tab", "embedded"])
+def test_no_report_request_reaches_another_server(live_server, context, reports_dataset, opened):
+    """A report's script, style sheet, image and fetch for another origin
+    never arrive there, in whichever engine runs the test: counted by a real
+    server, not by the browser's account of its own requests, which differs
+    between engines (WebKit hands a request to Playwright's route before its
+    policy refuses it)."""
+    outside = _OutsideServer()
+    try:
+        report = (
+            "<!doctype html><html><head><meta charset='utf-8'>"
+            f"<script src='{outside.origin}/script.js'></script>"
+            f"<link rel='stylesheet' href='{outside.origin}/style.css'></head><body>"
+            "<p id='probe'>the report's script did not run</p>"
+            f"<img src='{outside.origin}/image.png' alt=''><script>"
+            f"fetch('{outside.origin}/fetch').then(() => 'sent', () => 'refused')"
+            ".then((v) => { document.getElementById('probe').textContent = '{' + v })"
+            "</script></body></html>")
+        (reports_dataset.results_dir / "multiqc" / "multiqc_report.html").write_text(report)
+        server = live_server(reports_dataset)
+        page = context.new_page()
+        if opened == "tab":
+            page.goto(server + _report_url(server, "multiqc"))
+            probe = page.locator("#probe")
+        else:
+            page.goto(server + "/v2/reports")
+            probe = page.frame_locator("iframe.nm-rep-frame").locator("#probe")
+        _expect()(probe).to_have_text("{refused")
+        page.wait_for_timeout(1_000)        # a late image or style sheet would arrive
+        print(f"\n{browser_name()}, report in a {opened}: requests that reached "
+              f"another server: {outside.hits}")
+        assert outside.hits == []
+    finally:
+        outside.close()
 
 
 def _describe(violations) -> str:

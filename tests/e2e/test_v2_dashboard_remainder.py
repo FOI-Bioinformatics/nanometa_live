@@ -15,7 +15,7 @@ from collections import Counter
 
 import pytest
 
-from .conftest import SCALE_HITS, SCALE_SAMPLES, WATCHED, kraken_report
+from .conftest import SCALE_HITS, SCALE_SAMPLES, WATCHED, browser_name, kraken_report
 from .test_v2_dashboard import _write_report, wait_until
 from .budgets import check_budget
 
@@ -338,12 +338,15 @@ def test_report_dialog_prints_its_content(live_server, page, dataset_with_detect
             cards: visible(document.querySelector('.nm-dashboard li.nm-card')),
         }
     }""", DIALOG)
-    pdf = page.pdf(format="A4")
+    # Playwright makes a PDF in headless Chromium only; the print media
+    # checks above hold in every engine.
+    pdf = page.pdf(format="A4") if browser_name() == "chromium" else b""
     page.emulate_media(media="screen")
     print(f"\nprint media with the dialog open: {printed}; PDF {len(pdf)} bytes")
     assert printed == {"name": True, "details": True, "action": shown["action"] is not None,
                        "controls": False, "banner": False, "topbar": False, "cards": False}
-    assert pdf.startswith(b"%PDF")
+    if browser_name() == "chromium":
+        assert pdf.startswith(b"%PDF")
 
 
 def test_catalogue_prints_its_example_marks(live_server, page, dataset_with_detection):

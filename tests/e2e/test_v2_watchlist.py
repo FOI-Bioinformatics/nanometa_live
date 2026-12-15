@@ -243,10 +243,38 @@ def _dash_quick_start_on(page):
     return page.locator("#quick-start-foodborne.btn-warning")
 
 
+def _toggles_added(response) -> bool:
+    """The answer to the callback Dash fires when row toggles are added."""
+    import json
+    request = response.request
+    if request.method != "POST" or "_dash-update-component" not in request.url:
+        return False
+    try:
+        body = json.loads(request.post_data or "{}")
+    except ValueError:
+        return False
+    items = [i for g in body.get("inputs") or [] for i in (g if isinstance(g, list) else [g])]
+    toggles = [i for i in items if isinstance(i.get("id"), dict)
+               and i["id"].get("type") == "watchlist-row-toggle"]
+    return bool(toggles) and not any(i.get("value") for i in toggles)
+
+
 def _dash_search(page, text: str):
+    """Search Dash's table and wait for its answer: until then the earlier
+    table stays drawn (the box has ``debounce``), and a click on one of its
+    rows can land on a button the answer replaces (seen in WebKit)."""
     box = page.locator("#watchlist-search-input")
-    box.fill(text)
-    box.press("Enter")
+    # Dash fires the row toggles' callback once when the answer adds them, with
+    # no click count; a click while that request is unanswered was not sent
+    # in WebKit (two of three runs), so its answer is awaited too.
+    with page.expect_response(_toggles_added, timeout=20_000):
+        box.fill(text)
+        box.press("Enter")
+    page.wait_for_function(
+        """(text) => {
+            const rows = [...document.querySelectorAll('button[id*="watchlist-row-toggle"]')]
+            return rows.length > 0 && rows.every((b) => (b.title || '').endsWith(text))
+        }""", arg=text, timeout=20_000)
 
 
 def _dash_toggle(page, name: str, *, wanted_on: bool):

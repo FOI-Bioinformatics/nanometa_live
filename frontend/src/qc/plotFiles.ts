@@ -40,13 +40,17 @@ export function plotStamp(at: Date): string {
   return `${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}_${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}`
 }
 
+/** The pause between two of the four downloads (see `saveQcPlots`). */
+export const DOWNLOAD_SPACING_MS = 300
+
 /**
  * Make and save the four PNG files from the charts drawn in `charts` (the
  * element that holds QcCharts' chart grid): each chart under its title, with
  * the axis text the page draws and `caption` (what the charts measure) at
  * the foot; a chart not measured is its title and the sentence the page shows
  * in its place. Every image is made before any is saved, so a failure saves
- * none. Returns the names saved, in Dash's order.
+ * none. The files are handed over `DOWNLOAD_SPACING_MS` apart. Returns the
+ * names saved, in Dash's order.
  */
 export async function saveQcPlots(charts: HTMLElement, base: string, caption: string, at: Date): Promise<string[]> {
   const names = qcPlotFileNames(base, plotStamp(at))
@@ -64,6 +68,11 @@ export async function saveQcPlots(charts: HTMLElement, base: string, caption: st
   })
   const files: { name: string; blob: Blob }[] = []
   for (const f of figures) files.push({ name: f.name, blob: await svgToPng(f.svg, { scale: 2, background: '#FFFFFF' }) })
-  for (const f of files) saveBlob(f.blob, f.name)
+  // One download at a time: WebKit (Safari) keeps only the last of several
+  // downloads started in one task, so four clicks in a row saved one file.
+  for (const [i, f] of files.entries()) {
+    if (i > 0) await new Promise((resolve) => window.setTimeout(resolve, DOWNLOAD_SPACING_MS))
+    saveBlob(f.blob, f.name)
+  }
   return files.map((f) => f.name)
 }
