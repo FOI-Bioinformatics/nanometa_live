@@ -225,12 +225,21 @@ class DashCalls:
     an answer within the same task, so a gap shorter than that does not
     occur between them)."""
 
+    # The Stores of the form's modified state, which ``dump`` reports.
+    FORM_STORES = ("config-modified", "config-form-draft", "config-draft-refused",
+                   "config-form-initialized", "config-version",
+                   "saved-config-snapshot", "refresh-form-trigger")
+
     def __init__(self, page):
         self.page = page
         self.inflight = set()
         self.rules = {}
         self.held = {}
+        self.answers = []
+        self.started = time.monotonic()
         page.on("request", lambda r: self.inflight.add(id(r)) if _is_dash_call(r) else None)
+        page.on("response", lambda r: self.answers.append((time.monotonic(), r))
+                if _is_dash_call(r.request) else None)
         page.on("requestfinished", lambda r: self.inflight.discard(id(r)))
         page.on("requestfailed", lambda r: self.inflight.discard(id(r)))
         page.route("**/_dash-update-component", self._route)
@@ -256,6 +265,33 @@ class DashCalls:
                 route.continue_()
             else:
                 route.fulfill(response=answer)
+
+    def dump(self) -> str:
+        """The answers that wrote a Store of the form's modified state, in
+        the order they came, with what triggered them and what they wrote:
+        the order of events when an assertion about the badge fails (it
+        failed only on CI runners, PR #104)."""
+        lines = []
+        for at, response in self.answers:
+            request = response.request
+            outputs = _outputs(request)
+            if not any(store in outputs for store in self.FORM_STORES):
+                continue
+            try:
+                body = response.text()
+            except Exception as exc:  # noqa: BLE001 - a diagnostic
+                body = f"<{type(exc).__name__}>"
+            try:
+                states = {item.get("id"): item.get("value") for item in
+                          json.loads(request.post_data or "{}").get("state") or []
+                          if item.get("id") in self.FORM_STORES
+                          and item.get("id") != "saved-config-snapshot"}
+            except ValueError:
+                states = {}
+            lines.append(f"{at - self.started:7.3f} s {_changed(request)} "
+                         f"-> {outputs[:160]}\n    states {str(states)[:500]}"
+                         f"\n    answer {body[:700]}")
+        return "\n".join(lines)
 
     def idle(self) -> None:
         quiet = 0
@@ -830,10 +866,11 @@ def test_an_edit_typed_while_a_dash_apply_is_answered_is_kept(configuration_serv
         calls.idle()
         shown = field.input_value()
         modified = dash.locator("#config-modified-badge").is_visible()
+        events = calls.dump() if (shown, modified) != ("Typed after", True) else ""
     finally:
         dash.close()
     assert _run_name(server) == "First"
-    assert (shown, modified) == ("Typed after", True)
+    assert (shown, modified) == ("Typed after", True), events
 
 
 def test_an_edit_typed_after_a_dash_apply_is_kept_when_the_follow_comes_later(
@@ -863,10 +900,11 @@ def test_an_edit_typed_after_a_dash_apply_is_kept_when_the_follow_comes_later(
         calls.idle()
         shown = field.input_value()
         modified = dash.locator("#config-modified-badge").is_visible()
+        events = calls.dump() if (shown, modified) != ("Typed after", True) else ""
     finally:
         dash.close()
     assert _run_name(server) == "First"
-    assert (shown, modified) == ("Typed after", True)
+    assert (shown, modified) == ("Typed after", True), events
 
 
 #: In the Dash page: what the form-change check answering late writes
