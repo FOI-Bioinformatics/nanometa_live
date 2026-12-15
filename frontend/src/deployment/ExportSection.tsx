@@ -32,7 +32,11 @@ function PlatformNote({ engine }: { engine: DeploymentEngineView }) {
   )
 }
 
-/** The folder and file name start from the defaults, once they are read; a typed value is kept. */
+/**
+ * The folder and file name start from the defaults, once they are read; a
+ * value typed before they arrive is kept (only an empty field takes its
+ * default).
+ */
 function useDefaults() {
   const defaults = useDeploymentDefaults()
   const [folder, setFolder] = useState('')
@@ -41,8 +45,9 @@ function useDefaults() {
   useEffect(() => {
     if (filled.current || defaults.data === undefined) return
     filled.current = true
-    setFolder(defaults.data.folder)
-    setFilename(defaults.data.filename)
+    const { folder: defaultFolder, filename: defaultName } = defaults.data
+    setFolder((typed) => typed || defaultFolder)
+    setFilename((typed) => typed || defaultName)
   }, [defaults.data])
   const problem = defaults.isError ? errorText(defaults.error, OWN_WORDS.defaultsError) : null
   return { folder, setFolder, filename, setFilename, problem }

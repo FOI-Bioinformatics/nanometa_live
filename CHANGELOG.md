@@ -45,6 +45,9 @@ and on-demand validation).
   callback had been sent), later polling ticks were taken as already shown,
   and the tab could stay that way for up to two minutes. Each tab now
   records what it has shown itself.
+- **/v2 Deployment keeps a folder, file name or Kraken2 folder typed before
+  the page's defaults arrive.** They replaced the typed values, so a bundle
+  could be written to the home folder under the default name.
 - **An edit typed in the Dash Configuration tab just after an Apply is
   marked Modified.** It was kept, but the Modified badge stayed off, so the
   edit looked applied.

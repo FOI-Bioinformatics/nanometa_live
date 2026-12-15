@@ -39,6 +39,7 @@ from nanometa_live.core.watchlist.watchlist_manager import (
     reset_watchlist_manager,
 )
 from tests.test_watchlist_service import ALPHA, BETA, _write_list
+from tests.e2e.budgets import check_budget
 from tests.watchlist_lists import bioshield_list
 
 pytestmark = pytest.mark.unit
@@ -874,4 +875,5 @@ def test_write_routes_answer_within_200_ms(rig, capsys):
     with capsys.disabled():
         print(f"\nwatchlist write medians (ms) at load "
               f"{os.getloadavg()[0]:.1f}: {medians}")
-    assert within(medians), medians
+    # A budget (tests/e2e/budgets.py): reported, not failed, on CI.
+    check_budget(within(medians), medians)

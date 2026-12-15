@@ -6799,9 +6799,13 @@ recording open findings; coverage was ~77% when last measured,
 **The browser tests on CI (first run 2026-12-14, PR #104).** They run on two
 workers (`-n 2`, 45-minute limit; one at a time they passed 30 minutes). A
 wall-clock budget goes through `tests/e2e/budgets.check_budget`: it fails by
-default and, with `NANOMETA_E2E_BUDGETS=report` (set only in the CI job), is
+default and, with `NANOMETA_BUDGETS=report` (set only in the CI jobs), is
 a `BudgetMissed` warning, because the budgets describe the machines the
 application runs on and a shared runner missed some that this laptop meets.
+The watchlist write-route timing test
+(`tests/test_api_watchlist.py::test_write_routes_answer_within_200_ms`)
+goes through it too: each write fsyncs the state file, and the Python 3.12
+job measured 226 ms for an edit that takes 33 to 45 ms here.
 A bound that tells two behaviours apart (a refusal at once, a change followed
 by its event rather than the idle poll) stays an assertion. The job's skip
 check does not count an xfail as a skip. CI resolves the newest dependencies within

@@ -116,6 +116,23 @@ describe('DeploymentPage', () => {
     await waitFor(() => expect(requests(fetch, 'GET /deployment/estimate').at(-1)?.url.searchParams.get('engine')).toBe('docker'))
   })
 
+  it('a folder and file name typed before the defaults arrive are kept; an untouched field takes its default', async () => {
+    // On a loaded CI runner the defaults came after the fields were typed
+    // and replaced them, and the bundle was written to the home folder
+    // (PR #104, 2026-12-15).
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await show(view('default'), {
+      'GET /deployment/defaults': async () => { await held; return Response.json(defaults) },
+    })
+    const folder = exportSection().getByRole('textbox', { name: WORDS.saveTo })
+    const filename = exportSection().getByRole('textbox', { name: WORDS.filename })
+    fireEvent.change(folder, { target: { value: '/data/typed' } })
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
+    await waitFor(() => expect(filename).toHaveValue(defaults.filename))
+    expect(folder).toHaveValue('/data/typed')
+  })
+
   it('the folder comes from the defaults and the folder browser; the estimate follows the options', async () => {
     const { fetch } = await show(view('default'), { 'GET /config/folders': json(FOLDER) })
     const folder = exportSection().getByRole('textbox', { name: WORDS.saveTo })

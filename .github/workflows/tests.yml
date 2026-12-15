@@ -46,8 +46,9 @@ jobs:
         # addopts in pytest.ini supplies `-n auto --dist=loadfile
         # --strict-markers`; pytest-cov combines the per-worker coverage and
         # enforces the fail_under floor from pytest.ini's [coverage:report].
+        # NANOMETA_BUDGETS=report: as for the browser tests below.
         run: |
-          pytest --cov=nanometa_live --cov-report=term-missing --cov-report=xml
+          NANOMETA_BUDGETS=report pytest --cov=nanometa_live --cov-report=term-missing --cov-report=xml
 
       - name: Upload coverage report
         if: always()
@@ -192,10 +193,10 @@ jobs:
       - name: Run the browser tests
         # NANOMETA_E2E=1 makes a missing playwright, build, Chromium or axe-core
         # an error. -rs lists any skip; the next step fails the job on one.
-        # NANOMETA_E2E_BUDGETS=report: a wall-clock budget missed on the
+        # NANOMETA_BUDGETS=report: a wall-clock budget missed on the
         # runner is a warning, not a failure (tests/e2e/budgets.py); the
         # budgets describe the machines the application runs on.
-        run: NANOMETA_E2E_BUDGETS=report NANOMETA_E2E=1 pytest tests/e2e -o addopts="" -n 2 -rs -rx --junitxml=e2e-junit.xml
+        run: NANOMETA_BUDGETS=report NANOMETA_E2E=1 pytest tests/e2e -o addopts="" -n 2 -rs -rx --junitxml=e2e-junit.xml
 
       - name: Fail when any browser test was skipped
         run: |

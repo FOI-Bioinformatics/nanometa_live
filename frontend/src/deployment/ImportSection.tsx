@@ -74,7 +74,10 @@ export function ImportRegions({ follow }: { follow: DeploymentJob }) {
   )
 }
 
-/** The Kraken2 folder starts from the configuration's database, once it is read; a typed value is kept. */
+/**
+ * The Kraken2 folder starts from the configuration's database, once it is
+ * read; a value typed before it arrives is kept.
+ */
 function useKrakenDefault(): [string, (value: string) => void] {
   const defaults = useDeploymentDefaults()
   const [kraken, setKraken] = useState('')
@@ -82,7 +85,8 @@ function useKrakenDefault(): [string, (value: string) => void] {
   useEffect(() => {
     if (filled.current || defaults.data === undefined) return
     filled.current = true
-    setKraken(defaults.data.kraken_db)
+    const database = defaults.data.kraken_db
+    setKraken((typed) => typed || database)
   }, [defaults.data])
   return [kraken, setKraken]
 }
