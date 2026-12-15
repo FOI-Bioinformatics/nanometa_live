@@ -137,7 +137,7 @@ def _dash_frame(root: Path):
     fn = get_callback_fn(app, "reports-content.children")
     with patch("nanometa_live.app.tabs.reports_tab.ctx") as ctx:
         ctx.triggered_id = "tabs"
-        tree = fn("reports-tab", None, 0, {"main_dir": str(root)})
+        tree = fn("reports-tab", None, 0, {"main_dir": str(root)})[0]
     frames = []
 
     def walk(node):

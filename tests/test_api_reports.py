@@ -346,7 +346,7 @@ def _render_links(config):
     fn = get_callback_fn(app, "reports-content.children")
     with patch("nanometa_live.app.tabs.reports_tab.ctx") as ctx:
         ctx.triggered_id = "tabs"
-        tree = fn("reports-tab", None, 0, config)
+        tree = fn("reports-tab", None, 0, config)[0]
     hrefs = {}
 
     def walk(node):

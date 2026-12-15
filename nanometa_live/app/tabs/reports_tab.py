@@ -13,7 +13,9 @@ from __future__ import annotations
 from dash import Input, Output, State, ctx
 from dash.exceptions import PreventUpdate
 
-from nanometa_live.app.utils.debounce import interval_tick_is_redundant, mark_rendered
+from nanometa_live.app.utils.debounce import (
+    fp_to_store, interval_tick_is_redundant_store,
+)
 from nanometa_live.app.tabs.reports_helpers import render_reports
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.report_route import report_link
@@ -23,26 +25,34 @@ from nanometa_live.viewmodels.reports import gather_reports
 def register_reports_callbacks(app, backend_manager=None):
     @app.callback(
         Output("reports-content", "children"),
+        Output("reports-rendered-fp", "data"),
         [
             Input("tabs", "active_tab"),
             Input("results-fingerprint", "data"),
             Input("update-interval", "n_intervals"),
         ],
         State("app-config", "data"),
+        State("reports-rendered-fp", "data"),
     )
-    def render_reports_content(active_tab, _fingerprint, _n_intervals, config):
+    def render_reports_content(active_tab, _fingerprint, _n_intervals, config,
+                               rendered_fp=None):
         # Only do work while the Reports tab is visible.
         if active_tab != "reports-tab":
             raise PreventUpdate
-        # Debounce: a tick that found nothing new is a microsecond short-circuit,
+        # A tick that found nothing new is a microsecond short-circuit,
         # unless the operator just switched to the tab (then always render).
-        if ctx.triggered_id != "tabs" and interval_tick_is_redundant(ctx, "reports_tab", _fingerprint):
+        # "Shown" is this tab's own Store, written with the content: a render
+        # dash-renderer discards is drawn again at the next tick. The
+        # process-wide memo it replaced kept a tab on its previous content
+        # for up to 120 s (the MultiQC browser test on CI, PR #104).
+        if (ctx.triggered_id != "tabs"
+                and interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint)):
             raise PreventUpdate
-        mark_rendered("reports_tab", _fingerprint)
 
         results_dir = resolve_outdir_for_fingerprint(config) if config else ""
         # The view of the tab's folder; its links name that folder
         # (report_route.report_link), and the render records nothing a
         # request or another tab reads.
         view = gather_reports(config=config, main_dir=results_dir)
-        return render_reports(view, lambda key: report_link(key, results_dir))
+        return (render_reports(view, lambda key: report_link(key, results_dir)),
+                fp_to_store(_fingerprint))

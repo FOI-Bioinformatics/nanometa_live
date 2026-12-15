@@ -215,6 +215,26 @@ class TestAnIntervalTickWithNothingNewIsStillSkipped:
         assert _rendered(lambda: _panel(
             dashboard_app, _ctx(INTERVAL), "2", shown="1"))
 
+    def test_the_reports_tab_renders_after_a_lost_render(self, clock):
+        """As for the panel: a lost Reports render left the MultiQC browser
+        test's tab on its previous content through three results changes
+        on CI (PR #104, 2026-12-15)."""
+        from nanometa_live.app.tabs import reports_tab
+
+        app = make_callback_app(reports_tab.register_reports_callbacks)
+        fn = get_callback_fn(app, "reports-content.children")
+
+        def render(ctx, shown):
+            with patch.object(reports_tab, "ctx", ctx), \
+                    patch.object(reports_tab, "gather_reports"), \
+                    patch.object(reports_tab, "render_reports",
+                                 return_value="rendered"):
+                return fn("reports-tab", {"fp": "2"}, 1, CONFIG, shown)
+
+        assert _rendered(lambda: render(_ctx(FINGERPRINT), None))
+        assert _rendered(lambda: render(_ctx(INTERVAL), "1"))
+        assert not _rendered(lambda: render(_ctx(INTERVAL), "2"))
+
     def test_the_banner_renders_after_a_lost_render(self, dashboard_app, clock):
         """As for the panel: a reloaded tab whose first banner answer was
         discarded kept the layout's STANDBY text for up to 120 s."""

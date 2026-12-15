@@ -39,10 +39,11 @@ and on-demand validation).
 
 ### Fixed
 
-- **A Dash Dashboard tab no longer keeps an empty alert panel or the
-  STANDBY banner after its first answer is lost.** When the browser
-  discarded the banner's or the panel's answer (a newer request of the same
-  callback had been sent), later polling ticks were taken as already shown,
+- **A Dash Dashboard or Reports tab no longer keeps an empty alert panel,
+  the STANDBY banner or its previous reports after an answer is lost.**
+  When the browser discarded the banner's, the panel's or the Reports
+  tab's answer (a newer request of the same callback had been sent), later
+  polling ticks were taken as already shown,
   and the tab could stay that way for up to two minutes. Each tab now
   records what it has shown itself.
 - **/v2 Deployment keeps a folder, file name or Kraken2 folder typed before

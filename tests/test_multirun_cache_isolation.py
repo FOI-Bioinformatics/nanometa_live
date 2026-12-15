@@ -208,7 +208,7 @@ class TestReportsRouteFollowsRun:
         def iframe_src(config):
             with patch("nanometa_live.app.tabs.reports_tab.ctx") as ctx:
                 ctx.triggered_id = "tabs"
-                tree = render("reports-tab", None, 0, config)
+                tree = render("reports-tab", None, 0, config)[0]
             found = []
 
             def walk(node):

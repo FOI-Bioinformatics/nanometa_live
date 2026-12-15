@@ -133,6 +133,24 @@ describe('DeploymentPage', () => {
     expect(folder).toHaveValue('/data/typed')
   })
 
+  it('a field cleared before the defaults arrive stays as the operator left it', async () => {
+    // Playwright's fill clears a field and then types into it; a default
+    // set in between was kept, and the typed folder was written after it
+    // (PR #104, 2026-12-15).
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await show(view('default'), {
+      'GET /deployment/defaults': async () => { await held; return Response.json(defaults) },
+    })
+    const folder = exportSection().getByRole('textbox', { name: WORDS.saveTo })
+    const filename = exportSection().getByRole('textbox', { name: WORDS.filename })
+    fireEvent.change(folder, { target: { value: 'x' } })
+    fireEvent.change(folder, { target: { value: '' } })
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
+    await waitFor(() => expect(filename).toHaveValue(defaults.filename))
+    expect(folder).toHaveValue('')
+  })
+
   it('the folder comes from the defaults and the folder browser; the estimate follows the options', async () => {
     const { fetch } = await show(view('default'), { 'GET /config/folders': json(FOLDER) })
     const folder = exportSection().getByRole('textbox', { name: WORDS.saveTo })

@@ -18,6 +18,7 @@ import { useDeploymentDefaults, useDeploymentEstimate } from '../api/queries'
 import { FolderDialog } from '../components/FolderDialog'
 import { errorText } from '../watchlist/jobs'
 import { ExportRegions } from './ExportOutcome'
+import { useDefaultedField } from './defaultedField'
 import type { DeploymentJob, ExportRequestState } from './tasksContext'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -32,23 +33,11 @@ function PlatformNote({ engine }: { engine: DeploymentEngineView }) {
   )
 }
 
-/**
- * The folder and file name start from the defaults, once they are read; a
- * value typed before they arrive is kept (only an empty field takes its
- * default).
- */
+/** The folder and file name start from the defaults, once they are read; a field changed before then is kept. */
 function useDefaults() {
   const defaults = useDeploymentDefaults()
-  const [folder, setFolder] = useState('')
-  const [filename, setFilename] = useState('')
-  const filled = useRef(false)
-  useEffect(() => {
-    if (filled.current || defaults.data === undefined) return
-    filled.current = true
-    const { folder: defaultFolder, filename: defaultName } = defaults.data
-    setFolder((typed) => typed || defaultFolder)
-    setFilename((typed) => typed || defaultName)
-  }, [defaults.data])
+  const [folder, setFolder] = useDefaultedField(defaults.data?.folder)
+  const [filename, setFilename] = useDefaultedField(defaults.data?.filename)
   const problem = defaults.isError ? errorText(defaults.error, OWN_WORDS.defaultsError) : null
   return { folder, setFolder, filename, setFilename, problem }
 }

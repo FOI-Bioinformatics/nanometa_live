@@ -5899,7 +5899,8 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   technical lines); the partial sum is only not memoised (final review of
   plan 3c, item 6).
 - Open finding, pre-existing since `47a7a6d` (2026-06-15), closed for the
-  verdict banner and the alert panel only (2026-12-15, below): a
+  verdict banner, the alert panel and the Reports tab only (2026-12-15,
+  below): a
   Dash render that dash-renderer discards can leave a tab stale for up to
   120 s. The Reports tab (`reports_tab.py:39-41`) and the QC tab's `_skip`
   (`qc_tab.py:112-114`) call `interval_tick_is_redundant` and then
@@ -5932,9 +5933,13 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   `interval_tick_is_redundant_store`; the panel's debounce is gone, because
   an interval tick reaches the build only after a lost render
   (`tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped::test_an_interval_tick_after_a_lost_render_renders`,
-  `::test_the_banner_renders_after_a_lost_render`). Still on the process
-  memo: the Reports, QC and Taxonomy tabs, the dashboard metrics, the
-  status cache and the sample list.
+  `::test_the_banner_renders_after_a_lost_render`). The same day the Dash
+  MultiQC browser test failed on CI with the Reports tab unchanged through
+  three results changes, and the Reports tab took the same remedy
+  (`reports-rendered-fp`,
+  `::test_the_reports_tab_renders_after_a_lost_render`). Still on the
+  process memo: the QC and Taxonomy tabs, the dashboard metrics, the status
+  cache and the sample list.
 
 Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 

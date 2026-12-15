@@ -133,7 +133,7 @@ def _render_dash(monkeypatch, config):
     app = make_callback_app(reports_tab.register_reports_callbacks)
     fn = get_callback_fn(app, "reports-content")
     monkeypatch.setattr(reports_tab, "ctx", MagicMock(triggered_id="tabs"))
-    return fn("reports-tab", "fp", 0, config)
+    return fn("reports-tab", "fp", 0, config)[0]
 
 
 def _ordered(node):

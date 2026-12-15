@@ -20,6 +20,7 @@ import { FolderDialog } from '../components/FolderDialog'
 import { stageAnchor } from '../preparation/outcome'
 import { JobRegions, TextList } from './JobRegions'
 import { Box } from './notices'
+import { useDefaultedField } from './defaultedField'
 import type { DeploymentJob } from './tasksContext'
 import { VerifySection } from './VerifySection'
 import { OWN_WORDS, WORDS } from './words'
@@ -74,21 +75,9 @@ export function ImportRegions({ follow }: { follow: DeploymentJob }) {
   )
 }
 
-/**
- * The Kraken2 folder starts from the configuration's database, once it is
- * read; a value typed before it arrives is kept.
- */
+/** The Kraken2 folder starts from the configuration's database, once it is read; a field changed before then is kept. */
 function useKrakenDefault(): [string, (value: string) => void] {
-  const defaults = useDeploymentDefaults()
-  const [kraken, setKraken] = useState('')
-  const filled = useRef(false)
-  useEffect(() => {
-    if (filled.current || defaults.data === undefined) return
-    filled.current = true
-    const database = defaults.data.kraken_db
-    setKraken((typed) => typed || database)
-  }, [defaults.data])
-  return [kraken, setKraken]
+  return useDefaultedField(useDeploymentDefaults().data?.kraken_db)
 }
 
 /** The folder of a typed bundle path, where the bundle browser starts (undefined: the home folder). */

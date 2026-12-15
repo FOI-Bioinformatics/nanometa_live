@@ -8,7 +8,7 @@ panel, and the assembly summary. Content is filled by the Reports-tab callback
 
 from __future__ import annotations
 
-from dash import html
+from dash import dcc, html
 import dash_bootstrap_components as dbc
 
 
@@ -29,4 +29,7 @@ def create_reports_layout() -> html.Div:
         ], className="mb-3"),
         # Filled by render_reports_content from the current results directory.
         dbc.Spinner(html.Div(id="reports-content"), color="primary", size="sm"),
+        # The results fingerprint this tab's Reports content shows
+        # (interval_tick_is_redundant_store).
+        dcc.Store(id="reports-rendered-fp"),
     ], className="p-3")
