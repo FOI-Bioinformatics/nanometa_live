@@ -564,9 +564,9 @@ def _reset_app_global_state():
     """Reset process-global mutable state between tests.
 
     The configuration service registered for the process
-    (``api/config_service.set_config_service``), the watchlist service
-    (``core/watchlist/service.reset_watchlist_service``) and app/utils/debounce's
-    shared LRU dict persist across tests within an xdist worker; resetting
+    (``api/config_service.set_config_service``) and the watchlist service
+    (``core/watchlist/service.reset_watchlist_service``) persist across
+    tests within an xdist worker; resetting
     them here makes order-dependent failures impossible, and a test that
     needs the service registers its own. Imports are lazy so this fixture
     stays free for the non-dash unit tests too. The taxonomy of the loaded
@@ -594,12 +594,6 @@ def _reset_app_global_state():
                 stale.unlink()
             except OSError:
                 pass
-    try:
-        from nanometa_live.app.utils import debounce as _db
-        if hasattr(_db, "reset_debounce"):
-            _db.reset_debounce()
-    except Exception:
-        pass
 
 
 @pytest.fixture(autouse=True)

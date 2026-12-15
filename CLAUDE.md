@@ -256,10 +256,10 @@ switch lives in `app/callbacks/interval_offline.py:update_interval`,
 keyed on `backend-status`. Heavy I/O (kraken2/fastp/seqkit/
 blast scans) is gated on the `results-fingerprint` store rather than
 on raw interval ticks; an interval tick that finds nothing new is a
-microsecond-cost short-circuit through the render memo
-(`interval_tick_is_redundant`, or its per-tab Store form
-`interval_tick_is_redundant_store`); no Dash callback uses a time
-debounce since 2026-12-15. `<configs>/last-session.yaml` is written by the configuration
+microsecond-cost short-circuit through `interval_tick_is_redundant_store`,
+which compares the fingerprint with the one a Store of the tab says the
+callback last rendered. Since 2026-12-15 no Dash callback keeps that in a
+process-wide memo or uses a time debounce (see "Known limits of Phase 3c"). `<configs>/last-session.yaml` is written by the configuration
 service (`api/config_service.py`: Apply, Reset and the offline switch)
 and carries no watchlist block since plan 4d; pipeline Start, Stop and
 finish do not persist, nor do Load, Open Results or a bundle import (which
@@ -2549,15 +2549,18 @@ in `dashboard_tab.py` (verdict banner + status cache),
 `results-fingerprint`. Without the backstop, a tab visited after the
 first fingerprint tick on a quiet outdir leaves the operator looking
 at the empty initial layout because the fingerprint never advances
-again. The render memo (`interval_tick_is_redundant`, or the Store-backed
-`interval_tick_is_redundant_store` for background callbacks) keeps the
-new Input from multiplying work — the backstop fires at most once per tick.
+again. The idle-tick gate (`interval_tick_is_redundant_store`, over a
+rendered-fingerprint Store of the tab that each callback writes with its
+render) keeps the new Input from multiplying work: the backstop renders at
+most once per fingerprint per tab, and again after an answer the browser
+discarded.
 
 **The Alerts status cache bypasses its redundant-interval gate on a run-state
 change.** `compute_overall_status_cache` (`dashboard_tab.py`) takes
 `results-fingerprint` + `update-interval` as Inputs with `backend-status` as
 State and normally short-circuits a redundant tick via
-`interval_tick_is_redundant`. A run that errors without writing to the watched
+`interval_tick_is_redundant_store` (`dashboard-status-rendered-fp`). A run
+that errors without writing to the watched
 data subdirs does not change the fingerprint, so without a bypass the cache
 never re-ran `run_status_for_alerts` with the error state and the alert panel's
 error/completion branch saw a healthy run. A change of run state (ACTIVE /
@@ -2585,35 +2588,38 @@ ACTIVE after a run ended under the idle cadence). Five rules:
 
 - Never keep "what was last rendered" in a module variable. A Dash process
   serves every tab; per-tab memory is a `dcc.Store` or a component property.
-- The render memo behind `interval_tick_is_redundant` (`_render_fp`) IS one
-  value per callback for the whole process, and stays so. It is safe only
-  because an invocation is an idle tick only when the interval is its only
-  trigger: both `interval_tick_is_redundant` and the per-tab Store variant
-  `interval_tick_is_redundant_store` decide with `fired_by_interval_only`
-  (exact id `update-interval`). Any other Input among the triggers (the
-  tab's `results-fingerprint` or `run-state` Store, a watchlist toggle, a
-  sample, setting or tab change) is news for that tab and renders, so a new
-  Input needs nothing extra. Deciding from `ctx.triggered_id` let only the
-  fingerprint through: a second tab kept its previous verdict for up to the
-  memo's 120 s (review of 2026-11-27), and a watchlist toggle that came with
-  an interval tick, the interval named first, left the alert panel, and the
-  banner with no run active, on the previous watchlist for 120 s (final
-  review, 2026-11-28). The callers' own `triggered_by(ctx, "run-state")`
-  checks are implied by this and kept. Pinned in
+- What a callback last rendered in a tab is a Store of that tab, written in
+  the response that carries the render, and the gate
+  `interval_tick_is_redundant_store` reads it as a State. Until 2026-12-15
+  most callbacks read a process-wide memo (`_render_fp`, removed), one value
+  per callback for the whole process, stamped before the browser had the
+  answer. An invocation is an idle tick only when the interval is its only
+  trigger (`fired_by_interval_only`, exact id `update-interval`). Any
+  other Input among the triggers (the tab's `results-fingerprint` or
+  `run-state` Store, a watchlist toggle, a sample, setting or tab change)
+  is news for that tab and renders, so a new Input needs nothing extra.
+  Deciding from `ctx.triggered_id` let only the fingerprint through: with
+  the process memo a second tab kept its previous verdict for up to 120 s
+  (review of 2026-11-27), and a watchlist toggle that came with an interval
+  tick, the interval named first, left the alert panel, and the banner with
+  no run active, on the previous watchlist for 120 s (final review,
+  2026-11-28). The callers' own `triggered_by(ctx, "run-state")` checks are
+  implied by this and kept. Pinned in
   `tests/test_debounce_keeps_tab_news.py::TestAnIdleTickIsOneFiredByTheIntervalAlone`
-  (every caller's non-interval Input, both gates); idle ticks stay skipped
-  without a load (`TestAnIntervalTickWithNothingNewIsStillSkipped`,
-  `tests/test_banner_run_state_findings.py`, `tests/test_render_memo_ttl.py`,
+  (every caller's non-interval Input); idle ticks stay skipped without a
+  load and a lost render is drawn again at the next tick
+  (`TestAnIntervalTickWithNothingNewIsStillSkipped`,
+  `tests/test_banner_run_state_findings.py`,
+  `tests/test_dashboard_metrics_idle_tick.py`,
   `tests/test_validation_store_selfheal.py`).
 - The gates test `triggered_by(ctx, "run-state")` (`app/utils/debounce.py`),
   which looks at every trigger. `ctx.triggered_id` names one, and when the
   interval tick and the Store it caused fire a callback together that one can
   be the interval.
-- A process-wide time debounce may discard only an invocation fired by the
-  `update-interval` tick alone (`interval_tick_debounced`,
-  `fired_by_interval_only`, which compares that id exactly; 2026-11-28). Any
-  other trigger, the tab's fingerprint or run-state Store, a Store the tab
-  wrote, the initial call, is news for that tab, and the timer cannot tell
+- No callback uses a process-wide time debounce (the timer and
+  `interval_tick_debounced` were removed on 2026-12-15). From 2026-11-28
+  it could discard only an invocation fired by the `update-interval` tick
+  alone; any other trigger is news for that tab, and the timer cannot tell
   one tab from another. With the hub's floor at 1 s one fresh
   report gives two fingerprint changes 1.01 s apart (settling, then
   settled), and the bare 2 s `should_skip_update` on the alert panel and
@@ -2626,13 +2632,14 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   polling tick; hub events usually come one hub interval apart (at least
   `ACTIVE_TICK_S`), sooner only after a `StateHub.wake()`. An interval
   tick dropped by the timer can also be the one that would have replaced a
-  lost answer, so since 2026-12-15 no callback uses the timer: the alert
-  panel, its last user, gates on its per-tab Store alone (see "Known limits
-  of Phase 3c").
+  lost answer, so the alert panel, its last user, gates on its per-tab
+  Store alone (see "Known limits of Phase 3c").
   `update_available_samples` had the memo's form of the same fault (a
-  `triggered_id`-only check) and uses `interval_tick_is_redundant` now. No
-  callback under `app/` calls `should_skip_update` directly. Pinned in
-  `tests/test_debounce_keeps_tab_news.py`, which also fences that. The
+  `triggered_id`-only check); it keeps the fingerprint it scanned in the
+  tab's `samples-rendered-fp`. Pinned in
+  `tests/test_debounce_keeps_tab_news.py`, whose
+  `test_no_callback_keeps_a_process_wide_render_memo_or_timer` fences the
+  removed names under `app/`. The
   same fault in other shapes: the sample selector kept "the signature last
   rendered" in a closure, so a second tab kept its old options, marks and
   badges until the signature changed again; it is now the tab's own
@@ -5898,48 +5905,34 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   sum is shown, unqualified, as the sample's raw and kept counts (strip,
   technical lines); the partial sum is only not memoised (final review of
   plan 3c, item 6).
-- Open finding, pre-existing since `47a7a6d` (2026-06-15), closed for the
-  verdict banner, the alert panel and the Reports tab only (2026-12-15,
-  below): a
-  Dash render that dash-renderer discards can leave a tab stale for up to
-  120 s. The Reports tab (`reports_tab.py:39-41`) and the QC tab's `_skip`
-  (`qc_tab.py:112-114`) call `interval_tick_is_redundant` and then
-  `mark_rendered` before the result reaches the browser; when
-  dash-renderer discards a duplicate executing callback, the next
-  interval-only tick with the same fingerprint answers 204, and the tab
-  keeps its old content until the results change or the memo's 120 s TTL
-  passes (`debounce.py:110/145`). `debounce.py:97-109` records the same
-  failure (the 2026-08-19 Validation freeze) and names
-  `interval_tick_is_redundant_store` as the remedy. Reproduction: the Dash
-  MultiQC browser test
-  (`tests/e2e/test_v2_reports.py::test_dash_multiqc_frame_follows_its_file_not_the_results`)
-  moves the results again, at most three times, when a render is lost and
-  prints how many changes each step needed; a count above 1 is a lost
-  render. In Task 11, 3 of 4 runs on a loaded machine lost the first render
-  after a tab switch before the test waited 2 s for the start-up
-  callbacks, and 1 of about 16 lost the render after the MultiQC rewrite;
-  on 2026-11-30 both steps needed one change. The Dashboard's alert panel
-  was in the same limit (final review of plan 4g, traced: stale in two of
-  three runs after an on-demand validation), and so was the verdict banner.
-  On the first CI runs of PR #104 (2026-12-14) a freshly opened Dash tab
-  kept no alert cards for 60 s in two runs in a row, and a reloaded tab's
-  banner kept the layout's STANDBY text in two runs, while the banner, or
-  the line beside it, had rendered: the first answer was discarded and the
-  interval tick that replaced it was judged redundant by the memo that
-  answer had stamped (the panel's 2 s process-wide debounce dropped the
-  same tick). Both now keep what they put on screen in the tab's own Store
-  (`dashboard-verdict-rendered-fp`, `dashboard-alert-rendered-fp`), written
-  in the response that carries the render, and gate with
-  `interval_tick_is_redundant_store`; the panel's debounce is gone, because
-  an interval tick reaches the build only after a lost render
-  (`tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped::test_an_interval_tick_after_a_lost_render_renders`,
-  `::test_the_banner_renders_after_a_lost_render`). The same day the Dash
-  MultiQC browser test failed on CI with the Reports tab unchanged through
-  three results changes, and the Reports tab took the same remedy
-  (`reports-rendered-fp`,
-  `::test_the_reports_tab_renders_after_a_lost_render`). Still on the
-  process memo: the QC and Taxonomy tabs, the dashboard metrics, the status
-  cache and the sample list.
+- (Closed 2026-12-15.) A Dash render that dash-renderer discarded could
+  leave a tab stale for up to 120 s, pre-existing since `47a7a6d`
+  (2026-06-15). The results-driven callbacks kept "this fingerprint was
+  rendered" in a process-wide memo (`interval_tick_is_redundant`,
+  `mark_rendered`) stamped before the result reached the browser; when
+  dash-renderer discarded the answer (a newer request of the same callback
+  superseded it), every later interval-only tick with the same fingerprint
+  answered 204, until the results changed or the memo's 120 s expiry passed.
+  It was seen as the Validation freeze of 2026-08-19, on the Reports tab
+  (the Dash MultiQC browser test, Task 11 of plan 3b), on the alert panel
+  (final review of plan 4g), and on the first CI runs of PR #104
+  (2026-12-14 and 15): a freshly opened tab kept no alert cards for 60 s, a
+  reloaded tab's banner kept the layout's STANDBY text, and the Reports tab
+  stayed unchanged through three results changes. Every results-driven
+  callback now keeps what it put on screen in a Store of its tab, written
+  in the response that carries the render, and gates with
+  `interval_tick_is_redundant_store`: the verdict banner and the alert
+  panel (`dashboard-verdict-rendered-fp`, `dashboard-alert-rendered-fp`),
+  the status cache and the two tiles (`dashboard-status-rendered-fp`,
+  `dashboard-metrics-rendered-fp`), the Reports tab (`reports-rendered-fp`),
+  the eight QC callbacks (`qc-<name>-rendered-fp`,
+  `qc_layout.QC_RENDERED_STORES`), the Taxonomy chart
+  (`classification-rendered-fp`) and the sample list
+  (`samples-rendered-fp`), beside the Organisms, QC statistics, Validation
+  and Consensus Stores that background callbacks already had. The memo, its
+  TTL and the 2 s process-wide debounce of the alert panel were removed
+  (`tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped`,
+  one lost-render test per callback; `tests/test_dashboard_metrics_idle_tick.py`).
 
 Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 
@@ -5985,12 +5978,11 @@ Known limits of Phase 3d (2026-11-30, the Taxonomy page):
   `::test_dash_states_a_watched_serovar_no_level_draws`). An organism in
   a domain the settings exclude is drawn nowhere and not stated. Whether
   to mark the displayed ancestor is owner question 5.
-- The lost-render pattern above now also covers the Dash Taxonomy tab:
-  `update_classification_plot` calls `interval_tick_is_redundant` and
-  `mark_rendered` before the result reaches the browser (ruling 6 kept it).
-  It also runs `main_tab._has_output` and the results-folder resolution
-  outside a `try` after `mark_rendered`, so a raise there is a callback 500
-  and a tab stale for up to 120 s.
+- (Closed 2026-12-15, see "Known limits of Phase 3c".) The Taxonomy chart
+  kept what it drew in the process-wide memo, so a lost render, or a raise
+  in `main_tab._has_output` after the memo was stamped, left the tab stale
+  for up to 120 s; it now keeps it in `classification-rendered-fp`. A raise
+  there is still a callback 500, and the next interval tick draws again.
 - A 5xx or network failure for new settings drops the placeholder chart,
   and the page shows the error and Retry without the controls.
 - The navigation links keep the whole search, so the Taxonomy settings ride

@@ -88,7 +88,8 @@ def _cache(app, config, status, available):
     fake = MagicMock(triggered_id="results-fingerprint",
                      triggered=[{"prop_id": "results-fingerprint.data"}])
     with patch.object(dash_mod, "ctx", fake):
-        return fn(f"fp-{uuid.uuid4()}", 0, None, config, status, available)
+        return fn(f"fp-{uuid.uuid4()}", 0, None, config, status, available,
+                  None)[0]
 
 
 def _available(results):
@@ -104,7 +105,8 @@ def _dash_tiles(app, cache, sample, config, available):
                           "dashboard-overall-status-cache.data":
                               "dashboard-overall-status-cache"})
     with patch.object(dash_mod, "ctx", fired):
-        seq, org, _data = fn(cache, sample, 0, config, available, None)
+        seq, org, _data, _shown = fn(cache, sample, 0, config, available,
+                                     None)
     return seq, org
 
 

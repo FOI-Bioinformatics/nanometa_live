@@ -4,8 +4,8 @@ The harness calls the loaders and figure builders directly rather than
 driving the real Dash callbacks through ``tests/dash_test_utils``. Three
 reasons:
 
-* The callbacks are gated by ``interval_tick_is_redundant`` module state and
-  ``PreventUpdate``. Driving them faithfully would mean reimplementing Dash's
+* The callbacks are gated by each tab's rendered-fingerprint Stores
+  (``interval_tick_is_redundant_store``) and ``PreventUpdate``. Driving them faithfully would mean reimplementing Dash's
   scheduler inside the harness, which is where fidelity bugs would live.
 * In the running app these callbacks fire concurrently off one fingerprint;
   a harness measures a serial sum either way, and the serial sum is the right

@@ -140,9 +140,23 @@ def _fired_by_the_fingerprint():
         yield
 
 
+#: The callbacks that also write the Store of what they drew in the tab
+#: (``qc_tab._rendered``); ``_dash`` returns what they draw.
+_RECORDING = {
+    "cumul-reads-graph", "qc-charts-caption", "per-sample-table",
+    "base-quality-card-container", "read-statistics-card-container",
+    "qc-after-filtering-source", "qc-stage-strip",
+    "qc-action-guidance-container"}
+
+
 def _dash(app, output_id, *args):
     with _fired_by_the_fingerprint():
-        return get_callback_fn(app, output_id)(*args)
+        out = get_callback_fn(app, output_id)(*args)
+    if output_id not in _RECORDING:
+        return out
+    assert out[-1] == fp_to_store(args[0])
+    drawn = list(out[:-1])
+    return drawn[0] if len(drawn) == 1 else drawn
 
 
 # --------------------------------------------------------------------------- #

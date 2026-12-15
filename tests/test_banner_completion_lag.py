@@ -27,7 +27,6 @@ pytestmark = pytest.mark.callback
 
 from dash import Dash
 
-from nanometa_live.app.utils.debounce import mark_rendered, reset_debounce
 from tests.dash_test_utils import get_callback_fn
 
 
@@ -51,7 +50,6 @@ def _ctx(*triggered_ids):
 def banner_fn():
     import nanometa_live.app.tabs.dashboard_tab as dt
 
-    reset_debounce()
     app = Dash(__name__)
     dt.register_dashboard_callbacks(app)
     return get_callback_fn(app, "dashboard-verdict-banner",

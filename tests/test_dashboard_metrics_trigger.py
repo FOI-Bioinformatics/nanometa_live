@@ -102,8 +102,9 @@ class TestRendersFromTheCache:
                                   "dashboard-overall-status-cache"})
         with patch.object(dt, "gather_dashboard", view), \
                 patch.object(dt, "ctx", fired):
-            out = fn(cache, selected, 3, {"results_output_directory": "/nope"},
-                     ["All Samples", "barcode01"], {})
+            *out, _shown = fn(cache, selected, 3,
+                              {"results_output_directory": "/nope"},
+                              ["All Samples", "barcode01"], {}, None)
         return out, asked
 
     CACHE = {

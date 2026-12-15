@@ -21,6 +21,14 @@ from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.utils.plotly_theme import CHART_CONFIG
 
 
+#: The Stores in which the QC callbacks keep what they last rendered in this
+#: tab (``qc_tab._rendered``).
+QC_RENDERED_STORES = tuple(
+    f"qc-{name}-rendered-fp" for name in (
+        "plots", "charts-caption", "table", "base-quality", "read-stats",
+        "after-filtering", "stage-strip", "guidance"))
+
+
 def _qc_after_filtering_cards():
     """Read-quality and read-statistics cards (post-filtering metrics)."""
     return [
@@ -624,6 +632,10 @@ def create_qc_layout():
         # global -- it reset on every call, so the guard never fired and every
         # poll re-walked the whole fastp/seqkit tree.
         dcc.Store(id="qc-stats-rendered-fp", data=None),
+        # What each of the other QC callbacks last put on this tab's screen
+        # (qc_tab._rendered); written in the response that carries the
+        # render. No data, so mounting starts no callback.
+        *[dcc.Store(id=store) for store in QC_RENDERED_STORES],
 
         # STAGE STRIP - Pipeline overview: Raw -> Quality-filtered -> Classified
         dcc.Loading(

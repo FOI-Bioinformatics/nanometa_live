@@ -22,7 +22,6 @@ import pytest
 from dash import Dash
 from dash.exceptions import PreventUpdate
 
-from nanometa_live.app.utils.debounce import reset_debounce
 from tests.dash_test_utils import get_callback_fn
 
 pytestmark = pytest.mark.callback
@@ -64,7 +63,6 @@ def _states_of(app, output_id):
 def dashboard_app():
     import nanometa_live.app.tabs.dashboard_tab as dt
 
-    reset_debounce()
     app = Dash(__name__, suppress_callback_exceptions=True)
     dt.register_dashboard_callbacks(app)
     return app
@@ -229,11 +227,13 @@ class TestStatusCacheFollowsRunStateInEveryTab:
         # its own fingerprint Store).
         for _tab in (1, 2):
             with _ctx("results-fingerprint"):
-                fn("fp-rs", 1, "ACTIVE", cfg, {"running": True, "errors": []},
-                   ["All Samples"])
+                shown = fn("fp-rs", 1, "ACTIVE", cfg,
+                           {"running": True, "errors": []},
+                           ["All Samples"], None)[-1]
         for tab in (1, 2):
             with _ctx("update-interval", "run-state"):
-                out = fn("fp-rs", 2, "ERROR", cfg, errored, ["All Samples"])
+                out, _shown = fn("fp-rs", 2, "ERROR", cfg, errored,
+                                 ["All Samples"], shown)
             assert isinstance(out, dict) and out["error_count"] == 1, (
                 f"tab {tab} did not see the error")
 
@@ -241,12 +241,13 @@ class TestStatusCacheFollowsRunStateInEveryTab:
         fn = get_callback_fn(dashboard_app, "dashboard-overall-status-cache")
         cfg = {"results_output_directory": str(test_datasets["pathogen_detected"])}
         with _ctx("update-interval"):
-            fn("fp-q", 1, "ACTIVE", cfg, {"running": True, "errors": []},
-               ["All Samples"])
+            shown = fn("fp-q", 1, "ACTIVE", cfg,
+                       {"running": True, "errors": []},
+                       ["All Samples"], None)[-1]
         with _ctx("update-interval"):
             with pytest.raises(PreventUpdate):
                 fn("fp-q", 2, "ACTIVE", cfg, {"running": True, "errors": []},
-                   ["All Samples"])
+                   ["All Samples"], shown)
 
 
 # --------------------------------------------------------------------------- #
@@ -379,30 +380,28 @@ FP2 = {"fp": "moved", "ts": 2.0}
 
 
 class TestNewDataReachesEveryTab:
-    """The render memo behind the redundant-tick gate is one value per
-    callback for the whole process. When no run is active and the results
-    change, the first tab renders and marks the new fingerprint; the second
-    tab's banner is fired by its own fingerprint Store together with the
-    interval tick that caused it, and Dash lists the interval first. Judged
-    by that first trigger the invocation was a redundant tick, and the second
-    tab kept its previous verdict for up to the memo's 120 s."""
+    """When no run is active and the results change, the second tab's
+    banner is fired by its own fingerprint Store together with the interval
+    tick that caused it, and Dash lists the interval first. Judged by that
+    first trigger the invocation was a redundant tick, and with the
+    process-wide memo of that time the second tab kept its previous verdict
+    for up to 120 s."""
 
     def test_the_gate_lets_a_fingerprint_change_through(self):
         from nanometa_live.app.utils.debounce import (
-            interval_tick_is_redundant, mark_rendered,
+            fp_to_store, interval_tick_is_redundant_store,
         )
 
-        reset_debounce()
-        mark_rendered("some_callback", FP2)          # another tab rendered it
+        shown = fp_to_store(FP2)
         merged = MagicMock(
             triggered_id="update-interval",
             triggered_prop_ids={"update-interval.n_intervals": "update-interval",
                                 "results-fingerprint.data": "results-fingerprint"})
-        assert interval_tick_is_redundant(merged, "some_callback", FP2) is False
+        assert interval_tick_is_redundant_store(merged, shown, FP2) is False
         tick_only = MagicMock(
             triggered_id="update-interval",
             triggered_prop_ids={"update-interval.n_intervals": "update-interval"})
-        assert interval_tick_is_redundant(tick_only, "some_callback", FP2) is True
+        assert interval_tick_is_redundant_store(tick_only, shown, FP2) is True
 
     def test_the_second_tab_renders_the_new_results(self, banner_fn):
         for _tab in (1, 2):
@@ -421,6 +420,6 @@ class TestNewDataReachesEveryTab:
         cfg = {"results_output_directory": str(test_datasets["pathogen_detected"])}
         for tab in (1, 2):
             with _ctx("update-interval", "results-fingerprint"):
-                out = fn("fp-new-data", 3, "COMPLETE", cfg, DONE,
-                         ["All Samples"])
+                out, _shown = fn("fp-new-data", 3, "COMPLETE", cfg, DONE,
+                                 ["All Samples"], "fp-old-data")
             assert isinstance(out, dict), f"tab {tab} kept the old cache"

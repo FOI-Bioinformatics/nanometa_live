@@ -91,7 +91,7 @@ def test_the_dashboard_table_shows_the_file_once(results):
         cache = cache_fn(f"fp-{uuid.uuid4()}", 0, None,
                          {"results_output_directory": str(results)},
                          {"running": False},
-                         ["All Samples", "barcode01", "barcode02"])
+                         ["All Samples", "barcode01", "barcode02"], None)[0]
     rows, _count = get_callback_fn(app, "dashboard-sample-count")(cache)
     assert [(r["bases"], r["n50"]) for r in rows] == [
         ("1.0 Mb", "1.2k"), ("1.0 Mb", "1.2k")]

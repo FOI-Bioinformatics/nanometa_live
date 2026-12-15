@@ -138,17 +138,17 @@ def test_overall_status_cache_none_when_nothing_to_load(dash_app):
     fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
     with ctx_trigger("results-fingerprint"):
         # no config/status and no data -> should_load False -> None
-        assert fn("fp", 0, None, {}, {}, ["All Samples"]) is None
+        assert fn("fp", 0, None, {}, {}, ["All Samples"], None) == (None, "fp")
 
 
 def test_overall_status_cache_populated(dash_app, populated_dir):
     fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
     with ctx_trigger("results-fingerprint"):
-        result = fn(
+        result, _shown = fn(
             "fp2", 0, None,
             {"results_output_directory": populated_dir},
             {"running": True},
-            ["All Samples"],
+            ["All Samples"], None,
         )
     assert isinstance(result, dict)
     # cache carries the resolved main_dir for downstream callbacks
@@ -171,7 +171,7 @@ class TestStatusCacheCarriesRunStateForAlerts:
         with ctx_trigger("results-fingerprint"):
             return fn("fp-alerts", 0, None,
                       {"results_output_directory": populated_dir},
-                      status, ["All Samples"])
+                      status, ["All Samples"], None)[0]
 
     def test_cache_translates_the_backend_status_keys(self, dash_app, populated_dir):
         cache = self._cache(dash_app, populated_dir, self.COMPLETED)
@@ -274,8 +274,9 @@ class TestStatusCacheRecomputesOnRunStateChange:
 
         # Tick 1: running. First render of this fingerprint -> proceeds.
         with ctx_trigger("update-interval"):
-            first = fn(self.FP, 1, "ACTIVE", cfg,
-                       {"running": True, "errors": []}, ["All Samples"])
+            first, shown = fn(self.FP, 1, "ACTIVE", cfg,
+                              {"running": True, "errors": []},
+                              ["All Samples"], None)
         assert isinstance(first, dict)
         assert first["error_count"] == 0
 
@@ -284,7 +285,7 @@ class TestStatusCacheRecomputesOnRunStateChange:
         with ctx_trigger("update-interval"):
             with pytest.raises(PreventUpdate):
                 fn(self.FP, 2, "ACTIVE", cfg,
-                   {"running": True, "errors": []}, ["All Samples"])
+                   {"running": True, "errors": []}, ["All Samples"], shown)
 
         # Tick 3: the run errored with no new output (same fingerprint). The
         # run-state Store changes (ACTIVE -> ERROR) and fires the callback
@@ -295,9 +296,10 @@ class TestStatusCacheRecomputesOnRunStateChange:
             triggered_prop_ids={"update-interval.n_intervals": "update-interval",
                                 "run-state.data": "run-state"})
         with patch.object(dash_mod, "ctx", fake):
-            errored = fn(self.FP, 3, "ERROR", cfg,
-                         {"running": False, "completed": False,
-                          "pipeline_status": "error", "errors": ["boom"]},
-                         ["All Samples"])
+            errored, _shown = fn(self.FP, 3, "ERROR", cfg,
+                                 {"running": False, "completed": False,
+                                  "pipeline_status": "error",
+                                  "errors": ["boom"]},
+                                 ["All Samples"], shown)
         assert isinstance(errored, dict), "error transition must recompute the cache"
         assert errored["error_count"] == 1

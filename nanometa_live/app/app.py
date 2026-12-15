@@ -351,6 +351,9 @@ def create_app(
         # Sample management stores (for multi-sample/barcode support)
         dcc.Store(id='selected-sample', data='All Samples'),
         dcc.Store(id='available-samples', data=['All Samples']),
+        # The results fingerprint the sample list was last scanned for in
+        # this tab (callbacks/samples.py).
+        dcc.Store(id='samples-rendered-fp'),
         dcc.Store(id='sample-file-mapping', data={}),
         # Rolling buffer for the header throughput tile (U1, 2026-05-09 UX
         # spec). Keeps at most BUFFER_LIMIT (5) ticks of cumulative reads

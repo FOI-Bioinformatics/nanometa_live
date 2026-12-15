@@ -5,8 +5,9 @@ tab showed "Results directory not found" for the remainder of a run while
 confirmed results sat on disk and the server had demonstrably built them
 ("Loaded 10 validation results" in the app log). The sequence:
 
-1. ``load_validation_data`` renders and calls ``mark_rendered`` -- an
-   IN-PROCESS memo saying "fingerprint X has been delivered".
+1. ``load_validation_data`` rendered and recorded in an IN-PROCESS memo
+   that "fingerprint X has been delivered" (``mark_rendered``, removed on
+   2026-12-15 when the last callback left it).
 2. The browser never applies that response (superseded/discarded request);
    the ``validation-data-store`` keeps its previous payload -- in the field
    case the pre-run "no results dir" diagnostic.
@@ -16,9 +17,9 @@ confirmed results sat on disk and the server had demonstrably built them
    reporter's situation) the fingerprint never changes again, so no
    non-interval trigger ever arrives and the stale panel is permanent.
 
-The defence is the same one ``interval_tick_is_redundant_store`` documents
-for background callbacks: the rendered-fingerprint memo must ride THE SAME
-RESPONSE as the data, round-tripping through the browser. Then a discarded
+The defence, which every results-driven callback now takes
+(``interval_tick_is_redundant_store``): the rendered-fingerprint memo must
+ride THE SAME RESPONSE as the data, round-tripping through the browser. Then a discarded
 response also discards the memo update, the next tick sees the mismatch, and
 the store repairs itself within one interval.
 """
@@ -32,7 +33,7 @@ pytestmark = pytest.mark.callback
 
 from dash import Dash
 
-from nanometa_live.app.utils.debounce import fp_to_store, mark_rendered
+from nanometa_live.app.utils.debounce import fp_to_store
 from tests.dash_test_utils import get_callback_fn
 
 
@@ -90,11 +91,9 @@ class TestSelfHealGate:
 
     def test_interval_tick_rebuilds_when_browser_never_applied_the_write(
             self, load_validation_data):
-        # The in-process memo claims this fingerprint was already rendered --
-        # the exact state after a response the browser discarded. The
-        # store-backed memo (None: the browser holds the old payload) must
-        # win, or the panel stays stale for the rest of a quiet run.
-        mark_rendered("load_validation_data", FP)
+        # The server built this fingerprint once and the browser discarded
+        # the response, so the tab's Store still holds None. The tick must
+        # rebuild, or the panel stays stale for the rest of a quiet run.
         payload, rendered = self._call(load_validation_data, rendered_fp=None)
         assert payload["results"], "the rebuild did not run"
         assert rendered == fp_to_store(FP), (
@@ -156,7 +155,6 @@ class TestConsensusSelfHealGate:
 
     def test_interval_tick_rebuilds_when_browser_never_applied_the_write(
             self, load_consensus_data, tmp_path):
-        mark_rendered("load_consensus_data", FP)
         payload, rendered = self._call(load_consensus_data, rendered_fp=None,
                                        tmp_path=tmp_path)
         assert payload["results"]

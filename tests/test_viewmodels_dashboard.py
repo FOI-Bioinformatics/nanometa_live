@@ -155,7 +155,7 @@ class Dash:
         cache_fn = get_callback_fn(app, "dashboard-overall-status-cache")
         with patch.object(dash_mod, "ctx", fake):
             self.cache = cache_fn(f"fp-{uuid.uuid4()}", 0, None, self.config,
-                                  self.status, self.available)
+                                  self.status, self.available, None)[0]
 
     def tiles(self, sample):
         from nanometa_live.app.tabs import dashboard_tab
@@ -166,8 +166,8 @@ class Dash:
                               "dashboard-overall-status-cache.data":
                                   "dashboard-overall-status-cache"})
         with patch.object(dashboard_tab, "ctx", fired):
-            seq, org, _ = fn(self.cache, sample, 0, self.config,
-                             self.available, None)
+            seq, org, _, _shown = fn(self.cache, sample, 0, self.config,
+                                     self.available, None)
         return seq, org
 
     def quality(self):

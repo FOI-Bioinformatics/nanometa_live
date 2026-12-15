@@ -16,8 +16,8 @@ from nanometa_live.app.utils.callback_helpers import (
     validate_config_and_get_main_dir,
 )
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant,
-    mark_rendered,
+    fp_to_store,
+    interval_tick_is_redundant_store,
 )
 from nanometa_live.app.tabs.main_tab import _has_output
 from nanometa_live.app.tabs.taxonomy_render import render_taxonomy
@@ -147,6 +147,9 @@ def register_classification_callbacks(app: Dash):
             Output("classification-plot", "figure"),
             Output("classification-info-message", "children"),
             Output("classification-plot", "style"),
+            # What this tab last drew, written with the drawing (see
+            # "Known limits of Phase 3c" in CLAUDE.md).
+            Output("classification-rendered-fp", "data"),
         ],
         [
             Input("results-fingerprint", "data"),
@@ -179,6 +182,7 @@ def register_classification_callbacks(app: Dash):
             # Organisms tab judges it (main_tab._has_output).
             State("available-samples", "data"),
             State("sample-file-mapping", "data"),
+            State("classification-rendered-fp", "data"),
         ],
     )
     def update_classification_plot(
@@ -200,6 +204,7 @@ def register_classification_callbacks(app: Dash):
         status,
         available_samples=None,
         file_mapping=None,
+        rendered_fp=None,
     ):
         """Draw the Taxonomy view of the selected sample with the controls' settings.
 
@@ -208,16 +213,16 @@ def register_classification_callbacks(app: Dash):
         ``render_taxonomy`` draws it. No loader is called here.
 
         Returns:
-            Tuple of (figure, info_message_children, graph_style)
+            Tuple of (figure, info_message_children, graph_style,
+            the fingerprint drawn)
         """
 
         if active_tab != "classification-tab":
             raise PreventUpdate
 
-        # Debounce interval-triggered refreshes
-        if interval_tick_is_redundant(ctx, "classification_plot", _fingerprint):
+        # An interval tick with nothing new since this tab last drew.
+        if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
-        mark_rendered("classification_plot", _fingerprint)
 
         # A list or None is not a sample name: read All Samples.
         if isinstance(selected_sample, list) or selected_sample is None:
@@ -234,7 +239,7 @@ def register_classification_callbacks(app: Dash):
             settings=settings, n_samples=len(samples),
             has_output=_has_output(selected_sample, available_samples,
                                    file_mapping, config))
-        return render_taxonomy(view)
+        return (*render_taxonomy(view), fp_to_store(_fingerprint))
 
     # NOTE: toggle_levels_visibility callback removed (Dash 4 cleanup).
     # It always returned {"display": "block"} regardless of input.

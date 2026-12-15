@@ -409,7 +409,7 @@ def test_notices_equal_todays_list_otherwise(tree):
                      triggered=[{"prop_id": "results-fingerprint.data"}])
     with patch.object(dash_mod, "ctx", fake):
         cache = get_callback_fn(app, "dashboard-overall-status-cache")(
-            f"fp-{uuid.uuid4()}", 0, None, config, STATUS, AVAILABLE)
+            f"fp-{uuid.uuid4()}", 0, None, config, STATUS, AVAILABLE, None)[0]
     panel, count, _colour = get_callback_fn(app, "dashboard-alerts-panel")(
         cache, config, AVAILABLE)
     dash_items = _dash_items(panel)
@@ -465,7 +465,7 @@ def test_the_groups_are_dashs_headings_in_dashs_order(tree):
                      triggered=[{"prop_id": "results-fingerprint.data"}])
     with patch.object(dash_mod, "ctx", fake):
         cache = get_callback_fn(app, "dashboard-overall-status-cache")(
-            f"fp-{uuid.uuid4()}", 0, None, config, STATUS, available)
+            f"fp-{uuid.uuid4()}", 0, None, config, STATUS, available, None)[0]
     panel, _count, _colour = get_callback_fn(app, "dashboard-alerts-panel")(
         cache, config, available)
     dash_items = [(h, icon, msg) for h, icon, msg, _t in _dash_items(panel)]

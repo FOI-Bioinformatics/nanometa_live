@@ -88,8 +88,10 @@ def _fired_by(*ids):
 def dash(app, config, *, sample="barcode01", view="sankey", preset="standard",
          levels=None, cap="10", colour="lineage", height="auto",
          domains=None, min_reads=10, available=None, mapping=None,
-         fp=None, ctx=None):
-    """Dash's (figure, info message, graph style) for these control values."""
+         fp=None, ctx=None, shown=None):
+    """Dash's (figure, info message, graph style) for these control values;
+    ``shown`` is the fingerprint the tab's classification-rendered-fp Store
+    holds."""
     fn = get_callback_fn(app, "classification-plot.figure")
     if levels is None:
         levels = list(tx.TAXONOMY_PRESETS.get(preset, ()))
@@ -102,7 +104,7 @@ def dash(app, config, *, sample="barcode01", view="sankey", preset="standard",
                       ctx or _fired_by("results-fingerprint")):
         return fn(fp, None, view, sample, levels, preset, colour, cap, height,
                   list(domains or ALL_DOMAINS), None, None, "classification-tab",
-                  min_reads, config, COMPLETED, available, mapping)
+                  min_reads, config, COMPLETED, available, mapping, shown)[:3]
 
 
 def _json(fig):
@@ -388,8 +390,6 @@ def test_c5_a_raw_taxid_labels_no_row_on_a_non_ncbi_database(
 def test_the_tab_skips_a_redundant_interval_tick(isolated, monkeypatch, tmp_path, app):
     """An interval tick that finds the fingerprint already rendered gathers
     no view; the fingerprint, a setting or the tab switch does."""
-    from nanometa_live.app.utils import debounce
-    debounce._render_fp.clear()
     results = tmp_path / "results"
     _install(monkeypatch, isolated, taxonomy_trees.small_tree(str(results)))
     config = taxonomy_trees.config_for(results)
@@ -398,13 +398,14 @@ def test_the_tab_skips_a_redundant_interval_tick(isolated, monkeypatch, tmp_path
     gather = MagicMock(side_effect=AssertionError("gathered on an idle tick"))
     with patch.object(classification_tab, "gather_taxonomy", gather), \
             pytest.raises(PreventUpdate):
-        dash(app, config, fp=fp, ctx=_fired_by("update-interval"))
+        dash(app, config, fp=fp, ctx=_fired_by("update-interval"),
+             shown="same")
     gather.assert_not_called()
     figure, _info, style = dash(app, config, fp=fp,
                                 ctx=_fired_by("update-interval",
-                                              "classification-view-type"))
+                                              "classification-view-type"),
+                                shown="same")
     assert style == VISIBLE
-    debounce._render_fp.clear()
 
 
 def test_the_tab_draws_nothing_while_hidden(isolated, app, tmp_path):

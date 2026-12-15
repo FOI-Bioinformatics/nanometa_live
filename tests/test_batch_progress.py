@@ -285,9 +285,6 @@ class TestVerdictSubtitleNamesProgress:
         ), patch(
             "nanometa_live.viewmodels.verdict._check_pathogens_both",
             return_value=([], []),
-        ), patch(
-            "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant",
-            return_value=False,
         ):
             outputs = callback_fn(
                 "fp1", None, 0, None,

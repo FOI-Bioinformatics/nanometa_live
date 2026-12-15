@@ -23,9 +23,7 @@ from dash.exceptions import PreventUpdate
 from nanometa_live.core.utils.chopper_counts import load_chopper_counts
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant,
     interval_tick_is_redundant_store, fp_to_store,
-    mark_rendered,
 )
 from nanometa_live.app.tabs.qc_render import (
     after_filtering_source,
@@ -38,6 +36,7 @@ from nanometa_live.app.tabs.qc_render import (
     technical_texts,
 )
 from nanometa_live.app.tabs.qc_tab_helpers import build_qc_figures
+from nanometa_live.app.layouts.qc_layout import QC_RENDERED_STORES
 from nanometa_live.app.utils.export_dir import export_dir_refusal
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.config_follow import notification
@@ -130,14 +129,24 @@ def _warn_table_failure_once(message: str) -> None:
     logging.getLogger(__name__).warning("QC table: %s", message)
 
 
-def _skip(memo_key, fingerprint, active_tab=None, *, tab_gated=True):
-    """Raise PreventUpdate for a hidden tab or a redundant interval tick;
-    otherwise record the render."""
+def _rendered(name):
+    """The Output and the State of the Store in which a callback keeps the
+    results fingerprint it last put on this tab's screen. It is written in
+    the response that carries the render, so a render the browser discards
+    leaves it unchanged and the next interval tick renders again (a
+    process-wide memo stamped before the browser had the answer kept a
+    tab stale for up to 120 s; see "Known limits of Phase 3c")."""
+    store = f"qc-{name}-rendered-fp"
+    assert store in QC_RENDERED_STORES, store
+    return Output(store, "data"), State(store, "data")
+
+
+def _skip(fingerprint, rendered_fp, active_tab=None, *, tab_gated=True):
+    """Raise PreventUpdate for a hidden tab or a redundant interval tick."""
     if tab_gated and active_tab != "qc-tab":
         raise PreventUpdate
-    if interval_tick_is_redundant(ctx, memo_key, fingerprint):
+    if interval_tick_is_redundant_store(ctx, rendered_fp, fingerprint):
         raise PreventUpdate
-    mark_rendered(memo_key, fingerprint)
 
 
 def register_qc_callbacks(app: Dash):
@@ -165,40 +174,47 @@ def _register_charts(app: Dash):
             Output("cumul-bp-graph", "figure"),
             Output("reads-graph", "figure"),
             Output("bp-graph", "figure"),
+            _rendered("plots")[0],
         ],
         _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("plots")[1],
         ],
     )
-    def update_qc_plots(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
+    def update_qc_plots(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                        rendered_fp=None):
         """The four processing charts, drawn from the charts view.
 
         The charts cover all samples whatever sample is selected (C6); the
         selection stays an Input so a change of sample still renders the
         latest fingerprint.
         """
-        _skip("qc_plots", _fingerprint, active_tab)
-        return build_qc_figures(gather_qc_charts(config=config or {},
-                                                 main_dir=_main_dir(config)))
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (*build_qc_figures(gather_qc_charts(config=config or {},
+                                                   main_dir=_main_dir(config))),
+                fp_to_store(_fingerprint))
 
     @app.callback(
-        Output("qc-charts-caption", "children"),
+        [Output("qc-charts-caption", "children"),
+         _rendered("charts-caption")[0]],
         [
             Input("results-fingerprint", "data"),
             Input("update-interval", "n_intervals"),
             Input("tabs", "active_tab"),
         ],
-        State("app-config", "data"),
+        [State("app-config", "data"), _rendered("charts-caption")[1]],
     )
-    def update_qc_charts_caption(_fingerprint, _n_intervals, active_tab, config):
+    def update_qc_charts_caption(_fingerprint, _n_intervals, active_tab, config,
+                                 rendered_fp=None):
         """The caption under the charts (C6): the source, that the charts
         cover all samples, and what a point over time is. The charts view
         is built once per epoch, so this reads the build the figures used."""
-        _skip("qc_charts_caption", _fingerprint, active_tab)
-        return gather_qc_charts(config=config or {},
-                                main_dir=_main_dir(config)).caption
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (gather_qc_charts(config=config or {},
+                                 main_dir=_main_dir(config)).caption,
+                fp_to_store(_fingerprint))
 
 
 # =========================================================================
@@ -458,64 +474,75 @@ def _write_plot_images(set_progress, export_dir, export_filename, config,
 
 def _register_table_and_cards(app: Dash):
     @app.callback(
-        Output("per-sample-table", "rowData"),
+        [Output("per-sample-table", "rowData"), _rendered("table")[0]],
         _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("table")[1],
         ],
     )
-    def update_per_sample_table(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
+    def update_per_sample_table(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                rendered_fp=None):
         """The Sample Breakdown rows, one per sample whatever the selection,
         from the table view (built once per results folder and epoch)."""
-        _skip("qc_per_sample_table", _fingerprint, active_tab)
+        _skip(_fingerprint, rendered_fp, active_tab)
         table = gather_qc_table(config=config or {}, main_dir=_main_dir(config))
         if table.state == TABLE_STATE_ERROR:
             _warn_table_failure_once(table.message)
-        return table_row_data(table)
+        return table_row_data(table), fp_to_store(_fingerprint)
 
     @app.callback(
-        Output("base-quality-card-container", "children"),
+        [Output("base-quality-card-container", "children"), _rendered("base-quality")[0]],
         _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("base-quality")[1],
         ],
     )
-    def update_base_quality_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
+    def update_base_quality_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                 rendered_fp=None):
         """The Base Quality card of the selected sample's view."""
-        _skip("qc_base_quality", _fingerprint, active_tab)
-        return render_base_quality(_sample_view(config, selected_sample, status,
-                                                _fingerprint))
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (render_base_quality(_sample_view(config, selected_sample,
+                                                 status, _fingerprint)),
+                fp_to_store(_fingerprint))
 
     @app.callback(
-        Output("read-statistics-card-container", "children"),
+        [Output("read-statistics-card-container", "children"), _rendered("read-stats")[0]],
         _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("read-stats")[1],
         ],
     )
-    def update_read_statistics_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
+    def update_read_statistics_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                    rendered_fp=None):
         """The Read Statistics card of the selected sample's view."""
-        _skip("qc_read_stats", _fingerprint, active_tab)
-        return render_read_statistics(_sample_view(config, selected_sample,
-                                                   status, _fingerprint))
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (render_read_statistics(_sample_view(config, selected_sample,
+                                                    status, _fingerprint)),
+                fp_to_store(_fingerprint))
 
     @app.callback(
-        Output("qc-after-filtering-source", "children"),
+        [Output("qc-after-filtering-source", "children"), _rendered("after-filtering")[0]],
         _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("after-filtering")[1],
         ],
     )
-    def update_after_filtering_source(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
+    def update_after_filtering_source(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                      rendered_fp=None):
         """The source beside "After filtering" (C11): the tool the cards
         were read from, decided by the view."""
-        _skip("qc_after_filtering", _fingerprint, active_tab)
-        return after_filtering_source(_sample_view(config, selected_sample,
-                                                   status, _fingerprint))
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (after_filtering_source(_sample_view(config, selected_sample,
+                                                    status, _fingerprint)),
+                fp_to_store(_fingerprint))
 
 
 # =========================================================================
@@ -524,30 +551,36 @@ def _register_table_and_cards(app: Dash):
 
 def _register_strip_and_guidance(app: Dash):
     @app.callback(
-        Output("qc-stage-strip", "children"),
+        [Output("qc-stage-strip", "children"), _rendered("stage-strip")[0]],
         _per_sample_inputs(tab_gated=False),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("stage-strip")[1],
         ],
     )
-    def update_stage_strip(_fingerprint, selected_sample, _n_intervals, config, status=None):
+    def update_stage_strip(_fingerprint, selected_sample, _n_intervals, config, status=None,
+                           rendered_fp=None):
         """Raw -> quality-filtered -> classified, from the selected sample's
         view, dated by when the results last changed (C8)."""
-        _skip("qc_stage_strip", _fingerprint, tab_gated=False)
-        return render_stage_strip(_sample_view(config, selected_sample, status,
-                                               _fingerprint).stage)
+        _skip(_fingerprint, rendered_fp, tab_gated=False)
+        return (render_stage_strip(_sample_view(config, selected_sample,
+                                                status, _fingerprint).stage),
+                fp_to_store(_fingerprint))
 
     @app.callback(
-        Output("qc-action-guidance-container", "children"),
+        [Output("qc-action-guidance-container", "children"), _rendered("guidance")[0]],
         _per_sample_inputs(tab_gated=False),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("guidance")[1],
         ],
     )
-    def update_qc_action_guidance(_fingerprint, selected_sample, _n_intervals, config, status=None):
+    def update_qc_action_guidance(_fingerprint, selected_sample, _n_intervals, config, status=None,
+                                  rendered_fp=None):
         """The plain-language guidance banner of the selected sample's view."""
-        _skip("qc_action_guidance", _fingerprint, tab_gated=False)
-        return render_guidance(_sample_view(config, selected_sample, status,
-                                            _fingerprint).guidance)
+        _skip(_fingerprint, rendered_fp, tab_gated=False)
+        return (render_guidance(_sample_view(config, selected_sample, status,
+                                             _fingerprint).guidance),
+                fp_to_store(_fingerprint))

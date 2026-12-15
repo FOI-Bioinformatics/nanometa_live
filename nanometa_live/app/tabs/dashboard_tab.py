@@ -33,8 +33,7 @@ from nanometa_live.app.utils.callback_helpers import (
     log_callback_error,
 )
 from nanometa_live.app.utils.debounce import (
-    fp_to_store, interval_tick_is_redundant,
-    interval_tick_is_redundant_store, mark_rendered, triggered_by,
+    fp_to_store, interval_tick_is_redundant_store, triggered_by,
 )
 from nanometa_live.app.components.modern_components import (
     LastUpdatedBadge,
@@ -268,7 +267,10 @@ def register_dashboard_callbacks(app: Dash):
     # D3-pre: Compute overall status once, cache in dcc.Store
     # ================================================================
     @app.callback(
-        Output("dashboard-overall-status-cache", "data"),
+        [
+            Output("dashboard-overall-status-cache", "data"),
+            Output("dashboard-status-rendered-fp", "data"),
+        ],
         [
             Input("results-fingerprint", "data"),
             Input("update-interval", "n_intervals"),
@@ -278,10 +280,12 @@ def register_dashboard_callbacks(app: Dash):
             State("app-config", "data"),
             State("backend-status", "data"),
             State("available-samples", "data"),
+            State("dashboard-status-rendered-fp", "data"),
         ]
     )
     def compute_overall_status_cache(_fingerprint, _n_intervals, _run_state,
-                                     config, status, available_samples):
+                                     config, status, available_samples,
+                                     rendered_fp=None):
         """Compute overall status once per interval and cache for other callbacks."""
         # A run-state change (e.g. running -> error, or -> completed) must
         # recompute the cache even when no new output files landed: the alert
@@ -292,12 +296,15 @@ def register_dashboard_callbacks(app: Dash):
         # finding 2). The change arrives through the run-state Store, which
         # each tab writes for itself (callbacks/status.py); backend-status
         # stays a State so its every-tick churn does not defeat the gate.
-        if (interval_tick_is_redundant(
-                    ctx, "dashboard_overall_status", _fingerprint)
+        if (interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint)
                 and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
-        mark_rendered("dashboard_overall_status", _fingerprint)
+        return (_overall_status_cache(config, status, available_samples),
+                fp_to_store(_fingerprint))
 
+    def _overall_status_cache(config, status, available_samples):
+        """The status cache's value: the overall status of the results, the
+        alert engine's run-state inputs, the folder and the sample list."""
         should_load, main_dir = _should_load_data(config, status, available_samples)
         if not should_load:
             return None
@@ -482,6 +489,7 @@ def register_dashboard_callbacks(app: Dash):
             Output("dashboard-sequences-count", "children"),
             Output("dashboard-organisms-count", "children"),
             Output("dashboard-data-cache", "data"),
+            Output("dashboard-metrics-rendered-fp", "data"),
         ],
         [
             Input("dashboard-overall-status-cache", "data"),
@@ -501,30 +509,31 @@ def register_dashboard_callbacks(app: Dash):
             # update was dropped. Observed live (2026-08-19 banner audit):
             # Sequences Analyzed sat at 12,798 for ~5 minutes mid-run while
             # the cache Store already carried 51,669. A tick with nothing
-            # new is skipped by the render memo, so a quiet tab does no
-            # load, and the repair comes when the memo's TTL (120 s) lets a
-            # tick through, not on the next poll.
+            # new since this tab's tiles were drawn is skipped, so a quiet
+            # tab does no load; a lost answer leaves the tab's
+            # dashboard-metrics-rendered-fp unchanged, so the next tick
+            # draws the tiles again.
             Input("update-interval", "n_intervals"),
         ],
         [
             State("app-config", "data"),
             State("available-samples", "data"),
-            # What the memo keys on: the results this tab has seen.
+            # What the gate keys on: the results this tab has seen.
             State("results-fingerprint", "data"),
+            State("dashboard-metrics-rendered-fp", "data"),
         ]
     )
     def update_dashboard_metrics(overall_status, selected_dashboard_sample,
                                  _n_intervals, config, available_samples,
-                                 fingerprint=None):
+                                 fingerprint=None, rendered_fp=None):
         """The two tiles of the selected sample (or of all samples), from
         the Dashboard view. A count the view does not state is "--"."""
         sample = selected_dashboard_sample or ALL_SAMPLES
         fp = fingerprint.get("fp") if isinstance(fingerprint, dict) \
             else fingerprint
         rendered = {"fp": f"{fp}|{sample}"}
-        if interval_tick_is_redundant(ctx, "dashboard_metrics", rendered):
+        if interval_tick_is_redundant_store(ctx, rendered_fp, rendered):
             raise PreventUpdate
-        mark_rendered("dashboard_metrics", rendered)
         main_dir = (overall_status or {}).get("_main_dir") or (
             resolve_outdir_for_fingerprint(config) if config else "")
         # The tiles do not show the waiting banner, so the run is not
@@ -536,7 +545,7 @@ def register_dashboard_callbacks(app: Dash):
         sequences_count, organisms_count = tile_texts(view)
         return sequences_count, organisms_count, {
             "reads": view.sequences_analysed,
-            "organisms": view.organisms_found}
+            "organisms": view.organisms_found}, fp_to_store(rendered)
 
     # ================================================================
     # D3c: Sample table callback

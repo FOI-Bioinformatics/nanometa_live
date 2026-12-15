@@ -39,13 +39,14 @@ and on-demand validation).
 
 ### Fixed
 
-- **A Dash Dashboard or Reports tab no longer keeps an empty alert panel,
-  the STANDBY banner or its previous reports after an answer is lost.**
-  When the browser discarded the banner's, the panel's or the Reports
-  tab's answer (a newer request of the same callback had been sent), later
-  polling ticks were taken as already shown,
-  and the tab could stay that way for up to two minutes. Each tab now
-  records what it has shown itself.
+- **A Dash tab no longer keeps stale content after an answer is lost.**
+  When the browser discarded a callback's answer (a newer request of the
+  same callback had been sent), later polling ticks were taken as already
+  shown, and the tab could stay that way for up to two minutes: an empty
+  alert panel, the STANDBY banner, the previous reports, QC figures,
+  Taxonomy chart, Dashboard tiles or sample list. Each tab now records
+  what it has shown itself, and the next polling tick draws a lost answer
+  again.
 - **/v2 Deployment keeps a folder, file name or Kraken2 folder typed before
   the page's defaults arrive.** They replaced the typed values, so a bundle
   could be written to the home folder under the default name.

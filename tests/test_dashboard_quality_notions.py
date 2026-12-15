@@ -194,7 +194,7 @@ def test_the_status_cache_at_96_samples_carries_names_not_rows(
     with patch.object(dash_mod, "ctx", fake):
         cache = fn(f"fp-{uuid.uuid4()}", 0, None,
                    {"results_output_directory": str(results)},
-                   {"running": True}, available)
+                   {"running": True}, available, None)[0]
     assert len(available) == 97          # "All Samples" and the 96
     assert len(json.dumps(cache)) <= STATUS_CACHE_BUDGET
     assert cache["_available_samples"] == available

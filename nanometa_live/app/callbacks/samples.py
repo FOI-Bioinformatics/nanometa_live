@@ -20,7 +20,7 @@ from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.batch_progress import batch_progress
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant, mark_rendered,
+    fp_to_store, interval_tick_is_redundant_store,
 )
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.core.utils.sample_labels import display_sample_name
@@ -196,14 +196,17 @@ def register_samples(app, backend_manager):
         [
             Output("available-samples", "data"),
             Output("sample-file-mapping", "data"),
+            Output("samples-rendered-fp", "data"),
         ],
         Input("results-fingerprint", "data"),
         Input("update-interval", "n_intervals"),
         State("app-config", "data"),
         State("available-samples", "data"),
         State("sample-file-mapping", "data"),
+        State("samples-rendered-fp", "data"),
     )
-    def update_available_samples(fingerprint, n_intervals, config, prev_samples, prev_mapping):
+    def update_available_samples(fingerprint, n_intervals, config, prev_samples,
+                                 prev_mapping, rendered_fp=None):
         """
         Detect and update available samples from nanometanf output.
 
@@ -217,17 +220,15 @@ def register_samples(app, backend_manager):
         needs one refresh -- but interval ticks are debounced so they are a
         microsecond short-circuit rather than a full scan.
 
-        Short-circuits with PreventUpdate when the detected sample list and
+        Leaves the two Stores as they are when the detected sample list and
         file mapping have not changed since the previous tick, so identical
         content never re-renders downstream subscribers.
         """
-        # interval_tick_is_redundant lets a change of this tab's fingerprint
-        # through even when it arrives with the interval tick listed first
-        # and another tab has already rendered it (the memo is one value
-        # for the whole process).
-        if interval_tick_is_redundant(dash.ctx, "available_samples", fingerprint):
+        # An interval tick with nothing new since this tab last scanned. The
+        # fingerprint scanned is kept in the tab's own Store, written with
+        # the answer, so a lost answer is scanned again at the next tick.
+        if interval_tick_is_redundant_store(dash.ctx, rendered_fp, fingerprint):
             raise PreventUpdate
-        mark_rendered("available_samples", fingerprint)
 
         if not config:
             new_samples, new_mapping = ["All Samples"], {}
@@ -252,9 +253,9 @@ def register_samples(app, backend_manager):
         # comparison is intentionally on the wire-format dicts/lists Dash
         # sees; identical content means subscribers will not re-render.
         if new_samples == (prev_samples or []) and new_mapping == (prev_mapping or {}):
-            raise PreventUpdate
+            return no_update, no_update, fp_to_store(fingerprint)
 
-        return new_samples, new_mapping
+        return new_samples, new_mapping, fp_to_store(fingerprint)
 
     @app.callback(
         [

@@ -21,10 +21,6 @@ from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerp
 from nanometa_live.api.config_service import get_config_service
 from nanometa_live.app.utils.config_follow import (
     held_for_tab, held_is_current, source_info)
-from nanometa_live.app.utils.debounce import (
-    should_skip_update, get_trigger_type,
-    interval_render_is_redundant, mark_rendered,
-)
 from nanometa_live.app.app import background_callback_manager
 
 def _announced_now() -> bool:
