@@ -6420,12 +6420,19 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   it sets so that the values it writes are not taken for an edit: after an
   Apply the form is loaded again, and an edit typed before the check those
   values set off was answered was checked with the mark still True, kept,
-  and not marked Modified (CI of PR #104,
-  `test_an_edit_typed_while_a_dash_apply_is_answered_is_kept`, two of four
-  runs). The loader's mark is now `{"loaded": <configuration>}` and a check
-  passes over only a form that shows it (`reload_mark_after`, `PASSED_OVER`;
+  and not marked Modified. The loader's mark is now
+  `{"loaded": <configuration>}` and a check passes over only a form that
+  shows it (`reload_mark_after`, `PASSED_OVER`;
   `tests/test_configuration_dual_rendering.py::test_an_edit_typed_before_the_loaders_check_is_marked_modified`,
-  2026-12-15).
+  2026-12-15). That defect was found by reading the code; it is not what
+  failed on CI. The two edit browser tests
+  (`test_an_edit_typed_while_a_dash_apply_is_answered_is_kept` and
+  `::test_an_edit_typed_after_a_dash_apply_is_kept_when_the_follow_comes_later`)
+  read the badge once their callbacks looked settled, and on the CI runner
+  the badge's own callback was requested about 380 ms after the check's
+  answer, after the test had read it; the Store writes the tests print on
+  failure showed the badge drawn at once afterwards. They now wait for the
+  badge and read it again after the page settles (`_edit_kept_and_marked`).
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari; the toggle round trip was measured on
   generated data at 129 entries (the audit note).

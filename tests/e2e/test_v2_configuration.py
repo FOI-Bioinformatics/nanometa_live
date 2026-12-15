@@ -304,6 +304,25 @@ class DashCalls:
             quiet = quiet + 1 if len(self.inflight) <= withheld else 0
 
 
+def _edit_kept_and_marked(page, field, calls) -> tuple:
+    """(the field's value, whether the Modified badge is shown, the form's
+    Store writes when either is not as expected) once the callbacks have
+    settled. The badge is drawn by a callback that the check's answer sets
+    off, and on a slow runner its request started about 380 ms after that
+    answer, after ``idle`` had already found nothing in flight (PR #104,
+    2026-12-15): it is waited for, then read again after the page settled,
+    so a badge shown and then hidden still fails."""
+    badge = page.locator("#config-modified-badge")
+    try:
+        _expect()(badge).to_be_visible(timeout=10_000)
+    except AssertionError:
+        pass
+    calls.idle()
+    shown, modified = field.input_value(), badge.is_visible()
+    return shown, modified, (calls.dump() if (shown, modified) != ("Typed after", True)
+                             else "")
+
+
 def _wait_in(page, predicate, timeout_s: float, what: str) -> None:
     """``wait_until`` that lets Playwright deliver the page's events between
     checks (the sync API dispatches them only inside its own calls)."""
@@ -863,10 +882,7 @@ def test_an_edit_typed_while_a_dash_apply_is_answered_is_kept(configuration_serv
         calls.release("follow")
         calls.idle()
         calls.release("draft")
-        calls.idle()
-        shown = field.input_value()
-        modified = dash.locator("#config-modified-badge").is_visible()
-        events = calls.dump() if (shown, modified) != ("Typed after", True) else ""
+        shown, modified, events = _edit_kept_and_marked(dash, field, calls)
     finally:
         dash.close()
     assert _run_name(server) == "First"
@@ -897,10 +913,7 @@ def test_an_edit_typed_after_a_dash_apply_is_kept_when_the_follow_comes_later(
                           "{data: {announced: Date.now()}})")
         calls.idle()
         calls.release("draft")
-        calls.idle()
-        shown = field.input_value()
-        modified = dash.locator("#config-modified-badge").is_visible()
-        events = calls.dump() if (shown, modified) != ("Typed after", True) else ""
+        shown, modified, events = _edit_kept_and_marked(dash, field, calls)
     finally:
         dash.close()
     assert _run_name(server) == "First"
