@@ -39,6 +39,12 @@ and on-demand validation).
 
 ### Fixed
 
+- **A Dash Dashboard tab no longer keeps an empty alert panel or the
+  STANDBY banner after its first answer is lost.** When the browser
+  discarded the banner's or the panel's answer (a newer request of the same
+  callback had been sent), later polling ticks were taken as already shown,
+  and the tab could stay that way for up to two minutes. Each tab now
+  records what it has shown itself.
 - **Watchlist > Download as YAML writes with libyaml's emitter** when
   PyYAML has it (the same text, about 6 times faster: 39 to 7 ms for 133
   entries).

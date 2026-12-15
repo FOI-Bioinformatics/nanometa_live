@@ -48,8 +48,8 @@ def _run(panel_fn, dangerous, subthreshold, attribution_counter):
          patch.object(dt, "build_alert_panel", return_value=None), \
          patch.object(dt, "render_alert_panel",
                       return_value=(None, {"display": "none"})), \
-         patch.object(dt, "interval_tick_is_redundant", return_value=False), \
-         patch.object(dt, "interval_tick_debounced", return_value=False), \
+         patch.object(dt, "interval_tick_is_redundant_store",
+                      return_value=False), \
          patch.object(dt, "os") as mock_os:
         mock_os.path.isdir.return_value = True
         with patch.object(dt, "ctx") as mock_ctx:

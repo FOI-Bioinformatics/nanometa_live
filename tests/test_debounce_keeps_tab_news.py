@@ -76,7 +76,8 @@ def dashboard_app():
     return make_callback_app(register_dashboard_callbacks)
 
 
-def _panel(app, ctx, fp, watchlist_state=None):
+def _panel(app, ctx, fp, watchlist_state=None, shown=None):
+    """``shown``: the fingerprint the tab's rendered Store holds."""
     from nanometa_live.app.tabs import dashboard_tab as dt
 
     fn = get_callback_fn(app, "dashboard-pathogen-alert-container",
@@ -90,7 +91,7 @@ def _panel(app, ctx, fp, watchlist_state=None):
          patch.object(dt, "ctx", ctx):
         mock_os.path.isdir.return_value = True
         return fn({"fp": fp}, watchlist_state, 1, None, CONFIG, {},
-                  ["barcode01"])
+                  ["barcode01"], shown)
 
 
 def _quality(app, ctx, fp):
@@ -195,19 +196,42 @@ class TestAnIntervalTickWithNothingNewIsStillSkipped:
         clock["t"] += 10.0
         from nanometa_live.app.tabs import dashboard_tab as dt
         with patch.object(dt, "load_kraken_data") as load:
-            assert not _rendered(lambda: _panel(dashboard_app, _ctx(INTERVAL), "2"))
+            assert not _rendered(lambda: _panel(
+                dashboard_app, _ctx(INTERVAL), "2", shown="2"))
         load.assert_not_called()
 
-    def test_interval_ticks_within_the_window_are_collapsed(self, dashboard_app,
-                                                            clock):
-        # Another tab's memo holds a different fingerprint, so this interval
-        # tick is not redundant by the memo; the debounce still collapses
-        # interval ticks that come within its window of a render.
+    def test_an_interval_tick_after_a_lost_render_renders(self, dashboard_app,
+                                                          clock):
+        """The panel rendered fingerprint "2", and dash-renderer discarded
+        that answer (a newer request of the same callback was sent before it
+        came back), so the tab's Store still holds what it held before. The
+        next interval tick, at once or later, renders: it does not ask what
+        the process last built. With the process-wide memo and its 2 s
+        debounce, a freshly opened tab kept no cards for 60 s on CI (PR
+        #104, 2026-12-14)."""
         assert _rendered(lambda: _panel(dashboard_app, _ctx(FINGERPRINT), "2"))
         clock["t"] += 0.5
-        assert not _rendered(lambda: _panel(dashboard_app, _ctx(INTERVAL), "1"))
-        clock["t"] += 2.0
-        assert _rendered(lambda: _panel(dashboard_app, _ctx(INTERVAL), "1"))
+        assert _rendered(lambda: _panel(dashboard_app, _ctx(INTERVAL), "2"))
+        assert _rendered(lambda: _panel(
+            dashboard_app, _ctx(INTERVAL), "2", shown="1"))
+
+    def test_the_banner_renders_after_a_lost_render(self, dashboard_app, clock):
+        """As for the panel: a reloaded tab whose first banner answer was
+        discarded kept the layout's STANDBY text for up to 120 s."""
+        from nanometa_live.app.tabs import dashboard_tab as dt
+
+        fn = get_callback_fn(dashboard_app, "dashboard-verdict-banner",
+                             input_contains=FINGERPRINT)
+        done = {"running": False, "completed": True}
+
+        def banner(ctx, shown):
+            with patch.object(dt, "ctx", ctx):
+                return fn({"fp": "quiet"}, None, 7, "x",
+                          {"analysis_name": "x"}, done, None, shown)
+
+        assert _rendered(lambda: banner(_ctx(FINGERPRINT), None))
+        assert _rendered(lambda: banner(_ctx(INTERVAL), None))
+        assert not _rendered(lambda: banner(_ctx(INTERVAL), "quiet"))
 
     def test_the_qc_tab_skips_a_redundant_interval_tick(self, tmp_path, clock):
         """QC-82: on the Quality Control tab an interval tick that finds the
@@ -367,15 +391,16 @@ class TestAnIdleTickIsOneFiredByTheIntervalAlone:
         done = {"running": False, "completed": True}
         fp = {"fp": "quiet", "ts": 1.0}
 
-        def banner(ctx, watchlist_state):
+        def banner(ctx, watchlist_state, shown=None):
             with patch.object(dt, "ctx", ctx):
                 return fn(fp, watchlist_state, 7, "x", {"analysis_name": "x"},
-                          done, None)
+                          done, None, shown)
 
         assert _rendered(lambda: banner(_ctx(INTERVAL), 1))
         # The idle tick is still skipped...
-        assert not _rendered(lambda: banner(_ctx(INTERVAL), 1))
+        assert not _rendered(lambda: banner(_ctx(INTERVAL), 1, "quiet"))
         # ...but a toggle that came with it is not.
-        assert _rendered(lambda: banner(_ctx(INTERVAL, WATCHLIST), 2)), (
+        assert _rendered(lambda: banner(_ctx(INTERVAL, WATCHLIST), 2,
+                                        "quiet")), (
             "the watchlist toggle was discarded as an idle tick while no "
             "run was active")

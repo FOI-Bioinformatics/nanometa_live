@@ -369,12 +369,10 @@ def test_the_dash_callback_and_the_hub_hold_the_same_panel(parity_tree):
     app = make_callback_app(dashboard_tab.register_dashboard_callbacks)
     fn = get_callback_fn(app, "dashboard-pathogen-alert-container",
                          input_contains="watchlist-tab-state")
-    with patch.object(dashboard_tab, "interval_tick_is_redundant",
+    with patch.object(dashboard_tab, "interval_tick_is_redundant_store",
                       lambda *a, **k: False), \
-            patch.object(dashboard_tab, "interval_tick_debounced",
-                         lambda *a, **k: False), \
             patch.object(dashboard_tab, "render_alert_panel", capture):
-        dash_component, dash_style, _line, _dir = fn(
+        dash_component, dash_style, _line, _dir, _shown = fn(
             {"fp": 1}, {}, 1, None, config, status,
             get_available_samples(str(parity_tree)))
 

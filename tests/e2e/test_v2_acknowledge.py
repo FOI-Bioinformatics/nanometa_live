@@ -157,29 +157,12 @@ def test_an_acknowledgement_is_seen_in_both_interfaces_and_the_report(
         str(TOTAL)])
     expect(section).not_to_contain_text("Not acknowledged")
 
-    # The reloaded Dash tab, last, so that the steps above always run.
+    # The reloaded Dash tab. Its first banner render was lost twice on a
+    # loaded CI runner (PR #104, 2026-12-14), the banner keeping the
+    # layout's STANDBY text, until the banner's "rendered" memo became the
+    # tab's own Store (dashboard-verdict-rendered-fp).
     dash.reload()
-    stated_in_dash(DASH_FOLLOW_S, title=False)
-    _reloaded_dash_title_or_xfail(dash, dash_title)
-
-
-def _reloaded_dash_title_or_xfail(dash, dash_title):
-    """The reloaded Dash tab's verdict banner. On a loaded CI runner its
-    first render after the reload was lost twice (PR #104, 2026-12-14): the
-    banner kept the layout's STANDBY text for the whole wait while the alert
-    line beside it had rendered. That is the open finding of plan 3c (a
-    render that dash-renderer discards leaves a tab stale for up to 120 s,
-    see CLAUDE.md, "Known limits of Phase 3c"), so that one symptom is an
-    expected failure until the render memo is per tab; any other is a
-    failure."""
-    try:
-        assert _dash_title(dash) == dash_title
-    except AssertionError:
-        shown = dash.locator("#dashboard-verdict-banner").inner_text()
-        if shown.startswith("STANDBY") and "Start an analysis" in shown:
-            pytest.xfail("the reloaded Dash banner kept its layout text: "
-                         "the lost-render finding of plan 3c")
-        raise
+    stated_in_dash(DASH_FOLLOW_S)
 
 
 def test_an_open_v2_page_follows_dashs_acknowledgement_within_3_s(

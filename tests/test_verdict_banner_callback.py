@@ -112,7 +112,7 @@ def _run_verdict_banner(
         "nanometa_live.viewmodels.verdict.get_per_sample_organisms_cached",
         **per_sample_kwargs,
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant",
+        "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant_store",
         return_value=False,
     ):
         outputs = callback_fn(

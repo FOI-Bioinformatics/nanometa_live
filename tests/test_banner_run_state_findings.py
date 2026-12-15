@@ -76,8 +76,9 @@ def banner_fn(dashboard_app):
                            input_contains="results-fingerprint")
 
 
-def _banner(fn, status):
-    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status, None)
+def _banner(fn, status, shown=None):
+    """``shown``: the fingerprint the tab's rendered Store holds."""
+    return fn(FP, None, 7, "x", {"analysis_name": "x"}, status, None, shown)
 
 
 # --------------------------------------------------------------------------- #
@@ -163,10 +164,10 @@ class TestBannerFollowsRunStateInEveryTab:
 
     def test_a_quiet_tick_in_an_unchanged_state_is_still_skipped(self, banner_fn):
         with _ctx("update-interval"):
-            _banner(banner_fn, DONE)
+            shown = _banner(banner_fn, DONE)[-1]
         with _ctx("update-interval"):
             with pytest.raises(PreventUpdate):
-                _banner(banner_fn, DONE)
+                _banner(banner_fn, DONE, shown)
 
     def test_an_active_run_is_never_gated(self, banner_fn):
         for _ in range(2):

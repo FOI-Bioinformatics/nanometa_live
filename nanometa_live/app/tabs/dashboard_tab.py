@@ -33,8 +33,8 @@ from nanometa_live.app.utils.callback_helpers import (
     log_callback_error,
 )
 from nanometa_live.app.utils.debounce import (
-    interval_tick_debounced, interval_tick_is_redundant,
-    mark_rendered, triggered_by,
+    fp_to_store, interval_tick_is_redundant,
+    interval_tick_is_redundant_store, mark_rendered, triggered_by,
 )
 from nanometa_live.app.components.modern_components import (
     LastUpdatedBadge,
@@ -333,6 +333,7 @@ def register_dashboard_callbacks(app: Dash):
             Output("dashboard-time-elapsed", "children"),
             Output("dashboard-run-state-badge", "children"),
             Output("dashboard-run-state-badge", "color"),
+            Output("dashboard-verdict-rendered-fp", "data"),
         ],
         [
             Input("results-fingerprint", "data"),
@@ -344,11 +345,12 @@ def register_dashboard_callbacks(app: Dash):
             State("app-config", "data"),
             State("backend-status", "data"),
             State("available-samples", "data"),
+            State("dashboard-verdict-rendered-fp", "data"),
         ]
     )
     def update_verdict_banner(_fingerprint, watchlist_state, _n_intervals,
                               _run_state, config, status,
-                              available_samples):
+                              available_samples, rendered_fp=None):
         """Update the clinical verdict banner based on analysis status and pathogen screening."""
         # While the pipeline is running we must re-render every interval tick so
         # the wall-clock auto-stop countdown and elapsed time keep advancing. The
@@ -378,12 +380,19 @@ def register_dashboard_callbacks(app: Dash):
         # wording ("produced no results" over a tree full of detections --
         # live drill, 2026-08-24). Re-rendering per tick while in ERROR is
         # a few cache-hit loads; the state is rare and operator-visible.
+        #
+        # "Rendered" is this tab's own Store, written in the response that
+        # carries the banner: a response dash-renderer discards writes
+        # neither, so the next interval tick renders. The process-wide
+        # memo it replaced was stamped before the browser had the banner,
+        # and a reloaded tab kept the layout's STANDBY text for up to the
+        # memo's 120 s (CI of PR #104, 2026-12-14).
         if (not pipeline_running_now
                 and not pipeline_error_now
-                and interval_tick_is_redundant(ctx, "dashboard_verdict_banner", _fingerprint)
+                and interval_tick_is_redundant_store(
+                    ctx, rendered_fp, _fingerprint)
                 and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
-        mark_rendered("dashboard_verdict_banner", _fingerprint)
 
         pipeline_running = status.get("running", False) if status else False
         pipeline_completed = status.get("completed", False) if status else False
@@ -433,7 +442,8 @@ def register_dashboard_callbacks(app: Dash):
                 attribution_note=result.attribution_note,
             ),
             _verdict_banner_style(descriptor.bg_color, descriptor.border_color),
-            time_elapsed, run_state, run_state_color
+            time_elapsed, run_state, run_state_color,
+            fp_to_store(_fingerprint),
         )
 
     # ================================================================
@@ -651,6 +661,7 @@ def register_dashboard_callbacks(app: Dash):
             Output("dashboard-pathogen-alert-container", "style"),
             Output("dashboard-acknowledgement-line", "children"),
             Output("alert-panel-dir", "data"),
+            Output("dashboard-alert-rendered-fp", "data"),
         ],
         [
             # Mirrors the verdict banner's trigger set. With only the
@@ -670,6 +681,7 @@ def register_dashboard_callbacks(app: Dash):
             State("app-config", "data"),
             State("backend-status", "data"),
             State("available-samples", "data"),
+            State("dashboard-alert-rendered-fp", "data"),
         ],
         prevent_initial_call=False
     )
@@ -680,8 +692,9 @@ def register_dashboard_callbacks(app: Dash):
         _acknowledgements: Optional[List[int]],
         config: Dict[str, Any],
         status: Dict[str, Any],
-        available_samples: Optional[List[str]]
-    ) -> Tuple[html.Div, Dict[str, str], Optional[str], Optional[str]]:
+        available_samples: Optional[List[str]],
+        rendered_fp: Optional[str] = None,
+    ) -> Tuple[html.Div, Dict[str, str], Optional[str], Optional[str], Any]:
         """
         Update the pathogen alert panel with detected dangerous organisms.
 
@@ -693,19 +706,24 @@ def register_dashboard_callbacks(app: Dash):
         stands in an element of its own below the banner. The last output is
         the folder these cards are of, which an Acknowledge carries.
         """
-        # Interval ticks re-render only when the fingerprint moved; direct
-        # triggers (fingerprint change, watchlist toggle) always render.
-        if interval_tick_is_redundant(ctx, "dashboard_pathogen_alert", _fingerprint):
+        # Interval ticks re-render only when this tab has not shown the
+        # current fingerprint; direct triggers (fingerprint change,
+        # watchlist toggle, acknowledgement) always render. "Shown" is the
+        # tab's own Store, written in the same response as the cards, so a
+        # response dash-renderer discards is rendered again at the next
+        # tick. With the process-wide memo and 2 s debounce it replaced, a
+        # discarded first render left a freshly opened tab without its
+        # cards for up to 120 s (CI of PR #104, 2026-12-14). An interval
+        # tick reaches the build only after such a lost render, so no time
+        # debounce is needed.
+        if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
-        # Stamp the memo only after the debounce: a debounced tick never
-        # reached the screen, and recording it as rendered made every
-        # backstop tick for the memo TTL (120 s) skip the refresh. The
-        # debounce discards interval ticks only; a change of this tab's
-        # fingerprint or watchlist state always renders.
-        if interval_tick_debounced(ctx, "dashboard_pathogen_alert", 2000):
-            raise PreventUpdate
-        mark_rendered("dashboard_pathogen_alert", _fingerprint)
+        return (*_alert_panel_outputs(config, status, available_samples),
+                fp_to_store(_fingerprint))
 
+    def _alert_panel_outputs(config, status, available_samples):
+        """The panel's cards, their style, the acknowledgement line and the
+        folder the cards are of."""
         if not config:
             return html.Div(), {"display": "none"}, None, None
 

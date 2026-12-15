@@ -65,6 +65,11 @@ def create_dashboard_layout():
         dcc.Store(id='dashboard-data-cache', data={}),
         dcc.Store(id='dashboard-last-updated', data=None),
         dcc.Store(id='dashboard-overall-status-cache', data=None),
+        # The results fingerprint this tab's verdict banner and alert panel
+        # last put on screen, written with each render
+        # (interval_tick_is_redundant_store).
+        dcc.Store(id='dashboard-verdict-rendered-fp'),
+        dcc.Store(id='dashboard-alert-rendered-fp'),
 
         # Help modal
         dbc.Modal([

@@ -457,9 +457,8 @@ def _dash_panel(tmp_path):
             patch.object(dt, "render_alert_panel",
                          side_effect=lambda p, _log: rendered.append(p) or (
                              None, {})), \
-            patch.object(dt, "interval_tick_is_redundant",
+            patch.object(dt, "interval_tick_is_redundant_store",
                          return_value=False), \
-            patch.object(dt, "interval_tick_debounced", return_value=False), \
             patch.object(dt, "ctx") as mock_ctx:
         mock_ctx.triggered_id = "results-fingerprint"
         panel_fn({"fp": "1"}, None, 1, None,

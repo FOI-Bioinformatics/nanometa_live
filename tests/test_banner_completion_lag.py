@@ -58,8 +58,9 @@ def banner_fn():
                            input_contains="results-fingerprint")
 
 
-def _call(fn, status):
-    return fn(FP, None, 7, None, {"analysis_name": "x"}, status, None)
+def _call(fn, status, shown=None):
+    """``shown``: the fingerprint the tab's rendered Store holds."""
+    return fn(FP, None, 7, None, {"analysis_name": "x"}, status, None, shown)
 
 
 class TestCompletionFlip:
@@ -85,10 +86,10 @@ class TestCompletionFlip:
         from dash.exceptions import PreventUpdate
 
         with _ctx("update-interval"):
-            _call(banner_fn, {"running": False, "completed": True})
+            shown = _call(banner_fn, {"running": False, "completed": True})[-1]
         with _ctx("update-interval"):
             with pytest.raises(PreventUpdate):
-                _call(banner_fn, {"running": False, "completed": True})
+                _call(banner_fn, {"running": False, "completed": True}, shown)
 
     def test_running_never_gated(self, banner_fn):
         # The pre-existing rule: an active run re-renders every tick so the

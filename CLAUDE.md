@@ -257,9 +257,9 @@ keyed on `backend-status`. Heavy I/O (kraken2/fastp/seqkit/
 blast scans) is gated on the `results-fingerprint` store rather than
 on raw interval ticks; an interval tick that finds nothing new is a
 microsecond-cost short-circuit through the render memo
-(`interval_tick_is_redundant`), and the one remaining time debounce
-(`interval_tick_debounced`, the alert panel) discards interval ticks
-only. `<configs>/last-session.yaml` is written by the configuration
+(`interval_tick_is_redundant`, or its per-tab Store form
+`interval_tick_is_redundant_store`); no Dash callback uses a time
+debounce since 2026-12-15. `<configs>/last-session.yaml` is written by the configuration
 service (`api/config_service.py`: Apply, Reset and the offline switch)
 and carries no watchlist block since plan 4d; pipeline Start, Stop and
 finish do not persist, nor do Load, Open Results or a bundle import (which
@@ -2624,7 +2624,11 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   the refreshes instead is the fingerprint: a tab's can move at most once
   per write of `sse-tick` (the bridge writes it at most every 250 ms) or
   polling tick; hub events usually come one hub interval apart (at least
-  `ACTIVE_TICK_S`), sooner only after a `StateHub.wake()`.
+  `ACTIVE_TICK_S`), sooner only after a `StateHub.wake()`. An interval
+  tick dropped by the timer can also be the one that would have replaced a
+  lost answer, so since 2026-12-15 no callback uses the timer: the alert
+  panel, its last user, gates on its per-tab Store alone (see "Known limits
+  of Phase 3c").
   `update_available_samples` had the memo's form of the same fault (a
   `triggered_id`-only check) and uses `interval_tick_is_redundant` now. No
   callback under `app/` calls `should_skip_update` directly. Pinned in
@@ -5894,7 +5898,8 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   sum is shown, unqualified, as the sample's raw and kept counts (strip,
   technical lines); the partial sum is only not memoised (final review of
   plan 3c, item 6).
-- Open finding, pre-existing since `47a7a6d` (2026-06-15), not fixed: a
+- Open finding, pre-existing since `47a7a6d` (2026-06-15), closed for the
+  verdict banner and the alert panel only (2026-12-15, below): a
   Dash render that dash-renderer discards can leave a tab stale for up to
   120 s. The Reports tab (`reports_tab.py:39-41`) and the QC tab's `_skip`
   (`qc_tab.py:112-114`) call `interval_tick_is_redundant` and then
@@ -5912,11 +5917,24 @@ Known limits of Phase 3c (2026-11-29, the Quality Control page):
   render. In Task 11, 3 of 4 runs on a loaded machine lost the first render
   after a tab switch before the test waited 2 s for the start-up
   callbacks, and 1 of about 16 lost the render after the MultiQC rewrite;
-  on 2026-11-30 both steps needed one change. The Dashboard's alert panel is
-  in the same limit (final review of plan 4g, traced: stale in two of three
-  runs after an on-demand validation): its callback also has the
-  `acknowledgements-seen` Input, so a card can keep its Acknowledge button
-  after a click, while the toast confirms.
+  on 2026-11-30 both steps needed one change. The Dashboard's alert panel
+  was in the same limit (final review of plan 4g, traced: stale in two of
+  three runs after an on-demand validation), and so was the verdict banner.
+  On the first CI runs of PR #104 (2026-12-14) a freshly opened Dash tab
+  kept no alert cards for 60 s in two runs in a row, and a reloaded tab's
+  banner kept the layout's STANDBY text in two runs, while the banner, or
+  the line beside it, had rendered: the first answer was discarded and the
+  interval tick that replaced it was judged redundant by the memo that
+  answer had stamped (the panel's 2 s process-wide debounce dropped the
+  same tick). Both now keep what they put on screen in the tab's own Store
+  (`dashboard-verdict-rendered-fp`, `dashboard-alert-rendered-fp`), written
+  in the response that carries the render, and gate with
+  `interval_tick_is_redundant_store`; the panel's debounce is gone, because
+  an interval tick reaches the build only after a lost render
+  (`tests/test_debounce_keeps_tab_news.py::TestAnIntervalTickWithNothingNewIsStillSkipped::test_an_interval_tick_after_a_lost_render_renders`,
+  `::test_the_banner_renders_after_a_lost_render`). Still on the process
+  memo: the Reports, QC and Taxonomy tabs, the dashboard metrics, the
+  status cache and the sample list.
 
 Known limits of Phase 3d (2026-11-30, the Taxonomy page):
 
@@ -6657,10 +6675,9 @@ star; note `docs/audit/react-validation-acknowledge-phase4g-2026-12-10.md`):
   in the new, empty folder. When a full disk also refuses the cut-off of a
   half-written line, the sentence "nothing was recorded" is not certain; a
   reader can show a line before its fsync has returned.
-- Dash's render memo (a render that dash-renderer discards leaves a tab stale
-  for up to 120 s, Phase 3c) covers the alert panel: the acknowledgement words
-  and a card's new validation. `interval_tick_is_redundant_store` is the known
-  remedy.
+- (Closed 2026-12-15, see "Known limits of Phase 3c".) Dash's render memo
+  covered the alert panel: the acknowledgement words and a card's new
+  validation could stay stale for up to 120 s.
 - An unwatched organism's genome under `<genomes>/on_demand/` is in no
   Preparation count, stays after Delete All and travels in a bundle. GTDB's
   answers were tested against recorded shapes, not live.
@@ -6779,12 +6796,8 @@ default and, with `NANOMETA_E2E_BUDGETS=report` (set only in the CI job), is
 a `BudgetMissed` warning, because the budgets describe the machines the
 application runs on and a shared runner missed some that this laptop meets.
 A bound that tells two behaviours apart (a refusal at once, a change followed
-by its event rather than the idle poll) stays an assertion. One expected
-failure: the reloaded Dash tab's verdict banner in
-`test_v2_acknowledge.py::test_an_acknowledgement_is_seen_in_both_interfaces_and_the_report`
-calls `pytest.xfail` when it still shows the layout's STANDBY text (the
-lost-render finding under "Known limits of Phase 3c"); the job's skip check
-does not count an xfail as a skip. CI resolves the newest dependencies within
+by its event rather than the idle poll) stays an assertion. The job's skip
+check does not count an xfail as a skip. CI resolves the newest dependencies within
 `requirements.txt`'s bounds: dash is held below 4.2 and plotly at 6.7 because
 newer releases failed the suite (see the comment on each line).
 `pytest.ini` enforces a

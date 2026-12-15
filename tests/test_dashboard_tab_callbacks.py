@@ -110,12 +110,13 @@ class TestVerdictCountdownRefresh:
     def _fn(self, app):
         return get_callback_fn(app, "dashboard-verdict-banner")
 
-    def _call(self, fn, fingerprint, running):
+    def _call(self, fn, fingerprint, running, shown=None):
+        """``shown``: the fingerprint the tab's rendered Store holds."""
         fake = MagicMock(triggered_id="update-interval",
                          triggered=[{"prop_id": "update-interval.n_intervals"}])
         with patch.object(dash_mod, "ctx", fake):
             return fn(fingerprint, None, 1, None, {}, {"running": running},
-                      [])
+                      [], shown)
 
     def test_running_run_rerenders_on_redundant_interval(self, dash_app):
         fn = self._fn(dash_app)
@@ -123,14 +124,14 @@ class TestVerdictCountdownRefresh:
         assert isinstance(first, (list, tuple))
         # Same fingerprint again on an interval tick: would be debounced, but a
         # running pipeline must still re-render so the countdown advances.
-        second = self._call(fn, "cd_running", running=True)
+        second = self._call(fn, "cd_running", running=True, shown=first[-1])
         assert isinstance(second, (list, tuple))
 
     def test_idle_run_still_debounces_redundant_interval(self, dash_app):
         fn = self._fn(dash_app)
-        self._call(fn, "cd_idle", running=False)
+        shown = self._call(fn, "cd_idle", running=False)[-1]
         with pytest.raises(PreventUpdate):
-            self._call(fn, "cd_idle", running=False)
+            self._call(fn, "cd_idle", running=False, shown=shown)
 
 
 def test_overall_status_cache_none_when_nothing_to_load(dash_app):

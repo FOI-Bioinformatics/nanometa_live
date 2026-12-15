@@ -544,10 +544,9 @@ class TestDegradedInput:
                              return_value={}), \
                 patch.object(dt, "augment_attribution_for_unresolved",
                              return_value={}), \
-                patch.object(dt, "interval_tick_is_redundant",
-                             return_value=False), \
-                patch.object(dt, "interval_tick_debounced", return_value=False):
-            panel, style, line, _dir = fn({"fp": "1"}, None, 1, None,
+                patch.object(dt, "interval_tick_is_redundant_store",
+                             return_value=False):
+            panel, style, line, _dir, _shown = fn({"fp": "1"}, None, 1, None,
                                     {"visualization_only": True,
                                      "results_output_directory": "/x"},
                                     {}, ["barcode01"])

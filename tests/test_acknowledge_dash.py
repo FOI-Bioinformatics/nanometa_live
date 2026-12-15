@@ -145,7 +145,7 @@ class Tab:
         them."""
         fn = get_callback_fn(self.app, "dashboard-pathogen-alert-container",
                              input_contains=FINGERPRINT)
-        children, style, line, self.panel_dir = self._call(
+        children, style, line, self.panel_dir, _shown = self._call(
             dash_mod, fn, _ctx(*(fired or ((FINGERPRINT, self.fingerprint),))),
             self.fingerprint, None, 1, self.seen, self.config, {}, None)
         self.panel, self.line = children, line
