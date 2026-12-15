@@ -6415,10 +6415,17 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   an edit) is compared and ends the mark
   (`tests/test_configuration_dual_rendering.py::test_a_check_between_the_follow_and_the_reload_saves_no_draft`);
   15 of 15 runs passed after the fix. A first version set a bare True, which
-  the next check consumed whatever it was: an edit typed after the tab's own
-  Apply, with the follow requested before that Apply was answered, was kept
-  but not marked Modified (CI of PR #104,
-  `test_an_edit_typed_while_a_dash_apply_is_answered_is_kept`).
+  the next check consumed whatever it was. The form loader
+  (`initialize_form_from_config`) had the same flaw in its own mark, which
+  it sets so that the values it writes are not taken for an edit: after an
+  Apply the form is loaded again, and an edit typed before the check those
+  values set off was answered was checked with the mark still True, kept,
+  and not marked Modified (CI of PR #104,
+  `test_an_edit_typed_while_a_dash_apply_is_answered_is_kept`, two of four
+  runs). The loader's mark is now `{"loaded": <configuration>}` and a check
+  passes over only a form that shows it (`reload_mark_after`, `PASSED_OVER`;
+  `tests/test_configuration_dual_rendering.py::test_an_edit_typed_before_the_loaders_check_is_marked_modified`,
+  2026-12-15).
 - Nothing was measured with Nextflow, in a live run, on a field laptop, on
   Linux, or in Firefox or Safari; the toggle round trip was measured on
   generated data at 129 entries (the audit note).

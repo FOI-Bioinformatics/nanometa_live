@@ -194,6 +194,10 @@ def test_dashs_form_loader_still_gives_the_recorded_values(name):
     if name in ("url_source", "ssh_source"):
         expected["pipeline-source-type-input"] = "url"
     expected["genome-cache-dir-input"] = _oracle_config(name).get("genome_cache_dir") or ""
+    # The mark names the configuration loaded since 2026-12-15 (it was
+    # True when the oracle was recorded; reload_mark_after).
+    assert expected.pop("config-form-initialized") is True
+    assert got.pop("config-form-initialized") == {"loaded": _oracle_config(name)}
     assert got == expected
 
 

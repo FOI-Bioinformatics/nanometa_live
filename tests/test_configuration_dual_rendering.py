@@ -1404,3 +1404,41 @@ def test_a_check_between_the_follow_and_the_reload_saves_no_draft(tmp_path, hold
     modified, ended, draft = check(edited)
     assert modified is True and ended is False
     assert draft["analysis_name"] == "Typed after"
+
+
+def test_an_edit_typed_before_the_loaders_check_is_marked_modified(tmp_path, hold):
+    """After an Apply the form loader reloads the form and marks it as
+    loaded, so the check its values set off does not flag them Modified.
+    That mark was a bare True, consumed by whichever check came next: an
+    edit typed before the loader's own check had been answered was checked
+    with the mark still set, kept, and not marked Modified (CI of PR #104,
+    ``test_an_edit_typed_while_a_dash_apply_is_answered_is_kept``, failed in
+    two of four runs). The mark names the configuration loaded, and only a
+    form that shows it is passed over."""
+    from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
+
+    config = _config(tmp_path)
+    hold(config)
+    app = _config_app()
+    load = get_callback_fn(app, "config-form-initialized.data",
+                           input_contains="refresh-form-trigger")
+    mark = load(1, config, None)[len(CONFIG_FORM_FIELDS)]
+    assert mark  # the loaded form's own check is passed over
+    detect = get_callback_fn(app, "config-form-draft.data",
+                             input_contains="batch-chunking-input")
+    spec = next(s for k, s in app.callback_map.items()
+                if "config-form-draft.data" in k and any(
+                    i.get("id") == "batch-chunking-input" for i in s["inputs"]))
+    ids = [i["id"] for i in spec["inputs"]]
+
+    def check(form):
+        return detect(*[form[i] for i in ids], config, False, mark,
+                      None, None, None)
+
+    loaded = _load_form(app, config)
+    modified, ended, draft = check(loaded)
+    assert (modified, ended, draft) == (no_update, False, no_update)
+    edited = dict(loaded, **{"analysis-name-input": "Typed after"})
+    modified, ended, draft = check(edited)
+    assert modified is True and ended is False
+    assert draft["analysis_name"] == "Typed after"

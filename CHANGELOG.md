@@ -45,6 +45,9 @@ and on-demand validation).
   callback had been sent), later polling ticks were taken as already shown,
   and the tab could stay that way for up to two minutes. Each tab now
   records what it has shown itself.
+- **An edit typed in the Dash Configuration tab just after an Apply is
+  marked Modified.** It was kept, but the Modified badge stayed off, so the
+  edit looked applied.
 - **Watchlist > Download as YAML writes with libyaml's emitter** when
   PyYAML has it (the same text, about 6 times faster: 39 to 7 ms for 133
   entries).

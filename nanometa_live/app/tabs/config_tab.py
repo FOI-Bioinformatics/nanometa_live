@@ -40,7 +40,7 @@ from nanometa_live.app.tabs.config_tab_helpers import (
     _build_config_list_items,
     form_config_values,
     config_form_dirty,
-    reload_mark_after,
+    PASSED_OVER, reload_mark_after,
     _pipeline_source_from_form,
 )
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS  # noqa: E402
@@ -305,10 +305,6 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         config_form_dirty helper, so all operator-editable fields are covered.
         The draft records the version its edits were made on (``dated_draft``),
         never that of a draft refused as stale (``live_draft``)."""
-        # A load's True flag is consumed and the draft left as it is (a
-        # tab-switch re-init must not wipe it); a follow's mark is below.
-        if form_initialized and not isinstance(form_initialized, dict):
-            return no_update, False, no_update
         if not saved_snapshot:
             return no_update, no_update, no_update
         form = {
@@ -356,9 +352,13 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
                 assembly_batch_interval, assembly_allow_low_depth),
         }
         dirty = config_form_dirty(saved_snapshot, form=form)
+        # The loader's and the follow's marks; a passed-over load keeps the
+        # draft (a tab-switch re-init must not wipe it).
         mark = reload_mark_after(form_initialized, form, dirty)
         if mark is None:
             return no_update, no_update, no_update
+        if mark is PASSED_OVER:
+            return no_update, False, no_update
         # The draft holds the edits while the form differs from the snapshot.
         return dirty, mark, (dated_draft(form, held, live_draft(draft, refused))
                              if dirty else None)
@@ -932,7 +932,11 @@ def register_config_callbacks(app: Dash, backend_manager: BackendManager):
         options = [[{"label": label, "value": value}
                     for value, label in choice_options(spec, values[spec.widget])]
                    for spec in _CHOICE_FIELDS]
-        return [values[cid] for cid, _ in CONFIG_FORM_FIELDS] + [not bool(draft)] + options
+        # The mark names what was loaded, so only a form that still shows it
+        # is passed over (reload_mark_after): an edit typed before the check
+        # its values set off is answered is still marked Modified.
+        loaded_mark = False if draft else {"loaded": config}
+        return [values[cid] for cid, _ in CONFIG_FORM_FIELDS] + [loaded_mark] + options
 
     # Species watchlist management is now handled in the Watchlist & Preparation tab
     # via WatchlistManager - all legacy species callbacks have been removed

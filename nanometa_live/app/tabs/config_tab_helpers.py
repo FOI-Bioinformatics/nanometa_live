@@ -91,17 +91,29 @@ def _pipeline_source_from_form(source_type, branch, local_path):
     return compose_pipeline_source(source_type, branch, local_path)
 
 
+PASSED_OVER = "passed over"
+
+
 def reload_mark_after(mark, form, dirty):
-    """What a form-change check does with the follow's reload mark
-    (``{"reloading_from": <copy>}``, ``follow_config_service``): None to
-    skip the check and keep the mark, False to compare and end it, and
-    ``no_update`` to compare without a mark. The follow moved the baseline
-    and will reload the form; a form that still shows the copy before the
-    follow is not an edit. Anything else (the reloaded form, an edit) is
-    compared."""
+    """What a form-change check does with the form's mark
+    (``config-form-initialized``): None to skip the check and keep the mark,
+    ``PASSED_OVER`` to skip it and end the mark, False to compare and end
+    it, and ``no_update`` to compare without a mark.
+
+    The follow's mark (``{"reloading_from": <copy>}``,
+    ``follow_config_service``): the follow moved the baseline and will
+    reload the form; a form that still shows the copy before the follow is
+    not an edit. The loader's mark (``{"loaded": <configuration>}``,
+    ``initialize_form_from_config``): the values it set off this check are
+    not an edit. Anything else (the reloaded form, an edit typed before the
+    check came) is compared. A bare True, which both wrote at first, ended
+    with whichever check came next, also an edit's."""
     from dash import no_update
     if not isinstance(mark, dict):
         return no_update
+    if "loaded" in mark:
+        return (False if config_form_dirty(mark["loaded"], form=form)
+                else PASSED_OVER)
     if dirty and not config_form_dirty(mark.get("reloading_from"), form=form):
         return None
     return False
