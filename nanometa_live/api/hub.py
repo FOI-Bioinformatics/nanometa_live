@@ -33,6 +33,7 @@ from nanometa_live.api.models import SampleView, VerdictView
 from nanometa_live.api.subscription import Subscription
 from nanometa_live.app.tabs.verdict_states import results_unreadable_descriptor
 from nanometa_live.core.taxonomy.database_profile import matching_inputs
+from nanometa_live.core.utils import walk_snapshot
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
@@ -89,6 +90,7 @@ class _TickResults:
     epoch: int
     #: Wall time (epoch seconds) at which ``epoch`` last moved, or None.
     data_changed_at: Optional[float]
+    settling: bool = False  # a watched file inside the stability window
 
 
 @dataclass(frozen=True)
@@ -137,7 +139,8 @@ class StateHub:
     TICK_DUTY_FACTOR = 20.0
 
     @classmethod
-    def next_interval(cls, running: bool, last_tick_s: float) -> float:
+    def next_interval(cls, running: bool, last_tick_s: float,
+                      settling: bool = False) -> float:
         """Seconds to wait before the next tick.
 
         What a tick costs depends on what moved. Measured 2026-11-28 on one
@@ -146,10 +149,14 @@ class StateHub:
         report arrives 67.2 and 263.4 ms at 24 and 96 samples (129 watched
         hits, after 2c1bc29). With the 1 s floor of that day the intervals
         are 1.0, 1.9 and 6.9 s for the first and 1.34 and 5.27 s for the
-        second.
+        second. A tick that found a report inside the loaders' stability
+        window (``settling``) is followed at the floor, not shorter than the
+        window, so the next tick reads it (2026-12-16; see CLAUDE.md).
         """
         if not running:
             return cls.IDLE_TICK_S
+        if settling:
+            return cls.ACTIVE_TICK_S
         return min(cls.IDLE_TICK_S,
                    max(cls.ACTIVE_TICK_S, cls.TICK_DUTY_FACTOR * last_tick_s))
     QUEUE_MAX = 256
@@ -184,6 +191,7 @@ class StateHub:
 
         self._results_dir: Optional[str] = None
         self._fingerprint: Optional[str] = None
+        self._settling = False
         self._dir_exists = False
         self._dir_seen = False
         self._epoch = 0
@@ -270,6 +278,7 @@ class StateHub:
             self._dir_seen = results.dir_seen
             self._epoch = results.epoch
             self._data_changed_at = results.data_changed_at
+            self._settling = results.settling
             self._samples = samples
             self._samples_key = samples_key
             self._samples_dir = samples_dir
@@ -358,10 +367,11 @@ class StateHub:
         dir_exists = self._dir_exists
         dir_seen = self._dir_seen
         epoch = self._epoch
-        changed_at = self._data_changed_at
+        changed_at, settling = self._data_changed_at, False
         try:
             new_dir = self._config_service.results_dir(status) or ""
             new_fp = check_data_freshness(new_dir) if new_dir else ""
+            settling = bool(new_dir) and walk_snapshot.settling(new_dir)
             new_exists = bool(new_dir) and os.path.isdir(new_dir)
             # dir_seen is sticky for one directory; a new directory starts over.
             seen_before = dir_seen if new_dir == results_dir else False
@@ -377,7 +387,8 @@ class StateHub:
             logger.exception("State hub: fingerprinting the results failed")
         return _TickResults(results_dir=results_dir, fingerprint=fingerprint,
                             dir_exists=dir_exists, dir_seen=dir_seen,
-                            epoch=epoch, data_changed_at=changed_at)
+                            epoch=epoch, data_changed_at=changed_at,
+                            settling=settling)
 
     def _observe_throughput(self, inputs: _TickInputs, results: _TickResults,
                             total_reads: Optional[int], run: RunStateView,
@@ -780,7 +791,8 @@ class StateHub:
             cost = _now() - started
             with self._lock:
                 running = bool(self._status.get("running"))
-            interval = self.next_interval(running, cost)
+                settling = self._settling
+            interval = self.next_interval(running, cost, settling)
             # A wake during the tick above leaves the event set, so the
             # next tick follows at once and observes what caused it.
             self._wake_event.wait(interval)

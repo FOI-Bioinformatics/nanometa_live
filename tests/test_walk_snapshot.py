@@ -208,3 +208,20 @@ def test_a_one_sample_change_stats_no_other_sample(tmp_path, monkeypatch):
     kr = str(root / "kraken2")
     others = [os.path.join(kr, f"barcode{i:02d}") for i in range(2, 5)]
     assert [p for p in seen if any(p.startswith(o) for o in others)] == []
+
+
+def test_the_walk_says_whether_a_watched_file_is_settling(tmp_path):
+    """The hub reads this after its own walk to follow a report inside the
+    stability window at the floor (test_state_hub.py,
+    TestASettlingReportIsReadAtTheFloor)."""
+    main_dir = tmp_path / "res"
+    (main_dir / "kraken2").mkdir(parents=True)
+    report = main_dir / "kraken2" / "s1.kraken2.report.txt"
+    report.write_text("100.00\t5\t5\tU\t0\tunclassified\n")
+    lu.check_data_freshness(str(main_dir))
+    assert ws.settling(str(main_dir)) is True
+    assert ws.settling(str(tmp_path / "other")) is False
+    old = time.time() - 30
+    os.utime(report, (old, old))
+    lu.check_data_freshness(str(main_dir))
+    assert ws.settling(str(main_dir)) is False

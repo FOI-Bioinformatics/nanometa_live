@@ -716,6 +716,7 @@ def _walk_watched(main_dir: str, now: float, window: float
             and n_files <= _MAX_FINGERPRINT_FILES
             and now - mt < window
         )
+        snap.settling = snap.settling or settling
         parts.append(f"{subdir}:{mt}:{n_files}{':settling' if settling else ''}")
     return parts, snap
 
@@ -743,7 +744,7 @@ def check_data_freshness(main_dir: str) -> str:
     """
     global _last_freshness_fingerprint, _freshness_epoch
 
-    main_dir = resolve_analysis_directory(main_dir)
+    asked, main_dir = main_dir, resolve_analysis_directory(main_dir)
 
     # The directory itself is part of the payload: the epoch bump below
     # compares against the LAST fingerprint regardless of which directory
@@ -780,7 +781,7 @@ def check_data_freshness(main_dir: str) -> str:
             # First call of the process on an unchanged tree: start the epoch
             # so downstream lookups can use the shortcut.
             _freshness_epoch = 1
-        snap.epoch = _freshness_epoch
+        snap.epoch, snap.asked = _freshness_epoch, asked
         walk_snapshot.publish(snap)
         _cleanup_stale_cache_entries()
 

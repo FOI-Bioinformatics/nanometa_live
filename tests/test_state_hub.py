@@ -422,6 +422,83 @@ class TestTickIntervalFollowsCost:
         assert seen == [pytest.approx(8.0)]
 
 
+class TestASettlingReportIsReadAtTheFloor:
+    """A tick that sees a report inside the loaders' stability window reads
+    it as not yet there; the report is read by the next tick. With the
+    interval at 20 times the tick's cost, that tick came about 3 s later at
+    96 samples (a tick of 130 to 175 ms in the live server): measured in a
+    browser on 2026-12-16, 16 of 40 arrivals reached the screen after more
+    than 3 s, one after 6.8 s. The next tick now follows at the floor, which
+    is not shorter than the window, so it reads the report; the tick it
+    brings forward was due anyway."""
+
+    def _fresh_tree(self, test_datasets, tmp_path):
+        import shutil
+        main_dir = tmp_path / "run"
+        shutil.copytree(test_datasets["single_species"], main_dir)
+        settled = time.time() - 120
+        for root, _dirs, files in os.walk(main_dir):
+            for name in files:
+                os.utime(os.path.join(root, name), (settled, settled))
+        return main_dir
+
+    def test_the_floor_is_not_shorter_than_the_stability_window(self):
+        from nanometa_live.api.hub import StateHub
+        from nanometa_live.core.utils.loader_utils import _stability_window_seconds
+        assert StateHub.ACTIVE_TICK_S >= _stability_window_seconds()
+
+    def test_a_settling_tick_during_a_run_is_followed_at_the_floor(self):
+        from nanometa_live.api.hub import StateHub
+        assert StateHub.next_interval(True, 0.150, settling=True) == 1.0
+        assert StateHub.next_interval(True, 0.360, settling=True) == 1.0
+        assert StateHub.next_interval(True, 0.150) == pytest.approx(3.0)
+
+    def test_an_idle_hub_keeps_its_interval_while_a_file_settles(self):
+        from nanometa_live.api.hub import StateHub
+        assert StateHub.next_interval(False, 0.150, settling=True) == 10.0
+
+    def test_the_loop_follows_a_report_inside_its_window_at_the_floor(
+            self, test_datasets, tmp_path):
+        import threading
+        from nanometa_live.api import hub as hub_mod
+
+        main_dir = self._fresh_tree(test_datasets, tmp_path)
+        report = next((main_dir / "kraken2").glob("*.txt"))
+        os.utime(report, None)                         # written now
+        hub, _, _ = _hub(main_dir, {"running": True})
+        seen = []
+        clock = iter([100.0, 100.4])                   # one tick of 0.4 s
+
+        def fake_wait(interval):
+            seen.append(interval)
+            hub._stop_event.set()
+            return True
+
+        with patch.object(hub_mod, "_now", lambda: next(clock)), \
+             patch.object(hub._wake_event, "wait", fake_wait):
+            hub._run_loop()
+        assert seen == [1.0]
+
+    def test_once_settled_the_cost_spaces_the_ticks_again(
+            self, test_datasets, tmp_path):
+        from nanometa_live.api import hub as hub_mod
+
+        main_dir = self._fresh_tree(test_datasets, tmp_path)
+        hub, _, _ = _hub(main_dir, {"running": True})
+        seen = []
+        clock = iter([100.0, 100.4])
+
+        def fake_wait(interval):
+            seen.append(interval)
+            hub._stop_event.set()
+            return True
+
+        with patch.object(hub_mod, "_now", lambda: next(clock)), \
+             patch.object(hub._wake_event, "wait", fake_wait):
+            hub._run_loop()
+        assert seen == [pytest.approx(8.0)]
+
+
 class TestTheSampleListUsesTheVerdictsLoad:
     """The sample list says how many of a sample's reports could not be
     read. A first version loaded the aggregate itself, before the verdict

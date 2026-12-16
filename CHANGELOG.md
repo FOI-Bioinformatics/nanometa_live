@@ -42,11 +42,15 @@ and on-demand validation).
 - **A new report reaches the screen sooner at 96 barcodes.** After a
   barcode's report arrived, the server checked every barcode's files again,
   although its walk of the results folder had just read them all. It now
-  uses what that walk saw. On a generated real-time run of 96 barcodes the
-  check after one report took 89 ms instead of 253 ms, so the next check
-  comes after 1.8 s instead of 5.1 s; the time from a report to the screen
-  is computed at about 2.9 s instead of 6.1 s (24 barcodes: 2.1 s instead
-  of 2.3 s).
+  uses what that walk saw: on a generated real-time run of 96 barcodes the
+  check after one report took 89 ms instead of 253 ms. A check that comes
+  while a new report is still inside its 1 s stability window cannot read
+  it, and the next check came about 3 s later at 96 barcodes; it now comes
+  1 s later. Measured in a browser (40 arrivals, one barcode every 3 to 7 s,
+  129 watched organisms): from a report to the screen at 96 barcodes
+  median 1.30 s, at most 1.96 s, none over 3 s (with the first change
+  only: median 2.17 s, 16 of 40 over 3 s, at most 6.84 s); at 24
+  barcodes median 1.36 s, at most 2.00 s (was 1.80 s, at most 3.70 s).
 
 - **`/v2`'s Export Plots saves all four QC images in Safari's engine.** The
   four PNG files were handed to the browser in one go, and WebKit (the

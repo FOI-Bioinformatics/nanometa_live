@@ -37,10 +37,14 @@ class WalkSnapshot:
     """One walk of the watched folders of one results folder."""
 
     __slots__ = ("epoch", "roots", "dirs", "files", "names", "children",
-                 "_subtree")
+                 "_subtree", "asked", "settling")
 
     def __init__(self) -> None:
         self.epoch = -1
+        # The folder check_data_freshness was asked about, and whether the
+        # newest file of a watched folder was inside the stability window.
+        self.asked: Optional[str] = None
+        self.settling = False
         self.roots: Set[str] = set()
         # folder -> [newest mtime, summed size, file count] of its own files
         self.dirs: Dict[str, List[float]] = {}
@@ -216,6 +220,14 @@ def clear() -> None:
     """Forget the snapshot (``loader_utils.clear_data_cache``)."""
     global _snapshot
     _snapshot = None
+
+
+def settling(asked_dir: str) -> bool:
+    """Whether the last walk of ``asked_dir`` found the newest file of a
+    watched folder inside the loaders' stability window. False when the last
+    walk was of another folder (another caller walked since)."""
+    snap = _snapshot
+    return bool(snap is not None and snap.asked == asked_dir and snap.settling)
 
 
 def current() -> Optional[WalkSnapshot]:

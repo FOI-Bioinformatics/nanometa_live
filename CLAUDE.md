@@ -3868,7 +3868,25 @@ The API changes only by addition within v1.
   96 (252.5 ms before, same harness and day), so the same formula gives
   about 2.1 s at 24 and 2.9 s at 96 (interval 1.78 s), at the target by a
   thin margin; the slowest of the eight ticks (about 120 ms) gives about
-  3.5 s. Computed, not measured in a browser or a live run. A live real-time run on
+  3.5 s. Measured in a browser the same day (headless Chromium, the real
+  server with a backend reporting a run, the generated trees with 129
+  watched entries, one barcode's batch and cumulative report every 3 to 7 s,
+  40 arrivals, time from the cumulative write to the Sequences Analyzed tile;
+  harness kept outside the repository): at 96 samples median 2.17 s, 16 of
+  40 above 3 s, at most 6.84 s, because a tick that lands while the report is
+  inside its stability window reads it as not there and costs 130 to 175 ms
+  in the live server (the page's requests share the process), so the next
+  tick came about 3 s later. Since then a tick whose walk finds a watched
+  file inside the window (`walk_snapshot.settling`, set by
+  `check_data_freshness`) is followed at the floor
+  (`StateHub.next_interval(..., settling=True)`); the floor must not be
+  shorter than the window (`tests/test_state_hub.py::TestASettlingReportIsReadAtTheFloor`).
+  The tick brought forward was due anyway. Measured after it: 96 samples
+  median 1.30 s, at most 1.96 s, none above 3 s (load 3.3 to 9.7); 24
+  samples median 1.36 s, at most 2.00 s (before 1.80 s, at most 3.70 s). The
+  hub's share of one core during those runs rose from 4.8% to 6.6% at 96
+  samples (29 to 35 ticks a minute) and was 4.0% and 3.7% at 24. Not
+  measured in a live run. A live real-time run on
   2026-11-28 (controller's measurement, head 981b811, one Dash and one
   `/v2` tab, one file every 5 s, load average about 4.5; evidence in
   `~/nanometa-latency-run-2026-11-28/`) gave for the React page 37
