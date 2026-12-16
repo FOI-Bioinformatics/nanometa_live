@@ -5,6 +5,7 @@ Functions for loading and parsing Kraken2 taxonomic classification reports,
 with support for batch aggregation, cumulative reports, and caching.
 """
 
+import functools
 import glob
 import logging
 import os
@@ -37,6 +38,8 @@ from nanometa_live.core.utils.loader_utils import (
     _mtime_cache_state,
     _store_mtime_cache,
     _get_parse_lock,
+    glob_dir,
+    subfolders,
 )
 
 
@@ -329,6 +332,25 @@ def _scan_subdirs_for_pattern(
         List of matching file paths
     """
     results: List[str] = []
+    # The freshness walk listed these folders in this epoch: matching against
+    # its listing costs no system call (loader_utils.glob_dir).
+    listed = subfolders(parent_dir)
+    if listed is not None:
+        for entry_path in listed:
+            if subdir:
+                inner = subfolders(entry_path)
+                if inner is None:
+                    scan_path = os.path.join(entry_path, subdir)
+                    if not os.path.isdir(scan_path):
+                        continue
+                elif os.path.join(entry_path, subdir) in inner:
+                    scan_path = os.path.join(entry_path, subdir)
+                else:
+                    continue
+            else:
+                scan_path = entry_path
+            results.extend(glob_dir(scan_path, file_pattern))
+        return results
     try:
         entries = os.listdir(parent_dir)
     except OSError:
@@ -873,6 +895,33 @@ def _dir_has_entry(path: str, predicate) -> bool:
         return False
 
 
+_BATCH_ID_PATTERN = re.compile(r'(?:(.+?)_batch|batch_)(\d+)\.')
+
+
+@functools.lru_cache(maxsize=1 << 18)
+def _batch_identity(fp: str) -> Optional[Tuple[str, str, bool]]:
+    """(sample, batch number, whether the name carries the sample) of a batch
+    report path, or None for a name that is not a batch report's.
+
+    Patterns: ``{sample}_batch{N}.kraken2.report.txt`` or
+    ``batch_{N}.kraken2.report.txt``; for the second the sample is the folder
+    above ``batch_reports/``, ``reports/`` or ``batches/``. Memoised like
+    ``_report_sample_key``: a pure function of the path text.
+    """
+    match = _BATCH_ID_PATTERN.search(os.path.basename(fp))
+    if not match:
+        return None
+    sample_from_name = match.group(1) or ''
+    if not sample_from_name:
+        parts = fp.replace('\\', '/').split('/')
+        for i, part in enumerate(parts):
+            if part in ('batch_reports', 'reports', 'batches'):
+                if i > 0:
+                    sample_from_name = parts[i - 1]
+                break
+    return sample_from_name, match.group(2), bool(match.group(1))
+
+
 def _deduplicate_batch_files(filepaths: List[str]) -> List[str]:
     """
     Deduplicate batch report files that exist in multiple directories.
@@ -892,33 +941,15 @@ def _deduplicate_batch_files(filepaths: List[str]) -> List[str]:
     if not filepaths:
         return filepaths
 
-    # Extract (sample, batch_num) from each path
-    # Patterns: {sample}_batch{N}.kraken2.report.txt or batch_{N}.kraken2.report.txt
-    batch_id_pattern = re.compile(r'(?:(.+?)_batch|batch_)(\d+)\.')
-
     seen_batches: Dict[Tuple[str, str], str] = {}  # (sample, batch) -> filepath
 
     for fp in filepaths:
-        basename = os.path.basename(fp)
-        match = batch_id_pattern.search(basename)
-        if not match:
+        parsed = _batch_identity(fp)
+        if parsed is None:
             # Not a batch file pattern - keep it
             seen_batches[('_nonbatch_', fp)] = fp
             continue
-
-        sample_from_name = match.group(1) or ''
-        batch_num = match.group(2)
-
-        # Determine sample from directory structure if not in filename
-        # e.g. kraken2/barcode01/batch_reports/batch_0.kraken2.report.txt
-        if not sample_from_name:
-            parts = fp.replace('\\', '/').split('/')
-            for i, part in enumerate(parts):
-                if part in ('batch_reports', 'reports', 'batches'):
-                    if i > 0:
-                        sample_from_name = parts[i - 1]
-                    break
-
+        sample_from_name, batch_num, prefixed = parsed
         batch_key = (sample_from_name, batch_num)
 
         if batch_key not in seen_batches:
@@ -933,10 +964,10 @@ def _deduplicate_batch_files(filepaths: List[str]) -> List[str]:
             # Parenthesised equality on purpose: the bare form chained as
             # `(... in fp) and (fp == 'batch_reports') and ...`, whose middle
             # clause is never true for a real path, so this branch was dead.
-            elif (sample_from_name and match.group(1)
+            elif (sample_from_name and prefixed
                   and (('batch_reports' in fp) == ('batch_reports' in existing))):
-                existing_match = batch_id_pattern.search(os.path.basename(existing))
-                if existing_match and not existing_match.group(1):
+                existing_id = _batch_identity(existing)
+                if existing_id is not None and not existing_id[2]:
                     chosen = fp
             seen_batches[batch_key] = _readable_duplicate(
                 chosen, fp if chosen is existing else existing)
@@ -1188,8 +1219,14 @@ _BATCH_NUM_RE = re.compile(r'batch[_\-]?(\d+)', re.IGNORECASE)
 _BATCH_SUFFIX_RE = re.compile(r'[._]batch[_\-]?\d+$', re.IGNORECASE)
 
 
+@functools.lru_cache(maxsize=1 << 18)
 def _report_sample_key(fp: str) -> str:
     """Derive the sample name a Kraken2 report file belongs to.
+
+    Memoised: a pure function of the path text, asked for every report of
+    the tree on each aggregate discovery (about 6,000 a hub tick at 96
+    samples of 60 batches). It reads nothing from disk, so an entry cannot
+    go stale.
 
     Strips the report suffixes and any embedded ``_batchN`` marker; for the
     v1.5 nested layout (``<sample>/batch_reports/batch_N...``) the containing
@@ -1244,20 +1281,20 @@ def _discover_all_sample_reports(kraken_dir: str) -> List[str]:
     """
     # Gather candidates at every tier: top-level globs plus the v1.5 nested
     # per-sample subdirectories.
-    cumulative = glob.glob(os.path.join(kraken_dir, "*.cumulative.kraken2.report.txt"))
+    cumulative = glob_dir(kraken_dir, "*.cumulative.kraken2.report.txt")
     cumulative.extend(
         _scan_subdirs_for_pattern(kraken_dir, "*.cumulative.kraken2.report.txt")
     )
 
     standard: List[str] = []
-    for f in glob.glob(os.path.join(kraken_dir, "*.kraken2.report.txt")):
+    for f in glob_dir(kraken_dir, "*.kraken2.report.txt"):
         if _is_standard_report(os.path.basename(f)):
             standard.append(f)
     for f in _scan_subdirs_for_pattern(kraken_dir, "*.kraken2.report.txt"):
         if _is_standard_report(os.path.basename(f)):
             standard.append(f)
 
-    candidate_batches = glob.glob(os.path.join(kraken_dir, "*_batch*.kraken2.report.txt"))
+    candidate_batches = glob_dir(kraken_dir, "*_batch*.kraken2.report.txt")
     candidate_batches.extend(
         _scan_subdirs_for_pattern(kraken_dir, "*.kraken2.report.txt", subdir="batch_reports")
     )
@@ -1476,9 +1513,7 @@ def _sample_fingerprint_paths(kraken_dir: str, sample: Optional[str]) -> List[st
         os.path.join(kraken_dir, f"{sample}.kraken2.report.txt"),
     ]
     # Legacy flat batch snapshots sit directly in kraken2/.
-    paths.extend(
-        glob.glob(os.path.join(kraken_dir, f"{sample}_batch*.kraken2.report.txt"))
-    )
+    paths.extend(glob_dir(kraken_dir, f"{glob.escape(sample)}_batch*.kraken2.report.txt"))
     return paths
 
 

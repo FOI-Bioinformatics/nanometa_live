@@ -39,6 +39,15 @@ and on-demand validation).
 
 ### Fixed
 
+- **A new report reaches the screen sooner at 96 barcodes.** After a
+  barcode's report arrived, the server checked every barcode's files again,
+  although its walk of the results folder had just read them all. It now
+  uses what that walk saw. On a generated real-time run of 96 barcodes the
+  check after one report took 89 ms instead of 253 ms, so the next check
+  comes after 1.8 s instead of 5.1 s; the time from a report to the screen
+  is computed at about 2.9 s instead of 6.1 s (24 barcodes: 2.1 s instead
+  of 2.3 s).
+
 - **`/v2`'s Export Plots saves all four QC images in Safari's engine.** The
   four PNG files were handed to the browser in one go, and WebKit (the
   engine of Safari) kept only the last, so one file of four was saved. They

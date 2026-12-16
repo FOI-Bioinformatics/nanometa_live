@@ -370,6 +370,29 @@ exponent dropped from O(N^1.65) to O(N^0.91). Regression-covered by
   `check_data_freshness` has never run (CLI, report generation, tests), and
   those callers stay on the unconditional path check so they can never be
   served stale data.
+- **The freshness walk's snapshot answers its own epoch (2026-12-16; do not
+  regress).** On a tick after a change every per-sample entry is from an
+  older epoch and fingerprinted its folder again: at 96 samples of 60
+  batches about 17,000 more `stat` calls for a change in one sample, which
+  the walk had just made. `check_data_freshness` now keeps a
+  `_WalkSnapshot` (per folder: newest mtime, summed size, file count, the
+  names of its files and its subfolders; the stats of the files directly in
+  each watched folder) tagged with its epoch. While that epoch holds,
+  `_get_path_fingerprint` assembles a fingerprint from it, `glob_dir`
+  matches a folder's listing (glob's rules, hidden names included) and
+  `subfolders` lists a folder's subfolders; report discovery and
+  `_sample_fingerprint_paths` use the two. A path the snapshot does not
+  cover (another results folder, a saturated walk, a file below the top of
+  a watched folder, a link to a folder) is answered by the filesystem. A
+  file changed after the walk is seen by the next walk, which moves the
+  epoch, as for the epoch's own shortcut. The walk itself uses `os.scandir`
+  (about half of `os.walk`'s time was its own Python work), and
+  `_report_sample_key` and `_batch_identity` are memoised pure functions of
+  the path text. Measured on this machine (real-time tree, 60 batches, 300
+  taxa per report, 129 watched hits, ACTION REQUIRED; three processes of
+  eight ticks, medians; load 4.4 to 6.9): the hub tick after one barcode's
+  report changed 252.5 -> 88.6 ms at 96 samples and 60.5 -> 25.5 ms at 24;
+  the quiet tick 63.9 -> 58.8 ms at 96. Fences: `tests/test_walk_snapshot.py`.
 - **A `stale` mtime verdict must not fall through to the TTL cache.**
   `_mtime_cache_state` returns `hit` / `stale` / `absent` precisely so callers
   can tell "no entry yet" (TTL is a fair fallback) from "the files
@@ -3840,7 +3863,12 @@ The API changes only by addition within v1.
   formula, is about 2.4 s at 24 (interval 1.34 s) and 6.6 s at 96 (5.27 s).
   Computed on generated trees, not measured in a run: below the target for
   the usual event and at it when every file moves at 24 samples, not met at
-  96 in either case. A live real-time run on
+  96 in either case. Since 2026-12-16 (the walk's snapshot, under "Cache-scope
+  invariants") the one-barcode tick is 25.5 ms at 24 samples and 88.6 ms at
+  96 (252.5 ms before, same harness and day), so the same formula gives
+  about 2.1 s at 24 and 2.9 s at 96 (interval 1.78 s), at the target by a
+  thin margin; the slowest of the eight ticks (about 120 ms) gives about
+  3.5 s. Computed, not measured in a browser or a live run. A live real-time run on
   2026-11-28 (controller's measurement, head 981b811, one Dash and one
   `/v2` tab, one file every 5 s, load average about 4.5; evidence in
   `~/nanometa-latency-run-2026-11-28/`) gave for the React page 37
