@@ -38,9 +38,8 @@ from nanometa_live.core.utils.loader_utils import (
     _mtime_cache_state,
     _store_mtime_cache,
     _get_parse_lock,
-    glob_dir,
-    subfolders,
 )
+from nanometa_live.core.utils.walk_snapshot import glob_dir, subfolders
 
 
 # Expected columns for Kraken2 report format

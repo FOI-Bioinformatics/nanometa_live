@@ -375,7 +375,7 @@ exponent dropped from O(N^1.65) to O(N^0.91). Regression-covered by
   older epoch and fingerprinted its folder again: at 96 samples of 60
   batches about 17,000 more `stat` calls for a change in one sample, which
   the walk had just made. `check_data_freshness` now keeps a
-  `_WalkSnapshot` (per folder: newest mtime, summed size, file count, the
+  `WalkSnapshot` (`core/utils/walk_snapshot.py`; per folder: newest mtime, summed size, file count, the
   names of its files and its subfolders; the stats of the files directly in
   each watched folder) tagged with its epoch. While that epoch holds,
   `_get_path_fingerprint` assembles a fingerprint from it, `glob_dir`

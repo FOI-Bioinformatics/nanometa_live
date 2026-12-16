@@ -4,7 +4,7 @@
 tick after a change, the per-sample mtime-cache entries fingerprinted their
 own folders again, about 17,000 more ``stat`` calls at 96 samples of 60
 batches for a change in one sample. The walk now keeps per-folder sums and
-listings (``loader_utils._WalkSnapshot``), and within the same epoch a
+listings (``walk_snapshot.WalkSnapshot``), and within the same epoch a
 fingerprint, a listing (``glob_dir``) and the subfolders of a watched folder
 are answered from it. These tests pin that the answers equal the
 filesystem's and that a change after the walk is seen by the next walk.
@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from nanometa_live.core.utils import loader_utils as lu
+from nanometa_live.core.utils import walk_snapshot as ws
 from nanometa_live.core.utils.classification_loaders import (
     _sample_fingerprint_paths, load_kraken_data,
 )
@@ -64,12 +65,12 @@ def _tree(root: Path, n: int = 3, batches: int = 4) -> Path:
 
 def _stat_fingerprint(paths):
     """The fingerprint as the filesystem gives it, with no snapshot."""
-    saved = lu._walk_snapshot
-    lu._walk_snapshot = None
+    saved = ws._snapshot
+    ws._snapshot = None
     try:
         return lu._get_path_fingerprint(paths)
     finally:
-        lu._walk_snapshot = saved
+        ws._snapshot = saved
 
 
 def _cases(root: Path):
@@ -89,7 +90,7 @@ def _cases(root: Path):
 def test_a_snapshot_fingerprint_equals_the_filesystems(tmp_path):
     root = _tree(tmp_path)
     lu.check_data_freshness(str(root))
-    assert lu._current_snapshot() is not None
+    assert ws.current() is not None
     for paths in _cases(root):
         assert lu._get_path_fingerprint(paths) == _stat_fingerprint(paths), paths
 
@@ -131,10 +132,10 @@ def test_another_epoch_or_folder_is_not_served_from_the_snapshot(tmp_path):
     other = _tree(tmp_path / "b")
     lu.check_data_freshness(str(root))
     lu._freshness_epoch += 1                 # as a later walk elsewhere would
-    assert lu._current_snapshot() is None
+    assert ws.current() is None
     lu._freshness_epoch -= 1
     paths = _sample_fingerprint_paths(str(other / "kraken2"), "barcode01")
-    assert lu._fingerprint_from_snapshot(lu._walk_snapshot, paths) is None
+    assert ws.fingerprint_from(ws._snapshot, paths, lu._MAX_FINGERPRINT_FILES) is None
     assert lu._get_path_fingerprint(paths) == _stat_fingerprint(paths)
 
 
@@ -142,9 +143,9 @@ def test_a_saturated_walk_serves_nothing(tmp_path, monkeypatch):
     root = _tree(tmp_path)
     monkeypatch.setattr(lu, "_MAX_FINGERPRINT_FILES", 3)
     lu.check_data_freshness(str(root))
-    snap = lu._walk_snapshot
+    snap = ws._snapshot
     assert str(root / "kraken2") not in snap.roots
-    assert lu.glob_dir(str(root / "kraken2"), "*") == glob.glob(
+    assert ws.glob_dir(str(root / "kraken2"), "*") == glob.glob(
         os.path.join(str(root / "kraken2"), "*"))
 
 
@@ -159,7 +160,7 @@ def test_glob_dir_answers_as_glob(tmp_path, pattern):
     for folder in (kr, os.path.join(kr, "barcode01", "batch_reports")):
         want = sorted(p for p in glob.glob(os.path.join(folder, pattern))
                       if not os.path.isdir(p))
-        assert sorted(lu.glob_dir(folder, pattern)) == want
+        assert sorted(ws.glob_dir(folder, pattern)) == want
 
 
 def test_subfolders_include_a_link_to_a_folder(tmp_path):
@@ -169,11 +170,11 @@ def test_subfolders_include_a_link_to_a_folder(tmp_path):
     os.symlink(elsewhere, root / "kraken2" / "barcode77")
     lu.check_data_freshness(str(root))
     kr = str(root / "kraken2")
-    names = sorted(os.path.basename(p) for p in lu.subfolders(kr))
+    names = sorted(os.path.basename(p) for p in ws.subfolders(kr))
     assert names == ["barcode01", "barcode02", "barcode03", "barcode77"]
     # The walk does not enter the link, so its listing is glob's.
     linked = os.path.join(kr, "barcode77")
-    assert lu.glob_dir(linked, "*") == glob.glob(os.path.join(linked, "*"))
+    assert ws.glob_dir(linked, "*") == glob.glob(os.path.join(linked, "*"))
 
 
 def test_a_one_sample_change_stats_no_other_sample(tmp_path, monkeypatch):
