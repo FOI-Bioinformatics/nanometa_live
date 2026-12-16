@@ -6839,23 +6839,25 @@ drew them white on light grey in the dark scheme). The Python suite passed
 10,827 to 10,829 of 10,833; four to six tests failed in each of two runs, all
 of one kind: Linux stamps files from a clock that advances once per
 millisecond there (400 writes, 7 distinct folder times), so a change made in
-the same millisecond as a cached read leaves the key unchanged. They are
-`test_sample_handling_modes.py::test_available_samples_cache_sees_new_file`
-and `test_e2e_scenarios.py::TestRealtimeBatchAccumulation::test_sample_appears_dynamically`
-(the sample list's cache, keyed on folder mtimes),
-`test_batch_progress.py::TestProgressMemo::test_a_new_batch_report_invalidates_the_memo`
-(the batch-progress memo, the same kind of key),
-`test_taxpasta_cache.py::test_an_unreadable_profile_is_read_again_when_it_changes`
-and `::test_a_never_readable_profile_is_read_once_per_change` (a permission
-change within the millisecond moves no ctime), and
-`test_integration_data_flow.py::TestSampleDetection::test_resolve_most_recent_analysis_dir`
-(two folders made within one millisecond tie; a test artefact). macOS
-stamps with nanoseconds and CI's runners did not show it. In a run the next
-write in the folder corrects the first three; a change that is the last of
-its folder is missed until a restart. Not fixed: re-reading whenever a key
-is younger than a window (the watchlist state file's `RACY_WINDOW_NS`) would
-bypass these caches for most of an active run, which needs measuring against
-the per-poll budgets first.
+the same millisecond as a cached read left the key unchanged: the sample list
+and the file mapping (folder mtimes), the batch-progress memo (the same kind of
+key) and the taxpasta table (a permission change within the millisecond moved
+no ctime), plus `test_integration_data_flow.py::TestSampleDetection::test_resolve_most_recent_analysis_dir`,
+where two analysis folders made in one millisecond tied and the listing order
+decided. Fixed the same day: those three caches keep the time their read
+started and read again when a stamp is not more than 50 ms older than it
+(`core/utils/racy_stamps.py`, git's rule for racy index entries), and the
+analysis folder of equal mtime with the later name wins. A lookup within
+50 ms after a change is not served from the cache; the per-poll benchmark
+(`scripts.perf.scaling_bench`, 1 to 96 samples, both layouts) was unchanged
+within noise. The watchlist state file's rule (`RACY_WINDOW_NS`, re-read any
+file younger than 2 s) was not used: it would bypass these caches for most of
+an active run. Fences: `test_sample_handling_modes.py::test_available_samples_sees_a_file_added_in_the_same_clock_tick`,
+`test_batch_progress.py::TestProgressMemo::test_a_report_added_in_the_same_clock_tick_is_seen`
+and `test_taxpasta_cache.py::test_a_permission_change_in_the_same_clock_tick_is_seen`,
+which reproduce the tick on macOS by putting the stamp back. Other caches keyed
+on stamps (the loader's report and frame caches) are not covered by this rule;
+their files pass a 1 s stability window before they are cached.
 
 **The browser tests on CI (first run 2026-12-14, PR #104).** They run on two
 workers (`-n 2`, 45-minute limit; one at a time they passed 30 minutes). A

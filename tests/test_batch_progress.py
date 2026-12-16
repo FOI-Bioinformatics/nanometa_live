@@ -8,6 +8,8 @@ barcode has more chunks to come.
 """
 
 import json
+import os
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,6 +18,7 @@ import pytest
 from dash import Dash
 
 from nanometa_live.app.utils.batch_progress import batch_progress, read_chunk_plan
+from nanometa_live.core.utils import racy_stamps
 
 pytestmark = pytest.mark.unit
 
@@ -312,6 +315,9 @@ class TestProgressMemo:
 
         bp.clear_batch_progress_memo()
         root = _progress_tree(tmp_path)
+        # A poll's folders are older than the racy window; a memo stored
+        # within it is read again (core/utils/racy_stamps).
+        time.sleep(racy_stamps.RACY_WINDOW_NS / 1e9 + 0.02)
         first = bp.batch_progress(root)
         assert first.summary_line() == "Barcodes: 1 complete, 1 in progress of 2"
 
@@ -330,6 +336,23 @@ class TestProgressMemo:
         d = Path(root) / "kraken2" / "barcode01" / "batch_reports"
         (d / "batch_2.kraken2.report.txt").write_text(
             "100.00\t1\t1\tU\t0\tunclassified\n")
+        assert bp.batch_progress(root).done["barcode01"] == 3
+
+    def test_a_report_added_in_the_same_clock_tick_is_seen(self, tmp_path):
+        """On Linux a report added in the same clock tick as the read leaves
+        the folder's mtime unchanged (2026-12-15, arm64 container). The
+        memo stored within the racy window of that mtime is read again; the
+        tick is reproduced here by putting the folder's mtime back."""
+        from nanometa_live.app.utils import batch_progress as bp
+
+        bp.clear_batch_progress_memo()
+        root = _progress_tree(tmp_path)
+        d = Path(root) / "kraken2" / "barcode01" / "batch_reports"
+        before = os.stat(d)
+        assert bp.batch_progress(root).done["barcode01"] == 2
+        (d / "batch_2.kraken2.report.txt").write_text(
+            "100.00\t1\t1\tU\t0\tunclassified\n")
+        os.utime(d, ns=(before.st_atime_ns, before.st_mtime_ns))
         assert bp.batch_progress(root).done["barcode01"] == 3
 
     def test_run_boundary_reset_clears_it(self, tmp_path):

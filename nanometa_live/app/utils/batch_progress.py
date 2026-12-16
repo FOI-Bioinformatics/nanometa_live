@@ -27,6 +27,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from nanometa_live.core.utils.racy_stamps import read_started_ns, stored_too_close
+
 _BATCH_ID_RE = re.compile(r"(?:^|_)batch_?(\d+)\.kraken2\.report\.txt$")
 
 _RUN_METADATA_FILENAME = ".nanometa.run.json"
@@ -202,7 +204,10 @@ class BatchProgress:
 
 
 #: ``results_dir -> (plan mtime_ns, plan, (per-sample dir mtimes, run
-#: metadata mtime), result)``.
+#: metadata mtime), result, read start in ns)``. An entry whose read started
+#: within the racy window of one of its stamps is read again
+#: (``core/utils/racy_stamps``): on Linux a report added in the same clock
+#: tick as the read leaves the folder's mtime unchanged.
 #: Three callbacks (header, sample selector, verdict subtitle) ask for the
 #: same progress on every poll, and each ask cost one ``open`` plus one
 #: ``listdir`` per planned sample -- about 291 syscalls per tick at 96
@@ -240,6 +245,12 @@ def _batch_dir_key(results_dir: str, plan: Dict[str, int]) -> tuple:
     return (dirs, _mtime_ns(os.path.join(results_dir, _RUN_METADATA_FILENAME)))
 
 
+def _key_stamps(dir_key: tuple) -> list:
+    """Every stamp of a ``_batch_dir_key`` value."""
+    dirs, metadata = dir_key
+    return [m for _s, m in dirs] + [metadata]
+
+
 def batch_progress(results_dir: str) -> BatchProgress:
     """Planned versus finished chunks per sample, memoised on directory mtimes.
 
@@ -248,13 +259,16 @@ def batch_progress(results_dir: str) -> BatchProgress:
     """
     root = results_dir or ""
     plan_path = os.path.join(root, "pipeline_info", "batch_chunk_plan.json")
+    started = read_started_ns()
     plan_mtime = _mtime_ns(plan_path)
 
     cached = _progress_memo.get(root)
-    if cached is not None and cached[0] == plan_mtime:
+    if (cached is not None and cached[0] == plan_mtime
+            and not stored_too_close([plan_mtime], cached[4])):
         plan = cached[1]
         dir_key = _batch_dir_key(root, plan)
-        if dir_key == cached[2]:
+        if dir_key == cached[2] and not stored_too_close(
+                _key_stamps(dir_key), cached[4]):
             return cached[3]
     else:
         plan = read_chunk_plan(root)
@@ -268,5 +282,5 @@ def batch_progress(results_dir: str) -> BatchProgress:
                              done_ids=done_ids)
     if root not in _progress_memo and len(_progress_memo) >= _PROGRESS_MEMO_MAX:
         _progress_memo.clear()
-    _progress_memo[root] = (plan_mtime, plan, dir_key, progress)
+    _progress_memo[root] = (plan_mtime, plan, dir_key, progress, started)
     return progress

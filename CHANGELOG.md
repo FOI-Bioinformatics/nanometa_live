@@ -52,6 +52,15 @@ and on-demand validation).
   every engine.** They had no colours of their own, and WebKit on Linux drew
   them as white text on light grey (contrast about 1.8:1); they now use the
   interface's text, surface and border colours.
+- **On Linux, a barcode, a batch report or a taxpasta profile that appears
+  just after a read is no longer missed.** Linux stamps files from a clock
+  that advances once per millisecond, so a change made in the same
+  millisecond as a cached read left the cache's key unchanged, and the
+  sample list, the batch progress and the taxpasta table could keep the
+  earlier answer until the next change in that folder (until a restart when
+  it was the last). These caches now read again when the read that stored
+  them came within 50 ms of the folder's time stamp. The analysis folder
+  chosen among folders of equal time is now the one with the later name.
 - **A Dash tab no longer keeps stale content after an answer is lost.**
   When the browser discarded a callback's answer (a newer request of the
   same callback had been sent), later polling ticks were taken as already

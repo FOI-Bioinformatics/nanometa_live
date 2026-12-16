@@ -146,7 +146,10 @@ class TestSampleFileMappingCache:
             (kraken / f"barcode{i:02d}.kraken2.report.txt").write_text("x")
 
         import glob as glob_module
-        from nanometa_live.core.utils import sample_detector
+        from nanometa_live.core.utils import racy_stamps, sample_detector
+        # A poll's folders are older than the racy window; a mapping stored
+        # within it is read again (core/utils/racy_stamps).
+        time.sleep(racy_stamps.RACY_WINDOW_NS / 1e9 + 0.02)
         sample_detector.get_sample_file_mapping(str(tmp_path))  # warm
 
         calls = {"n": 0}

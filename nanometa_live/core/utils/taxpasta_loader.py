@@ -26,7 +26,9 @@ built while a profile could not be read (``OSError``) is kept too, without
 that profile: rebuilding it on every call cost about 0.85 s at 96 profiles
 of 3,100 taxa while the profile stayed unreadable. A change of permissions
 moves the profile's ctime, which is in its key, so a profile made readable
-is read again on the next call; a transient read failure (a full file
+is read again on the next call (a table read within ``racy_stamps``'s
+window of a profile's stamps is read again too: on Linux a change in the
+same clock tick moves no stamp); a transient read failure (a full file
 table, say) is remembered until a profile of the folder changes. The memo
 holds at most ``_MEMO_MAX`` tables, each at most ``top_n`` taxa x the
 samples, so whatever the profiles' size it holds about the size of the
@@ -49,6 +51,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pandas as pd
+
+from nanometa_live.core.utils.racy_stamps import read_started_ns, stored_too_close
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +83,7 @@ class TaxpastaTable:
 
 _lock = threading.Lock()
 # (folder realpath, top_n) -> (the profiles' keys, the table or None).
-_table_memo: "OrderedDict[Tuple[str, int], Tuple[Tuple[_Key, ...], Optional[TaxpastaTable]]]" = OrderedDict()
+_table_memo: "OrderedDict[Tuple[str, int], Tuple[Tuple[_Key, ...], Optional[TaxpastaTable], int]]" = OrderedDict()
 
 
 def _taxid_column(columns) -> Optional[str]:
@@ -180,6 +184,13 @@ def pivot_taxpasta(rows: Sequence[Mapping[str, Any]],
             for tid in top))
 
 
+def _stamps(keys: Sequence[_Key]):
+    """The mtime and ctime of every profile key."""
+    for key in keys:
+        yield key[3]
+        yield key[5]
+
+
 def load_taxpasta_table(results_dir: Optional[str],
                         top_n: int) -> Optional[TaxpastaTable]:
     """The folder's table of the top ``top_n`` taxa, or None without rows;
@@ -188,17 +199,19 @@ def load_taxpasta_table(results_dir: Optional[str],
     if base is None:
         return None
     memo_key = (os.path.realpath(base), int(top_n))
+    started = read_started_ns()
     profiles = _profiles(base)
     keys = tuple(key for _f, key in profiles)
     with _lock:
         held = _table_memo.get(memo_key)
-        if held is not None and held[0] == keys:
+        if (held is not None and held[0] == keys
+                and not stored_too_close(_stamps(keys), held[2])):
             _table_memo.move_to_end(memo_key)
             return held[1]
     rows = _read_rows([f for f, _key in profiles])
     table = pivot_taxpasta(rows, top_n)
     with _lock:
-        _table_memo[memo_key] = (keys, table)
+        _table_memo[memo_key] = (keys, table, started)
         _table_memo.move_to_end(memo_key)
         while len(_table_memo) > _MEMO_MAX:
             _table_memo.popitem(last=False)

@@ -161,6 +161,49 @@ def test_available_samples_cache_sees_new_file(tmp_path):
     assert "barcode02" in s2, f"cache did not surface new sample: {s2}"
 
 
+def test_available_samples_sees_a_file_added_in_the_same_clock_tick(tmp_path):
+    """On Linux a file added in the same clock tick as the scan leaves the
+    folder's mtime unchanged (2026-12-15, arm64 container: 400 writes, 7
+    folder mtimes). A list stored within the racy window of that mtime is
+    read again (``core/utils/racy_stamps``); the tick is reproduced here by
+    putting the folder's mtime back. The file mapping shares the rule."""
+    import os
+    from nanometa_live.core.utils.sample_detector import (
+        get_available_samples, get_sample_file_mapping, invalidate_sample_cache)
+    invalidate_sample_cache()
+    kr = tmp_path / "kraken2"
+    kr.mkdir()
+    f1 = kr / "barcode01.kraken2.report.txt"
+    f1.write_text("100.00\t1\t1\tR\t1\troot\n")
+    _backdate(f1)
+    before = os.stat(kr)
+    assert "barcode01" in get_available_samples(str(tmp_path))
+    assert set(get_sample_file_mapping(str(tmp_path))) == {"barcode01"}
+    f2 = kr / "barcode02.kraken2.report.txt"
+    f2.write_text("100.00\t1\t1\tR\t1\troot\n")
+    _backdate(f2)
+    os.utime(kr, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert "barcode02" in get_available_samples(str(tmp_path))
+    assert set(get_sample_file_mapping(str(tmp_path))) == {"barcode01", "barcode02"}
+
+
+def test_a_settled_sample_list_is_served_from_the_cache(tmp_path, monkeypatch):
+    """Folders older than the racy window cost no scan on the next call."""
+    import time
+    from nanometa_live.core.utils import racy_stamps, sample_detector as sd
+    sd.invalidate_sample_cache()
+    kr = tmp_path / "kraken2"
+    kr.mkdir()
+    f1 = kr / "barcode01.kraken2.report.txt"
+    f1.write_text("100.00\t1\t1\tR\t1\troot\n")
+    _backdate(f1)
+    time.sleep(racy_stamps.RACY_WINDOW_NS / 1e9 + 0.02)
+    first = sd.get_available_samples(str(tmp_path))
+    monkeypatch.setattr(sd, "_detect_all_samples",
+                        lambda *_a: (_ for _ in ()).throw(AssertionError("scanned")))
+    assert sd.get_available_samples(str(tmp_path)) is first
+
+
 # --------------------------------------------------------------------------- #
 # Integrated launch-path test: create_nextflow_params end-to-end for batch mode
 # across all three sample-handling layouts. This is the launch-critical mapping

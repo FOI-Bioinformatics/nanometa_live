@@ -9,10 +9,12 @@ for a 25-row table. ``load_taxpasta_table`` now keeps the computed table per
 """
 
 import os
+import time
 
 import pandas as pd
 import pytest
 
+from nanometa_live.core.utils import racy_stamps
 from nanometa_live.core.utils import taxpasta_loader as tl
 from nanometa_live.viewmodels import reports as rv
 
@@ -49,6 +51,12 @@ def _profiles(root, n=3, taxa=2):
     return tp
 
 
+def _settle():
+    """Let the files age past the racy window, as a poll's files have: a
+    table read within it is read again (``core/utils/racy_stamps``)."""
+    time.sleep(racy_stamps.RACY_WINDOW_NS / 1e9 + 0.02)
+
+
 def _bump(path, text):
     """Rewrite ``path`` and move its mtime forward, whatever the clock's grain."""
     st = path.stat()
@@ -62,6 +70,7 @@ def _counts(table, taxid):
 
 def test_two_loads_with_nothing_changed_read_each_profile_once(tmp_path, reads):
     _profiles(tmp_path, n=3, taxa=40)
+    _settle()
     first = tl.load_taxpasta_table(str(tmp_path), 25)
     second = tl.load_taxpasta_table(str(tmp_path), 25)
     assert sorted(reads) == ["barcode00.tsv", "barcode01.tsv", "barcode02.tsv"]
@@ -174,6 +183,7 @@ def test_a_never_readable_profile_is_read_once_per_change(tmp_path,
     (about 0.85 s at 96 profiles of 3,100 taxa): the failed build is kept
     under the profiles' keys until one of them changes."""
     tp = _profiles(tmp_path, n=2)
+    _settle()
     counting = tl.pd.read_csv
 
     def denied(path, *args, **kwargs):
@@ -200,6 +210,7 @@ def test_the_memo_holds_tables_not_rows_and_is_bounded(tmp_path, reads):
     """A folder of many rows answers from its table, whatever its size; the
     memo keeps at most _MEMO_MAX tables of at most top_n taxa."""
     _profiles(tmp_path / "big", n=20, taxa=500)          # 10,000 rows
+    _settle()
     tl.load_taxpasta_table(str(tmp_path / "big"), 25)
     reads.clear()
     tl.load_taxpasta_table(str(tmp_path / "big"), 25)
@@ -208,7 +219,7 @@ def test_the_memo_holds_tables_not_rows_and_is_bounded(tmp_path, reads):
         _profiles(tmp_path / f"f{i}", n=1)
         tl.load_taxpasta_table(str(tmp_path / f"f{i}"), 25)
     assert len(tl._table_memo) == tl._MEMO_MAX
-    for _keys, table in tl._table_memo.values():
+    for _keys, table, _started in tl._table_memo.values():
         assert isinstance(table, tl.TaxpastaTable) and len(table.taxa) <= 25
 
 
@@ -222,3 +233,20 @@ def test_the_reset_paths_empty_it(tmp_path):
         assert tl._table_memo
         reset()
         assert not tl._table_memo, reset.__name__
+
+
+def test_a_permission_change_in_the_same_clock_tick_is_seen(tmp_path,
+                                                           monkeypatch):
+    """On Linux the kernel stamps from a clock that advances once per tick,
+    so a change of permissions made in the same tick as the build moves no
+    ctime. A table built within the racy window of its profiles' stamps is
+    read again (``racy_stamps``); the tick is reproduced here by freezing
+    the stamps the memo sees."""
+    tp = _profiles(tmp_path, n=1)
+    frozen = tl._profiles(tp)
+    real = tl.pd.read_csv
+    monkeypatch.setattr(tl, "_profiles", lambda base: frozen)
+    monkeypatch.setattr(tl.pd, "read_csv", lambda *a, **k: (_ for _ in ()).throw(PermissionError("denied")))
+    assert tl.load_taxpasta_table(str(tmp_path), 25) is None
+    monkeypatch.setattr(tl.pd, "read_csv", real)        # made readable
+    assert tl.load_taxpasta_table(str(tmp_path), 25) is not None
