@@ -55,6 +55,10 @@ def _open(page, server):
     page.goto(server + "/v2/")
     title = server.get_json(f"{API}/verdict")["verdict"]["title"]
     _expect()(banner_title(page)).to_have_text(title)
+    # The cards come from /alerts, a request of their own: a test that reads
+    # them after the verdict alone read none on CI (2026-12-18).
+    cards = len(server.get_json(f"{API}/alerts")["panel"]["cards"])
+    _expect()(page.locator(CARD)).to_have_count(cards)
 
 
 def _state(page) -> dict:
