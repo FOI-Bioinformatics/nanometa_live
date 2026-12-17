@@ -23,12 +23,19 @@ Tool location logic:
 import logging
 import os
 import platform as _platform
+import re as _re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+# What Nextflow's launcher prints when it finds no Java (``nextflow
+# -version`` exits 1), and macOS's java stub when no runtime is installed.
+_NO_JAVA_RE = _re.compile(
+    r"Nextflow needs a Java virtual machine|Unable to locate a Java Runtime"
+    r"|Cannot find Java", _re.IGNORECASE)
 
 logger = logging.getLogger(__name__)
 
@@ -936,9 +943,22 @@ class ReadinessChecker:
             f"filter ({floor} bp)",
         )
 
+    @staticmethod
+    def _run_folder(config: Dict[str, Any]) -> str:
+        """The folder the next Start writes to (``resolve_run_outdir``).
+
+        ``results_output_directory`` is written only at Start, so before a
+        first Start the two checks below read "No output directory
+        configured" with a results folder override set, and the low-disk
+        floor was never checked (96-barcode live run, 2026-12-16).
+        """
+        from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+
+        return resolve_run_outdir(config) or config.get("main_dir", "") or ""
+
     def _check_output_directory(self, config: Dict[str, Any]) -> CheckResult:
-        """Check that the configured output directory exists or can be created."""
-        main_dir = config.get("results_output_directory") or config.get("main_dir", "")
+        """Check that the run's output directory exists or can be created."""
+        main_dir = self._run_folder(config)
         if not main_dir:
             return CheckResult(
                 "Output Directory", False, Severity.WARNING,
@@ -955,7 +975,8 @@ class ReadinessChecker:
                 "Output Directory", False, Severity.WARNING,
                 f"Output directory not writable: {p}",
             )
-        # Check if the parent exists (directory can be created)
+        # The parent must exist: the launch validates the parameters
+        # (validate_nanometanf_params) before it creates the folder.
         parent = p.parent
         if parent.exists() and os.access(str(parent), os.W_OK):
             return CheckResult(
@@ -968,8 +989,8 @@ class ReadinessChecker:
         )
 
     def _check_disk_space(self, config: Dict[str, Any]) -> CheckResult:
-        """Check available disk space in the output directory."""
-        main_dir = config.get("results_output_directory") or config.get("main_dir", "")
+        """Check available disk space in the run's output directory."""
+        main_dir = self._run_folder(config)
         if not main_dir:
             return CheckResult(
                 "Disk Space", False, Severity.WARNING,
@@ -1306,6 +1327,21 @@ class ReadinessChecker:
                     f"Nextflow {version_str} found but nanometanf requires "
                     f">= {floor_str}; the run will refuse to start. Update "
                     "the nf-core conda environment.",
+                )
+            if _NO_JAVA_RE.search(output):
+                # Nextflow is on PATH but its launcher finds no Java, so
+                # every Start fails. This read "Could not parse Nextflow
+                # version" as a warning, and readiness said ready (app
+                # launched without the conda environment's JAVA_HOME,
+                # 96-barcode live run, 2026-12-16).
+                return CheckResult(
+                    "Nextflow Version", False, Severity.CRITICAL,
+                    "Nextflow cannot find Java, so the run would not start",
+                    details=(
+                        "Start the application from the conda environment "
+                        "that holds Nextflow (it sets JAVA_HOME), or set "
+                        "JAVA_HOME to a Java 17 or later installation."
+                    ),
                 )
             return CheckResult(
                 "Nextflow Version", False, Severity.WARNING,

@@ -145,3 +145,41 @@ class TestChecksAreWired:
         names = [c.name for c in report.checks]
         assert any("plugin" in n.lower() for n in names)
         assert any("conda cache" in n.lower() for n in names)
+
+
+class TestNextflowWithoutJava:
+    """Nextflow on PATH with no Java cannot start a run (96-barcode live run,
+    2026-12-16): readiness read ready over "Could not parse Nextflow
+    version". The text is what Nextflow's launcher prints on macOS."""
+
+    NO_JAVA = (
+        "The operation couldn't be completed. Unable to locate a Java Runtime.\n"
+        "Please visit http://www.java.com for information on installing Java.\n"
+        "NOTE: Nextflow needs a Java virtual machine to run. To this end:\n"
+        " - make sure a `java` command can be found; or\n"
+    )
+
+    def _check(self, stdout, stderr="", returncode=1):
+        proc = MagicMock(stdout=stdout, stderr=stderr, returncode=returncode)
+        with patch(
+            "nanometa_live.core.workflow.readiness_checker.subprocess.run",
+            return_value=proc,
+        ):
+            return ReadinessChecker()._check_nextflow_version()
+
+    def test_a_missing_java_is_critical(self):
+        result = self._check(self.NO_JAVA)
+        assert result.passed is False
+        assert result.severity == Severity.CRITICAL
+        assert "Java" in result.message
+        assert "JAVA_HOME" in result.details
+
+    def test_the_message_on_stderr_is_read_too(self):
+        result = self._check("", stderr=self.NO_JAVA)
+        assert result.severity == Severity.CRITICAL
+
+    def test_other_unreadable_output_stays_a_warning(self):
+        result = self._check("something else entirely", returncode=0)
+        assert result.passed is False
+        assert result.severity == Severity.WARNING
+        assert result.message == "Could not parse Nextflow version from output"

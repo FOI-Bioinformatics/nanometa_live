@@ -3199,6 +3199,25 @@ with nanorunner and found the end of a run to be the least truthful moment:
 - **"Files processed" is this run's.** `NextflowManager._launched_at` is
   stamped at launch and `_parse_realtime_stats` ignores older snapshots;
   `realtime_batch_stats` is in `RESULT_SUBDIRS` so Archive moves it (H36).
+  In real time the count is this run's lines of nanometanf's ledger
+  `pipeline_info/processed_inputs.tsv` (`_ledger_files_processed`;
+  `completed_at` in local time, before the launch not counted, a file
+  listed twice counted once); the snapshots only without a ledger. The
+  snapshots are written by a later step: on the 96-barcode live run of
+  2026-12-16 none came in 42 min, and a stopped run read "0 files
+  processed" over 85 classified files
+  (`tests/test_nextflow_manager.py::TestParseRealtimeStats`).
+- **Readiness checks the folder the next Start writes to**
+  (`ReadinessChecker._run_folder`, `resolve_run_outdir`), not
+  `results_output_directory`, which is written at Start: before a first
+  Start an override read "No output directory configured" and the
+  low-disk floor was never checked. Its parent must exist, because the
+  launch validates the parameters (`validate_nanometanf_params`) before it
+  makes the folder. `readiness_fingerprint` carries
+  `results_dir_override`, `analysis_name` and `project_dir`
+  (`tests/test_readiness_run_folder.py`). Nextflow that finds no Java is a
+  CRITICAL "Nextflow Version" row (`_NO_JAVA_RE`), not "Could not parse"
+  (`tests/test_readiness_offline_checks.py::TestNextflowWithoutJava`).
 - **A mid-run Apply keeps the run's folders.** While a run is active or
   starting, `ConfigService._pin_run_folders` sets every
   `RUNNING_RUN_PATH_KEYS` value (`results_output_directory`,
@@ -3885,8 +3904,19 @@ The API changes only by addition within v1.
   median 1.30 s, at most 1.96 s, none above 3 s (load 3.3 to 9.7); 24
   samples median 1.36 s, at most 2.00 s (before 1.80 s, at most 3.70 s). The
   hub's share of one core during those runs rose from 4.8% to 6.6% at 96
-  samples (29 to 35 ticks a minute) and was 4.0% and 3.7% at 24. Not
-  measured in a live run. A live real-time run on
+  samples (29 to 35 ticks a minute) and was 4.0% and 3.7% at 24. Measured
+  in a live run on 2026-12-17 (real nanometanf in real time, the Bioshield
+  database, 129 watched entries, 96 barcodes, confirmation testing off, a
+  file every 6 to 12 s; evidence in `/Volumes/Notetaking/nm-live96b/`):
+  the React page alone 1.03 / 1.59 / 2.48 s (min / median / max), none of
+  40 above 3 s; with a Dash tab in a separate browser context 1.63 median,
+  one of 30 at 3.6 s. With the Dash tab in the SAME browser profile the
+  page trailed the API by 4 to 10 s for the five minutes after the Dash
+  tab opened (median 2.42 s, 23 of 60 above 3 s): the two tabs share the
+  browser's connections to one origin, while the server kept up with both.
+  With confirmation testing on, the first attempt did not fit this 18 GB
+  machine beside its other applications and was stopped. A live real-time
+  run on
   2026-11-28 (controller's measurement, head 981b811, one Dash and one
   `/v2` tab, one file every 5 s, load average about 4.5; evidence in
   `~/nanometa-latency-run-2026-11-28/`) gave for the React page 37

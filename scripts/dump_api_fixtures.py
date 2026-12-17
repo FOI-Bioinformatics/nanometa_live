@@ -782,9 +782,9 @@ def readiness_fixtures(root: Path) -> Dict[str, dict]:
     input_missing = checker._check_input_directory(
         {**mode, "nanopore_output_directory": f"{MISSING}/fastq_pass"})
     output_ok = checker._check_output_directory(
-        {"results_output_directory": str(out_dir)})
+        {"results_dir_override": str(out_dir)})
     output_missing = checker._check_output_directory(
-        {"results_output_directory": f"{MISSING}/results_demo"})
+        {"results_dir_override": f"{MISSING}/results_demo"})
     try:
         os.stat(f"{MISSING}/readiness_input")
     except OSError as exc:

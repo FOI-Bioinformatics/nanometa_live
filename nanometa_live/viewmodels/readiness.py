@@ -129,6 +129,9 @@ def readiness_fingerprint(
     relevant = {
         k: config.get(k) for k in (
             "kraken_db", "main_dir", "results_output_directory",
+            # The run's folder is resolved from these (readiness_checker
+            # ._run_folder), so a changed override is a new configuration.
+            "results_dir_override", "analysis_name", "project_dir",
             "nanopore_output_directory", "pipeline_source", "pipeline_profile",
             "pipeline_cache_dir", "blast_validation", "network_check_enabled",
             "offline_mode",
