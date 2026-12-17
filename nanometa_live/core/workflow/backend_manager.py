@@ -54,6 +54,13 @@ def _parse_bool(value):
     return bool(value)
 
 
+# nanometanf's default realtime_processing_grace_period (nextflow.config).
+PIPELINE_DEFAULT_GRACE_MINUTES = 5
+# How much longer than the pipeline's own timer (timeout plus grace) the
+# GUI's inactivity backstop waits before it stops a real-time run.
+BACKSTOP_MARGIN_MINUTES = 5
+
+
 class BackendManager(BackendTransitions):
     """Manages backend processes for Nanometa Live using nanometanf pipeline."""
 
@@ -1315,11 +1322,22 @@ class BackendManager(BackendTransitions):
         # (nanometanf realtime_processing_grace_period, default 5). The chip
         # used to count only the timeout and vanished five minutes before
         # the run actually ended (round-4 audit, H2).
-        try:
-            grace = int(self.config.get("realtime_processing_grace_period", 5) or 0)
-        except (TypeError, ValueError):
-            grace = 5
+        grace = self._pipeline_grace_minutes()
         return int(anchor + (int(timeout_minutes) + grace) * 60)
+
+    def _pipeline_grace_minutes(self) -> int:
+        """nanometanf's ``realtime_processing_grace_period`` for this run.
+
+        The launch sends a configured whole number of at least 1 and nothing
+        otherwise (``parameter_mapping``), and then the pipeline's default
+        applies.
+        """
+        value = (self.config or {}).get("realtime_processing_grace_period")
+        try:
+            minutes = int(value)
+        except (TypeError, ValueError):
+            return PIPELINE_DEFAULT_GRACE_MINUTES
+        return minutes if minutes >= 1 else PIPELINE_DEFAULT_GRACE_MINUTES
 
     # TTL for the cached file count below. Each interval tick on the
     # dashboard ends up calling _update_file_counts at least once; on a
@@ -1458,13 +1476,26 @@ class BackendManager(BackendTransitions):
         # This is a REALTIME-only inactivity stop. The config validator defaults
         # realtime_timeout_minutes to 60 regardless of mode, so without this
         # processing_mode guard a long batch run would be killed at 60 minutes.
+        #
+        # The pipeline ends itself realtime_timeout_minutes plus its grace
+        # period after the last input file and then runs its end-of-session
+        # steps. With the timeout alone this backstop fired about five
+        # minutes before that, so every real-time run that ended on its own
+        # timer was killed and recorded as stopped, counts partial (96-barcode
+        # live run, 2026-12-17). It now waits BACKSTOP_MARGIN_MINUTES longer
+        # than the pipeline's own timer.
         timeout_seconds = None
         if self.config and self.config.get("processing_mode") == "realtime":
             timeout_minutes = self.config.get("realtime_timeout_minutes")
             if timeout_minutes:
-                timeout_seconds = int(timeout_minutes) * 60
+                backstop_minutes = (int(timeout_minutes)
+                                    + self._pipeline_grace_minutes()
+                                    + BACKSTOP_MARGIN_MINUTES)
+                timeout_seconds = backstop_minutes * 60
                 logging.info(
-                    f"Realtime timeout enforcement enabled: {timeout_minutes} minutes"
+                    f"Realtime timeout {timeout_minutes} minutes; the GUI "
+                    f"stops a run with no task progress for "
+                    f"{backstop_minutes} minutes"
                 )
 
         start_time = time.time()

@@ -3114,7 +3114,17 @@ with nanorunner and found the end of a run to be the least truthful moment:
   chip anchors on the newest input file (`_compute_auto_stop_deadline`), and
   `_unprocessed_input_note` states the inbox-minus-processed gap for a
   finished real-time run (header and report). The GUI backstop is a separate
-  inactivity timer on task progress.
+  inactivity timer on task progress, and it waits the timeout plus the grace
+  period (`_pipeline_grace_minutes`: the configured whole number of at least
+  1 the launch sends, else nanometanf's default 5) plus
+  `BACKSTOP_MARGIN_MINUTES` (5). With the timeout alone it fired about five
+  minutes before the pipeline's own timer, so on the 96-barcode live run of
+  2026-12-17 a run that had classified every file it was given was recorded
+  "stopped (inactivity timeout)", counts partial, without its end-of-session
+  steps (`tests/test_monitor_status.py::TestThePipelinesOwnTimerEndsAHealthyRun`).
+  A file whose reads all fail the length filter (the negative-control chunks
+  there, 19 files) reaches no per-batch report, so the ledger has no line
+  for it and the header counts it as "not classified by this run".
 - **Failed-and-ignored tasks are named.** `processes_failed` reaches the
   header ("N tasks failed (skipped)") and the verdict subtitle; the reads of
   an isolated failure are absent from every count (except of a confirmation
