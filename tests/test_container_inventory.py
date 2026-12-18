@@ -123,6 +123,55 @@ class TestInventoryParserOnFixtures:
         assert e.docker_ref == "community.wave.seqera.io/library/fastp:1.1.0--abc123"
         assert e.has_container is True
 
+    def test_a_wave_singularity_url_is_the_singularity_image(self, tmp_path):
+        """nf-core modules now give their singularity image as a Wave blob
+        on community-cr-prod.seqera.io. Read as Wave-only, the singularity
+        bundle shipped the docker image under another name, and on the
+        air-gapped rig of 2026-12-18 Nextflow tried to download the blob
+        and the run failed at its first task."""
+        blob = ("https://community-cr-prod.seqera.io/docker/registry/v2/"
+                "blobs/sha256/b9/b9dd9279/data")
+        modules_dir = tmp_path / "modules"
+        self._build_module_dir(
+            modules_dir,
+            "local",
+            "chopper",
+            main_nf_body=(
+                'process CHOPPER {\n'
+                "    container \"${ workflow.containerEngine in ['singularity', "
+                "'apptainer'] && !task.ext.singularity_pull_docker_container\n"
+                f"?         '{blob}'\n"
+                ":         'community.wave.seqera.io/library/chopper_pigz:4ae8' }\"\n"
+                '}\n'
+            ),
+        )
+
+        (e,) = inventory_pipeline(tmp_path)
+        assert e.singularity_url == blob
+        assert e.docker_ref == "community.wave.seqera.io/library/chopper_pigz:4ae8"
+        assert unique_container_refs([e], "singularity") == [blob]
+
+    def test_an_oras_image_is_the_singularity_image(self, tmp_path):
+        oras = "oras://community.wave.seqera.io/library/blast_seqtk_python:0c6e"
+        modules_dir = tmp_path / "modules"
+        self._build_module_dir(
+            modules_dir,
+            "local",
+            "blastn_validation",
+            main_nf_body=(
+                'process BLASTN_VALIDATION {\n'
+                "    container \"${ workflow.containerEngine in ['singularity', "
+                "'apptainer'] && !task.ext.singularity_pull_docker_container ?\n"
+                f"        '{oras}' :\n"
+                "        'community.wave.seqera.io/library/blast_seqtk_python:0c6e' }\"\n"
+                '}\n'
+            ),
+        )
+
+        (e,) = inventory_pipeline(tmp_path)
+        assert e.singularity_url == oras
+        assert e.docker_ref == "community.wave.seqera.io/library/blast_seqtk_python:0c6e"
+
     def test_flat_local_module_file(self, tmp_path):
         """Flat ``modules/local/foo.nf`` files (no own directory)
         should still surface in the inventory."""
@@ -214,4 +263,8 @@ def test_inventory_against_real_pipeline():
     sing_refs = unique_container_refs(entries, "singularity")
     # Allow some drift but flag a major change in either count.
     assert 15 <= len(docker_refs) <= 50
-    assert 5 <= len(sing_refs) <= 30
+    assert 5 <= len(sing_refs) <= 40
+    # A module that names a Wave singularity blob is pulled by that URL.
+    for e in entries:
+        if "community-cr-prod.seqera.io" in e.main_nf_path.read_text():
+            assert e.singularity_url, e.module_name
