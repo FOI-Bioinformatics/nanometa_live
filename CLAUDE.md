@@ -2536,10 +2536,54 @@ could not run on the host's (arm64)", which is this restriction confirmed
 rather than worked around), setuid apptainer, a real field kernel/distro, a
 pipeline run to completion, and conda-profile bundles with pre-warmed envs.
 
-The export unions singularity URLs with docker fallbacks (~30% of nf-core
-modules ship only a `community.wave.seqera.io` tag), so a singularity bundle
-holds ~25 images, not the 14 that `unique_container_refs(entries,
-"singularity")` alone reports. Sizing a bundle from that call under-counts.
+### The air-gapped rig with a real bundle (2026-12-18)
+
+Build and field machines were Ubuntu 24.04 linux/amd64 containers under
+Docker Desktop's amd64 emulation on an Apple Silicon Mac (apptainer 1.3.6,
+OpenJDK 21, Nextflow 26.10.8, the wheel built from the branch); the field
+container had `--network none` (no DNS, no outbound TCP, checked first).
+`nanometa-prepare deploy --watchlists foodborne` fetched 21 genomes and built
+21 BLAST databases; `export --containerization singularity --target-platform
+linux/amd64` wrote a 4.1 GB bundle of 26 images against nanometanf a6f8211.
+On the field machine verify (1.5 min), import (3 min) and doctor passed, and
+two runs started through `POST /run/start` completed: minimap2 confirmation
+60 of 60 tasks, `validation_method: both` 84 of 84 (BLAST included), with
+zero image pulls and every image found in the bundled cache. The verdict read
+ACTION REQUIRED with four alerts confirmed; `/v2` served with its CSP and no
+external reference; Export Results wrote a 4.9 MB report with plotly inlined
+and no external script or style sheet. Six defects were found and fixed on
+the way: `deploy --watchlists` did nothing (5a5c583c), a failed pull's warning
+hid the tool's reason (e62a9071), the import warned about paths it rewrites
+(6015b80a), the bundle carried docker fallbacks under names Nextflow never
+looks up (64e75fa9, the run failed at its first task), an `oras://` image
+apptainer refuses (0d51a49a), and the wheel lacked the report template, so
+every report failed on a pip install (690f5784). Evidence:
+`/Volumes/Notetaking/rig-2026-12-18/FINDINGS.md`.
+
+**Still not proven:** native amd64 hardware (this was emulation), setuid or
+unprivileged apptainer (the containers ran `--privileged` as root), a real
+field kernel, a Kraken2 database of field size (the 566 MB virus-zymo
+database was used), real-time mode, docker and conda bundles. Apptainer
+cannot use a folder on a Docker Desktop bind mount as `APPTAINER_TMPDIR`
+for a `docker://` conversion ("failed to find mount point"); SIF files on
+the bind mount pull and run.
+
+**A singularity bundle carries the image Nextflow asks for (2026-12-18; do
+not regress).** A module's singularity image is the URL its singularity
+branch names: a `depot.galaxyproject.org` image, a Wave blob on
+`community-cr-prod.seqera.io` (19 of nanometanf's 43 modules) or an
+`oras://community.wave.seqera.io` image (`container_inventory._SINGULARITY_URL_RE`).
+Until that day only the depot form was recognised, so the export bundled the
+other modules' docker fallbacks under names Nextflow never looks up, and on
+the air-gapped rig the run failed at its first task trying to download the
+CHOPPER blob. A module that names no singularity URL is pulled from its
+docker image as `docker://...`; one whose URL cannot be pulled (nanometanf's
+`blastn_validation` names an `oras://` image that is a docker image of 14
+layers, which apptainer refuses) is pulled from its docker image into the
+URL's file name, and the export records it under `fallbacks`
+(`_pull_singularity_or_its_docker_image`). nanometanf at a6f8211: 26
+images, 4.1 GB. Pinned in `tests/test_container_inventory.py` and
+`tests/test_bundle_target_platform.py`.
 
 ### Backend hardening
 
