@@ -192,3 +192,17 @@ def test_main_collapses_leading_double_slash_in_data_dir(tmp_path, mocked_main):
         entry.main()
     assert not mocked_main["data_dir"].startswith("//")
     assert mocked_main["data_dir"].startswith("/tmp/nm_double")
+
+
+def test_main_shows_the_derived_run_folder(tmp_path, mocked_main):
+    """Boot names the folder the next Start writes to, as Reset, Load and a
+    bundle import do (C9). Without it a restart with ``--config
+    <home>/config.yaml`` after a run showed no results and Export answered
+    "No results folder is open" (air-gapped rig, 2026-12-18)."""
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    data_dir = str(tmp_path / "data")
+    with mock.patch("sys.argv", ["nanometa-live", "--data-dir", data_dir]):
+        entry.main()
+    cfg = mocked_main["config"]
+    assert cfg["results_output_directory"]
+    assert cfg["results_output_directory"] == resolve_run_outdir(cfg)

@@ -233,6 +233,12 @@ def main():
         config["results_output_directory"] = os.path.abspath(args.main_dir)
         config["main_dir"] = os.path.abspath(args.main_dir)
         logging.info(f"Results directory set to {args.main_dir}")
+    elif not config.get("results_output_directory"):
+        # The folder the next Start writes to, as Reset, Load and a bundle
+        # import name it (C9). Start writes the key back but nothing keeps
+        # it, so a restart with --config after a run opened on no results.
+        from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+        config["results_output_directory"] = resolve_run_outdir(config)
 
     # Make the genome / BLAST cache follow --data-dir. The default in
     # ConfigLoader.create_default_config is the legacy "~/.nanometa"
