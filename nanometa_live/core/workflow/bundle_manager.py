@@ -2571,6 +2571,10 @@ class BundleManager:
 
         images_dir = staging / _BUNDLED_PIPELINE_CONTAINERS_DIRNAME
         images_dir.mkdir(parents=True, exist_ok=True)
+        # A module's docker image, by its singularity URL: pulled in that
+        # URL's place when the URL itself cannot be pulled.
+        docker_for = {e.singularity_url: e.docker_ref for e in entries
+                      if e.singularity_url and e.docker_ref}
 
         for i, ref in enumerate(refs, start=1):
             if cancelled():
@@ -2593,10 +2597,9 @@ class BundleManager:
                         cancelled=cancelled,
                     )
                 else:
-                    self._pull_one_singularity_image(
-                        pull_ref, images_dir, cli, platform=target_platform,
-                        cancelled=cancelled,
-                    )
+                    self._pull_singularity_or_its_docker_image(
+                        pull_ref, docker_for.get(ref), images_dir, cli,
+                        target_platform, cancelled, result)
                     # Record what actually landed. `--arch` is a request:
                     # apptainer serves the only published architecture when
                     # the requested one does not exist, so the bundle can
@@ -2748,6 +2751,34 @@ class BundleManager:
         name = name.replace(":", "-").replace("/", "-")
         return f"{name}.img"
 
+    def _pull_singularity_or_its_docker_image(
+        self, ref, docker_ref, images_dir, cli, platform, cancelled, result,
+    ) -> None:
+        """Pull a module's singularity image; when that fails and the module
+        names a docker image, pull the docker image into the file Nextflow
+        looks for (the singularity URL's cache name). nanometanf's
+        blastn_validation names an ``oras://`` image that is a docker image
+        of 14 layers, which apptainer refuses ("ORAS SIF image should have a
+        single layer"). Raises the first failure when both fail."""
+        try:
+            self._pull_one_singularity_image(
+                ref, images_dir, cli, platform=platform, cancelled=cancelled)
+            return
+        except subprocess.SubprocessError as first:
+            if not docker_ref:
+                raise
+            fallback = "docker://" + self._apply_default_registry(docker_ref)
+            logger.info("singularity pull of %s failed%s; pulling %s in its place",
+                        ref, _child_reason(first), fallback)
+            try:
+                self._pull_one_singularity_image(
+                    fallback, images_dir, cli, platform=platform,
+                    cancelled=cancelled, cache_ref=ref)
+            except subprocess.SubprocessError:
+                raise first
+        result.setdefault("fallbacks", []).append(
+            {"singularity": ref, "pulled": fallback})
+
     def _pull_one_singularity_image(
         self,
         ref: str,
@@ -2755,12 +2786,15 @@ class BundleManager:
         cli: str,
         platform: Optional[str] = None,
         cancelled: Callable[[], bool] = _never_cancelled,
+        cache_ref: Optional[str] = None,
     ) -> None:
         """``apptainer pull`` (or ``singularity pull``) one image.
 
         The output is named per Nextflow's cache convention (see
         ``_singularity_cache_name``) so the field machine reuses it via
-        ``NXF_SINGULARITY_CACHEDIR`` instead of re-pulling.
+        ``NXF_SINGULARITY_CACHEDIR`` instead of re-pulling. ``cache_ref``
+        names the file by another reference than the one pulled (a docker
+        image stored in its module's singularity URL's place).
 
         ``platform`` is passed only for OCI sources (``docker://``, ``oras://``
         or a bare registry ref), where there is a manifest list to choose from.
@@ -2778,7 +2812,7 @@ class BundleManager:
         "the image's architecture (amd64) could not run on the host's (arm64)".
         Docker, by contrast, does take ``--platform linux/amd64``.
         """
-        out = target_dir / self._singularity_cache_name(ref)
+        out = target_dir / self._singularity_cache_name(cache_ref or ref)
         cmd = [cli, "pull", "--force"]
         if platform and not ref.startswith(("http://", "https://")):
             cmd += ["--arch", _oci_arch(platform)]

@@ -261,3 +261,60 @@ class TestAFailedPullStatesTheToolsReason:
         (warning,) = result["warnings"]
         assert "failed to find mount point for /rig/tmp" in warning
         assert "Converting OCI blobs" not in warning
+
+
+class TestASingularityUrlThatCannotBePulledFallsBackToItsDockerImage:
+    """nanometanf's blastn_validation names an oras:// image that is a
+    docker image of 14 layers; apptainer refuses it ("ORAS SIF image should
+    have a single layer"), and the bundle went without the BLAST image
+    (air-gapped rig, 2026-12-18). The module's docker image is then pulled
+    and stored under the name Nextflow looks for (the singularity URL's)."""
+
+    ORAS = "oras://community.wave.seqera.io/library/blast_seqtk_python:0c6e"
+    DOCKER = "community.wave.seqera.io/library/blast_seqtk_python:0c6e"
+
+    def _standin(self, tmp_path):
+        pipe = tmp_path / "pipe"
+        mod = pipe / "modules" / "local" / "blastn_validation"
+        mod.mkdir(parents=True)
+        (pipe / "main.nf").write_text("workflow { }\n")
+        (mod / "main.nf").write_text(
+            "process BLASTN_VALIDATION {\n"
+            "    container \"${ workflow.containerEngine in ['singularity', "
+            "'apptainer'] ?\n"
+            f"        '{self.ORAS}' :\n"
+            f"        '{self.DOCKER}' }}\"\n"
+            "}\n")
+        return pipe
+
+    def test_the_docker_image_is_stored_under_the_singularity_name(
+            self, tmp_path, monkeypatch):
+        import subprocess
+        calls = []
+
+        def pull(self, ref, target_dir, cli, platform=None, cancelled=None,
+                 cache_ref=None):
+            calls.append((ref, cache_ref))
+            if ref.startswith("oras://"):
+                raise subprocess.CalledProcessError(
+                    255, ["apptainer", "pull", ref],
+                    stderr=b"FATAL: ORAS SIF image should have a single layer\n")
+            name = BundleManager._singularity_cache_name(cache_ref or ref)
+            (target_dir / name).write_bytes(b"sif")
+
+        monkeypatch.setattr(
+            "nanometa_live.core.workflow.bundle_manager.shutil.which",
+            lambda name: "/usr/bin/" + name)
+        monkeypatch.setattr(BundleManager, "_pull_one_singularity_image", pull)
+        staging = tmp_path / "staging"
+        result = BundleManager()._pull_pipeline_containers(
+            "singularity", staging, {}, str(self._standin(tmp_path)),
+            target_platform="linux/amd64")
+        assert calls == [(self.ORAS, None),
+                         ("docker://" + self.DOCKER, self.ORAS)]
+        assert result["warnings"] == []
+        assert result["image_count"] == 1
+        assert (staging / "pipeline_containers"
+                / BundleManager._singularity_cache_name(self.ORAS)).is_file()
+        assert result["fallbacks"] == [
+            {"singularity": self.ORAS, "pulled": "docker://" + self.DOCKER}]
