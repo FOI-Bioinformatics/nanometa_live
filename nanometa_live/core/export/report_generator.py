@@ -40,8 +40,8 @@ from nanometa_live.core.export.report_inputs import (  # noqa: F401
     unscreened,
 )
 from nanometa_live.core.export.watchlist_screen import (
-    EntryRowResolver, order_and_label_by_threat, resolve_mapping_collection,
-    split_negative_controls)
+    EntryRowResolver, counted_rows, detection_counts, order_and_label_by_threat,
+    resolve_mapping_collection, split_negative_controls)
 from nanometa_live.core.utils.attribution import is_negative_control
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.qc_loaders import get_qc_stats
@@ -287,6 +287,7 @@ class ReportGenerator:
             "low_read_floor": self._low_read_floor(),
             "qc_summary": qc_all,
             "watched_results": watched_results,
+            "detection_counts": detection_counts(watched_results),
             "acknowledgements": self._acknowledgements(
                 kraken_all, watched_results),
             "threat_legend": threat_legend(),
@@ -608,12 +609,11 @@ class ReportGenerator:
                 "taxid": entry.taxid,
                 "db_taxid": entry.db_taxid,
                 "threat_level": threat_level,
-                # The entry's operational guidance. The report is the
-                # artifact that leaves the building, so the guidance the
-                # dashboard's pathogen modal shows must survive into it
-                # (2026-08-17 storage audit follow-up).
+                # The entry's operational guidance, as the dashboard's
+                # pathogen modal shows it (2026-08-17 storage audit).
                 "action_required": getattr(entry, "action_required", "") or "",
                 "reads": reads,
+                "counted_rows": counted_rows(matched),
                 "abundance": round(abundance, 3),
                 "detected": reads > 0,
                 # Clears the ENTRY's own alert threshold, which is what

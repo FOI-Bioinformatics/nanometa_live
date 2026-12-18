@@ -316,3 +316,67 @@ def order_and_label_by_threat(watched_results: List[Dict[str, Any]]) -> None:
         info = threat_level_info(w.get("threat_level"))
         w["threat_label"] = info["label"]
         w["threat_meaning"] = info["meaning"]
+
+
+# --------------------------------------------------------------------------- #
+# Organisms counted from one row are one detection
+# --------------------------------------------------------------------------- #
+
+_HIGH_PRIORITY = ("critical", "high")
+
+
+def counted_rows(matched: pd.DataFrame) -> List[Dict[str, Any]]:
+    """The report rows an entry's reads were counted from: taxid and name."""
+    if matched is None or matched.empty or "taxid" not in matched.columns:
+        return []
+    names = (matched["name"].astype(str).str.strip().tolist()
+             if "name" in matched.columns else [""] * len(matched))
+    return [{"taxid": int(t), "name": n}
+            for t, n in zip(matched["taxid"].tolist(), names)]
+
+
+def _row_key(row: Dict[str, Any]) -> Any:
+    """What a row was counted from; a row without that is its own."""
+    rows = row.get("counted_rows")
+    return tuple(r["taxid"] for r in rows) if rows else ("entry", id(row))
+
+
+def _join(names: List[str]) -> str:
+    return names[0] if len(names) == 1 else (
+        ", ".join(names[:-1]) + " and " + names[-1])
+
+
+def detection_counts(watched_results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The banner's counts, one per database row counted, and the sentences
+    naming the organisms that share one.
+
+    Entries the taxid mapping resolves to one database node are one detection
+    that the database cannot resolve further: the Dashboard shows them as one
+    alert, "X or Y" (``_build_db_taxid_index``). Counted per entry, a database
+    without Shigella nodes made 28 reads of its Escherichia coli row four
+    high-priority organisms in the report (air-gapped rig, 2026-12-18). Each
+    row of such a group gets ``shares_row_with``; the table still lists every
+    entry with its reads.
+    """
+    detected = [r for r in watched_results if r.get("detected")]
+    high = [r for r in detected if r.get("above_threshold") is not False
+            and r.get("threat_level") in _HIGH_PRIORITY]
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    for row in detected:
+        groups.setdefault(_row_key(row), []).append(row)
+    notes = []
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        for row in group:
+            row["shares_row_with"] = [o["name"] for o in group if o is not row]
+        counted = group[0]["counted_rows"]
+        where = _join([r["name"] for r in counted])
+        notes.append(
+            f"{_join([r['name'] for r in group])} are counted from "
+            f"{'one database row' if len(counted) == 1 else 'the same database rows'} ({where}, "
+            f"{group[0].get('reads', 0):,} reads), which does not tell them "
+            f"apart; they are counted as one detection.")
+    return {"detected": len({_row_key(r) for r in detected}),
+            "high_priority": len({_row_key(r) for r in high}),
+            "shared_notes": notes}

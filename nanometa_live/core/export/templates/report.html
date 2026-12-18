@@ -324,13 +324,23 @@
   {% set critical_threats = alarming_threats | selectattr("threat_level", "equalto", "critical") | list %}
   {% set high_threats = alarming_threats | selectattr("threat_level", "equalto", "high") | list %}
 
+  {#
+    Counted once per database row (watchlist_screen.detection_counts):
+    entries the database cannot tell apart are one detection, as on the
+    Dashboard's "X or Y" alert, and a note names them.
+  #}
+  {% set counts = data.detection_counts or {} %}
+  {% set n_high = counts.high_priority if counts else (critical_threats | length) + (high_threats | length) %}
+  {% set n_detected = counts.detected if counts else detected_threats | length %}
   {% if critical_threats or high_threats %}
   <div class="decision-banner banner-action">
-    ACTION REQUIRED - {{ (critical_threats | length) + (high_threats | length) }} high-priority organism{{ "s" if (critical_threats | length) + (high_threats | length) != 1 else "" }} detected{% if data.pipeline_error %} (pipeline error - coverage is partial){% endif %}{{ run_clause }}
+    ACTION REQUIRED - {{ n_high }} high-priority organism{{ "s" if n_high != 1 else "" }} detected{% if data.pipeline_error %} (pipeline error - coverage is partial){% endif %}{{ run_clause }}
+    {% for note in counts.shared_notes or [] %}<div class="banner-note">{{ note }}</div>{% endfor %}
   </div>
   {% elif detected_threats %}
   <div class="decision-banner banner-review">
-    REVIEW RECOMMENDED - {{ detected_threats | length }} watched organism{{ "s" if detected_threats | length != 1 else "" }} detected{% if data.pipeline_error %} (pipeline error - coverage is partial){% endif %}{{ run_clause }}
+    REVIEW RECOMMENDED - {{ n_detected }} watched organism{{ "s" if n_detected != 1 else "" }} detected{% if data.pipeline_error %} (pipeline error - coverage is partial){% endif %}{{ run_clause }}
+    {% for note in counts.shared_notes or [] %}<div class="banner-note">{{ note }}</div>{% endfor %}
   </div>
   {% elif data.pipeline_error %}
   {#
@@ -411,7 +421,7 @@
       <span class="metric-label">Samples</span>
     </div>
     <div class="metric-card">
-      <span class="metric-value">{{ detected_threats | length }}</span>
+      <span class="metric-value">{{ n_detected }}</span>
       <span class="metric-label">Watched Organisms Detected</span>
     </div>
   </div>
@@ -453,6 +463,11 @@
           <tr>
             <td>
               <em>{{ w.name }}</em>
+              {% if w.shares_row_with %}
+              <div style="color:#6c757d; font-size:12px; margin-top:2px;">
+                Counted from the same database row as {{ w.shares_row_with | join(", ") }}
+              </div>
+              {% endif %}
               {% if w.detected and w.action_required %}
               <div style="color:#664d03; font-size:12px; margin-top:2px;">
                 <strong>Action:</strong> {{ w.action_required }}

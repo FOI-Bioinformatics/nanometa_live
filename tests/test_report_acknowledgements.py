@@ -409,7 +409,10 @@ def _shared_node(results):
 
 def test_organisms_on_one_database_node_are_named_once(results, tmp_path):
     html, summary = _export(results, tmp_path / "out", _shared_node(results))
-    assert "ACTION REQUIRED - 2 high-priority organisms" in _banner(html)
+    # One database row, one detection, as on the Dashboard (rig, 2026-12-18).
+    assert "ACTION REQUIRED - 1 high-priority organism detected" in _banner(html)
+    assert ("Burkholderia mallei and Burkholderia pseudomallei are counted "
+            "from one database row" in _banner(html))
     assert ("Not acknowledged: Burkholderia pseudomallei or Burkholderia "
             "mallei" in _section(html))
     assert summary["alert_acknowledgements"]["missing"] == [

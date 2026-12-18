@@ -701,6 +701,9 @@ class TestDecisionBannerCannotClaimAnUnearnedNegative:
             "{% set detected_threats = data.watched_results | selectattr('detected') | list %}"
             "{% set critical_threats = detected_threats | selectattr('threat_level', 'equalto', 'critical') | list %}"
             "{% set high_threats = detected_threats | selectattr('threat_level', 'equalto', 'high') | list %}"
+            # The counts the banner states (detection_counts), set just
+            # above the block.
+            + src[src.index("{% set counts = "):start]
             + src[start:end]
         )
         return env.from_string(block).render(data={"watched_results": watched_results})
