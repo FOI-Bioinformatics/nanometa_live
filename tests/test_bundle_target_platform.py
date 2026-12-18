@@ -221,3 +221,43 @@ class TestPlatformMismatchIsABlocker:
             "A correctly pinned linux/amd64 bundle was blocked on an x86_64 "
             f"field machine. blockers={report['blockers']}"
         )
+
+
+class TestAFailedPullStatesTheToolsReason:
+    """A failed pull's warning carries the tool's last error line, not only
+    "returned non-zero exit status 255": on the air-gapped rig of 2026-12-18
+    thirteen apptainer pulls failed with "failed to find mount point for
+    <tmpdir>", which the export's warnings did not show."""
+
+    def _standin(self, tmp_path):
+        pipe = tmp_path / "pipe"
+        mod = pipe / "modules" / "local" / "seqkit"
+        mod.mkdir(parents=True)
+        (pipe / "main.nf").write_text("workflow { }\n")
+        (mod / "main.nf").write_text(
+            "process SEQKIT {\n"
+            "    container 'community.wave.seqera.io/library/seqkit:2.13.0'\n"
+            "    script:\n    \"\"\"\n    true\n    \"\"\"\n}\n")
+        return pipe
+
+    def test_the_warning_names_the_tools_reason(self, tmp_path, monkeypatch):
+        import subprocess
+
+        def fail(self, ref, target_dir, cli, platform=None, cancelled=None):
+            raise subprocess.CalledProcessError(
+                255, ["apptainer", "pull", ref], output=b"",
+                stderr=b"INFO:    Converting OCI blobs to SIF format\n"
+                       b"FATAL:   unable to create new build: failed to find "
+                       b"mount point for /rig/tmp\n\n")
+
+        monkeypatch.setattr(
+            "nanometa_live.core.workflow.bundle_manager.shutil.which",
+            lambda name: "/usr/bin/" + name)
+        monkeypatch.setattr(BundleManager, "_pull_one_singularity_image", fail)
+        result = BundleManager()._pull_pipeline_containers(
+            "singularity", tmp_path / "staging", {}, str(self._standin(tmp_path)),
+            target_platform="linux/amd64")
+        assert result["image_count"] == 0
+        (warning,) = result["warnings"]
+        assert "failed to find mount point for /rig/tmp" in warning
+        assert "Converting OCI blobs" not in warning

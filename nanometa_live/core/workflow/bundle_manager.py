@@ -152,6 +152,17 @@ _OCI_ARCH_ALIASES = {
 }
 
 
+def _child_reason(exc: BaseException) -> str:
+    """The last line a failed child wrote to its error stream, as
+    " (<line>)", or "" when it wrote none. ``CalledProcessError`` names only
+    the exit status; the tool's own line says why (apptainer's FATAL)."""
+    err = getattr(exc, "stderr", None)
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    lines = [ln.strip() for ln in (err or "").splitlines() if ln.strip()]
+    return f" ({lines[-1][:300]})" if lines else ""
+
+
 def _sif_architecture(image: Path) -> Optional[str]:
     """Read the architecture recorded in a SIF image's global header.
 
@@ -2597,10 +2608,11 @@ class BundleManager:
                 result["pulled"].append(pull_ref)
                 result["image_count"] += 1
             except subprocess.SubprocessError as exc:
+                reason = _child_reason(exc)
                 result["warnings"].append(
-                    f"Failed to pull {pull_ref}: {exc}"
+                    f"Failed to pull {pull_ref}: {exc}{reason}"
                 )
-                logger.warning(f"{engine} pull failed for {pull_ref}: {exc}")
+                logger.warning(f"{engine} pull failed for {pull_ref}: {exc}{reason}")
             except OSError as exc:
                 result["warnings"].append(f"OSError pulling {pull_ref}: {exc}")
                 logger.warning(f"{engine} pull OSError for {pull_ref}: {exc}")
