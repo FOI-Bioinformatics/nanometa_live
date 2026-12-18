@@ -58,12 +58,15 @@ class ConfigLoader:
         return default_config()
 
 
-    def load_config(self, config_path: str) -> Dict[str, Any]:
+    def load_config(self, config_path: str, *,
+                    report_missing: bool = True) -> Dict[str, Any]:
         """
         Load a configuration from a file with preserved comments.
 
         Args:
             config_path: Path to the configuration file
+            report_missing: Log each path-bearing key that names a missing
+                location (False for a bundle import, which rewrites them)
 
         Returns:
             A dictionary containing the configuration
@@ -113,7 +116,7 @@ class ConfigLoader:
                     "Normalised path keys on load: %s",
                     ", ".join(sorted(rewritten)),
                 )
-            missing = report_missing_paths(config)
+            missing = report_missing_paths(config) if report_missing else {}
             if missing:
                 for key, path in missing.items():
                     logging.warning(

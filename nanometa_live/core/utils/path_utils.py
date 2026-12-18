@@ -93,6 +93,10 @@ def normalise_path(value: Optional[str]) -> str:
     # existence check at the boundary, not by accidental absolutising.
     if s.startswith("./") or s.startswith("../"):
         return s
+    # A bundle's "${KRAKEN_DB}" placeholder is replaced at import, not a
+    # path relative to the working directory.
+    if s.startswith("${"):
+        return s
 
     return os.path.abspath(os.path.expanduser(s))
 
@@ -155,6 +159,7 @@ def report_missing_paths(
             # toast (bug audit 2026-11-08, finding 6).
             or value.startswith("./")
             or value.startswith("../")
+            or value.startswith("${")
         ):
             continue
         # "local:<path>" does name a filesystem location, so it is worth

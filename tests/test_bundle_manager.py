@@ -3333,6 +3333,26 @@ class TestImportRebasesInstallationRoot:
         for key in ("nanometa_home", "data_dir", "genome_cache_dir"):
             assert cfg[key] == str(home), (key, cfg[key])
 
+    def test_the_import_warns_about_no_path_it_rebases(self, tmp_path,
+                                                       caplog):
+        """The bundle's configuration names the build machine's root and
+        the ``${KRAKEN_DB}`` placeholder; both are rewritten by the import.
+        Loading it reported them as missing locations first, which a field
+        operator read as a broken import (air-gapped rig, 2026-12-18)."""
+        import logging
+        caplog.set_level(logging.WARNING)
+        db = tmp_path / "db"
+        db.mkdir()
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"config.yaml": (
+                "genome_cache_dir: /home/builder/.nanometa\n"
+                "kraken_db: ${KRAKEN_DB}\n")})
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path=str(db),
+            nanometa_home=str(tmp_path / "field_home"))
+        assert result["success"], result
+        assert "points to a missing location" not in caplog.text
+
     def test_absent_nanometa_home_is_not_invented(self, tmp_path):
         home, cfg = self._import(tmp_path, "kraken_db: ''\n")
         assert "nanometa_home" not in cfg

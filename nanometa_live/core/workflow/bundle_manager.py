@@ -2291,7 +2291,11 @@ class BundleManager:
                 try:
                     from nanometa_live.core.config.config_loader import ConfigLoader
                     import_loader = ConfigLoader(str(home))
-                    cfg = import_loader.load_config(str(config_path))
+                    # The build machine's paths are rewritten below; a
+                    # report of them as missing would be about paths this
+                    # import is about to replace.
+                    cfg = import_loader.load_config(
+                        str(config_path), report_missing=False)
                     cfg["offline_mode"] = True
                     # The bundle's config was written on the build machine
                     # and names that machine's installation root.
@@ -2327,9 +2331,10 @@ class BundleManager:
                     # placeholder (or is empty). The run will fail cryptically
                     # later, so flag it now -- but do not abort, since
                     # importing first and pointing the DB later is a valid flow.
-                    # ConfigLoader normalises path keys, so the export-time
-                    # "${KRAKEN_DB}" placeholder arrives here as
-                    # "<cwd>/${KRAKEN_DB}" -- match the token as a substring.
+                    # normalise_path keeps the export-time "${KRAKEN_DB}"
+                    # placeholder; a bundle made before it did arrives as
+                    # "<cwd>/${KRAKEN_DB}", so the token is matched as a
+                    # substring.
                     eff_db = str(cfg.get("kraken_db", ""))
                     if not kraken_db_path and (
                         not eff_db or _KRAKEN_DB_PLACEHOLDER in eff_db
