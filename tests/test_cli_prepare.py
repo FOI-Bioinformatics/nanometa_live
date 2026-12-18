@@ -586,3 +586,72 @@ def test_the_config_help_does_not_claim_a_last_session_load():
         entry.parse_arguments()
     assert parser_help and "last session" not in parser_help[0]
     assert parser_help[0] == "Path to an existing configuration file to load on startup"
+
+
+class TestDeploySwitchesOnTheNamedWatchlists:
+    """``deploy --watchlists`` switches the named lists on in the project's
+    watchlist, through the watchlist service, before the preparation runs.
+    It used to write ``config["watchlists"]``, a key nothing reads since
+    plan 4d: on the air-gapped rig of 2026-12-18 ``--watchlists foodborne``
+    prepared no genome at all ("No watchlist entries to map")."""
+
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            reset_watchlist_manager,
+        )
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+        home = tmp_path / "home"
+        home.mkdir()
+        cfg = home / "config.yaml"
+        cfg.write_text(f"analysis_name: t\nproject_dir: {home}\n"
+                       f"data_dir: {tmp_path / 'data'}\n")
+        reset_watchlist_manager()
+        yield home, cfg
+        reset_watchlist_manager()
+
+    def _deploy(self, cfg, watchlists):
+        seen = {}
+
+        class _Preparer:
+            def __init__(self, config, nanometa_home=None, progress_callback=None):
+                self.config = config
+
+            def run_all(self, skip_existing=True, on_record=None):
+                from nanometa_live.core.watchlist.snapshot import (
+                    watchlist_entries_snapshot,
+                )
+                seen["entries"] = [
+                    e for e in watchlist_entries_snapshot(self.config)
+                    if e.get("enabled")]
+                return []
+
+        args = _Args(config=str(cfg), db=None, home=None, project=None,
+                     watchlists=watchlists, output=None, replace=False,
+                     no_skip=False)
+        with patch(
+            "nanometa_live.core.workflow.mobile_lab_preparer.MobileLabPreparer",
+            _Preparer,
+        ), pytest.raises(SystemExit) as stop:
+            cli._deploy(args)
+        return stop.value.code, seen
+
+    def test_the_named_list_is_switched_on_and_kept(self, project):
+        import yaml
+        home, cfg = project
+        code, seen = self._deploy(cfg, "foodborne")
+        assert code == 0
+        names = {e["name"] for e in seen["entries"]}
+        assert "Listeria monocytogenes" in names
+        state = yaml.safe_load(
+            (home / ".nanometa" / "watchlist_state.yaml").read_text())
+        assert "foodborne" in state["enabled_lists"]
+
+    def test_an_unknown_list_is_refused_before_the_preparation(self, project,
+                                                               capsys):
+        home, cfg = project
+        code, seen = self._deploy(cfg, "no_such_list")
+        assert code == 1
+        assert "entries" not in seen
+        assert "no_such_list" in capsys.readouterr().err

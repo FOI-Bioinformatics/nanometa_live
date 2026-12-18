@@ -117,6 +117,22 @@ def _use_project(args, config):
     return project
 
 
+def _switch_on_watchlists(config, names):
+    """Switch the named watchlists on in the project's watchlist, through
+    the watchlist service (which writes the project's state file), so the
+    preparation and the bundle cover them and the GUI shows them on. A name
+    the project's folders do not hold stops the command before any work."""
+    from nanometa_live.core.watchlist.service import install_watchlist_service
+
+    service = install_watchlist_service(config)
+    for name in [n.strip() for n in names.split(",") if n.strip()]:
+        outcome = service.set_list_enabled(name, True)
+        if not outcome.ok:
+            print(f"{_RED}{outcome.sentence}{_RESET}", file=sys.stderr)
+            sys.exit(1)
+        print(f"{_DIM}Watchlist switched on: {name}{_RESET}")
+
+
 def _deploy(args):
     """Run full preparation pipeline."""
     import yaml
@@ -139,11 +155,10 @@ def _deploy(args):
     if args.db:
         config["kraken_db"] = args.db
 
-    # Override watchlists if provided
-    if args.watchlists:
-        config["watchlists"] = args.watchlists.split(",")
     project = _use_project(args, config)
     _refuse_existing_output(args.output, getattr(args, "replace", False))
+    if args.watchlists:
+        _switch_on_watchlists(config, args.watchlists)
 
     print(f"{_BOLD}Nanometa Live - Offline Deployment Preparation{_RESET}")
     print(f"{_DIM}Config: {config_path}{_RESET}")
@@ -628,7 +643,8 @@ def main():
     )
     deploy_p.add_argument(
         "--watchlists", "-w", default=None,
-        help="Comma-separated watchlist names to enable",
+        help="Comma-separated watchlist ids to switch on in the project's "
+             "watchlist (kept in its state file) before the preparation",
     )
     deploy_p.add_argument(
         "--output", "-o", default=None,
