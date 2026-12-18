@@ -514,6 +514,31 @@ class TestNfSchemaPluginCached:
         assert "nf-schema plugin" in out and "pipeline pin not known" in out
 
 
+    def test_an_imported_installation_is_read_from_its_home(
+            self, tmp_path, monkeypatch):
+        """A bundle import restores the pipeline and the plugins under its
+        home, and an offline Start points Nextflow at that plugin folder.
+        The doctor looked only in ~/.nextflow and read "pin not known;
+        cached: none" on the field machine (air-gapped rig, 2026-12-18)."""
+        import argparse
+        from nanometa_live.cli import prepare
+        monkeypatch.setenv("NXF_ASSETS", str(tmp_path / "no-assets"))
+        monkeypatch.setenv("NXF_PLUGINS_DIR", str(tmp_path / "no-plugins"))
+        home = tmp_path / "home"
+        home.mkdir()
+        (self._checkout(tmp_path)).rename(home / "pipeline_source")
+        (home / "nextflow_plugins" / "nf-schema-3.0.0").mkdir(parents=True)
+        rows = []
+        def report(name, ok, message, hint=None, fatal=True):
+            rows.append((name, ok, message))
+        prepare._doctor_check_nf_schema_plugin(
+            argparse.Namespace(pipeline=None, home=str(home)), report)
+        assert len(rows) == 1
+        name, ok, message = rows[0]
+        assert ok is True, message
+        assert "3.0.0 required" in message and "cached: 3.0.0" in message
+
+
 class TestDoctorFrontendBuild:
     """A missing frontend build is informational: Dash works without it."""
 

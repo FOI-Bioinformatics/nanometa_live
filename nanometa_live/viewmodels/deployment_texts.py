@@ -363,6 +363,10 @@ def import_action_items(result: Mapping[str, Any],
         items.append(
             "Set the Kraken2 database path before starting analysis "
             "(it is transferred separately from the bundle).")
+    if result.get("input_folder_missing"):
+        items.append(
+            "Set the input folder before starting analysis: the folder the "
+            "bundle names was on the build machine and does not exist here.")
     if result.get("plugins_empty"):
         items.append(
             "Bundled Nextflow plugins are missing; re-export from a machine "

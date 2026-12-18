@@ -3353,6 +3353,39 @@ class TestImportRebasesInstallationRoot:
         assert result["success"], result
         assert "points to a missing location" not in caplog.text
 
+    def test_an_input_folder_of_the_build_machine_is_stated(self, tmp_path):
+        """The input folder is the one per-machine path the import keeps
+        (the operator may mount the same path); when it does not exist here
+        the import says so, with an action item that names no path
+        (air-gapped rig, 2026-12-18: it was kept in silence)."""
+        from nanometa_live.viewmodels.deployment_texts import (
+            import_action_items)
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"config.yaml": (
+                "nanopore_output_directory: /home/builder/fastq\n"
+                "kraken_db: ''\n")})
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="",
+            nanometa_home=str(tmp_path / "field_home"))
+        assert result["success"], result
+        assert result["input_folder_missing"] is True
+        assert any("/home/builder/fastq" in w for w in result["warnings"])
+        items = import_action_items(result)
+        assert any(i.startswith("Set the input folder") for i in items)
+        assert not any("/home/builder" in i for i in items)
+
+    def test_an_input_folder_that_exists_here_is_not_stated(self, tmp_path):
+        fastq = tmp_path / "fastq"
+        fastq.mkdir()
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"config.yaml": (
+                f"nanopore_output_directory: {fastq}\nkraken_db: ''\n")})
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="",
+            nanometa_home=str(tmp_path / "field_home"))
+        assert result["success"], result
+        assert "input_folder_missing" not in result
+
     def test_absent_nanometa_home_is_not_invented(self, tmp_path):
         home, cfg = self._import(tmp_path, "kraken_db: ''\n")
         assert "nanometa_home" not in cfg

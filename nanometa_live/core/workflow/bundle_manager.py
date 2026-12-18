@@ -2317,6 +2317,16 @@ class BundleManager:
                     # directory, which always exists on this machine.
                     if cfg.get("results_dir_override"):
                         cfg["results_dir_override"] = ""
+                    # The input folder is kept (a field machine may mount the
+                    # same path) and stated when it is not here: the import
+                    # loads the file without the missing-path report.
+                    input_dir = str(cfg.get("nanopore_output_directory") or "")
+                    if input_dir and not os.path.isdir(input_dir):
+                        result["input_folder_missing"] = True
+                        result["warnings"].append(
+                            f"The input folder '{input_dir}' does not exist "
+                            "on this machine; set the input folder on the "
+                            "Configuration page before starting analysis.")
                     # The project folder is the build machine's too: the
                     # import folder becomes the project (plan 4d, Ruling H).
                     # The watchlist state file and the operator's own

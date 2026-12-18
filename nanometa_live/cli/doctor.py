@@ -287,6 +287,22 @@ def nf_schema_plugin_status(pipeline_dir=None, plugins_home=None):
     return required, sorted(cached), home
 
 
+def _imported_installation(home=None):
+    """(pipeline checkout, plugin folder) a bundle import restored under the
+    data folder, each None when absent. An offline Start of that
+    installation runs this checkout with ``NXF_PLUGINS_DIR`` at this folder,
+    so the doctor reads them rather than ``~/.nextflow`` (air-gapped rig,
+    2026-12-18)."""
+    from nanometa_live.core.utils.paths import get_data_dir_from_env
+    from nanometa_live.core.workflow.bundle_manager import (
+        _BUNDLED_NXF_PLUGINS_DIRNAME, _BUNDLED_PIPELINE_DIRNAME)
+    root = Path(home or get_data_dir_from_env())
+    checkout = root / _BUNDLED_PIPELINE_DIRNAME
+    plugins = root / _BUNDLED_NXF_PLUGINS_DIRNAME
+    return (str(checkout) if (checkout / "nextflow.config").is_file() else None,
+            plugins if plugins.is_dir() else None)
+
+
 def _doctor_check_nf_schema_plugin(args, report):
     """The nf-schema plugin the pipeline pins must be in the plugin cache.
 
@@ -298,8 +314,9 @@ def _doctor_check_nf_schema_plugin(args, report):
     build machine without it ships an air-gapped bundle that fails at the
     registry probe. Non-fatal online; the hint is one command.
     """
-    pipeline_dir = args.pipeline or default_pipeline_checkout()
-    required, cached, home = nf_schema_plugin_status(pipeline_dir)
+    pipeline_dir, plugins = _imported_installation(getattr(args, "home", None))
+    pipeline_dir = args.pipeline or pipeline_dir or default_pipeline_checkout()
+    required, cached, home = nf_schema_plugin_status(pipeline_dir, plugins)
     cached_text = ", ".join(cached) if cached else "none"
     if required is None:
         print(
