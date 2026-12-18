@@ -127,6 +127,15 @@ def main():
         import yaml
         with open(args.config) as f:
             config = yaml.safe_load(f) or {}
+        # The project the app uses for the same file: its watchlist state and
+        # taxid mappings are project files (as nanometa-prepare's
+        # _use_project). Without it the screen read <data_dir>/mappings and
+        # missed the mappings the Dashboard used (air-gapped rig, 2026-12-18).
+        from nanometa_live.core.utils.paths import (
+            resolve_project_dir, set_project_dir_env)
+        config["project_dir"] = resolve_project_dir(
+            None, config_path=args.config)
+        set_project_dir_env(config["project_dir"])
     if args.offline:
         config["offline_mode"] = True
     config.setdefault("analysis_name",

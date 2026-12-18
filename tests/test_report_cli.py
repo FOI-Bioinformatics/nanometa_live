@@ -122,3 +122,60 @@ class TestReportAlerts:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+class TestTheProjectIsTheApps:
+    """``--config <home>/config.yaml`` screens with the project's taxid
+    mappings, as the app launched with that file does (air-gapped rig,
+    2026-12-18: the report read ``<data_dir>/mappings``, found none, and
+    Shigella sonnei, mapped by the app to the database's Escherichia coli
+    row, read Not Detected beside the Dashboard's alert)."""
+
+    def test_the_report_reads_the_projects_mappings(self, tmp_path,
+                                                    monkeypatch):
+        import os
+        import time
+
+        import yaml
+
+        from nanometa_live.core.taxonomy import taxid_mapping as tm
+
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+        results = _results(tmp_path)
+        back = time.time() - 60
+        for root, _d, files in os.walk(results):
+            for f in files:
+                os.utime(os.path.join(root, f), (back, back))
+        db = tmp_path / "db"
+        db.mkdir()
+        (db / "hash.k2d").write_bytes(b"k2d")
+        home = tmp_path / "home"
+        mappings = home / ".nanometa" / "mappings"
+        mappings.mkdir(parents=True)
+        collection = tm.TaxidMappingCollection(
+            database_path=str(db), database_hash=tm.get_database_hash(str(db)))
+        collection.mappings[624] = tm.TaxidMapping(
+            ncbi_taxid=624, canonical_name="Shigella sonnei", db_taxid=562,
+            db_name="Escherichia coli", confidence=tm.MappingConfidence.FUZZY,
+            match_score=0.9, match_method="reclassified")
+        collection.save(str(
+            mappings / f"{collection.database_hash}_mappings.json"))
+        config = home / "config.yaml"
+        config.write_text(yaml.safe_dump(
+            {"project_dir": str(home), "kraken_db": str(db)}))
+
+        out = tmp_path / "report"
+        argv = ["nanometa-report", "--results", str(results), "--output",
+                str(out), "--no-raw", "--config", str(config),
+                "--watchlist", "foodborne"]
+        with patch("sys.argv", argv), patch.object(
+                tm, "get_mapping_collection", return_value=None):
+            report_cli.main()
+        import json
+        rows = {r["name"]: r for r in json.loads(
+            (out / "summary.json").read_text())["watched_species_detected"]}
+        assert "Shigella sonnei" in rows, sorted(rows)
+        assert rows["Shigella sonnei"]["detected"] is True
+        assert rows["Shigella sonnei"]["counted_rows"] == [
+            {"taxid": 562, "name": "Escherichia coli"}]
