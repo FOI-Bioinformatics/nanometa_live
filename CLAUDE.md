@@ -2585,6 +2585,43 @@ URL's file name, and the export records it under `fallbacks`
 images, 4.1 GB. Pinned in `tests/test_container_inventory.py` and
 `tests/test_bundle_target_platform.py`.
 
+**Follow-ups of the rig (2026-12-18).** The four remaining observations
+were fixed the same day:
+- **The report counts one detection per database row.** Four entries the
+  taxid mapping resolved to one Escherichia coli row (no Shigella nodes in
+  that database) read "6 high-priority organisms" in the report against the
+  Dashboard's one alert "Shigella dysenteriae or ... or Escherichia coli
+  O157:H7". Each report row carries `counted_rows`;
+  `watchlist_screen.detection_counts` counts the banner and the "Watched
+  Organisms Detected" metric once per row counted, names the entries that
+  share a row in a banner note and marks each with `shares_row_with`. The
+  table still lists every entry. On the rig's results the banner reads 3
+  and the metric 4, as the Dashboard's "3 of 21 ... plus 1 moderate-risk"
+  (`tests/test_report_shared_row.py`). The decision itself is unchanged.
+- **`nanometa-report --config` reads the project's mappings**
+  (`cli/report.py`, as `nanometa-prepare`'s `_use_project`); it read
+  `<data_dir>/mappings` and screened without the mappings the Dashboard
+  used (`tests/test_report_cli.py::TestTheProjectIsTheApps`).
+- **minimap2 identity was not measured** (nanometanf `8b25416`, on dev): the
+  module ran without `-c` and took `dv:f`, a seed-based estimate, which read
+  99.4% for Listeria reads whose base-level identity (`de:f`) was 88.6%;
+  BLAST gave 90 to 94%. It now aligns with `-c` and takes `de:f`, and
+  reads below `validation_identity_threshold` are no longer confirmed by
+  minimap2. BLAST's lower figures were the measured ones.
+- **`BLASTN_VALIDATION`'s singularity image** (nanometanf `dc34e9e`) is the
+  Singularity build of its environment
+  (`oras://community.wave.seqera.io/library/blast_seqtk_python:715d4e9ba7a16599`,
+  made with `wave --singularity --freeze`); apptainer 1.3.6 pulls it as one
+  SIF. The bundle's docker fallback stays for any other such module.
+- **Boot names the derived run folder** when neither `--main_dir` nor the
+  file names one (`nanometa_live.py`, C9 as Reset and Load), so a restart
+  with `--config <home>/config.yaml` after a run shows that run.
+- **An import states an input folder that is not on this machine**
+  (`input_folder_missing`, a warning with the path and an action item
+  without it), and the doctor reads an imported installation's
+  `pipeline_source/` and `nextflow_plugins/` under the data folder
+  (`cli/doctor.py`, `_imported_installation`).
+
 ### Backend hardening
 
 Three guards run on every pipeline launch and shape what an operator sees when
@@ -6475,8 +6512,9 @@ Known limits of Phase 4d (2026-12-04, Watchlist; note
   `finalize_import` adopts the watchlist before `adopt_import`, so a
   refused configuration leaves the watchlist changed. An export from a
   project without a state file ships no watchlist and says so only in the
-  log. `nanometa-report` with a hand-written `--config` that names no
-  `project_dir` reads another project's state file than the GUI did.
+  log. (Closed 2026-12-18: `nanometa-report --config` resolves the project
+  as the app does for the same file, `resolve_project_dir`, so it reads
+  that project's state file and taxid mappings.)
 - Readiness's "Watchlist Active" fallback
   (`readiness_checker._check_watchlist_active`, reached only when neither
   the entries snapshot nor the manager answers) reads the configuration's
