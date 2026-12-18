@@ -65,6 +65,9 @@ nanometa_live = [
     "core/config/data/*.yaml",
     "core/config/data/watchlists/*.yaml",
     "core/config/data/watchlists/examples/*.yaml",
+    # The exported report's template: without it the run-end report and
+    # every Export Results fail on an install from the wheel.
+    "core/export/templates/*",
     # The built web interface, served at /v2. Same trap as the assets above:
     # "web/dist/*" ships index.html and drops web/dist/assets/, which holds
     # every script, style sheet and font, so both lines are needed.

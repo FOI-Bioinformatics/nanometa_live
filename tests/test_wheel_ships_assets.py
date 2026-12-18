@@ -160,6 +160,26 @@ class TestVendoredAssetsAreShipped:
             )
 
 
+class TestEveryPackageFileIsShipped:
+    """Every tracked file of the package that is not Python source or a
+    README is in the wheel. The report template was not: on the air-gapped
+    rig of 2026-12-18 (an install from the wheel) the run-end report and
+    every Export Results failed with "'report.html' not found in search
+    path", which no editable install can show."""
+
+    def test_every_tracked_data_file_is_in_the_wheel(self, wheel_contents):
+        listed = subprocess.run(
+            ["git", "ls-files", "nanometa_live"], cwd=REPO_ROOT,
+            capture_output=True, text=True)
+        if listed.returncode != 0:
+            _unavailable("git ls-files is needed to list the package's files")
+        data = [f for f in listed.stdout.split()
+                if not f.endswith(".py") and pathlib.Path(f).name != "README.md"]
+        assert "nanometa_live/core/export/templates/report.html" in data
+        missing = [f for f in data if f not in wheel_contents]
+        assert not missing, f"not in the wheel: {missing}"
+
+
 class TestFrontendBuild:
     """The built interface (nanometa_live/web/dist) ships in the wheel.
 
