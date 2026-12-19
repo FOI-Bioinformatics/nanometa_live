@@ -530,8 +530,10 @@ def _create_collapsible_watchlist_files() -> dbc.Accordion:
                     # import: handle_upload writes the request,
                     # import_watchlist_worker (background) does the file
                     # I/O and writes the result, finalize_watchlist_import
-                    # (main process) applies the session side effects.
-                    dcc.Store(id="watchlist-import-request", data=None),
+                    # (main process) applies the session side effects. The
+                    # request Stores hold no ``data``: given None they write
+                    # it when they mount, and the worker starts.
+                    dcc.Store(id="watchlist-import-request"),
                     dcc.Store(id="watchlist-import-result", data=None),
                     # Same split for API validation: request_validation
                     # (main process) admits only a genuine click, so the
@@ -539,7 +541,7 @@ def _create_collapsible_watchlist_files() -> dbc.Accordion:
                     # progress modal the moment it is dispatched -- never
                     # spawns for the component-add fire that a freshly
                     # rendered table sends its ALL-pattern row buttons.
-                    dcc.Store(id="watchlist-validate-request", data=None),
+                    dcc.Store(id="watchlist-validate-request"),
                     # Help text for custom watchlists
                     html.Details([
                         html.Summary(
@@ -779,7 +781,9 @@ def _create_entry_edit_modal() -> dbc.Modal:
             dbc.ModalTitle("Edit Pathogen Entry", id="watchlist-edit-modal-title"),
         ]),
         dbc.ModalBody([
-            dcc.Store(id="watchlist-edit-taxid", data=None),
+            # The entry's stable id and the values the dialog opened with;
+            # Save sends both (plan 4d, decision 4).
+            dcc.Store(id="watchlist-edit-opened", data=None),
 
             # Taxonomy IDs section (read-only info)
             dbc.Card([
@@ -916,6 +920,9 @@ def _create_entry_edit_modal() -> dbc.Modal:
                     ),
                 ]),
             ]),
+            # Why a Save was not made (the entry changed since the dialog
+            # opened, a value refused, the state file not written).
+            html.Div(id="watchlist-edit-feedback"),
         ]),
         dbc.ModalFooter([
             dbc.Button(
@@ -932,6 +939,63 @@ def _create_entry_edit_modal() -> dbc.Modal:
             ),
         ]),
     ], id="watchlist-edit-modal", size="lg")
+
+
+def _create_startup_note() -> dbc.Alert:
+    """What the watchlist service found at boot (an unreadable or recovered
+    state file, missing lists, records naming no organism), shown until the
+    operator dismisses it (ruling G of plan 4d)."""
+    return dbc.Alert([
+        html.Div([
+            html.I(className="bi bi-exclamation-triangle-fill me-2"),
+            html.Strong("Watchlist state file: "),
+            html.Span(id="watchlist-startup-note-text"),
+        ]),
+        html.Div(id="watchlist-startup-note-feedback"),
+        dbc.Button("Dismiss", id="watchlist-startup-note-dismiss", size="sm",
+                   color="warning", outline=True, className="mt-2", n_clicks=0),
+    ], id="watchlist-startup-note", color="warning", is_open=False,
+        className="mb-3")
+
+
+def _create_remove_custom_modal() -> dbc.Modal:
+    """Confirmation dialog for removing a custom species (plan 4d, D6)."""
+    return dbc.Modal([
+        dcc.Store(id="watchlist-remove-target", data=None),
+        dbc.ModalHeader([
+            dbc.ModalTitle([
+                html.I(className="bi bi-exclamation-triangle-fill text-danger me-2"),
+                "Remove Custom Species",
+            ]),
+        ]),
+        dbc.ModalBody([
+            html.P([
+                "This removes ",
+                html.Strong(id="watchlist-remove-name"),
+                " from the watchlist. It is no longer screened, and its "
+                "settings are not kept.",
+            ], className="mb-2"),
+            html.P(
+                "Entries of a watchlist file cannot be removed; they can be "
+                "switched off.",
+                className="text-muted mb-0",
+            ),
+        ]),
+        dbc.ModalFooter([
+            dbc.Button(
+                "Cancel",
+                id="watchlist-remove-cancel-btn",
+                color="secondary",
+                n_clicks=0,
+            ),
+            dbc.Button(
+                [html.I(className="bi bi-trash me-1"), "Remove"],
+                id="watchlist-remove-confirm-btn",
+                color="danger",
+                n_clicks=0,
+            ),
+        ]),
+    ], id="watchlist-remove-modal", centered=True, is_open=False)
 
 
 def _create_api_details_modal() -> dbc.Modal:
@@ -1112,12 +1176,12 @@ def create_pathogen_row(
             # the organism can be detected at all.
             dbc.Col([
                 html.Div([
+                    # Display only: the badge is text, not a control (D11).
                     dbc.Badge(
                         [
                             html.I(className=f"bi {config['icon']} me-1"),
                             config["label"],
                         ],
-                        id={"type": "watchlist-row-mapping", "index": row_key},
                         color=config["color"],
                         className="kraken2-match-badge",
                         title="Kraken2 mapping status",
@@ -1198,12 +1262,26 @@ def create_pathogen_row(
                             html.I(className="bi bi-toggle-on" if enabled else "bi bi-toggle-off"),
                         ],
                         id={"type": "watchlist-row-toggle", "index": row_key},
+                        # The state a click asks for, never a flip of the
+                        # held one (plan 4d, decision 3).
+                        value="off" if enabled else "on",
                         size="sm",
                         color="success" if enabled else "secondary",
                         outline=not enabled,
                         title=f"{'Disable' if enabled else 'Enable'} {name}",
                     ),
-                ], size="sm"),
+                ] + ([
+                    # A custom species can be removed (D6); an entry of a
+                    # watchlist file only switched off.
+                    dbc.Button(
+                        html.I(className="bi bi-trash"),
+                        id={"type": "watchlist-row-remove", "index": row_key},
+                        size="sm",
+                        color="danger",
+                        outline=True,
+                        title=f"Remove {name}",
+                    ),
+                ] if entry.get("custom") else []), size="sm"),
             ], width=3),
         ], align="center", className=row_class),
     ], className="pathogen-row")
@@ -1262,25 +1340,11 @@ def _create_nested_pathogen_row(entry: Dict[str, Any], watchlist_id: str) -> htm
                 threat_badge(threat_level, className="small"),
             ], width=2),
 
-            # Threshold
+            # Threshold. An entry is edited from the main table's Edit
+            # button; the nested row has no control of its own (D11).
             dbc.Col([
                 html.Small(str(threshold)),
-            ], width=2),
-
-            # Actions
-            dbc.Col([
-                dbc.Button(
-                    html.I(className="bi bi-pencil"),
-                    id={"type": "watchlist-nested-edit", "index": row_key, "watchlist": watchlist_id},
-                    size="sm",
-                    color="link",
-                    className="p-0",
-                    title="Edit",
-                    # Hidden: no callback wired yet. Editing nested pathogens is
-                    # done via the main-table edit button (watchlist-row-edit).
-                    style={"display": "none"},
-                ),
-            ], width=2, className="text-end"),
+            ], width=4),
         ], align="center", className=row_class),
     ], className="nested-pathogen-row")
 
@@ -1307,8 +1371,7 @@ def _create_watchlist_pathogen_list(pathogens: List[Dict[str, Any]], watchlist_i
         dbc.Col(html.Small("", className="fw-bold"), width=1),
         dbc.Col(html.Small("Name", className="fw-bold"), width=5),
         dbc.Col(html.Small("Threat", className="fw-bold"), width=2),
-        dbc.Col(html.Small("Threshold", className="fw-bold"), width=2),
-        dbc.Col(html.Small("Actions", className="fw-bold text-end"), width=2),
+        dbc.Col(html.Small("Threshold", className="fw-bold"), width=4),
     ], className="py-1 border-bottom bg-white sticky-top")
 
     # Pathogen rows
@@ -1408,17 +1471,6 @@ def create_watchlist_file_item(wl: Dict[str, Any]) -> html.Div:
 
             # Actions
             dbc.Col([
-                dbc.Button(
-                    html.I(className="bi bi-eye"),
-                    id={"type": "watchlist-file-view", "index": wl_id},
-                    size="sm",
-                    color="secondary",
-                    outline=True,
-                    title="View in main table",
-                    className="me-1",
-                    # Hidden: no callback wired yet.
-                    style={"display": "none"},
-                ),
                 dbc.Button(
                     html.I(className="bi bi-trash"),
                     id={"type": "watchlist-file-delete", "index": wl_id},
@@ -1543,10 +1595,14 @@ def create_missing_genome_item(entry: Dict[str, Any]) -> html.Div:
     Returns:
         html.Div containing the missing genome item
     """
+    from nanometa_live.core.utils.genome_manager import genome_cache_taxid
+
     taxid = entry.get("taxid", 0)
+    # The Download button names the genome as the counts do: the database
+    # taxid first (F4), so the fetched genome lands where the row looks.
+    genome_taxid = genome_cache_taxid(entry) or taxid
     name = entry.get("name", "Unknown")
     threat_level = entry.get("threat_level", "moderate")
-
 
     return html.Div([
         dbc.Row([
@@ -1567,7 +1623,7 @@ def create_missing_genome_item(entry: Dict[str, Any]) -> html.Div:
             dbc.Col([
                 dbc.Button(
                     html.I(className="bi bi-download"),
-                    id={"type": "genome-download-single-btn", "index": taxid},
+                    id={"type": "genome-download-single-btn", "index": genome_taxid},
                     color="primary",
                     size="sm",
                     outline=True,

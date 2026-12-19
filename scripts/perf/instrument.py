@@ -187,6 +187,7 @@ def reset_caches() -> None:
     kh._TAXONOMY_CACHE.clear()
     pcp._breadth_cache.clear()
     om._memo.clear()
+    om.clear_sample_organisms()
     dh._pathogen_check_memo.clear()
     pdb._dangerous_check_memo.clear()
     from nanometa_live.core.utils import seqkit_batch_cache as sbc
@@ -197,7 +198,48 @@ def reset_caches() -> None:
 
     from nanometa_live.app.utils.freshness import clear_freshness_memo
 
+    from nanometa_live.core.workflow.on_demand_helpers import clear_checks_memo
+
+    from nanometa_live.viewmodels.notices import clear_notices_memo
+
+    from nanometa_live.viewmodels.dashboard import clear_sample_table_memo
+
+    from nanometa_live.viewmodels.qc_table import clear_qc_table_memo
+
+    from nanometa_live.viewmodels.qc_charts import clear_qc_charts_memo
+
+    from nanometa_live.viewmodels.taxonomy import clear_taxonomy_memo
+
+    from nanometa_live.viewmodels.qc_inputs import clear_processed_files_memo
+
+    from nanometa_live.viewmodels.validation import clear_validation_memo
+    from nanometa_live.viewmodels.validation_reads import clear_reads_memo
+    from nanometa_live.viewmodels.validation_coverage_detail import (
+        clear_coverage_detail_memo,
+    )
+    from nanometa_live.viewmodels.validation_consensus import clear_consensus_memo
+    from nanometa_live.viewmodels.configuration import clear_configuration_memo
+    from nanometa_live.viewmodels.deployment import clear_estimate_memo
+    from nanometa_live.core.workflow.acknowledgements import clear_ack_log_memo
+
     bvp.reset_validation_parsers()
+    clear_checks_memo()
+    clear_notices_memo()
+    clear_sample_table_memo()
+    clear_qc_table_memo()
+    clear_qc_charts_memo()
+    clear_taxonomy_memo()
+    clear_processed_files_memo()
+    clear_validation_memo()
+    clear_reads_memo()
+    clear_coverage_detail_memo()
+    clear_consensus_memo()
+    clear_configuration_memo()
+    clear_estimate_memo()
+    clear_ack_log_memo()
+    from nanometa_live.core.watchlist.broad_taxa import clear_norm_cache
+
+    clear_norm_cache()
     clear_batch_progress_memo()
     clear_freshness_memo()
     staleness.clear()
@@ -206,6 +248,15 @@ def reset_caches() -> None:
     from nanometa_live.core.utils.chopper_counts import clear_chopper_counts_cache
 
     clear_chopper_counts_cache()
+    from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
+
+    clear_taxpasta_cache()
+    from nanometa_live.api.export_registry import reset_export_registry
+
+    reset_export_registry()
+    from nanometa_live.core.watchlist.service import reset_watchlist_service
+
+    reset_watchlist_service()
     with lu._parse_locks_lock:
         lu._parse_locks.clear()
 

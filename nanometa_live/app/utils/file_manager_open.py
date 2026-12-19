@@ -7,8 +7,8 @@ back up data, or copy a genome cache between machines.
 
 Calls the platform-native handler via subprocess. We never elevate
 privileges and we never fall back to opening the file's contents (so
-clicking the row for kraken2_databases.local.yaml opens the parent
-directory, not a text editor). All errors are returned as a string
+clicking the row of a file opens its parent directory, not a text
+editor). All errors are returned as a string
 rather than raised so the caller can surface them as a toast without
 dealing with exception types.
 """

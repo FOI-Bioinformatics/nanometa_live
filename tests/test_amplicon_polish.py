@@ -37,27 +37,24 @@ class TestMinLengthZeroTrap:
         assert _coerce_min_length(300, "chopper_minlength") == 300
 
     @staticmethod
-    def _range_errors(**overrides):
-        import inspect
-        from nanometa_live.app.tabs.config_tab_helpers import _validate_numeric_ranges
-        kwargs = {
-            name: None
-            for name in inspect.signature(_validate_numeric_ranges).parameters
-        }
-        kwargs.update(overrides)
-        return _validate_numeric_ranges(**kwargs)
+    def _range_errors(**values):
+        """The refused fields of an Apply of ``values`` (by configuration
+        key), from the one parser (plan 4b Task 3; the Dash-only range
+        checker it replaced is gone)."""
+        from nanometa_live.viewmodels.configuration_apply import parse_config_values
+        _config, refusal = parse_config_values(values, {})
+        return dict(refusal.fields) if refusal else {}
 
     def test_range_check_rejects_zero(self):
-        assert any("Chopper minimum length" in e
-                   for e in self._range_errors(chopper_minlength=0))
-        assert any("Filtlong minimum length" in e
-                   for e in self._range_errors(filtlong_minlength=0))
+        # Plan 4b, C8: the sentence names the field by its label.
+        assert "Minimum read length (bp)" in self._range_errors(
+            chopper_minlength=0)["chopper_minlength"]
+        assert "Filtlong minimum length" in self._range_errors(
+            filtlong_min_length=0)["filtlong_min_length"]
 
     def test_range_check_accepts_one(self):
-        assert not any(
-            "minimum length" in e
-            for e in self._range_errors(chopper_minlength=1, filtlong_minlength=1)
-        )
+        refused = self._range_errors(chopper_minlength=1, filtlong_min_length=1)
+        assert not {"chopper_minlength", "filtlong_min_length"} & set(refused)
 
     def test_form_min_is_one(self):
         from nanometa_live.app.components.config_form import create_config_form
@@ -82,10 +79,14 @@ class TestMinLengthZeroTrap:
 class TestN50AmpliconBands:
     def _card_str(self, n50, amplicon_mode):
         from nanometa_live.app.components.organism_components import ReadStatisticsCard
+        from nanometa_live.viewmodels.qc_cards import read_statistics_view
+        from nanometa_live.viewmodels.qc_inputs import QcInputs
+        # The card renders its view (plan 3c Task 10).
+        inputs = QcInputs(fastp_payloads=(), classified=None, unclassified=None,
+                          seqkit={"mean_length": 400.0, "n50": n50,
+                                  "gc_percent": 50.0, "total_reads": 10})
         return str(ReadStatisticsCard(
-            mean_length=400.0, n50=n50, gc_content=50.0,
-            source="seqkit", amplicon_mode=amplicon_mode,
-        ))
+            read_statistics_view(inputs, amplicon=amplicon_mode)))
 
     def test_amplicon_n50_not_red(self):
         # A 460 bp V3-V4 amplicon has N50 ~460 by design; the whole-genome

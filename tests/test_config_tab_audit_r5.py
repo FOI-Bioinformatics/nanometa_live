@@ -16,10 +16,8 @@ from dash import Dash, no_update
 from dash_test_utils import get_callback_fn as _callback_fn
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
 from nanometa_live.app.tabs.config_tab import register_config_callbacks
-from nanometa_live.app.tabs.config_tab_helpers import (
-    build_config_from_form,
-    config_form_dirty,
-)
+from nanometa_live.app.tabs.config_tab_helpers import config_form_dirty
+from dash_test_utils import build_config_from_form, hold_config
 from nanometa_live.core.config.config_loader import ConfigLoader
 from nanometa_live.core.config.parameter_mapping import create_nextflow_params
 
@@ -65,11 +63,14 @@ def _init_fn(app):
 def _apply(app):
     fn = _callback_fn(app, "app-config", input_contains="apply-config-request")
 
-    def invoke(current_config, backend_status=None, **overrides):
+    def invoke(current_config, **overrides):
         by_name = {kw: None for _, kw in CONFIG_FORM_FIELDS}
         by_name.update(overrides)
         values = [by_name[kw] for _, kw in CONFIG_FORM_FIELDS]
-        return fn({"n": 1}, *values, current_config, backend_status or {"running": False})
+        # Apply is a configuration service operation from this tab's version
+        # (plan 4b); the outputs it adds come last.
+        service = hold_config(current_config)
+        return fn({"n": 1}, *values, {"version": service.version}, None, False)[:6]
     return invoke
 
 
@@ -270,9 +271,15 @@ class TestB1RealtimeOnlyFieldsSaySo:
         "max-file-age-input", "kraken2-incremental-input",
     ])
     def test_help_text_names_the_mode(self, cid):
-        src = (PKG / "app" / "components" / "config_form.py").read_text()
-        start = src.index(f'id="{cid}"')
-        block = src[max(0, start - 600): start + 900]
+        # The form's words live in the field registry since plan 4b (the Dash
+        # form draws them from there): the field's label, help, tooltip and
+        # the help it shows in each processing mode.
+        from nanometa_live.viewmodels.configuration_fields import (
+            FIELD_BY_WIDGET, MODE_STATES)
+        spec = FIELD_BY_WIDGET[cid]
+        block = " ".join(filter(None, [spec.label, spec.help, spec.tooltip] + [
+            state[2] for (key, _mode), state in MODE_STATES.items()
+            if key == spec.key]))
         assert re.search(r"real-?time|live mode|live sequencing", block, re.I), (
             f"{cid} is dropped from the launch in batch mode; its help text "
             "does not say the field applies to real-time only"

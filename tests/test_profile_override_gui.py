@@ -164,13 +164,13 @@ class TestSeedControls:
 
 class TestDbInfoBuilder:
     def test_key_set_is_stable(self):
-        from nanometa_live.app.utils.db_info import build_db_info
+        from nanometa_live.core.taxonomy.db_info import build_db_info
         info = build_db_info(DatabaseProfile(), db_hash="h", path="p")
         assert set(info) == {"path", "type", "detected_by", "overridden",
                              "taxids_are_ncbi", "nomenclature", "hash"}
 
     def test_optional_sections_carry_through(self):
-        from nanometa_live.app.utils.db_info import build_db_info
+        from nanometa_live.core.taxonomy.db_info import build_db_info
         info = build_db_info(
             None, stats={"a": 1}, coverage={"summary": "s"})
         assert info["stats"] == {"a": 1}

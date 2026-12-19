@@ -22,7 +22,9 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-from nanometa_live.app.tabs.preparation_tab import _genome_taxid_for_entry
+from nanometa_live.core.workflow.mobile_lab_preparer import (
+    genome_taxid_for_entry as _genome_taxid_for_entry,
+)
 
 
 class TestGenomeTaxidForEntry:
@@ -39,9 +41,9 @@ class TestGenomeTaxidForEntry:
         entry = {"taxid": 11292, "db_taxid": None}
         assert _genome_taxid_for_entry(entry) == 11292
 
-    def test_no_identifier_returns_zero(self):
-        assert _genome_taxid_for_entry({"name": "x"}) == 0
-        assert _genome_taxid_for_entry({"taxid": 0, "db_taxid": 0}) == 0
+    def test_no_identifier_returns_none(self):
+        assert _genome_taxid_for_entry({"name": "x"}) is None
+        assert _genome_taxid_for_entry({"taxid": 0, "db_taxid": 0}) is None
 
 
 class TestStatsCountDbKeyedGenomes:
@@ -104,7 +106,7 @@ class TestStatsCountDbKeyedGenomes:
         from nanometa_live.app.tabs import preparation_tab
         with _patch.object(preparation_tab, "ctx") as mock_ctx:
             mock_ctx.triggered_id = "genome-refresh-btn"
-            out = fn(1, None, "watchlist-tab",
+            out = fn(1, None, "watchlist-tab", None, None,
                      {"genome_cache_dir": str(tmp_path)})
         downloaded, missing = out[0], out[1]
 

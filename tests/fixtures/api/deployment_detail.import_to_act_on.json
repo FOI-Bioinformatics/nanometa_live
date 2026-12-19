@@ -1,0 +1,33 @@
+{
+  "action_items": [
+    "Set the Kraken2 database path before starting analysis (it is transferred separately from the bundle).",
+    "The bundled taxid mappings were built for a different Kraken2 database; point the Kraken2 database path at the one the bundle was built for, or run the taxid mappings stage on the Preparation page to rebuild them here. Otherwise the readiness check and the run will not find the mappings."
+  ],
+  "blockers": [],
+  "kind": "bundle_import",
+  "needs_confirmation": [],
+  "notes": [
+    {
+      "level": "info",
+      "sentence": "The watchlist of the bundle is used."
+    }
+  ],
+  "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
+  "refusal": null,
+  "restart_note": "After a restart, Nanometa Live uses this configuration only when it is started with --config /home/operator/.nanometa/data/config.yaml.",
+  "size_text": null,
+  "stage_links": [
+    {
+      "label": "Building taxonomy index",
+      "stage": "build_index"
+    },
+    {
+      "label": "Generating taxid mappings",
+      "stage": "generate_mappings"
+    }
+  ],
+  "state": "done",
+  "warnings": [
+    "Import was FORCED past non-fatal problems; review the warnings above before trusting this installation."
+  ]
+}

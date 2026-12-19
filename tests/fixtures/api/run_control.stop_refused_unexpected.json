@@ -1,0 +1,10 @@
+{
+  "epoch": 7,
+  "job": null,
+  "refusal": {
+    "code": "unexpected",
+    "level": "danger",
+    "message": "The stop could not be completed: KeyError.",
+    "title": "Not completed"
+  }
+}

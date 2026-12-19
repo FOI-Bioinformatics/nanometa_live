@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tests.dash_test_utils import get_callback_fn, make_callback_app
+from tests.dash_test_utils import get_callback_fn, hold_config, make_callback_app
 
 pytestmark = pytest.mark.callback
 
@@ -37,11 +37,14 @@ def reset_fn():
 
 
 def test_reset_keeps_folders_offline_and_mode(reset_fn, tmp_path):
-    from nanometa_live.app.tabs import config_tab
+    # Reset is a configuration service operation (plan 4b), which persists.
+    from nanometa_live.api import config_service
+    service = hold_config(dict(SESSION))
     saved = {}
-    with patch.object(config_tab, "autosave_session_config",
-                      side_effect=lambda c: saved.update(c)):
-        config, _note, _refresh, _draft, snapshot = reset_fn(1, str(tmp_path), SESSION)
+    with patch.object(config_service, "autosave_session_config",
+                      side_effect=lambda c, *_a: saved.update(c)):
+        config, _note, _refresh, _draft, snapshot, *_ = reset_fn(
+            1, {"version": service.version}, SESSION)
     for key in ("data_dir", "project_dir", "offline_mode", "gui_port",
                 "visualization_only", "main_dir"):
         assert config[key] == SESSION[key], key
@@ -50,9 +53,10 @@ def test_reset_keeps_folders_offline_and_mode(reset_fn, tmp_path):
 
 
 def test_reset_restores_analysis_settings(reset_fn, tmp_path):
-    from nanometa_live.app.tabs import config_tab
+    from nanometa_live.api import config_service
     from nanometa_live.core.config.config_loader import default_config
-    with patch.object(config_tab, "autosave_session_config"):
-        config, *_ = reset_fn(1, str(tmp_path), SESSION)
+    service = hold_config(dict(SESSION))
+    with patch.object(config_service, "autosave_session_config"):
+        config, *_ = reset_fn(1, {"version": service.version}, SESSION)
     assert config["min_reads_for_validation"] == default_config()["min_reads_for_validation"]
     assert config["analysis_name"] != "Edited name"

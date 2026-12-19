@@ -99,8 +99,10 @@ def results_unreadable_descriptor(detail: Optional[str] = None) -> VerdictDescri
     audit 2026-10-28, M1). Amber with a red border, like the other
     failure states: the measurement is missing, not negative.
     """
-    subtitle = ("The results directory could not be read this poll -- the "
-                "screening verdict is suspended until it can be")
+    # No "this poll": a report that will not parse stays that way until the
+    # file changes, and the wording must not promise that it will pass.
+    subtitle = ("Results could not be read -- the screening verdict is "
+                "suspended until they can be")
     if detail:
         subtitle += f" ({detail})"
     return VerdictDescriptor(
@@ -110,6 +112,31 @@ def results_unreadable_descriptor(detail: Optional[str] = None) -> VerdictDescri
         subtitle=subtitle,
         sub_color="#664d03", bg_color="#fff3cd", border_color="#dc3545",
     )
+
+
+def unreadable_reports_clause(count: int) -> str:
+    """The clause for reports a verdict's own load could not open or parse.
+
+    There is no earlier copy of them to show. The count is of report files:
+    with per-batch reports a sample can be partly in the counts, so the
+    clause speaks of the reports' reads, not of samples (2026-11-27).
+    """
+    one = count == 1
+    return (f"{count} report{'' if one else 's'} could not be read - "
+            f"{'its' if one else 'their'} reads are not in these counts")
+
+
+def _stop_clause(stop_reason: Optional[str], after_classification: bool) -> str:
+    """The clause for a run stopped before it finished: after every barcode
+    was classified only the later steps may be incomplete; before that the
+    counts are partial."""
+    if after_classification:
+        head = "run stopped after every barcode was classified"
+        tail = " - confirmation testing and later steps may be incomplete"
+    else:
+        head = "run stopped before its input was exhausted"
+        tail = " - counts are partial"
+    return head + (f" ({stop_reason})" if stop_reason else "") + tail
 
 
 def with_failure_clauses(
@@ -124,6 +151,8 @@ def with_failure_clauses(
     input_layout_mismatch: Optional[str] = None,
     batch_progress_clause: Optional[str] = None,
     disk_low: Optional[str] = None,
+    unreadable_reports: int = 0,
+    stopped_after_classification: bool = False,
 ) -> VerdictDescriptor:
     """Append run-health clauses to a data-state descriptor's subtitle.
 
@@ -134,7 +163,11 @@ def with_failure_clauses(
     ``run_stopped`` names a run ended by the operator or by the inactivity
     backstop before its input was exhausted (round-4 audit, H2): an ALL
     CLEAR over such a run is a partial screen, and the banner must not read
-    like one over a finished run.
+    like one over a finished run. ``stopped_after_classification``: the
+    chunk plan shows every barcode classified before the stop (a batch run
+    stopped during confirmation testing), so the counts are complete and
+    only the later steps are not; saying "counts are partial" there was
+    false (Phase 5 rehearsal, 2026-12-13).
     """
     clauses = []
     if pipeline_error:
@@ -143,10 +176,7 @@ def with_failure_clauses(
             clause += f" ({pipeline_error_detail})"
         clauses.append(clause)
     if run_stopped:
-        clause = "run stopped before its input was exhausted"
-        if stop_reason:
-            clause += f" ({stop_reason})"
-        clauses.append(clause + " - counts are partial")
+        clauses.append(_stop_clause(stop_reason, stopped_after_classification))
     if failed_tasks:
         # nanometanf isolates per-sample failures (errorStrategy ignore) and
         # the run carries on; the reads of a failed batch are simply absent
@@ -161,6 +191,8 @@ def with_failure_clauses(
             f"{stale_samples} sample{'s' if stale_samples != 1 else ''} "
             "serving stale data"
         )
+    if unreadable_reports:
+        clauses.append(unreadable_reports_clause(unreadable_reports))
     if input_layout_mismatch:
         # The sample names this verdict attributes to are the pipeline's
         # grouping of what it found, not the grouping the operator declared

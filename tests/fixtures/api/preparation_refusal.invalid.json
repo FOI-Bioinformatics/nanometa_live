@@ -1,0 +1,5 @@
+{
+  "code": "invalid",
+  "detail": "The archive to import was not found, or is not a .tar.gz, .tgz, .tar or .zip file.",
+  "title": "Request refused"
+}

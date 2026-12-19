@@ -5,7 +5,7 @@
 ```bash
 git clone https://github.com/FOI-Bioinformatics/nanometa_live.git
 cd nanometa_live
-conda env create -f nanometa_live_env.yml   # includes Nextflow >= 26.04.0
+conda env create -f nanometa_live_env.yml   # includes Nextflow >= 26.10.8
 conda activate nanometa_live_env
 pip install -e ".[dev]"
 pytest -q

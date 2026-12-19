@@ -1,0 +1,6 @@
+{
+  "code": "file_not_removed",
+  "current": null,
+  "detail": "Imported list is switched off and no longer screened, but its file could not be removed (PermissionError); it is still listed and can be deleted again.",
+  "title": "Watchlist file not removed"
+}

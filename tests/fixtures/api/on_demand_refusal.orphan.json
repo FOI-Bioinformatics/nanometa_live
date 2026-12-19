@@ -1,0 +1,5 @@
+{
+  "code": "orphan",
+  "detail": "A pipeline from an earlier session is still running on these results (Nextflow PID 48213). Wait for it to finish, or stop it with: kill 48213",
+  "title": "A pipeline from an earlier session is still running"
+}

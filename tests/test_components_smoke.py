@@ -20,6 +20,7 @@ from nanometa_live.app.components.coverage_plots import (
     create_cumulative_coverage_figure,
     create_depth_histogram_figure,
 )
+from nanometa_live.viewmodels.validation_coverage_detail import coverage_detail_of
 from nanometa_live.app.components.header import create_header
 from nanometa_live.app.components.waiting_banner import waiting_for_first_batch_banner
 from nanometa_live.core.parsers.paf_coverage_parser import CoverageData
@@ -53,13 +54,13 @@ class TestSimpleBuilders:
 
 class TestCoveragePlots:
     def test_depth_figure(self, coverage):
-        assert isinstance(create_coverage_depth_figure(coverage), go.Figure)
+        assert isinstance(create_coverage_depth_figure(coverage_detail_of(coverage)), go.Figure)
 
     def test_cumulative_figure(self, coverage):
-        assert isinstance(create_cumulative_coverage_figure(coverage), go.Figure)
+        assert isinstance(create_cumulative_coverage_figure(coverage_detail_of(coverage)), go.Figure)
 
     def test_histogram_figure(self, coverage):
-        assert isinstance(create_depth_histogram_figure(coverage), go.Figure)
+        assert isinstance(create_depth_histogram_figure(coverage_detail_of(coverage)), go.Figure)
 
     def test_stats_summary_is_component(self, coverage):
-        assert isinstance(create_coverage_stats_summary(coverage), Component)
+        assert isinstance(create_coverage_stats_summary(coverage_detail_of(coverage)), Component)

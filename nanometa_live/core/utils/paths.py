@@ -20,6 +20,7 @@ Usage::
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -31,6 +32,20 @@ from typing import Mapping
 DEFAULT_DATA_DIR = "~/.nanometa"
 
 
+#: The folder name of a running app's background-callback cache under
+#: ``NanometaPaths.cache``: ``run-<pid>-<unix time>``, one per app process
+#: (``app.app._per_run_cache_dir``). The app sweeps the folders of
+#: processes that no longer run, and a bundle export leaves them out. Group
+#: 1 is the process id.
+CALLBACK_CACHE_RE = re.compile(r"^run-(\d+)-\d+$")
+
+
+def callback_cache_name(pid: int, started: int) -> str:
+    """The callback-cache folder name of the app process ``pid`` started at
+    ``started`` (unix seconds); it matches ``CALLBACK_CACHE_RE``."""
+    return f"run-{int(pid)}-{int(started)}"
+
+
 @dataclass(frozen=True)
 class NanometaPaths:
     """Resolved directory layout, split across two scopes.
@@ -39,7 +54,7 @@ class NanometaPaths:
 
     * ``data_dir`` -- per-installation GLOBAL state, shared across every
       analysis: the taxonomy ``cache``, downloaded ``genomes``/``blast``
-      databases, the kraken2 download registry, ``logs``. Defaults to
+      databases, ``logs``. Defaults to
       ``~/.nanometa`` and is moved with ``--data-dir``.
     * ``project_dir`` -- the operator's current analysis directory. PROJECT
       state lives in ``<project_dir>/.nanometa/`` (the ``project_state``
@@ -126,6 +141,12 @@ class NanometaPaths:
         return self.project_state / "watchlist_toggle_state.yaml"
 
     @property
+    def watchlist_state(self) -> Path:
+        """The project's watchlist state file (plan 4d), written only by the
+        watchlist service (``core/watchlist/service.py``)."""
+        return self.project_state / "watchlist_state.yaml"
+
+    @property
     def last_session_yaml(self) -> Path:
         return self.configs / "last-session.yaml"
 
@@ -148,6 +169,8 @@ class NanometaPaths:
     # ---- global (per-installation) subdirectories ----------------------
     @property
     def cache(self) -> Path:
+        """The installation's cache folder. Each running app keeps its
+        background-callback cache in it, ``callback_cache_name(pid, ts)``."""
         return self.data_dir / "cache"
 
     @property
@@ -161,15 +184,6 @@ class NanometaPaths:
     @property
     def logs(self) -> Path:
         return self.data_dir / "logs"
-
-    @property
-    def kraken2_local_registry(self) -> Path:
-        return self.data_dir / "kraken2_databases.local.yaml"
-
-    @property
-    def kraken2_databases(self) -> Path:
-        """Where GUI-downloaded Kraken2 databases are stored (global)."""
-        return self.data_dir / "kraken2_databases"
 
     def ensure_dirs(self) -> None:
         """Create the standard subdirectories if they do not exist."""
@@ -267,7 +281,10 @@ def resolve_project_dir(
     config: dict | None = None,
     config_path: str | os.PathLike[str] | None = None,
 ) -> str:
-    """Resolve the project root: flag > environment > ``~/nanometa-projects/<name>``.
+    """Resolve the project root: flag > environment > the configuration
+    file's ``project_dir`` (only when it is the file's own folder, as an
+    imported bundle's ``<home>/config.yaml`` names ``<home>``) >
+    ``~/nanometa-projects/<name>``.
 
     The default used to be :func:`os.getcwd`, which meant launching from a
     clone wrote the run's results, taxid mappings, toggle state and operator
@@ -279,7 +296,7 @@ def resolve_project_dir(
     The name comes from what the operator already stated: the analysis name,
     else the config file's stem, else ``default``.
     """
-    raw = explicit or get_project_dir_from_env()
+    raw = explicit or get_project_dir_from_env() or _existing_project_in(config_path)
     if raw:
         return os.path.abspath(os.path.expanduser(str(raw)))
 
@@ -290,6 +307,36 @@ def resolve_project_dir(
         os.path.join(os.path.expanduser(DEFAULT_PROJECTS_ROOT),
                      project_name_slug(name))
     )
+
+
+def _existing_project_in(config_path: str | os.PathLike[str] | None) -> str | None:
+    """The ``project_dir`` a configuration file names, when that is the
+    file's own folder; else None.
+
+    A deployment bundle's import writes ``<home>/config.yaml`` naming
+    ``<home>`` as its project, where it restored the watchlist state (plan
+    4d, Ruling H), so a launch with ``--config <home>/config.yaml`` reads
+    it. Any other ``project_dir`` a file carries is not used: every
+    GUI-saved preset and ``last-session.yaml`` carry the session's project,
+    and booting on it would make two instances started from presets of one
+    session share one project and state file. A file that cannot be read
+    gives None; the configuration load that follows reports it.
+    """
+    if not config_path:
+        return None
+    try:
+        import yaml
+
+        with open(config_path, encoding="utf-8") as handle:
+            data = yaml.safe_load(handle)
+        named = data.get("project_dir") if isinstance(data, dict) else None
+        if not isinstance(named, str) or not named.strip():
+            return None
+        folder = os.path.realpath(os.path.expanduser(named.strip()))
+        own = os.path.realpath(os.path.dirname(os.path.abspath(config_path)))
+    except Exception:  # noqa: BLE001 -- any unreadable file reads as "names none"
+        return None
+    return folder if folder == own else None
 
 
 def get_project_dir_from_env() -> str | None:

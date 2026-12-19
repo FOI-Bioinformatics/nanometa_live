@@ -1,0 +1,53 @@
+{
+  "controls": {
+    "start": {
+      "available": false,
+      "label": "Start Analysis",
+      "reason": "An analysis is already running.",
+      "recheck": false
+    },
+    "stop": {
+      "available": true,
+      "label": "Stop Analysis"
+    }
+  },
+  "epoch": 7,
+  "header": {
+    "color": "green",
+    "details": "Files processed: 28 / 31, 1 task failed (skipped)",
+    "text": "RUNNING"
+  },
+  "offline": false,
+  "run": {
+    "color": "success",
+    "ended_at": null,
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "ACTIVE",
+    "started_at": 1789995600.0
+  },
+  "server_time": 1790000000.0,
+  "status": {
+    "completed": false,
+    "errors": [],
+    "files_processed": 28,
+    "files_waiting": 31,
+    "pipeline_status": "running",
+    "processes_failed": 1,
+    "running": true,
+    "start_time": "2026-09-21T13:00:00",
+    "stop_reason": null,
+    "stopped_run": false
+  },
+  "throughput": {
+    "files_per_min": null,
+    "files_text": "",
+    "last_data_age_s": 192.0,
+    "last_data_at": 1789999808.0,
+    "last_data_text": "3m12s",
+    "reads_per_min": 0.0,
+    "reads_text": "0 reads/min",
+    "state": "stalled",
+    "text": "Throughput stalled 0 reads/min last data 3m12s"
+  }
+}

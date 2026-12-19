@@ -6,6 +6,7 @@ handling configuration, execution, and monitoring. It replaces the Snakemake
 workflow manager while maintaining a compatible interface.
 """
 
+import csv
 import os
 import json
 import shutil
@@ -17,6 +18,7 @@ import subprocess
 import threading
 import re
 import yaml
+from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Tuple
 
@@ -26,6 +28,7 @@ from nanometa_live.core.config.parameter_mapping import (
     pop_launch_warnings,
     validate_nanometanf_params
 )
+from nanometa_live.core.utils import task_names
 from nanometa_live.core.workflow.pipeline_compat import check_pipeline_compatibility
 
 
@@ -1270,13 +1273,7 @@ class NextflowManager:
                 full_name = parts[name_idx] if name_idx < len(parts) else ""
                 status = parts[status_idx] if status_idx < len(parts) else ""
 
-                # Extract the process name (last component before the sample tag)
-                # e.g., "NANOMETANF:QC_ANALYSIS:FASTQC (barcode01)" -> "FASTQC"
-                process_name = full_name
-                if '(' in full_name:
-                    process_name = full_name.split('(')[0].strip()
-                if ':' in process_name:
-                    process_name = process_name.split(':')[-1].strip()
+                process_name = task_names.process_name(full_name)
 
                 # Initialize stage tracking if needed
                 if process_name and process_name not in stage_progress:
@@ -1305,7 +1302,7 @@ class NextflowManager:
                         current_stage = process_name  # Track currently running stage
                 elif status in ("FAILED", "ABORTED"):
                     failed += 1
-                    label = full_name.split(':')[-1].strip() if full_name else process_name
+                    label = task_names.task_label(full_name)
                     if label and label not in failed_tasks:
                         failed_tasks.append(label)
                     if process_name:
@@ -1380,6 +1377,57 @@ class NextflowManager:
                 params = json.load(f)
 
             outdir = params.get("outdir", "")
+            ledger = self._ledger_files_processed(outdir)
+            stats = self._snapshot_stats(outdir)
+            if ledger is not None:
+                stats["files_processed"] = ledger
+            return stats
+
+        except (json.JSONDecodeError, FileNotFoundError, PermissionError, OSError, UnicodeDecodeError):
+            logging.exception("Error parsing realtime stats")
+            return {}
+
+    def _ledger_files_processed(self, outdir: str) -> Optional[int]:
+        """Input files this run has classified, from nanometanf's ledger.
+
+        ``pipeline_info/processed_inputs.tsv`` gains one line per input file
+        whose batch reached its per-batch report. The snapshot statistics
+        come from a later, lower-priority step: on a 96-barcode real-time
+        run the first snapshot was written 7.5 min after Start, when 67
+        barcodes already had reports, and with confirmation testing on none
+        was written in 42 min, so a stopped run read "0 files processed"
+        over 85 classified files (2026-12-16). Lines finished before this
+        launch (a Continue keeps the previous run's) are not counted. None
+        when there is no ledger or it cannot be read.
+        """
+        path = os.path.join(outdir, "pipeline_info", "processed_inputs.tsv")
+        cutoff = (datetime.fromtimestamp(self._launched_at - 1.0)
+                  if self._launched_at is not None else None)
+        files = set()
+        try:
+            with open(path, newline="", encoding="utf-8") as handle:
+                for row in csv.DictReader(handle, delimiter="\t"):
+                    source = row.get("source_file")
+                    if not source:
+                        continue
+                    if cutoff is not None:
+                        try:
+                            done = datetime.fromisoformat(
+                                (row.get("completed_at") or "").strip())
+                        except ValueError:
+                            continue
+                        if done.tzinfo is not None:
+                            done = done.astimezone().replace(tzinfo=None)
+                        if done < cutoff:
+                            continue
+                    files.add(source)
+        except (OSError, UnicodeDecodeError, csv.Error):
+            return None
+        return len(files)
+
+    def _snapshot_stats(self, outdir: str) -> Dict[str, Any]:
+        """Files and batches counted from the real-time snapshot statistics."""
+        try:
             stats_dir = os.path.join(outdir, "realtime_batch_stats")
 
             if not os.path.isdir(stats_dir):

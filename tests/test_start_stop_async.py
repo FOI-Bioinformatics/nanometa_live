@@ -36,7 +36,7 @@ class TestAsyncTransitions:
 
         with patch.object(manager, "start", side_effect=slow_start):
             t0 = time.perf_counter()
-            ok, _msg = manager.start_async()
+            ok, _msg, _tid = manager.start_async()
             elapsed = time.perf_counter() - t0
             assert ok is True
             assert elapsed < 0.2
@@ -65,7 +65,7 @@ class TestAsyncTransitions:
 
         with patch.object(manager, "start", side_effect=slow_start):
             assert manager.start_async()[0] is True
-            ok, msg = manager.start_async()
+            ok, msg, _tid = manager.start_async()
             assert ok is False
             assert "in progress" in msg.lower()
             release["go"] = True
@@ -110,16 +110,18 @@ class TestCallbacksReturnInstantly:
         backend.detect_existing_results = MagicMock(return_value=[])
         backend.start = MagicMock(
             side_effect=AssertionError("blocking start() on the click path"))
-        backend.start_async = MagicMock(return_value=(True, "Starting..."))
+        backend.start_async = MagicMock(return_value=(True, "Starting...", 1))
         app = self._app_fns(backend)
         from tests.dash_test_utils import get_callback_fn
-        fn = get_callback_fn(app, "collision-modal",
-                             input_contains="start-stop-button")
-        ready = {"ready": True, "checks": [
-            {"name": "Kraken2 Database", "passed": True, "severity": "critical", "message": "ok"}]}
-        out = fn(1, {"analysis_name": "run", "project_dir": str(tmp_path)},
-                 {"running": False}, ready)
-        toast, _cfg, _stop_modal, _cmodal, _cbody, _pending, status = out
+        from tests.dash_test_utils import holding
+        # The configuration pressed is the service's (plan 4b, C10).
+        fn = holding(get_callback_fn(app, "collision-modal",
+                                     input_contains="start-stop-button"), 1)
+        from tests.run_control_scenarios import READY, process_readiness
+        config = {"analysis_name": "run", "project_dir": str(tmp_path)}
+        with process_readiness(READY, config):
+            out = fn(1, config, {"running": False})
+        toast, _cfg, _stop_modal, _cmodal, _cbody, _pending, status, _held = out
         backend.start_async.assert_called_once()
         assert status.get("running") is True and status.get("starting") is True
         assert "start" in toast["title"].lower()
@@ -128,7 +130,8 @@ class TestCallbacksReturnInstantly:
         backend = BackendManager(str(tmp_path))
         backend.stop = MagicMock(
             side_effect=AssertionError("blocking stop() on the click path"))
-        backend.stop_async = MagicMock(return_value=(True, "Stopping..."))
+        backend.stop_async = MagicMock(return_value=(True, "Stopping...", 1))
+        backend.status["running"] = True     # a run to stop (plan_stop)
         app = self._app_fns(backend)
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "stop-confirm-modal",
@@ -136,10 +139,9 @@ class TestCallbacksReturnInstantly:
         import dash
         with patch.object(dash, "ctx",
                           MagicMock(triggered_id="confirm-stop-analysis")):
-            is_open, toast, stop_flag = fn(1, None, True)
+            is_open, toast = fn(1, None, True)
         backend.stop_async.assert_called_once()
         assert is_open is False
-        assert stop_flag is True
         assert "stop" in toast["title"].lower()
 
     def test_transition_result_surfaces_toast_and_config(self, tmp_path):
@@ -151,7 +153,11 @@ class TestCallbacksReturnInstantly:
         from tests.dash_test_utils import get_callback_fn
         fn = get_callback_fn(app, "notification-trigger",
                              input_contains="backend-status")
-        toast, cfg = fn({"running": True}, {"analysis_name": "run"})
+        # The tab's copy is the configuration service's, which holds the
+        # launched configuration after a Start (plan 4b).
+        from tests.dash_test_utils import hold_config
+        hold_config(backend.config, backend)
+        toast, cfg, _held = fn({"running": True}, {"analysis_name": "run"})
         assert toast["color"] == "success"
         assert toast.get("navigate_to") == "dashboard-tab"
         assert cfg.get("results_output_directory") == "/x"

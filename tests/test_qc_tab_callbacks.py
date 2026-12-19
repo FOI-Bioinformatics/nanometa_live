@@ -85,15 +85,17 @@ def test_update_qc_stats_empty_returns_defaults(qc_app):
     # callback is background=True, so the memo cannot be a module global).
     assert len(result) == 11
     joined = " ".join(result[:10])
-    assert "passed filtering: 0" in joined
-    assert "Files processed: 0" in joined
+    # C3: without a results folder nothing was measured; the lines read the
+    # not-measured mark, not 0 (plan 3c Task 10).
+    assert "passed filtering: --" in joined
+    assert "Files processed: --" in joined
 
 
 def test_update_qc_plots_empty_returns_four_figures(qc_app):
     fn = get_callback_fn(qc_app, "cumul-reads-graph")
     with ctx_trigger("selected-sample"):
-        result = fn(None, "All Samples", 0, "qc-tab", {}, {})
-    assert isinstance(result, (list, tuple))
+        *result, shown = fn(None, "All Samples", 0, "qc-tab", {}, {})
+    assert shown is None                   # the fingerprint drawn
     assert len(result) == 4                # cumul-reads, cumul-bp, reads, bp
     # each output is a plotly figure (dict-like with 'data'/'layout' or Figure)
     for fig in result:
@@ -103,7 +105,7 @@ def test_update_qc_plots_empty_returns_four_figures(qc_app):
 def test_update_per_sample_table_empty_returns_list(qc_app):
     fn = get_callback_fn(qc_app, "per-sample-table")
     with ctx_trigger("selected-sample"):
-        result = fn(None, "All Samples", 0, "qc-tab", {}, {})
+        result, _shown = fn(None, "All Samples", 0, "qc-tab", {}, {})
     assert isinstance(result, list)
 
 
@@ -127,7 +129,9 @@ def test_update_qc_stats_populated(qc_app, populated_config):
 def test_update_qc_plots_populated(qc_app, populated_config):
     fn = get_callback_fn(qc_app, "cumul-reads-graph")
     with ctx_trigger("results-fingerprint"):
-        result = fn("fp1", "All Samples", 0, "qc-tab", populated_config, {"running": True})
+        *result, shown = fn("fp1", "All Samples", 0, "qc-tab",
+                            populated_config, {"running": True})
+    assert shown == "fp1"
     assert len(result) == 4
     for fig in result:
         assert fig is not None
@@ -136,7 +140,9 @@ def test_update_qc_plots_populated(qc_app, populated_config):
 def test_update_per_sample_table_populated(qc_app, populated_config):
     fn = get_callback_fn(qc_app, "per-sample-table")
     with ctx_trigger("results-fingerprint"):
-        result = fn("fp1", "All Samples", 0, "qc-tab", populated_config, {"running": True})
+        result, shown = fn("fp1", "All Samples", 0, "qc-tab",
+                           populated_config, {"running": True})
+    assert shown == "fp1"
     assert isinstance(result, list)
     assert len(result) > 0  # 3 samples in the dataset
 
@@ -237,7 +243,7 @@ def test_guidance_receives_chopper_prefilter(qc_app, tmp_path, _fresh_loaders):
         seen["pre_filter"] = pre_filter
         return [], False
 
-    with patch.object(qc_mod, "qc_guidance_issues", spy), \
+    with patch("nanometa_live.viewmodels.qc.qc_guidance_issues", spy), \
             ctx_trigger("results-fingerprint"):
         fn("fp-guide", "barcode01", 0, config)
     assert seen["pre_filter"] == 150
@@ -303,7 +309,7 @@ def test_guidance_pairs_chopper_input_with_chopper_kept(qc_app, tmp_path, _fresh
         seen.update(pre_filter=pre_filter, passed=passed)
         return [], False
 
-    with patch.object(qc_mod, "qc_guidance_issues", spy), \
+    with patch("nanometa_live.viewmodels.qc.qc_guidance_issues", spy), \
             ctx_trigger("results-fingerprint"):
         fn("fp-guide-lag", "barcode01", 0, config)
     assert seen == {"pre_filter": 150, "passed": 120}
@@ -327,3 +333,28 @@ def test_worker_uses_the_handed_over_counts(qc_app, tmp_path, _fresh_loaders):
         result = fn({"n": 1, "chopper": [150, 120]}, "fp-hand", "barcode01",
                     config, {"running": False}, None)
     assert "Raw reads (before filtering): 150" in " | ".join(result[:10])
+
+
+# --------------------------------------------------------------------------- #
+# A failed Sample Breakdown is logged once per message (final review of
+# plan 3c, item 1): it was logged at ERROR on every non-redundant render.
+# --------------------------------------------------------------------------- #
+
+def test_a_failed_table_is_logged_once_per_message(qc_app, populated_config,
+                                                   caplog):
+    from nanometa_live.viewmodels.qc_table import clear_qc_table_memo
+    fn = get_callback_fn(qc_app, "per-sample-table")
+    for message in ("first table failure", "second table failure"):
+        caplog.clear()
+        with patch("nanometa_live.viewmodels.qc_table."
+                   "sample_statistics_records",
+                   side_effect=RuntimeError(message)), \
+                caplog.at_level("WARNING"):
+            for n in range(3):
+                clear_qc_table_memo()
+                with ctx_trigger("results-fingerprint"):
+                    fn(f"fp-{message}-{n}", "All Samples", n, "qc-tab",
+                       populated_config, {"running": True})
+        logged = [r for r in caplog.records
+                  if r.levelno >= 30 and message in r.getMessage()]
+        assert len(logged) == 1, [r.getMessage() for r in caplog.records]

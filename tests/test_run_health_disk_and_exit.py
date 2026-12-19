@@ -20,7 +20,7 @@ import pytest
 
 from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.utils import disk_space
-from nanometa_live.app.callbacks.status import _completion_note, _disk_note
+from nanometa_live.viewmodels.run import _completion_note, _disk_note
 
 pytestmark = pytest.mark.unit
 

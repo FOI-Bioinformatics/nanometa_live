@@ -58,12 +58,15 @@ class ConfigLoader:
         return default_config()
 
 
-    def load_config(self, config_path: str) -> Dict[str, Any]:
+    def load_config(self, config_path: str, *,
+                    report_missing: bool = True) -> Dict[str, Any]:
         """
         Load a configuration from a file with preserved comments.
 
         Args:
             config_path: Path to the configuration file
+            report_missing: Log each path-bearing key that names a missing
+                location (False for a bundle import, which rewrites them)
 
         Returns:
             A dictionary containing the configuration
@@ -113,7 +116,7 @@ class ConfigLoader:
                     "Normalised path keys on load: %s",
                     ", ".join(sorted(rewritten)),
                 )
-            missing = report_missing_paths(config)
+            missing = report_missing_paths(config) if report_missing else {}
             if missing:
                 for key, path in missing.items():
                     logging.warning(
@@ -359,25 +362,6 @@ class ConfigLoader:
         return config
 
 
-    @staticmethod
-    def load_kraken_databases_from_file():
-        """Load Kraken databases directly from YAML file."""
-        import yaml
-        import os
-
-        db_file = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "kraken2_databases.yaml")
-        try:
-            with open(db_file, 'r') as f:
-                db_config = yaml.safe_load(f)
-            return db_config.get("kraken2_databases", {})
-        except (FileNotFoundError, PermissionError, OSError) as e:
-            logging.error(f"Could not read Kraken databases file {db_file}: {e}")
-            return {}
-        except yaml.YAMLError as e:
-            logging.error(f"Malformed Kraken databases file {db_file}: {e}")
-            return {}
-
-
 def default_config() -> Dict[str, Any]:
     """The default configuration, as a fresh dict.
 
@@ -470,7 +454,6 @@ def default_config() -> Dict[str, Any]:
         # Genome cache directory for downloaded reference genomes.
         # When unset, NanometaPaths resolves this to <data_dir>.
         "genome_cache_dir": os.path.join(os.path.expanduser("~"), ".nanometa"),
-        "external_kraken2_db": "",
         "local_package_management": None,
         "conda_frontend": "mamba",
         "main_dir": "",

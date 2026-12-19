@@ -18,11 +18,50 @@ from nanometa_live.core.utils.sample_detector import get_available_samples, get_
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.utils.debounce import (
-    should_skip_update, get_trigger_type,
-    interval_render_is_redundant, mark_rendered,
-)
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.config_follow import (
+    config_service, held_for_tab, remote_refusal, result_words, toast_message)
+
+
+def storage_zones(data_dir, config):
+    """(name, absolute path, hint) of the Storage Locations table: the
+    genome and BLAST rows follow ``genome_cache_dir`` (empty: the data
+    directory), the taxid mappings and watchlists the configuration's
+    project (``<project>/.nanometa/``), the others are rooted at
+    ``data_dir``."""
+    from nanometa_live.core.utils.paths import NanometaPaths
+
+    genome_root = os.path.expanduser((config or {}).get("genome_cache_dir") or data_dir)
+    data_root = os.path.expanduser(data_dir)
+    # The taxid mappings and the operator's watchlists are project files
+    # (``<project>/.nanometa/``) whenever the configuration names a project,
+    # which the app's always does.
+    project_paths = NanometaPaths.from_config({
+        "data_dir": data_root,
+        "project_dir": (config or {}).get("project_dir") or "",
+    })
+    return [
+        ("Configurations", os.path.join(data_root, "configs"),
+         "Saved YAML configs incl. last-session.yaml"),
+        ("Genomes (FASTA)", os.path.join(genome_root, "genomes"),
+         "Downloaded reference genomes for watchlist species"),
+        ("BLAST databases", os.path.join(genome_root, "blast"),
+         "Per-taxid BLAST indices built from downloaded genomes"),
+        ("Taxid mappings", str(project_paths.mappings),
+         "Cached Kraken2 taxid -> species mappings"),
+        ("Watchlists", str(project_paths.watchlists),
+         "Operator-uploaded custom watchlist YAMLs"),
+        ("Application cache", os.path.join(data_root, "cache"),
+         "Background-callback (Dash) cache; safe to delete"),
+        ("Logs", os.path.join(data_root, "logs"),
+         "App and Nextflow trace logs"),
+    ]
+
+
+#: The toast of an Open asked for a path the Storage Locations table does
+#: not list (round-3 review, I2).
+NOT_A_STORAGE_LOCATION = ("Only the storage folders listed in Storage "
+                          "Locations can be opened.")
 
 
 def register_navigation(app, backend_manager):
@@ -194,6 +233,21 @@ def register_navigation(app, backend_manager):
             raise PreventUpdate
         return False
 
+    def view_folder(path, config):
+        """Open Results: the configuration service shows ``path`` in every
+        tab (``ConfigService.view_folder``), refused during a run (C13) and
+        for a page from another machine (C14). Returns (app-config, toast,
+        sample dropdown, config-version)."""
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused), no_update, no_update
+        service = config_service()
+        result = service.view_folder(path)
+        if not result.ok:
+            return no_update, toast_message(*result_words(result)), no_update, no_update
+        app_config, held = held_for_tab(service, config)
+        return app_config, toast_message(*result.notice), "All Samples", held
+
     @app.callback(
         Output("app-config", "data", allow_duplicate=True),
         Output("open-results-modal", "is_open", allow_duplicate=True),
@@ -204,29 +258,19 @@ def register_navigation(app, backend_manager):
         # rendered the aggregate. update_selected_sample mirrors this into the
         # store, keeping it the single writer there.
         Output("sample-selector", "value", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
         Input({"type": "open-results-run", "path": ALL}, "n_clicks"),
         State("app-config", "data"),
         prevent_initial_call=True,
     )
     def select_run_to_view(clicks, config):
-        """Point the dashboard at a run picked from the project list. Transient
-        view action: in-memory app-config only (never persisted)."""
+        """Point every tab at a run picked from the project list. A view
+        action: not persisted (``view_folder``)."""
         if not clicks or not any(clicks) or not dash.ctx.triggered_id:
             raise PreventUpdate
         path = dash.ctx.triggered_id.get("path") if isinstance(dash.ctx.triggered_id, dict) else None
-        if not path or not os.path.isdir(path):
-            return no_update, False, {
-                "type": "error", "title": "Could not open run",
-                "message": "That run folder no longer exists.",
-            }, no_update
-        new_config = dict(config or {})
-        new_config["results_output_directory"] = path
-        new_config["main_dir"] = path
-        new_config["visualization_only"] = True
-        return new_config, False, {
-            "type": "success", "title": "Viewing run",
-            "message": f"Now displaying results from {path}.",
-        }, "All Samples"
+        app_config, toast, sample, held = view_folder(path, config)
+        return app_config, False, toast, sample, held
 
     @app.callback(
         Output("open-results-modal", "is_open", allow_duplicate=True),
@@ -253,6 +297,7 @@ def register_navigation(app, backend_manager):
         Output("toast-message", "data", allow_duplicate=True),
         # See select_run_to_view: reset the dropdown, not the store.
         Output("sample-selector", "value", allow_duplicate=True),
+        Output("config-version", "data", allow_duplicate=True),
         Input("confirm-directory-select", "n_clicks"),
         State("current-browse-path", "data"),
         State("browse-target-field", "data"),
@@ -260,40 +305,15 @@ def register_navigation(app, backend_manager):
         prevent_initial_call=True,
     )
     def apply_open_results(confirm_clicks, selected_path, target_field, config):
-        """When the folder browser was opened for 'open-results', point the
-        dashboard at the chosen folder. This is a transient view action: it
-        updates the in-memory app-config only (results dir + view-only mode)
-        and never writes last-session.yaml, keeping viewing separate from
-        restoring a configuration. The fingerprint/sample callbacks refresh
-        the dashboard off the app-config change."""
+        """When the folder browser was opened for 'open-results', point every
+        tab at the chosen folder in view-only mode (``view_folder``). Not
+        persisted: viewing stays separate from restoring a configuration.
+        The fingerprint/sample callbacks refresh the dashboard off the
+        app-config change."""
         if not confirm_clicks or target_field != "open-results":
             raise PreventUpdate
-        if not selected_path or not os.path.isdir(selected_path):
-            return (
-                no_update,
-                False,
-                {
-                    "type": "error",
-                    "title": "Could not open results",
-                    "message": "The selected folder does not exist.",
-                },
-                no_update,
-            )
-        new_config = dict(config or {})
-        new_config["results_output_directory"] = selected_path
-        new_config["main_dir"] = selected_path
-        # View past data read-only; the operator must reconfigure inputs to run.
-        new_config["visualization_only"] = True
-        return (
-            new_config,
-            False,
-            {
-                "type": "success",
-                "title": "Viewing results",
-                "message": f"Now displaying results from {selected_path}.",
-            },
-            "All Samples",
-        )
+        app_config, toast, sample, held = view_folder(selected_path, config)
+        return app_config, False, toast, sample, held
 
     @app.callback(
         Output("current-results-display", "children"),
@@ -321,6 +341,18 @@ def register_navigation(app, backend_manager):
     # hidden dot-directory. The Open button shells out to the OS
     # file manager via app/utils/file_manager_open.py.
 
+    def _listed_storage_paths():
+        """The paths the Storage Locations table lists, from the server's
+        data directory and the configuration service's configuration."""
+        data_dir = getattr(backend_manager, "data_dir", None)
+        if not isinstance(data_dir, str) or not data_dir:
+            return set()
+        try:
+            config = config_service().config()
+        except RuntimeError:
+            config = {}
+        return {path for _name, path, _hint in storage_zones(data_dir, config)}
+
     @app.callback(
         Output("storage-locations-table", "children"),
         Input("app-data-dir", "data"),
@@ -345,29 +377,8 @@ def register_navigation(app, backend_manager):
         if not data_dir:
             return html.Div("Data directory not configured.", className="text-muted")
 
-        genome_root_raw = (config or {}).get("genome_cache_dir") or data_dir
-        genome_root = os.path.expanduser(genome_root_raw)
         data_root = os.path.expanduser(data_dir)
-
-        zones = [
-            ("Configurations", os.path.join(data_root, "configs"),
-             "Saved YAML configs incl. last-session.yaml"),
-            ("Genomes (FASTA)", os.path.join(genome_root, "genomes"),
-             "Downloaded reference genomes for watchlist species"),
-            ("BLAST databases", os.path.join(genome_root, "blast"),
-             "Per-taxid BLAST indices built from downloaded genomes"),
-            ("Taxid mappings", os.path.join(data_root, "mappings"),
-             "Cached Kraken2 taxid -> species mappings"),
-            ("Watchlists", os.path.join(data_root, "watchlists"),
-             "Operator-uploaded custom watchlist YAMLs"),
-            ("Application cache", os.path.join(data_root, "cache"),
-             "Background-callback (Dash) cache; safe to delete"),
-            ("Logs", os.path.join(data_root, "logs"),
-             "App and Nextflow trace logs"),
-            ("Custom DB registry",
-             os.path.join(data_root, "kraken2_databases.local.yaml"),
-             "Operator-managed Kraken2 DB list (merges with bundled)"),
-        ]
+        zones = storage_zones(data_dir, config)
 
         rows = []
         for name, path, hint in zones:
@@ -487,7 +498,17 @@ def register_navigation(app, backend_manager):
         # the file manager opening at app startup.
         if not n_clicks_list or not any(n_clicks_list):
             raise PreventUpdate
+        # Opening a window on this machine's screen is not for a page on
+        # another computer, and the path comes from the page, so only a
+        # folder the table lists, computed here from the server's data
+        # directory and configuration, is opened (round-3 review, I2).
+        refused = remote_refusal()
+        if refused:
+            return toast_message(*refused)
         path = triggered.get("path")
+        if path not in _listed_storage_paths():
+            logging.warning("Storage Locations: refused to open unlisted %r", path)
+            return toast_message("Not opened", NOT_A_STORAGE_LOCATION, "warning")
         logging.info("Storage Locations: opening %s", path)
         from nanometa_live.app.utils.file_manager_open import open_in_file_manager
         err = open_in_file_manager(path)
@@ -516,13 +537,13 @@ def register_navigation(app, backend_manager):
         header's start-stop-button.
 
         The existing start_or_prompt_stop callback gates on
-        start-stop-button.n_clicks: bumping that count from here
-        runs the same server-side readiness gate (readiness_blocks_start,
-        which that callback applies on every click since the 2026-10-28
-        field audit; before it, this proxy walked past the header
-        button's disabled attribute and nothing else checked),
-        collision-modal, and backend-launch flow as if the operator had
-        clicked the header button. Keeping the launch logic
+        start-stop-button.n_clicks: bumping that count from here runs the
+        same server-side decision (the start plan, ``plan_start``, which
+        reads the readiness service's result for this configuration on
+        every click; before the 2026-10-28 field audit this proxy walked
+        past the header button's disabled attribute and nothing else
+        checked), collision dialog and backend launch as if the operator
+        had clicked the header button. Keeping the launch logic
         single-sourced avoids accidental drift between the two CTAs.
 
         Only while the header button would itself act as Start: it is also

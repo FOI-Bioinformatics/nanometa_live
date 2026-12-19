@@ -8,8 +8,6 @@ persistence is stubbed and NANOMETA_DATA_DIR redirected so no state touches the
 operator's home.
 """
 
-from unittest.mock import patch
-
 import pytest
 
 from nanometa_live.core.config.pathogen_loader import ThreatLevel
@@ -33,20 +31,19 @@ def _isolate(monkeypatch, tmp_path):
 @pytest.fixture
 def manager():
     # Stub disk persistence so toggles/threshold edits never write to disk.
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = WatchlistManager()
-        # Clear any auto-loaded built-ins for a controlled entry set.
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        mgr.add_custom_entry({
-            "taxid": 99901, "name": "Testus criticus", "threat_level": "critical",
-            "enabled": True, "alert_threshold": 5,
-        })
-        mgr.add_custom_entry({
-            "taxid": 99902, "name": "Testus lowus", "threat_level": "low",
-            "enabled": False,
-        })
-        yield mgr
+    mgr = WatchlistManager()
+    # Clear any auto-loaded built-ins for a controlled entry set.
+    mgr._entries.clear()
+    mgr._name_index.clear()
+    mgr.add_custom_entry({
+        "taxid": 99901, "name": "Testus criticus", "threat_level": "critical",
+        "enabled": True, "alert_threshold": 5,
+    })
+    mgr.add_custom_entry({
+        "taxid": 99902, "name": "Testus lowus", "threat_level": "low",
+        "enabled": False,
+    })
+    yield mgr
 
 
 class TestEntryAccess:
@@ -77,8 +74,7 @@ class TestMutation:
         assert manager.toggle_entry(404, True) is False
 
     def test_update_threshold(self, manager):
-        with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-            assert manager.update_entry_threshold(99901, 20) is True
+        assert manager.update_entry_threshold(99901, 20) is True
         assert manager.get_entry_by_taxid(99901).alert_threshold == 20
 
     def test_remove_user_entry(self, manager):

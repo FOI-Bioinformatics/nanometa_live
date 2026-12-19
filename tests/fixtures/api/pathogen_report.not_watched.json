@@ -1,0 +1,76 @@
+{
+  "acknowledgement": null,
+  "alert_reads": null,
+  "alert_reads_text": null,
+  "entry": null,
+  "epoch": 7,
+  "opened_from": "organism",
+  "report": {
+    "abundance": 5.99,
+    "abundance_text": "6.0%",
+    "across_samples_text": "320 reads in 2 samples",
+    "action": "Follow standard laboratory biosafety protocols",
+    "action_level": "secondary",
+    "annotation": "",
+    "bsl": "Unknown",
+    "category": "S",
+    "common_name": "Not in pathogen watchlist",
+    "detected_in_text": "barcode01 (300 reads), barcode02 (20 reads)",
+    "entry_key": null,
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Testus commensalis",
+    "ncbi_taxid": 1234567,
+    "notes": [
+      "This organism is not in any active watchlist. Review classification results for context."
+    ],
+    "read_support": "high",
+    "read_support_label": "High",
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "reads": 320,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=1234567"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "result": null,
+    "samples": [
+      {
+        "display_name": "barcode01",
+        "name": "barcode01",
+        "negative_control": false,
+        "reads": 300
+      },
+      {
+        "display_name": "barcode02",
+        "name": "barcode02",
+        "negative_control": false,
+        "reads": 20
+      }
+    ],
+    "samples_total_reads": 320,
+    "shown_taxid": 1234567,
+    "state": "not_watched",
+    "taxid": 1234567,
+    "taxid_validation_label": null,
+    "threat_label": "Not on watchlist",
+    "threat_level": null,
+    "threat_meaning": "",
+    "tone": "neutral",
+    "validation": [
+      {
+        "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it. . 0 of 2 samples have validation results",
+        "label": "Pending"
+      }
+    ]
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

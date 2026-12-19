@@ -1,0 +1,66 @@
+{
+  "epoch": 7,
+  "panel": {
+    "cards": [
+      {
+        "abundance_pct": 15.84,
+        "acknowledgement": {
+          "button": "Acknowledge",
+          "can": true,
+          "text": null
+        },
+        "ambiguous_with": [],
+        "attribution_taxid": 100001,
+        "common_name": "Tularemia",
+        "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
+        "counted_note": null,
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100001
+        },
+        "name": "Francisella tularensis",
+        "reads": 5400,
+        "recommendation": "Contact your safety officer immediately",
+        "report_key": 100001,
+        "sample_count": 2,
+        "samples": [
+          {
+            "abundance": 32.5,
+            "display_name": "barcode03",
+            "is_negative_control": false,
+            "reads": 3900,
+            "sample": "barcode03"
+          },
+          {
+            "abundance": 12.5,
+            "display_name": "barcode07",
+            "is_negative_control": false,
+            "reads": 1500,
+            "sample": "barcode07"
+          }
+        ],
+        "taxid": 100001,
+        "tier": "critical",
+        "validation": {
+          "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet. Click Validate on the Organisms tab to add it. . 0 of 2 samples have validation results",
+          "identity": 0.0,
+          "label": "Pending",
+          "method": "",
+          "n_samples": 2,
+          "n_validated": 0,
+          "status": "pending"
+        }
+      }
+    ],
+    "critical_count": 1,
+    "error": null,
+    "high_count": 0,
+    "overflow_count": 0,
+    "overflow_names": [],
+    "total": 1,
+    "watched_count": 0
+  },
+  "results_dir": "/results/demo"
+}

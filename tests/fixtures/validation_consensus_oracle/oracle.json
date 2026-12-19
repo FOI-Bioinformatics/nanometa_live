@@ -1,0 +1,1845 @@
+{
+ "consensus_cases|All Samples": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode01_1773": {
+    "download": {
+     "filename": "barcode01_taxid1773_consensus.fasta",
+     "length": 2692,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,601 bp",
+     "Consensus length",
+     "1,200-3,800",
+     "Covered region",
+     "42x",
+     "Mean depth",
+     "2.3%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_1639": {
+    "download": {
+     "filename": "barcode02_taxid1639_consensus.fasta",
+     "length": 2083,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,001 bp",
+     "Consensus length",
+     "1,000-3,000",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "20.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_263": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "9.3%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode03_562": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "No consensus could be built for this organism - the read depth did not reach the threshold over any region."
+    ]
+   },
+   "barcode04_1392": {
+    "download": {
+     "filename": "barcode04_taxid1392_consensus.fasta",
+     "length": 763,
+     "type": "text/plain"
+    },
+    "stats": [
+     "701 bp",
+     "Consensus length",
+     "200-900",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "0.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode04_4005020": {
+    "download": {
+     "filename": "barcode04_taxid4005020_consensus.fasta",
+     "length": 1274,
+     "type": "text/plain"
+    },
+    "stats": [
+     "1,201 bp",
+     "Consensus length",
+     "500-1,700",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "1.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode05_263": {
+    "download": {
+     "filename": "barcode05_taxid263_consensus.fasta",
+     "length": 486,
+     "type": "text/plain"
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "56x",
+     "Mean depth",
+     "0.7%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 2601,
+    "covered_end": 3800,
+    "covered_start": 1200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode01_taxid1773.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 42.0,
+    "min_depth_threshold": 10,
+    "n_count": 60,
+    "ref_length": 4411532,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode01",
+    "span": 2601,
+    "species": "Mycobacterium tuberculosis",
+    "taxid": 1773,
+    "total_reads": 3800
+   },
+   {
+    "consensus_length": 2001,
+    "covered_end": 3000,
+    "covered_start": 1000,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode02_taxid1639.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 400,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 2001,
+    "species": "Listeria monocytogenes",
+    "taxid": 1639,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 40,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 0,
+    "covered_end": 0,
+    "covered_start": 0,
+    "fasta_path": "",
+    "has_sequence": false,
+    "mapped_reads": 3,
+    "mean_depth": 0.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode03",
+    "span": 0,
+    "species": "Escherichia coli",
+    "taxid": 562,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 701,
+    "covered_end": 900,
+    "covered_start": 200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid1392.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 701,
+    "species": "",
+    "taxid": 1392,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 1201,
+    "covered_end": 1700,
+    "covered_start": 500,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid4005020.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 12,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 1201,
+    "species": "",
+    "taxid": 4005020,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode05_taxid263.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 56.0,
+    "min_depth_threshold": 10,
+    "n_count": 3,
+    "ref_length": 1892775,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode05",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 3800
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode01 (1 species) --",
+     "value": "__header__:barcode01"
+    },
+    {
+     "label": "Mycobacterium tuberculosis (taxid 1773)",
+     "value": "barcode01_1773"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode02 (2 species) --",
+     "value": "__header__:barcode02"
+    },
+    {
+     "label": "Listeria monocytogenes (taxid 1639)",
+     "value": "barcode02_1639"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode02_263"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode03 (1 species) --",
+     "value": "__header__:barcode03"
+    },
+    {
+     "label": "Escherichia coli (taxid 562) - no consensus",
+     "value": "barcode03_562"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode04 (2 species) --",
+     "value": "__header__:barcode04"
+    },
+    {
+     "label": "taxid 1392",
+     "value": "barcode04_1392"
+    },
+    {
+     "label": "taxid 4005020",
+     "value": "barcode04_4005020"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode05 (1 species) --",
+     "value": "__header__:barcode05"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode05_263"
+    }
+   ],
+   "value": "barcode01_1773"
+  }
+ },
+ "consensus_cases|barcode01": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode01_1773": {
+    "download": {
+     "filename": "barcode01_taxid1773_consensus.fasta",
+     "length": 2692,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,601 bp",
+     "Consensus length",
+     "1,200-3,800",
+     "Covered region",
+     "42x",
+     "Mean depth",
+     "2.3%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 2601,
+    "covered_end": 3800,
+    "covered_start": 1200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode01_taxid1773.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 42.0,
+    "min_depth_threshold": 10,
+    "n_count": 60,
+    "ref_length": 4411532,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode01",
+    "span": 2601,
+    "species": "Mycobacterium tuberculosis",
+    "taxid": 1773,
+    "total_reads": 3800
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode01 (1 species) --",
+     "value": "__header__:barcode01"
+    },
+    {
+     "label": "Mycobacterium tuberculosis (taxid 1773)",
+     "value": "barcode01_1773"
+    }
+   ],
+   "value": "barcode01_1773"
+  }
+ },
+ "consensus_cases|barcode02": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode02_1639": {
+    "download": {
+     "filename": "barcode02_taxid1639_consensus.fasta",
+     "length": 2083,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,001 bp",
+     "Consensus length",
+     "1,000-3,000",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "20.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_263": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "9.3%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 2001,
+    "covered_end": 3000,
+    "covered_start": 1000,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode02_taxid1639.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 400,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 2001,
+    "species": "Listeria monocytogenes",
+    "taxid": 1639,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 40,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 900
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode02 (2 species) --",
+     "value": "__header__:barcode02"
+    },
+    {
+     "label": "Listeria monocytogenes (taxid 1639)",
+     "value": "barcode02_1639"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode02_263"
+    }
+   ],
+   "value": "barcode02_1639"
+  }
+ },
+ "consensus_cases|barcode03": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode03_562": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "No consensus could be built for this organism - the read depth did not reach the threshold over any region."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 0,
+    "covered_end": 0,
+    "covered_start": 0,
+    "fasta_path": "",
+    "has_sequence": false,
+    "mapped_reads": 3,
+    "mean_depth": 0.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode03",
+    "span": 0,
+    "species": "Escherichia coli",
+    "taxid": 562,
+    "total_reads": 900
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode03 (1 species) --",
+     "value": "__header__:barcode03"
+    },
+    {
+     "label": "Escherichia coli (taxid 562) - no consensus",
+     "value": "barcode03_562"
+    }
+   ],
+   "value": "barcode03_562"
+  }
+ },
+ "consensus_cases|barcode04": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode04_1392": {
+    "download": {
+     "filename": "barcode04_taxid1392_consensus.fasta",
+     "length": 763,
+     "type": "text/plain"
+    },
+    "stats": [
+     "701 bp",
+     "Consensus length",
+     "200-900",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "0.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode04_4005020": {
+    "download": {
+     "filename": "barcode04_taxid4005020_consensus.fasta",
+     "length": 1274,
+     "type": "text/plain"
+    },
+    "stats": [
+     "1,201 bp",
+     "Consensus length",
+     "500-1,700",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "1.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 701,
+    "covered_end": 900,
+    "covered_start": 200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid1392.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 701,
+    "species": "",
+    "taxid": 1392,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 1201,
+    "covered_end": 1700,
+    "covered_start": 500,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid4005020.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 12,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 1201,
+    "species": "",
+    "taxid": 4005020,
+    "total_reads": 900
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode04 (2 species) --",
+     "value": "__header__:barcode04"
+    },
+    {
+     "label": "taxid 1392",
+     "value": "barcode04_1392"
+    },
+    {
+     "label": "taxid 4005020",
+     "value": "barcode04_4005020"
+    }
+   ],
+   "value": "barcode04_1392"
+  }
+ },
+ "consensus_cases|barcode05": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode05_263": {
+    "download": {
+     "filename": "barcode05_taxid263_consensus.fasta",
+     "length": 486,
+     "type": "text/plain"
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "56x",
+     "Mean depth",
+     "0.7%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode05_taxid263.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 56.0,
+    "min_depth_threshold": 10,
+    "n_count": 3,
+    "ref_length": 1892775,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode05",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 3800
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode05 (1 species) --",
+     "value": "__header__:barcode05"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode05_263"
+    }
+   ],
+   "value": "barcode05_263"
+  }
+ },
+ "consensus_cases|barcode99": {
+  "empty": {
+   "controls_visible": false,
+   "visible": true
+  },
+  "entries": {},
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [],
+  "selector": {
+   "options": [],
+   "value": null
+  }
+ },
+ "consensus_cases|disabled": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode01_1773": {
+    "download": {
+     "filename": "barcode01_taxid1773_consensus.fasta",
+     "length": 2692,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,601 bp",
+     "Consensus length",
+     "1,200-3,800",
+     "Covered region",
+     "42x",
+     "Mean depth",
+     "2.3%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_1639": {
+    "download": {
+     "filename": "barcode02_taxid1639_consensus.fasta",
+     "length": 2083,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,001 bp",
+     "Consensus length",
+     "1,000-3,000",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "20.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_263": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "9.3%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode03_562": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "No consensus could be built for this organism - the read depth did not reach the threshold over any region."
+    ]
+   },
+   "barcode04_1392": {
+    "download": {
+     "filename": "barcode04_taxid1392_consensus.fasta",
+     "length": 763,
+     "type": "text/plain"
+    },
+    "stats": [
+     "701 bp",
+     "Consensus length",
+     "200-900",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "0.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode04_4005020": {
+    "download": {
+     "filename": "barcode04_taxid4005020_consensus.fasta",
+     "length": 1274,
+     "type": "text/plain"
+    },
+    "stats": [
+     "1,201 bp",
+     "Consensus length",
+     "500-1,700",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "1.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode05_263": {
+    "download": {
+     "filename": "barcode05_taxid263_consensus.fasta",
+     "length": 486,
+     "type": "text/plain"
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "56x",
+     "Mean depth",
+     "0.7%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 2601,
+    "covered_end": 3800,
+    "covered_start": 1200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode01_taxid1773.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 42.0,
+    "min_depth_threshold": 10,
+    "n_count": 60,
+    "ref_length": 4411532,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode01",
+    "span": 2601,
+    "species": "Mycobacterium tuberculosis",
+    "taxid": 1773,
+    "total_reads": 3800
+   },
+   {
+    "consensus_length": 2001,
+    "covered_end": 3000,
+    "covered_start": 1000,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode02_taxid1639.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 400,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 2001,
+    "species": "Listeria monocytogenes",
+    "taxid": 1639,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 40,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 0,
+    "covered_end": 0,
+    "covered_start": 0,
+    "fasta_path": "",
+    "has_sequence": false,
+    "mapped_reads": 3,
+    "mean_depth": 0.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode03",
+    "span": 0,
+    "species": "Escherichia coli",
+    "taxid": 562,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 701,
+    "covered_end": 900,
+    "covered_start": 200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid1392.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 701,
+    "species": "",
+    "taxid": 1392,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 1201,
+    "covered_end": 1700,
+    "covered_start": 500,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid4005020.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 12,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 1201,
+    "species": "",
+    "taxid": 4005020,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode05_taxid263.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 56.0,
+    "min_depth_threshold": 10,
+    "n_count": 3,
+    "ref_length": 1892775,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode05",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 3800
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode01 (1 species) --",
+     "value": "__header__:barcode01"
+    },
+    {
+     "label": "Mycobacterium tuberculosis (taxid 1773)",
+     "value": "barcode01_1773"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode02 (2 species) --",
+     "value": "__header__:barcode02"
+    },
+    {
+     "label": "Listeria monocytogenes (taxid 1639)",
+     "value": "barcode02_1639"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode02_263"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode03 (1 species) --",
+     "value": "__header__:barcode03"
+    },
+    {
+     "label": "Escherichia coli (taxid 562) - no consensus",
+     "value": "barcode03_562"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode04 (2 species) --",
+     "value": "__header__:barcode04"
+    },
+    {
+     "label": "taxid 1392",
+     "value": "barcode04_1392"
+    },
+    {
+     "label": "taxid 4005020",
+     "value": "barcode04_4005020"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode05 (1 species) --",
+     "value": "__header__:barcode05"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode05_263"
+    }
+   ],
+   "value": "barcode01_1773"
+  }
+ },
+ "consensus_cases|gated": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode01_1773": {
+    "download": {
+     "filename": "barcode01_taxid1773_consensus.fasta",
+     "length": 2692,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,601 bp",
+     "Consensus length",
+     "1,200-3,800",
+     "Covered region",
+     "42x",
+     "Mean depth",
+     "2.3%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_1639": {
+    "download": {
+     "filename": "barcode02_taxid1639_consensus.fasta",
+     "length": 2083,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,001 bp",
+     "Consensus length",
+     "1,000-3,000",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "20.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_263": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "9.3%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode03_562": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "No consensus could be built for this organism - the read depth did not reach the threshold over any region."
+    ]
+   },
+   "barcode04_1392": {
+    "download": {
+     "filename": "barcode04_taxid1392_consensus.fasta",
+     "length": 763,
+     "type": "text/plain"
+    },
+    "stats": [
+     "701 bp",
+     "Consensus length",
+     "200-900",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "0.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode04_4005020": {
+    "download": {
+     "filename": "barcode04_taxid4005020_consensus.fasta",
+     "length": 1274,
+     "type": "text/plain"
+    },
+    "stats": [
+     "1,201 bp",
+     "Consensus length",
+     "500-1,700",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "1.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode05_263": {
+    "download": {
+     "filename": "barcode05_taxid263_consensus.fasta",
+     "length": 486,
+     "type": "text/plain"
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "56x",
+     "Mean depth",
+     "0.7%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 2601,
+    "covered_end": 3800,
+    "covered_start": 1200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode01_taxid1773.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 42.0,
+    "min_depth_threshold": 10,
+    "n_count": 60,
+    "ref_length": 4411532,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode01",
+    "span": 2601,
+    "species": "Mycobacterium tuberculosis",
+    "taxid": 1773,
+    "total_reads": 3800
+   },
+   {
+    "consensus_length": 2001,
+    "covered_end": 3000,
+    "covered_start": 1000,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode02_taxid1639.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 400,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 2001,
+    "species": "Listeria monocytogenes",
+    "taxid": 1639,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 40,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 0,
+    "covered_end": 0,
+    "covered_start": 0,
+    "fasta_path": "",
+    "has_sequence": false,
+    "mapped_reads": 3,
+    "mean_depth": 0.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode03",
+    "span": 0,
+    "species": "Escherichia coli",
+    "taxid": 562,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 701,
+    "covered_end": 900,
+    "covered_start": 200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid1392.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 701,
+    "species": "",
+    "taxid": 1392,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 1201,
+    "covered_end": 1700,
+    "covered_start": 500,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid4005020.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 12,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 1201,
+    "species": "",
+    "taxid": 4005020,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode05_taxid263.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 56.0,
+    "min_depth_threshold": 10,
+    "n_count": 3,
+    "ref_length": 1892775,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode05",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 3800
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode01 (1 species) --",
+     "value": "__header__:barcode01"
+    },
+    {
+     "label": "Mycobacterium tuberculosis (taxid 1773)",
+     "value": "barcode01_1773"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode02 (2 species) --",
+     "value": "__header__:barcode02"
+    },
+    {
+     "label": "Listeria monocytogenes (taxid 1639)",
+     "value": "barcode02_1639"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode02_263"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode03 (1 species) --",
+     "value": "__header__:barcode03"
+    },
+    {
+     "label": "Escherichia coli (taxid 562) - no consensus",
+     "value": "barcode03_562"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode04 (2 species) --",
+     "value": "__header__:barcode04"
+    },
+    {
+     "label": "taxid 1392",
+     "value": "barcode04_1392"
+    },
+    {
+     "label": "Bacillus anthracis (taxid 4005020)",
+     "value": "barcode04_4005020"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode05 (1 species) --",
+     "value": "__header__:barcode05"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode05_263"
+    }
+   ],
+   "value": "barcode01_1773"
+  }
+ },
+ "consensus_cases|gated|ncbi": {
+  "empty": {
+   "controls_visible": true,
+   "visible": false
+  },
+  "entries": {
+   "barcode01_1773": {
+    "download": {
+     "filename": "barcode01_taxid1773_consensus.fasta",
+     "length": 2692,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,601 bp",
+     "Consensus length",
+     "1,200-3,800",
+     "Covered region",
+     "42x",
+     "Mean depth",
+     "2.3%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_1639": {
+    "download": {
+     "filename": "barcode02_taxid1639_consensus.fasta",
+     "length": 2083,
+     "type": "text/plain"
+    },
+    "stats": [
+     "2,001 bp",
+     "Consensus length",
+     "1,000-3,000",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "20.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode02_263": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "9.3%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode03_562": {
+    "download": {
+     "toast": {
+      "color": "warning",
+      "message": "This organism has no consensus sequence on disk.",
+      "title": "No Consensus"
+     }
+    },
+    "stats": [
+     "No consensus could be built for this organism - the read depth did not reach the threshold over any region."
+    ]
+   },
+   "barcode04_1392": {
+    "download": {
+     "filename": "barcode04_taxid1392_consensus.fasta",
+     "length": 763,
+     "type": "text/plain"
+    },
+    "stats": [
+     "701 bp",
+     "Consensus length",
+     "200-900",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "0.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode04_4005020": {
+    "download": {
+     "filename": "barcode04_taxid4005020_consensus.fasta",
+     "length": 1274,
+     "type": "text/plain"
+    },
+    "stats": [
+     "1,201 bp",
+     "Consensus length",
+     "500-1,700",
+     "Covered region",
+     "40x",
+     "Mean depth",
+     "1.0%",
+     "Masked (N)",
+     "850",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   },
+   "barcode05_263": {
+    "download": {
+     "filename": "barcode05_taxid263_consensus.fasta",
+     "length": 486,
+     "type": "text/plain"
+    },
+    "stats": [
+     "429 bp",
+     "Consensus length",
+     "435-863",
+     "Covered region",
+     "56x",
+     "Mean depth",
+     "0.7%",
+     "Masked (N)",
+     "3,650",
+     "Mapped reads",
+     "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N."
+    ]
+   }
+  },
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [
+   {
+    "consensus_length": 2601,
+    "covered_end": 3800,
+    "covered_start": 1200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode01_taxid1773.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 42.0,
+    "min_depth_threshold": 10,
+    "n_count": 60,
+    "ref_length": 4411532,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode01",
+    "span": 2601,
+    "species": "Mycobacterium tuberculosis",
+    "taxid": 1773,
+    "total_reads": 3800
+   },
+   {
+    "consensus_length": 2001,
+    "covered_end": 3000,
+    "covered_start": 1000,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode02_taxid1639.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 400,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 2001,
+    "species": "Listeria monocytogenes",
+    "taxid": 1639,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 40,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode02",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 0,
+    "covered_end": 0,
+    "covered_start": 0,
+    "fasta_path": "",
+    "has_sequence": false,
+    "mapped_reads": 3,
+    "mean_depth": 0.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode03",
+    "span": 0,
+    "species": "Escherichia coli",
+    "taxid": 562,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 701,
+    "covered_end": 900,
+    "covered_start": 200,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid1392.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 0,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 701,
+    "species": "",
+    "taxid": 1392,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 1201,
+    "covered_end": 1700,
+    "covered_start": 500,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode04_taxid4005020.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 850,
+    "mean_depth": 40.0,
+    "min_depth_threshold": 10,
+    "n_count": 12,
+    "ref_length": 2000000,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode04",
+    "span": 1201,
+    "species": "",
+    "taxid": 4005020,
+    "total_reads": 900
+   },
+   {
+    "consensus_length": 429,
+    "covered_end": 863,
+    "covered_start": 435,
+    "fasta_path": "<RESULTS>/validation/consensus/barcode05_taxid263.consensus.fasta",
+    "has_sequence": true,
+    "mapped_reads": 3650,
+    "mean_depth": 56.0,
+    "min_depth_threshold": 10,
+    "n_count": 3,
+    "ref_length": 1892775,
+    "ref_name": "ref_contig",
+    "sample_id": "barcode05",
+    "span": 429,
+    "species": "Francisella tularensis",
+    "taxid": 263,
+    "total_reads": 3800
+   }
+  ],
+  "selector": {
+   "options": [
+    {
+     "disabled": true,
+     "label": "-- barcode01 (1 species) --",
+     "value": "__header__:barcode01"
+    },
+    {
+     "label": "Mycobacterium tuberculosis (taxid 1773)",
+     "value": "barcode01_1773"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode02 (2 species) --",
+     "value": "__header__:barcode02"
+    },
+    {
+     "label": "Listeria monocytogenes (taxid 1639)",
+     "value": "barcode02_1639"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode02_263"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode03 (1 species) --",
+     "value": "__header__:barcode03"
+    },
+    {
+     "label": "Escherichia coli (taxid 562) - no consensus",
+     "value": "barcode03_562"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode04 (2 species) --",
+     "value": "__header__:barcode04"
+    },
+    {
+     "label": "Bacillus anthracis (taxid 1392)",
+     "value": "barcode04_1392"
+    },
+    {
+     "label": "Bacillus anthracis (taxid 4005020)",
+     "value": "barcode04_4005020"
+    },
+    {
+     "disabled": true,
+     "label": "-- barcode05 (1 species) --",
+     "value": "__header__:barcode05"
+    },
+    {
+     "label": "Francisella tularensis (taxid 263)",
+     "value": "barcode05_263"
+    }
+   ],
+   "value": "barcode01_1773"
+  }
+ },
+ "layout_empty_texts": [
+  "No Consensus Sequences",
+  "No consensus sequences available. Enable consensus generation in the pipeline (generate_consensus) to build a per-organism consensus from the read mapping."
+ ],
+ "minimap2_only|All Samples": {
+  "empty": {
+   "controls_visible": false,
+   "visible": true
+  },
+  "entries": {},
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [],
+  "selector": {
+   "options": [],
+   "value": null
+  }
+ },
+ "minimap2_only|barcode01": {
+  "empty": {
+   "controls_visible": false,
+   "visible": true
+  },
+  "entries": {},
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [],
+  "selector": {
+   "options": [],
+   "value": null
+  }
+ },
+ "missing_folder": {
+  "empty": {
+   "controls_visible": false,
+   "visible": true
+  },
+  "entries": {},
+  "nothing_selected": {
+   "toast": {
+    "color": "warning",
+    "message": "Select a species with a consensus sequence first.",
+    "title": "Nothing to Download"
+   }
+  },
+  "results": [],
+  "selector": {
+   "options": [],
+   "value": null
+  }
+ }
+}

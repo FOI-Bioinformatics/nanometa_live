@@ -23,6 +23,8 @@ def exposure_warning(host: str) -> Optional[str]:
         "authentication: anyone who can reach this port can start and stop "
         "pipeline runs, change the configuration and read every result. Use "
         "this only on a trusted network, or place an authenticating reverse "
-        "proxy in front of it. Bind to 127.0.0.1 (the default) for use on "
-        "this machine alone."
+        "proxy in front of it that passes the original Host and Origin "
+        "headers through unchanged (the dashboard refuses a change whose "
+        "Origin is not the address the page was opened by). Bind to "
+        "127.0.0.1 (the default) for use on this machine alone."
     )

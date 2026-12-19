@@ -1,0 +1,99 @@
+{
+  "cases": [
+    {
+      "age_s": null,
+      "band": "unknown",
+      "label": "--"
+    },
+    {
+      "age_s": 0,
+      "band": "fresh",
+      "label": "0s"
+    },
+    {
+      "age_s": 0.4,
+      "band": "fresh",
+      "label": "0s"
+    },
+    {
+      "age_s": 1,
+      "band": "fresh",
+      "label": "1s"
+    },
+    {
+      "age_s": 12,
+      "band": "fresh",
+      "label": "12s"
+    },
+    {
+      "age_s": 59,
+      "band": "fresh",
+      "label": "59s"
+    },
+    {
+      "age_s": 59.9,
+      "band": "fresh",
+      "label": "59s"
+    },
+    {
+      "age_s": 60,
+      "band": "ageing",
+      "label": "1m"
+    },
+    {
+      "age_s": 61,
+      "band": "ageing",
+      "label": "1m"
+    },
+    {
+      "age_s": 119.9,
+      "band": "ageing",
+      "label": "1m"
+    },
+    {
+      "age_s": 299.9,
+      "band": "ageing",
+      "label": "4m"
+    },
+    {
+      "age_s": 300,
+      "band": "old",
+      "label": "5m"
+    },
+    {
+      "age_s": 301,
+      "band": "old",
+      "label": "5m"
+    },
+    {
+      "age_s": 3599,
+      "band": "old",
+      "label": "59m"
+    },
+    {
+      "age_s": 3599.9,
+      "band": "old",
+      "label": "59m"
+    },
+    {
+      "age_s": 3600,
+      "band": "old",
+      "label": "1h+"
+    },
+    {
+      "age_s": 7200,
+      "band": "old",
+      "label": "1h+"
+    },
+    {
+      "age_s": -0.5,
+      "band": "unknown",
+      "label": "--"
+    },
+    {
+      "age_s": -1,
+      "band": "unknown",
+      "label": "--"
+    }
+  ]
+}

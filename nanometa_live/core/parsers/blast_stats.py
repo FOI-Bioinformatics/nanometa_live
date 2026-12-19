@@ -25,7 +25,10 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Any, Callable, Container, Dict, List, Optional, Set, Tuple
+
+from nanometa_live.core.utils.loader_utils import (
+    StabilitySkips, _is_file_settled)
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +63,7 @@ def collect_blast_stats(validation_dir: Optional[Path]) -> Dict[Tuple[str, int],
     out: Dict[Tuple[str, int], dict] = {}
     if validation_dir is None or not validation_dir.is_dir():
         return out
-    for stats_file in validation_dir.glob("*.blast_stats.json"):
+    for stats_file in sorted(validation_dir.glob("*.blast_stats.json")):
         data = parse_blast_stats_json(stats_file)
         if not data:
             continue
@@ -83,7 +86,16 @@ def apply_blast_stats(result, stats: Optional[dict]):
     if not stats:
         return result
     total = int(stats.get("total_reads", 0) or 0)
-    if total > 0 and not result.total_reads:
+    available = int(stats.get("reads_available", 0) or 0)
+    if stats.get("subsampled") and 0 < total < available:
+        # BLAST checked a random subsample (nanometanf's blast_max_reads):
+        # its hits are of those reads, which are the denominator, whatever
+        # a sibling result says the organism has.
+        result.total_reads = total
+        result.reads_available = available
+        result.percent_validated = min(
+            100.0, result.validated_reads / total * 100)
+    elif total > 0 and not result.total_reads:
         result.total_reads = total
         if result.total_reads:
             result.percent_validated = (
@@ -97,3 +109,67 @@ def apply_blast_stats(result, stats: Optional[dict]):
         result.species = str(stats["species"])
     result.status = result.determine_status()
     return result
+
+
+def collect_blast_results(
+    folders: List[Path], existing: List, seen: Set[Tuple[str, int, str]],
+    newer: Container[Tuple[str, int, str]], skips: StabilitySkips,
+    parse: Callable[..., Any],
+) -> List:
+    """The BLAST results of the ``*.blast.tsv`` files in ``folders`` that
+    ``seen`` does not hold yet (their keys are added to it).
+
+    The counterpart of ``minimap2_stats.collect_minimap2_results``. A
+    minimap2 entry for the same pair does not block a hit file: that coarse
+    (sample, taxid) dedup hid BLAST on disk. ``newer`` holds the pairs whose
+    files are newer than the aggregate.
+    """
+    # Backfill the Kraken2 denominator from a sibling result for the same
+    # pair (typically the aggregate's minimap2 entry, whose total_reads is
+    # kraken_reads). A blast.tsv alone carries no total, and parsing it with
+    # total_reads=0 leaves the supporting fraction unquantified.
+    totals: Dict[Tuple[str, int], int] = {}
+    for r in existing:
+        if r.total_reads > 0:
+            totals.setdefault((r.sample_id, r.taxid), r.total_reads)
+    # Per-pair BLAST stats sidecars carry the read count the hits were
+    # measured against; the TSV cannot. Without them a realtime run (no
+    # aggregate yet) gave every BLAST result total_reads=0 and a status of
+    # UNCERTAIN -- "Low Confidence" for perfectly clean evidence.
+    stats: Dict[Tuple[str, int], dict] = {}
+    for folder in folders:
+        stats.update(collect_blast_stats(folder))
+
+    out: List = []
+    for tsv in (f for folder in folders for f in sorted(folder.glob("*.blast.tsv"))):
+        # sample_taxid562.blast.tsv; the bare number is the legacy naming.
+        stem = tsv.stem.replace("_blast", "").replace(".blast", "")
+        sample, _, number = stem.rpartition("_")
+        if not sample:
+            continue
+        try:
+            taxid = int(number.removeprefix("taxid"))
+        except ValueError:
+            continue
+        pair, key = (sample, taxid), (sample, taxid, "blast")
+        if key in seen:
+            continue
+        # A check that confirmed nothing leaves an empty hit file, which never
+        # counts as stable; the figures beside it say it was made. Waiting for
+        # it showed no result until the aggregate was written, and kept the
+        # parser from remembering any.
+        nothing = (pair in stats and not stats[pair].get("blast_hits")
+                   and _is_file_settled(str(tsv)))
+        # A file still being written undercounts qseqids, so validated_reads
+        # drops and a CONFIRMED organism transiently flips to UNCERTAIN. Skip
+        # it this poll -- the pair appears one tick later instead, which is
+        # invisible (round 3).
+        if not nothing and not skips.is_stable(str(tsv)):
+            continue
+        # Reads of an earlier check are no denominator for a newer one.
+        result = parse(tsv, sample, taxid,
+                       total_reads=0 if key in newer else totals.get(pair, 0))
+        apply_blast_stats(result, stats.get(pair))
+        out.append(result)
+        seen.add(key)
+    return out

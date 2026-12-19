@@ -1,0 +1,747 @@
+{
+ "_comment": "Recorded from the Dash QC tab before plan 3c Task 10 made it render the view models (ruling P2). Regenerate never: the code that produced these values was removed. A time on the two charts over time is recorded as the file whose modification time Dash printed (mtime:<path under the results folder>), or request-time.",
+ "draw": {
+  "fastp": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:fastp/barcode02.fastp.json",
+      "mtime:fastp/barcode01.fastp.json",
+      "mtime:fastp/barcode03.fastp.json"
+     ],
+     [
+      1000,
+      1800,
+      2200
+     ]
+    ],
+    [
+     [
+      "mtime:fastp/barcode02.fastp.json",
+      "mtime:fastp/barcode01.fastp.json",
+      "mtime:fastp/barcode03.fastp.json"
+     ],
+     [
+      1300000,
+      2340000,
+      2860000
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      1000,
+      800,
+      400
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      1300000,
+      1040000,
+      520000
+     ]
+    ]
+   ]
+  },
+  "kraken2": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:kraken2/barcode02.kraken2.report.txt",
+      "mtime:kraken2/barcode01.kraken2.report.txt",
+      "mtime:kraken2/barcode03.kraken2.report.txt"
+     ],
+     [
+      100,
+      900,
+      1300
+     ]
+    ],
+    [
+     [
+      "mtime:kraken2/barcode02.kraken2.report.txt",
+      "mtime:kraken2/barcode01.kraken2.report.txt",
+      "mtime:kraken2/barcode03.kraken2.report.txt"
+     ],
+     [
+      150000,
+      1350000,
+      1950000
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      100,
+      800,
+      400
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      150000,
+      1200000,
+      600000
+     ]
+    ]
+   ]
+  },
+  "seqkit": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:seqkit/run.2.tsv",
+      "mtime:seqkit/barcode01.tsv"
+     ],
+     [
+      250,
+      350
+     ]
+    ],
+    [
+     [
+      "mtime:seqkit/run.2.tsv",
+      "mtime:seqkit/barcode01.tsv"
+     ],
+     [
+      240000,
+      340000
+     ]
+    ],
+    [
+     [
+      "run.2",
+      "barcode01"
+     ],
+     [
+      250,
+      100
+     ]
+    ],
+    [
+     [
+      "run.2",
+      "barcode01"
+     ],
+     [
+      240000,
+      100000
+     ]
+    ]
+   ]
+  }
+ },
+ "empty": {
+  "annotations": [
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ],
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ],
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ],
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ]
+  ],
+  "titles": [
+   "Cumulative Sequences",
+   "Cumulative Base Pairs",
+   "Sequences per Sample",
+   "Base Pairs per Sample"
+  ],
+  "xy": [
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "error": {
+  "annotations": [
+   [],
+   [],
+   [],
+   []
+  ],
+  "titles": [
+   "Error: disk unreadable",
+   "Error: disk unreadable",
+   "Error: disk unreadable",
+   "Error: disk unreadable"
+  ],
+  "xy": [
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "kraken_only": {
+  "annotations": [
+   [],
+   [],
+   [],
+   []
+  ],
+  "titles": [
+   "Cumulative Processed Sequences",
+   "Cumulative Processed Base Pairs",
+   "Sequences per Sample",
+   "Processed Base Pairs per Sample"
+  ],
+  "xy": [
+   [
+    [
+     "mtime:kraken2/barcode02.kraken2.report.txt",
+     "mtime:kraken2/barcode01.kraken2.report.txt",
+     "mtime:kraken2/barcode03.kraken2.report.txt"
+    ],
+    [
+     100,
+     900,
+     1300
+    ]
+   ],
+   [
+    [
+     "mtime:kraken2/barcode02.kraken2.report.txt",
+     "mtime:kraken2/barcode01.kraken2.report.txt",
+     "mtime:kraken2/barcode03.kraken2.report.txt"
+    ],
+    [
+     150000,
+     1350000,
+     1950000
+    ]
+   ],
+   [
+    [
+     "barcode02",
+     "barcode01",
+     "barcode03"
+    ],
+    [
+     100,
+     800,
+     400
+    ]
+   ],
+   [
+    [
+     "barcode02",
+     "barcode01",
+     "barcode03"
+    ],
+    [
+     150000,
+     1200000,
+     600000
+    ]
+   ]
+  ]
+ },
+ "real_time": {
+  "annotations": [
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ],
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ],
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ],
+   [
+    "No processed data available.<br>Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory."
+   ]
+  ],
+  "titles": [
+   "Cumulative Sequences",
+   "Cumulative Base Pairs",
+   "Sequences per Sample",
+   "Base Pairs per Sample"
+  ],
+  "xy": [
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "selection": {
+  "fastp|All Samples": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:fastp/barcode02.fastp.json",
+      "mtime:fastp/barcode01.fastp.json",
+      "mtime:fastp/barcode03.fastp.json"
+     ],
+     [
+      1000,
+      1800,
+      2200
+     ]
+    ],
+    [
+     [
+      "mtime:fastp/barcode02.fastp.json",
+      "mtime:fastp/barcode01.fastp.json",
+      "mtime:fastp/barcode03.fastp.json"
+     ],
+     [
+      1300000,
+      2340000,
+      2860000
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      1000,
+      800,
+      400
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      1300000,
+      1040000,
+      520000
+     ]
+    ]
+   ]
+  },
+  "fastp|barcode01": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:fastp/barcode02.fastp.json",
+      "mtime:fastp/barcode01.fastp.json",
+      "mtime:fastp/barcode03.fastp.json"
+     ],
+     [
+      1000,
+      1800,
+      2200
+     ]
+    ],
+    [
+     [
+      "mtime:fastp/barcode02.fastp.json",
+      "mtime:fastp/barcode01.fastp.json",
+      "mtime:fastp/barcode03.fastp.json"
+     ],
+     [
+      1300000,
+      2340000,
+      2860000
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      1000,
+      800,
+      400
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      1300000,
+      1040000,
+      520000
+     ]
+    ]
+   ]
+  },
+  "kraken2|All Samples": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:kraken2/barcode02.kraken2.report.txt",
+      "mtime:kraken2/barcode01.kraken2.report.txt",
+      "mtime:kraken2/barcode03.kraken2.report.txt"
+     ],
+     [
+      100,
+      900,
+      1300
+     ]
+    ],
+    [
+     [
+      "mtime:kraken2/barcode02.kraken2.report.txt",
+      "mtime:kraken2/barcode01.kraken2.report.txt",
+      "mtime:kraken2/barcode03.kraken2.report.txt"
+     ],
+     [
+      150000,
+      1350000,
+      1950000
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      100,
+      800,
+      400
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      150000,
+      1200000,
+      600000
+     ]
+    ]
+   ]
+  },
+  "kraken2|barcode01": {
+   "annotations": [
+    [],
+    [],
+    [],
+    []
+   ],
+   "titles": [
+    "Cumulative Processed Sequences",
+    "Cumulative Processed Base Pairs",
+    "Sequences per Sample",
+    "Processed Base Pairs per Sample"
+   ],
+   "xy": [
+    [
+     [
+      "mtime:kraken2/barcode02.kraken2.report.txt",
+      "mtime:kraken2/barcode01.kraken2.report.txt",
+      "mtime:kraken2/barcode03.kraken2.report.txt"
+     ],
+     [
+      100,
+      900,
+      1300
+     ]
+    ],
+    [
+     [
+      "mtime:kraken2/barcode02.kraken2.report.txt",
+      "mtime:kraken2/barcode01.kraken2.report.txt",
+      "mtime:kraken2/barcode03.kraken2.report.txt"
+     ],
+     [
+      150000,
+      1350000,
+      1950000
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      100,
+      800,
+      400
+     ]
+    ],
+    [
+     [
+      "barcode02",
+      "barcode01",
+      "barcode03"
+     ],
+     [
+      150000,
+      1200000,
+      600000
+     ]
+    ]
+   ]
+  }
+ },
+ "tiers": {
+  "annotations": [
+   [],
+   [],
+   [],
+   []
+  ],
+  "titles": [
+   "Cumulative Processed Sequences",
+   "Cumulative Processed Base Pairs",
+   "Sequences per Sample",
+   "Processed Base Pairs per Sample"
+  ],
+  "xy": [
+   [
+    [
+     "mtime:kraken2/barcode01.cumulative.kraken2.report.txt"
+    ],
+    [
+     100
+    ]
+   ],
+   [
+    [
+     "mtime:kraken2/barcode01.cumulative.kraken2.report.txt"
+    ],
+    [
+     150000
+    ]
+   ],
+   [
+    [
+     "barcode01"
+    ],
+    [
+     100
+    ]
+   ],
+   [
+    [
+     "barcode01"
+    ],
+    [
+     150000
+    ]
+   ]
+  ]
+ },
+ "undated": {
+  "annotations": [
+   [],
+   [],
+   [],
+   []
+  ],
+  "titles": [
+   "Cumulative Processed Sequences",
+   "Cumulative Processed Base Pairs",
+   "Sequences per Sample",
+   "Processed Base Pairs per Sample"
+  ],
+  "xy": [
+   [
+    [
+     "mtime:seqkit/barcode01.tsv",
+     "request-time"
+    ],
+    [
+     100,
+     140
+    ]
+   ],
+   [
+    [
+     "mtime:seqkit/barcode01.tsv",
+     "request-time"
+    ],
+    [
+     100000,
+     130000
+    ]
+   ],
+   [
+    [
+     "barcode01",
+     "barcode02"
+    ],
+    [
+     100,
+     40
+    ]
+   ],
+   [
+    [
+     "barcode01",
+     "barcode02"
+    ],
+    [
+     100000,
+     30000
+    ]
+   ]
+  ]
+ },
+ "unsettled": {
+  "annotations": [
+   [],
+   [],
+   [],
+   []
+  ],
+  "titles": [
+   "Cumulative Processed Sequences",
+   "Cumulative Processed Base Pairs",
+   "Sequences per Sample",
+   "Processed Base Pairs per Sample"
+  ],
+  "xy": [
+   [
+    [
+     "mtime:kraken2/barcode01.kraken2.report.txt",
+     "mtime:kraken2/barcode02.kraken2.report.txt"
+    ],
+    [
+     100,
+     200
+    ]
+   ],
+   [
+    [
+     "mtime:kraken2/barcode01.kraken2.report.txt",
+     "mtime:kraken2/barcode02.kraken2.report.txt"
+    ],
+    [
+     150000,
+     300000
+    ]
+   ],
+   [
+    [
+     "barcode01",
+     "barcode02"
+    ],
+    [
+     100,
+     100
+    ]
+   ],
+   [
+    [
+     "barcode01",
+     "barcode02"
+    ],
+    [
+     150000,
+     150000
+    ]
+   ]
+  ]
+ }
+}

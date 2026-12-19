@@ -1,0 +1,239 @@
+{
+  "epoch": 7,
+  "error": null,
+  "results_dir": "/results/demo",
+  "view": {
+    "assembly": {
+      "assemblies": [
+        {
+          "contigs": [
+            {
+              "circular": true,
+              "depth": 41.0,
+              "depth_text": "41.0x",
+              "length": 38949,
+              "name": "contig_1"
+            },
+            {
+              "circular": false,
+              "depth": 6.0,
+              "depth_text": "6.0x",
+              "length": 2051,
+              "name": "contig_2"
+            }
+          ],
+          "contigs_note": "",
+          "depth_note": "",
+          "kpis": [
+            {
+              "estimated": false,
+              "key": "contigs",
+              "label": "Contigs",
+              "text": "2",
+              "value": 2.0
+            },
+            {
+              "estimated": false,
+              "key": "total_length",
+              "label": "Total bp",
+              "text": "41,000",
+              "value": 41000.0
+            },
+            {
+              "estimated": false,
+              "key": "largest_contig",
+              "label": "Largest bp",
+              "text": "38,949",
+              "value": 38949.0
+            },
+            {
+              "estimated": false,
+              "key": "n50",
+              "label": "N50",
+              "text": "38,949",
+              "value": 38949.0
+            },
+            {
+              "estimated": false,
+              "key": "circular_contigs",
+              "label": "Circular",
+              "text": "1",
+              "value": 1.0
+            },
+            {
+              "estimated": false,
+              "key": "median_depth",
+              "label": "Median depth",
+              "text": "24x",
+              "value": 23.5
+            }
+          ],
+          "low_depth_override": false,
+          "median_depth": 23.5,
+          "override_note": "",
+          "sample": "barcode01",
+          "target": "barcode01",
+          "taxid": null
+        }
+      ],
+      "declined": [
+        {
+          "depth": 0.4,
+          "depth_percent": 1.3333333333333333,
+          "depth_tone": "caution",
+          "detail": "Estimated depth 0.4x is below the 30x required.",
+          "reason": "insufficient_depth",
+          "reason_label": "insufficient depth",
+          "required_depth": 30.0,
+          "sample": "barcode02",
+          "shortfall_bases": null,
+          "target": "barcode02, taxid 263",
+          "taxid": 263
+        }
+      ],
+      "declined_message": "",
+      "declined_title": "Declined: not enough sequence (1)",
+      "failed_message": "",
+      "failed_tasks": [],
+      "failed_title": "",
+      "message": "",
+      "state": "produced",
+      "title": "",
+      "unrecognised": [],
+      "unrecognised_title": ""
+    },
+    "multiqc_key": null,
+    "performance": {
+      "alerts": [
+        {
+          "level": "warning",
+          "level_label": "WARNING",
+          "message": "Throughput dropped below 50 reads/s"
+        },
+        {
+          "level": "error",
+          "level_label": "ERROR",
+          "message": "No new files for 10 minutes"
+        }
+      ],
+      "alerts_hidden": 0,
+      "alerts_hidden_note": "",
+      "alerts_unreadable": 0,
+      "batch_axis_label": "Batch",
+      "batch_reads": [
+        120,
+        340,
+        290
+      ],
+      "batch_reads_dropped": 0,
+      "batch_reads_note": "",
+      "batch_reads_window": "Batches 1 to 3 of 3",
+      "estimate_note": "Estimated by the pipeline from file size, not counted. Counted reads are on the Quality Control tab.",
+      "first_batch": 1,
+      "kpis": [
+        {
+          "estimated": true,
+          "key": "reads_per_second",
+          "label": "Est. reads/sec",
+          "text": "168.2/s",
+          "value": 168.25
+        },
+        {
+          "estimated": false,
+          "key": "files_per_second",
+          "label": "Files/sec",
+          "text": "0.4/s",
+          "value": 0.4
+        },
+        {
+          "estimated": false,
+          "key": "batches_per_minute",
+          "label": "Batches/min",
+          "text": "2.5/min",
+          "value": 2.5
+        },
+        {
+          "estimated": true,
+          "key": "estimated_reads",
+          "label": "Reads (estimated)",
+          "text": "596,019",
+          "value": 596019.0
+        },
+        {
+          "estimated": false,
+          "key": "batches",
+          "label": "Batches",
+          "text": "3",
+          "value": 3.0
+        }
+      ],
+      "reads_axis_label": "Reads (estimated)"
+    },
+    "pipeline_reports": [
+      {
+        "content_stamp": null,
+        "description": "Verdict, pathogen screening, validation and QC summary written when the run ends (self-contained HTML).",
+        "key": "operator_report",
+        "label": "Run Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Aggregated QC + classification across all samples and tools.",
+        "key": "multiqc",
+        "label": "MultiQC Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Per-task CPU / memory / runtime and success/failure summary.",
+        "key": "exec_report",
+        "label": "Nextflow Execution Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Gantt-style task execution over time.",
+        "key": "exec_timeline",
+        "label": "Execution Timeline",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Tab-separated per-task metrics (status, duration, memory).",
+        "key": "exec_trace",
+        "label": "Execution Trace",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      }
+    ],
+    "pipeline_reports_note": "No pipeline reports found in this results directory. MultiQC and the Nextflow execution report appear here after a run completes.",
+    "taxpasta": {
+      "samples": [
+        "barcode01",
+        "barcode02"
+      ],
+      "summary": "top 1 taxa across 2 sample(s)",
+      "taxa": [
+        {
+          "counts": [
+            3554,
+            12
+          ],
+          "name": "Francisella tularensis",
+          "taxid": 263,
+          "total": 3566
+        }
+      ]
+    }
+  }
+}

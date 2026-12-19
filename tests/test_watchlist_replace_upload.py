@@ -7,7 +7,6 @@ still screened the old ones as well (117 -> 118 entries in the live test of
 restart. Reloading a list withdraws its previous contribution first.
 """
 
-from unittest.mock import patch
 
 import pytest
 import yaml
@@ -38,24 +37,27 @@ def _write(path, entries):
 
 def test_reload_withdraws_entries_the_new_file_dropped(tmp_path):
     f = tmp_path / "mylist.yaml"
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        m = WatchlistManager()
-        _write(f, [("Imaginary organismus", 9100001)])
-        m.reload_custom_yaml_file(str(f))
-        assert any(e.name == "Imaginary organismus" for e in m.get_active_entries().values())
+    m = WatchlistManager()
+    _write(f, [("Imaginary organismus", 9100001)])
+    m.reload_custom_yaml_file(str(f))
+    assert any(e.name == "Imaginary organismus" for e in m.get_active_entries().values())
 
-        _write(f, [("Imaginary organismus two", 9100002)])
-        m.reload_custom_yaml_file(str(f))
-        names = {e.name for e in m.get_active_entries().values()}
+    _write(f, [("Imaginary organismus two", 9100002)])
+    m.reload_custom_yaml_file(str(f))
+    names = {e.name for e in m.get_active_entries().values()}
     assert "Imaginary organismus two" in names
     assert "Imaginary organismus" not in names
 
 
-def test_finalize_uses_reload(tmp_path):
-    """The import finalizer must reload, not add on top."""
+def test_finalize_goes_through_the_service(tmp_path):
+    """The import finalizer asks the watchlist service to switch the list
+    on, which reads the file's current content (not added on top; the
+    replaced file's dropped entries are withdrawn:
+    tests/test_watchlist_dash_service.py::
+    test_a_replaced_import_withdraws_the_entries_it_dropped)."""
     import inspect
     from nanometa_live.app.tabs import watchlist_tab
     src = inspect.getsource(watchlist_tab)
     i = src.index("def finalize_watchlist_import")
     body = src[i:src.index("@app.callback", i)]
-    assert "reload_custom_yaml_file" in body
+    assert "adopt_imported_list" in body

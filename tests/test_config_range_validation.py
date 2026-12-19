@@ -14,7 +14,7 @@ import dash
 
 from nanometa_live.app.tabs.config_tab import register_config_callbacks
 from nanometa_live.app.tabs.config_field_registry import CONFIG_FORM_FIELDS
-from tests.dash_test_utils import get_callback_fn
+from tests.dash_test_utils import get_callback_fn, hold_config
 
 
 _AMPLICON_FIELD_IDS = [
@@ -58,7 +58,11 @@ def _invoke(**overrides):
     by_name = {kw: None for _, kw in CONFIG_FORM_FIELDS}
     by_name.update(overrides)
     values = [by_name[kw] for _, kw in CONFIG_FORM_FIELDS]
-    return fn({"n": 1}, *values, {"data_dir": "/tmp/nanometa_rangetest"}, {"running": False})
+    # Apply is a configuration service operation from this tab's version
+    # (plan 4b): the request, the form values, then the tab's
+    # config-version, the draft and the form-refresh trigger.
+    service = hold_config({"data_dir": "/tmp/nanometa_rangetest"})
+    return fn({"n": 1}, *values, {"version": service.version}, None, False)
 
 
 def _message(result) -> str:
@@ -70,11 +74,14 @@ def _message(result) -> str:
 
 
 class TestRangeValidation:
+    # Plan 4b, C8: each sentence names its field by its label
+    # ("Alignment Confidence", "Minimum read length (bp)", "Skip
+    # pre-existing files older than (minutes)").
     def test_mapq_above_max_rejected(self):
-        assert "MAPQ" in _message(_invoke(minimap2_min_mapq=99))
+        assert "Alignment Confidence" in _message(_invoke(minimap2_min_mapq=99))
 
     def test_mapq_negative_rejected(self):
-        assert "MAPQ" in _message(_invoke(minimap2_min_mapq=-1))
+        assert "Alignment Confidence" in _message(_invoke(minimap2_min_mapq=-1))
 
     def test_validation_identity_above_100_rejected(self):
         assert "identity" in _message(_invoke(validation_identity=150)).lower()
@@ -94,7 +101,7 @@ class TestRangeValidation:
             _invoke(chopper_minlength=1000, chopper_maxlength=None)).lower()
 
     def test_chopper_minlength_negative_rejected(self):
-        assert "minimum length" in _message(_invoke(chopper_minlength=-5)).lower()
+        assert "minimum read length" in _message(_invoke(chopper_minlength=-5)).lower()
 
     def test_filtlong_minlength_negative_rejected(self):
         assert "minimum length" in _message(_invoke(filtlong_minlength=-5)).lower()
@@ -115,7 +122,8 @@ class TestRangeValidation:
         assert "CPU Cores" in _message(_invoke(cores="four"))
 
     def test_max_file_age_negative_rejected(self):
-        assert "file age" in _message(_invoke(max_file_age_minutes=-1)).lower()
+        assert "skip pre-existing files older than" in _message(
+            _invoke(max_file_age_minutes=-1)).lower()
 
     def test_min_reads_for_validation_below_one_rejected(self):
         assert "validation" in _message(_invoke(min_reads_for_validation=0)).lower()
@@ -131,6 +139,7 @@ class TestRangeValidation:
             chopper_minlength=1000,
             filtlong_minlength=1000,
         ))
-        for needle in ("MAPQ", "identity must", "confidence must",
-                       "quality must", "minimum length"):
+        for needle in ("Alignment Confidence", "Validation identity threshold",
+                       "Kraken2 confidence", "Minimum mean read quality",
+                       "Minimum read length", "Filtlong minimum length"):
             assert needle not in msg

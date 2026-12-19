@@ -1,0 +1,10 @@
+{
+  "cancellable": true,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "preparation",
+  "outcome_text": "A preparation started from Dash is running (Scan Database). Wait for it to finish or cancel it there.",
+  "progress_text": null,
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "failed"
+}

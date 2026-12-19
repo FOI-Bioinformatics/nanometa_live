@@ -1,0 +1,508 @@
+"""The Watchlist page (plan 4d, Task 7; design goals 3 and 4, decisions 8,
+10 and 12).
+
+What Dash's Watchlist tab shows, decided once for both interfaces:
+
+- ``gather_watchlist``: the stats bar, the watchlist files (built-in in
+  quick-start order, then the custom ones, with the files that failed
+  validation), one page of the Monitored Pathogens table (search, on/off
+  filter, 25 rows per page, the Kraken2 mapping status and the genome and
+  BLAST database presence of the visible page) and the page's notes (what
+  boot found, a second instance on the project, the missing taxonomy index,
+  validation targets fixed at Start);
+- ``list_entries``: the entries of one watchlist file (the accordion);
+- ``watchlist_yaml``: the active entries as a v2.0 watchlist file (Dash's
+  Download as YAML; an edited entry is written as edited, D12).
+
+Every word the page shows about the data is decided here. The view never
+changes the watchlist and never dismisses the startup note (ruling G).
+Queries are normalised, never refused: a page that is not a number is 1, a
+page past the end is the last, an unknown filter is "all".
+
+The view reads the manager through ``manager.get_all_entries()`` (a copy
+taken under the manager's lock), so a change applied meanwhile is never
+seen half made. A list carries its file name, not its path: the page is
+readable from another computer.
+
+Plain dataclasses and functions; no pydantic (the Dash app imports this
+module).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+from datetime import datetime
+from typing import Any, List, Optional, Tuple
+
+from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
+from nanometa_live.core.watchlist.state_file import stable_entry_id
+from nanometa_live.core.watchlist.watchlist_manager import (
+    WatchlistEntry,
+    _get_watchlist_loader,
+    entry_ref,
+)
+from nanometa_live.viewmodels.watchlist_entries import (
+    _entry_view,
+    _genome_manager,
+    _genome_status,
+    _index_missing,
+    _invalid_files,
+    _invalid_sentence,
+    _lists,
+    _mapping_collection,
+    _stats,
+)
+from nanometa_live.viewmodels.watchlist_texts import (
+    _THREAT_ORDER,
+    BLAST_LABELS,
+    BUILTIN_ORDER,
+    DISABLE_ALL_MANY,
+    DISABLE_ALL_NONE,
+    DISABLE_ALL_ONE,
+    EDITABLE,
+    EMPTY_WATCHLIST,
+    GENOME_LABELS,
+    GENOME_NOTE,
+    IMPORT_EXISTS,
+    IMPORT_EXISTS_OTHER,
+    INDEX_MISSING_SENTENCE,
+    INVALID_FILES_SHOWN,
+    MAPPING_LABELS,
+    NO_MATCH,
+    NO_SERVICE_SENTENCE,
+    NOT_VALIDATED_LABEL,
+    PAGE_SIZE,
+    QUERY_MAX,
+    READ_FAILED,
+    SHARED_NOTE,
+    SHOW_CHOICES,
+    UNKNOWN_LIST,
+    VALIDATED_LABEL,
+    VALIDATION_NOTE,
+    disable_all_sentence,
+    https_link,
+    import_exists_sentence,
+    safe_problem,
+)
+from nanometa_live.viewmodels.watchlist_views import (
+    EntryView,
+    InvalidFileView,
+    ListView,
+    UnknownWatchlistList,
+    VerificationView,
+    WatchlistPageView,
+    WatchlistQuery,
+    WatchlistStats,
+)
+
+logger = logging.getLogger(__name__)
+
+#: The interface of this module. The page's words and text rules
+#: (``watchlist_texts``), its view types (``watchlist_views``) and the
+#: pieces it is built from (``watchlist_entries``) are defined beside it;
+#: importers take the public names from here.
+__all__ = [
+    "BLAST_LABELS", "BUILTIN_ORDER", "DISABLE_ALL_MANY", "DISABLE_ALL_NONE",
+    "DISABLE_ALL_ONE", "EDITABLE", "EMPTY_WATCHLIST", "GENOME_LABELS",
+    "GENOME_NOTE", "IMPORT_EXISTS", "IMPORT_EXISTS_OTHER",
+    "INDEX_MISSING_SENTENCE", "INVALID_FILES_SHOWN", "LOOKUP_NOT_UNDERSTOOD",
+    "MAPPING_LABELS", "NO_MATCH", "NO_SERVICE_SENTENCE",
+    "NOT_VALIDATED_LABEL", "PAGE_SIZE", "QUERY_MAX", "READ_FAILED",
+    "SHARED_NOTE", "SHOW_CHOICES", "UNKNOWN_LIST", "VALIDATED_LABEL",
+    "VALIDATION_NOTE", "EntryView", "InvalidFileView", "ListView",
+    "LookupNotUnderstood", "UnknownWatchlistList", "VerificationView",
+    "WatchlistPageView", "WatchlistQuery", "WatchlistStats",
+    "active_watchlist_yaml", "disable_all_sentence", "download_filename",
+    "entry_view", "error_watchlist_view", "gather_watchlist", "https_link",
+    "import_exists_sentence", "list_entries", "list_name", "log_failure_once",
+    "lookup_fields", "normalise_watchlist_query", "safe_problem",
+    "watchlist_yaml",
+]
+
+
+# --------------------------------------------------------------------------- #
+# Queries
+# --------------------------------------------------------------------------- #
+
+_PAGE_TEXT = re.compile(r"[0-9]+")
+
+
+def normalise_watchlist_query(q: Any, page: Any, show: Any) -> Tuple[str, int, str]:
+    """``(q, page, show)`` as applied; nothing is refused.
+
+    ``q`` is stripped and cut at ``QUERY_MAX`` characters (anything but a
+    text is empty). ``page`` is a whole number of ASCII digits (surrounding
+    whitespace allowed) from 1 up; anything else is 1, and a number past the
+    last page is clamped when the page is computed. ``show`` is ``all``,
+    ``on`` or ``off`` (case and surrounding whitespace ignored); anything
+    else is ``all``.
+    """
+    if isinstance(q, int) and not isinstance(q, bool):
+        q = str(q)
+    text = q.strip()[:QUERY_MAX] if isinstance(q, str) else ""
+    number = 1
+    if isinstance(page, int) and not isinstance(page, bool):
+        number = page
+    elif isinstance(page, str) and _PAGE_TEXT.fullmatch(page.strip()):
+        digits = page.strip().lstrip("0")
+        # A number too long to be a page is past the end.
+        number = 10 ** 9 if len(digits) > 9 else int(digits or "0")
+    number = number if number >= 1 else 1
+    chosen = show.strip().lower() if isinstance(show, str) else ""
+    return text, number, chosen if chosen in SHOW_CHOICES else "all"
+
+
+def _matches(entry: WatchlistEntry, needle: str) -> bool:
+    """Dash's search: name, common name, taxid and category (D12)."""
+    return (needle in (entry.name or "").lower()
+            or needle in (entry.common_name or "").lower()
+            or needle in str(entry.taxid if entry.taxid is not None else "")
+            or needle in (entry.category or "").lower())
+
+
+def _sort_key(entry: WatchlistEntry) -> Tuple[int, str]:
+    """Dash's order: threat level, then name."""
+    return (_THREAT_ORDER.get(entry.threat_level.value, 4), entry.name or "")
+
+
+# --------------------------------------------------------------------------- #
+# Pieces
+# --------------------------------------------------------------------------- #
+
+def _empty_stats() -> WatchlistStats:
+    return WatchlistStats(total=0, active=0, validated=0, critical=0, high=0,
+                          moderate=0, low=0)
+
+
+def error_watchlist_view(message: str, *, version: str = "",
+                         offline: bool = False,
+                         query: Optional[WatchlistQuery] = None) -> WatchlistPageView:
+    """The page when the watchlist cannot be read: ``message`` says why."""
+    return WatchlistPageView(
+        state="error", message=message, stats=_empty_stats(), lists=[],
+        invalid_files=[], invalid_files_sentence=None, entries=[],
+        query=query or WatchlistQuery(q="", page=1, show="all"),
+        page=1, pages=1, page_size=PAGE_SIZE, total_matches=0,
+        empty_sentence=None, version=version, startup_note=None,
+        shared_note=None, index_missing_sentence=None, genome_note=None,
+        validation_note=VALIDATION_NOTE, offline=bool(offline),
+        disable_all_sentence=disable_all_sentence(0))
+
+
+_LOGGED_MAX = 64
+_logged: set = set()
+
+
+def log_failure_once(what: str, exc: BaseException,
+                     level: int = logging.ERROR) -> None:
+    """Log ``what`` once per distinct exception type and message (a page
+    polled every few seconds would repeat it); the traceback goes to
+    DEBUG."""
+    key = (what, type(exc).__name__, str(exc))
+    if key not in _logged:
+        if len(_logged) >= _LOGGED_MAX:
+            _logged.clear()
+        _logged.add(key)
+        logger.log(level, "%s: %s: %s", what, type(exc).__name__, exc)
+    logger.debug("%s", what, exc_info=exc)
+
+
+def _service_flags(service) -> Tuple[set, set]:
+    """(custom keys, removable keys) of the service; empty when it cannot
+    say."""
+    try:
+        return set(service.custom_keys()), set(service.removable_keys())
+    except Exception:
+        logger.exception("The custom watchlist entries could not be read")
+        return set(), set()
+
+
+# --------------------------------------------------------------------------- #
+# The page
+# --------------------------------------------------------------------------- #
+
+def gather_watchlist(service, *, q: Any = "", page: Any = 1, show: Any = "all",
+                     mapping=None, genome_manager=None,
+                     offline: bool = False) -> WatchlistPageView:
+    """The Watchlist page of ``service``'s watchlist (never raises).
+
+    ``mapping``: the taxid mapping collection (default: the process's);
+    ``genome_manager``: what answers ``has_genome``/``has_blast_db`` (default:
+    the process's ``get_genome_manager()``), asked for the visible page only;
+    ``offline``: the configuration's offline mode. The caller refreshes the
+    service from its state file first (``refresh_if_changed``).
+    """
+    text, wanted_page, chosen = normalise_watchlist_query(q, page, show)
+    if service is None:
+        return error_watchlist_view(NO_SERVICE_SENTENCE, offline=offline,
+                                    query=WatchlistQuery(text, 1, chosen))
+    try:
+        return _gather(service, text, wanted_page, chosen, mapping,
+                       genome_manager, offline)
+    except Exception as exc:
+        log_failure_once("The watchlist page could not be built", exc)
+        return error_watchlist_view(
+            READ_FAILED.format(kind=type(exc).__name__),
+            version=getattr(service, "version", ""), offline=offline,
+            query=WatchlistQuery(text, 1, chosen))
+
+
+def _gather(service, text: str, wanted_page: int, chosen: str, mapping,
+            genome_manager, offline: bool) -> WatchlistPageView:
+    version = service.version
+    manager = service.manager
+    held = manager.get_all_entries()
+    entries = list(held.items())
+    stats = _stats([entry for _key, entry in entries])
+
+    loader = _get_watchlist_loader()
+    invalid = _invalid_files(loader)
+    lists = _lists(manager, invalid)
+
+    entries.sort(key=lambda pair: _sort_key(pair[1]))
+    if chosen == "on":
+        entries = [(k, e) for k, e in entries if e.enabled]
+    elif chosen == "off":
+        entries = [(k, e) for k, e in entries if not e.enabled]
+    if text:
+        needle = text.lower()
+        entries = [(k, e) for k, e in entries if _matches(e, needle)]
+
+    total = len(entries)
+    pages = max(1, math.ceil(total / PAGE_SIZE))
+    page = min(wanted_page, pages)
+    start = (page - 1) * PAGE_SIZE
+    visible = entries[start:start + PAGE_SIZE]
+
+    custom_keys, removable_keys = _service_flags(service)
+    collection = _mapping_collection(mapping)
+
+    genome_note = None
+    genomes = None
+    try:
+        genomes = _genome_manager(genome_manager)
+        statuses = [_genome_status(genomes, e.taxid if is_real_ncbi_taxid(e.taxid)
+                                   else None) for _k, e in visible]
+    except Exception as exc:
+        log_failure_once("The genome status of the watchlist page could not "
+                         "be read", exc, level=logging.WARNING)
+        genome_note = GENOME_NOTE
+        statuses = [None] * len(visible)
+
+    views = [
+        _entry_view(entry, entry_id=entry_ref(entry).id, collection=collection,
+                    custom=key in custom_keys, removable=key in removable_keys,
+                    genome=status)
+        for (key, entry), status in zip(visible, statuses)
+    ]
+
+    note = getattr(service, "startup_note", None)
+    empty = None
+    if total == 0:
+        empty = NO_MATCH if held and (text or chosen != "all") else EMPTY_WATCHLIST
+    return WatchlistPageView(
+        state="ok", message=None, stats=stats, lists=lists,
+        invalid_files=list(invalid[:INVALID_FILES_SHOWN]),
+        invalid_files_sentence=_invalid_sentence(invalid),
+        entries=views, query=WatchlistQuery(text, page, chosen),
+        page=page, pages=pages, page_size=PAGE_SIZE, total_matches=total,
+        empty_sentence=empty, version=version,
+        startup_note=(note.sentence or None) if note is not None else None,
+        shared_note=SHARED_NOTE if getattr(
+            service, "shared_with_another_instance", False) else None,
+        index_missing_sentence=(INDEX_MISSING_SENTENCE
+                                if _index_missing(collection) else None),
+        genome_note=genome_note,
+        validation_note=VALIDATION_NOTE,
+        offline=bool(offline),
+        disable_all_sentence=disable_all_sentence(stats.active),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# One list
+# --------------------------------------------------------------------------- #
+
+def list_name(service, list_id: str) -> str:
+    """The display name of the watchlist file ``list_id``; raises
+    ``UnknownWatchlistList`` for a list no watchlist folder holds."""
+    for wl in service.manager.get_available_watchlists():
+        if wl.get("id") == list_id:
+            return str(wl.get("name") or list_id)
+    raise UnknownWatchlistList(list_id)
+
+
+def list_entries(service, list_id: str, *, mapping=None) -> List[EntryView]:
+    """The entries of the watchlist file ``list_id`` in the file's order.
+
+    An entry the manager holds (its list is on, or another source loaded
+    it) is shown as the watchlist holds it, edits included; an entry of a
+    list that is switched off is shown from the file, switched off and with
+    ``on_watchlist`` false. Raises ``UnknownWatchlistList`` for a list no
+    watchlist folder holds; the genome status is not read.
+    """
+    manager = service.manager
+    available = {wl.get("id") for wl in manager.get_available_watchlists()}
+    if list_id not in available:
+        raise UnknownWatchlistList(list_id)
+    pathogens = _get_watchlist_loader().load_watchlist(list_id)
+    held = manager.get_all_entries()
+    custom_keys, removable_keys = _service_flags(service)
+    collection = _mapping_collection(mapping)
+    views = []
+    for p in pathogens:
+        db_taxid = getattr(p, "db_taxid", None) or None
+        key = manager.resolve_entry_key(taxid=p.taxid_ncbi, db_taxid=db_taxid,
+                                        name=p.name)
+        entry = held.get(key) if key is not None else None
+        if entry is not None:
+            views.append(_entry_view(
+                entry, entry_id=entry_ref(entry).id, collection=collection,
+                custom=key in custom_keys, removable=key in removable_keys))
+            continue
+        file_entry = WatchlistEntry.from_dict({
+            "name": p.name, "names_alt": p.names_alt, "taxid": p.taxid_ncbi,
+            "db_taxid": db_taxid, "common_name": p.common_name,
+            "threat_level": p.threat_level, "bsl_level": p.bsl_level,
+            "category": p.category, "alert_threshold": p.alert_threshold,
+            "notes": p.notes, "organism_type": getattr(p, "organism_type", None),
+            "annotation": getattr(p, "annotation", ""), "enabled": False,
+        }, watchlist_id=list_id)
+        views.append(_entry_view(
+            file_entry,
+            entry_id=stable_entry_id(p.taxid_ncbi or None, db_taxid, p.name),
+            collection=collection, custom=False, removable=False,
+            on_watchlist=False))
+    return views
+
+
+# --------------------------------------------------------------------------- #
+# Download as YAML
+# --------------------------------------------------------------------------- #
+
+def _now() -> datetime:
+    return datetime.now()
+
+
+def download_filename(now: Optional[datetime] = None) -> str:
+    """``watchlist-<YYYY-MM-DD_HH-MM-SS>.yaml``."""
+    return f"watchlist-{(now or _now()):%Y-%m-%d_%H-%M-%S}.yaml"
+
+
+def active_watchlist_yaml(manager, now: Optional[datetime] = None) -> str:
+    """The active entries of ``manager`` as a v2.0 watchlist file; an edited
+    entry is written with its edited values (D12)."""
+    import yaml
+
+    from nanometa_live.core.watchlist.watchlist_loader import build_watchlist_yaml
+
+    entries = [e.to_dict() for e in manager.get_active_entries().values()]
+    doc = build_watchlist_yaml(
+        entries,
+        name="Nanometa Live watchlist export",
+        description=(f"{len(entries)} active organisms, exported "
+                     f"{(now or _now()):%Y-%m-%d %H:%M}."),
+    )
+    # libyaml's emitter when PyYAML was built with it: the pure-Python one
+    # took about 40 ms for 133 entries on a laptop and 245 ms on a CI runner.
+    dumper = getattr(yaml, "CSafeDumper", yaml.SafeDumper)
+    return yaml.dump(doc, Dumper=dumper, sort_keys=False, allow_unicode=True)
+
+
+def watchlist_yaml(service, now: Optional[datetime] = None) -> str:
+    """Dash's Download as YAML for ``service``'s watchlist."""
+    return active_watchlist_yaml(service.manager, now)
+
+
+# --------------------------------------------------------------------------- #
+# One entry (the write routes' current values)
+# --------------------------------------------------------------------------- #
+
+def entry_view(service, entry_id: str, *, mapping=None) -> Optional[EntryView]:
+    """The entry whose stable id is ``entry_id`` as the table shows it, or
+    None when the watchlist holds no such entry. A refused edit
+    (``changed_since_opened``) answers with it, so the dialog can show the
+    current values; the genome status is not read."""
+    key = service.key_of(entry_id)
+    if key is None:
+        return None
+    entry = service.manager.get_all_entries().get(key)
+    if entry is None:
+        return None
+    custom_keys, removable_keys = _service_flags(service)
+    return _entry_view(entry, entry_id=entry_ref(entry).id,
+                       collection=_mapping_collection(mapping),
+                       custom=key in custom_keys, removable=key in removable_keys)
+
+
+# --------------------------------------------------------------------------- #
+# Add custom species: the lookup's fields
+# --------------------------------------------------------------------------- #
+
+LOOKUP_NOT_UNDERSTOOD = (
+    'The request could not be read: "lookup" must hold the result of a name '
+    "lookup.")
+
+_NCBI_TEXT = (("ncbi_link", "ncbi_link"), ("api_sciname", "sciname"),
+              ("api_commonname", "commonname"), ("api_rank", "rank"))
+_GTDB_TEXT = (("gtdb_link", "gtdb_link"), ("gtdb_taxonomy", "gtdb_taxonomy"))
+
+
+class LookupNotUnderstood(ValueError):
+    """A lookup result that is not shaped as the lookup returns it."""
+
+    def __init__(self) -> None:
+        super().__init__(LOOKUP_NOT_UNDERSTOOD)
+        self.sentence = LOOKUP_NOT_UNDERSTOOD
+
+
+def _text_or_none(value: Any) -> Optional[str]:
+    if value is None or isinstance(value, str):
+        return value
+    raise LookupNotUnderstood()
+
+
+def lookup_fields(lookup: Any, *, has_taxid: bool,
+                  now: Optional[datetime] = None) -> dict:
+    """The verification fields Add custom species records from a name
+    lookup's result (``{"ncbi": {...} | None, "gtdb": {...} | None}``, as
+    Dash's lookup stores it): links, names, rank and lineage, ``validated``
+    and the date, and the NCBI taxid when the form gave none. Dash and the
+    API add a species with the same fields. Raises ``LookupNotUnderstood``
+    for a result of any other shape."""
+    if lookup is None:
+        return {}
+    if not isinstance(lookup, dict):
+        raise LookupNotUnderstood()
+    ncbi, gtdb = lookup.get("ncbi"), lookup.get("gtdb")
+    if not isinstance(ncbi, (dict, type(None))) or not isinstance(
+            gtdb, (dict, type(None))):
+        raise LookupNotUnderstood()
+    fields: dict = {}
+    if ncbi:
+        for target, source in _NCBI_TEXT:
+            fields[target] = _text_or_none(ncbi.get(source))
+        lineage = ncbi.get("lineage")
+        if lineage is not None and not (
+                isinstance(lineage, list)
+                and all(isinstance(t, str) for t in lineage)):
+            raise LookupNotUnderstood()
+        fields["lineage"] = lineage
+        taxid = ncbi.get("taxid")
+        if taxid is not None and (isinstance(taxid, bool)
+                                  or not isinstance(taxid, (int, str))):
+            raise LookupNotUnderstood()
+        if not has_taxid and taxid:
+            fields["taxid"] = taxid
+        fields["validated"] = True
+    if gtdb:
+        for target, source in _GTDB_TEXT:
+            fields[target] = _text_or_none(gtdb.get(source))
+        fields["validated"] = True
+    if fields.get("validated"):
+        from datetime import timezone
+        stamp = now or datetime.now(timezone.utc)
+        fields["validation_date"] = stamp.replace(tzinfo=None).isoformat() + "Z"
+    return fields

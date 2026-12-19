@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "no_config",
+    "level": "danger",
+    "message": "No configuration loaded. Please load or configure settings first.",
+    "title": "Error"
+  }
+}

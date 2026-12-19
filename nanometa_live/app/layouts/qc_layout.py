@@ -21,13 +21,24 @@ from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.utils.plotly_theme import CHART_CONFIG
 
 
+#: The Stores in which the QC callbacks keep what they last rendered in this
+#: tab (``qc_tab._rendered``).
+QC_RENDERED_STORES = tuple(
+    f"qc-{name}-rendered-fp" for name in (
+        "plots", "charts-caption", "table", "base-quality", "read-stats",
+        "after-filtering", "stage-strip", "guidance"))
+
+
 def _qc_after_filtering_cards():
     """Read-quality and read-statistics cards (post-filtering metrics)."""
     return [
         html.H4([
             "Read Quality — After filtering",
+            # The source the cards were read from (C11), rendered from
+            # the QC view by update_after_filtering_source.
             html.Small(
-                " (SeqKit · chopped.fastq.gz)",
+                "",
+                id="qc-after-filtering-source",
                 className="text-muted fw-normal",
                 style={"fontSize": "14px"}
             ),
@@ -102,7 +113,7 @@ def _qc_per_sample_table():
                         columnDefs=[
                             {
                                 "headerName": "Sample",
-                                "field": "sample",
+                                "field": "display_name",
                                 "pinned": "left",
                                 "minWidth": 130,
                             },
@@ -121,7 +132,7 @@ def _qc_per_sample_table():
                                         ),
                                         "type": "numericColumn",
                                         "valueFormatter": {
-                                            "function": "params.value == null ? '' : d3.format(',')(params.value)"
+                                            "function": "params.value == null ? '--' : d3.format(',')(params.value)"
                                         },
                                         "minWidth": 130,
                                     },
@@ -132,18 +143,21 @@ def _qc_per_sample_table():
                                             "Fraction of filtered reads matched to a known organism, "
                                             "across the whole run. Source: Kraken2 cumulative report."
                                         ),
+                                        # The level is the QC table view's
+                                        # (viewmodels/qc_table.py); the
+                                        # colours are Dash's.
                                         "cellStyle": {
                                             "styleConditions": [
                                                 {
-                                                    "condition": "params.data && params.data.classified_rate_cumul_num >= 80",
+                                                    "condition": "params.data && params.data.rate_cumul_level === 'good'",
                                                     "style": {"backgroundColor": "#d4edda", "color": "#155724", "fontWeight": "600"},
                                                 },
                                                 {
-                                                    "condition": "params.data && params.data.classified_rate_cumul_num >= 50 && params.data.classified_rate_cumul_num < 80",
+                                                    "condition": "params.data && params.data.rate_cumul_level === 'fair'",
                                                     "style": {"backgroundColor": "#fff3cd", "color": "#664d03"},
                                                 },
                                                 {
-                                                    "condition": "params.data && params.data.classified_rate_cumul_num < 50",
+                                                    "condition": "params.data && params.data.rate_cumul_level === 'poor'",
                                                     "style": {"backgroundColor": "#f8d7da", "color": "#721c24"},
                                                 },
                                             ],
@@ -166,7 +180,7 @@ def _qc_per_sample_table():
                                         ),
                                         "type": "numericColumn",
                                         "valueFormatter": {
-                                            "function": "params.value == null ? '' : d3.format(',')(params.value)"
+                                            "function": "params.value == null ? '--' : d3.format(',')(params.value)"
                                         },
                                         "minWidth": 130,
                                         "cellClass": "qc-col-latest-cell",
@@ -180,15 +194,15 @@ def _qc_per_sample_table():
                                         "cellStyle": {
                                             "styleConditions": [
                                                 {
-                                                    "condition": "params.data && params.data.classified_rate_latest_num >= 80",
+                                                    "condition": "params.data && params.data.rate_latest_level === 'good'",
                                                     "style": {"color": "var(--text-success-inline)", "fontWeight": "600"},
                                                 },
                                                 {
-                                                    "condition": "params.data && params.data.classified_rate_latest_num >= 50 && params.data.classified_rate_latest_num < 80",
+                                                    "condition": "params.data && params.data.rate_latest_level === 'fair'",
                                                     "style": {"color": "var(--text-warning-inline)"},
                                                 },
                                                 {
-                                                    "condition": "params.data && params.data.classified_rate_latest_num > 0 && params.data.classified_rate_latest_num < 50",
+                                                    "condition": "params.data && params.data.rate_latest_level === 'poor'",
                                                     "style": {"color": "var(--text-danger-inline)"},
                                                 },
                                             ],
@@ -211,15 +225,15 @@ def _qc_per_sample_table():
                                 "cellStyle": {
                                     "styleConditions": [
                                         {
-                                            "condition": "params.value >= 15",
+                                            "condition": "params.data && params.data.mean_q_level === 'good'",
                                             "style": {"backgroundColor": "#d4edda", "color": "#155724"},
                                         },
                                         {
-                                            "condition": "params.value >= 10 && params.value < 15",
+                                            "condition": "params.data && params.data.mean_q_level === 'fair'",
                                             "style": {"backgroundColor": "#fff3cd", "color": "#664d03"},
                                         },
                                         {
-                                            "condition": "typeof params.value === 'number' && params.value < 10",
+                                            "condition": "params.data && params.data.mean_q_level === 'poor'",
                                             "style": {"backgroundColor": "#f8d7da", "color": "#721c24"},
                                         },
                                     ],
@@ -233,21 +247,21 @@ def _qc_per_sample_table():
                                 "cellStyle": {
                                     "styleConditions": [
                                         {
-                                            "condition": "params.value && params.value.indexOf('Complete') >= 0",
+                                            "condition": "params.data && params.data.status_code === 'complete'",
                                             "style": {"backgroundColor": "#d4edda", "color": "#155724", "fontWeight": "600"},
                                         },
                                         {
-                                            "condition": "params.value && params.value.indexOf('Review') >= 0",
+                                            "condition": "params.data && params.data.status_code === 'review'",
                                             "style": {"backgroundColor": "#fff3cd", "color": "#664d03", "fontWeight": "600"},
                                         },
                                         {
-                                            "condition": "params.value && params.value.indexOf('Issue') >= 0",
+                                            "condition": "params.data && params.data.status_code === 'issue'",
                                             "style": {"backgroundColor": "#f8d7da", "color": "#721c24", "fontWeight": "600"},
                                         },
                                     ],
                                 },
                             },
-                            # Hidden numeric companions for styleConditions
+                            # Hidden numeric companions of the two rates
                             {"field": "classified_rate_cumul_num", "hide": True},
                             {"field": "classified_rate_latest_num", "hide": True},
                         ],
@@ -308,11 +322,16 @@ def _qc_per_sample_table():
 
 def _qc_detailed_plots_accordion():
     """Collapsible accordion of cumulative/per-batch processing charts."""
-    # Empty placeholder plots, replaced by callbacks once data is loaded
-    cumul_reads_fig = px.line(title="Cumulative DNA Sequences")
-    cumul_bp_fig = px.line(title="Cumulative Base Pairs")
-    reads_fig = px.bar(title="DNA Sequences per Batch")
-    bp_fig = px.bar(title="Base Pairs per Batch")
+    # Imported here: viewmodels.qc_charts imports the app package, whose
+    # import reaches this module through app.layouts.
+    from nanometa_live.viewmodels.qc_charts import CHART_TITLES
+
+    # Empty placeholder plots, replaced by callbacks once data is loaded;
+    # titled as the rendered charts are (CHART_TITLES).
+    cumul_reads_fig = px.line(title=CHART_TITLES[0])
+    cumul_bp_fig = px.line(title=CHART_TITLES[1])
+    reads_fig = px.bar(title=CHART_TITLES[2])
+    bp_fig = px.bar(title=CHART_TITLES[3])
 
     return dbc.Accordion([
         dbc.AccordionItem([
@@ -333,8 +352,12 @@ def _qc_detailed_plots_accordion():
                             html.P(
                                 "These charts show how data accumulated during the sequencing run. "
                                 "Useful for troubleshooting if you suspect issues during specific time periods.",
-                                className="text-muted mb-3"
+                                className="text-muted mb-2"
                             ),
+                            # What the charts measure and cover (C6),
+                            # from the charts view.
+                            html.P(id="qc-charts-caption",
+                                   className="text-muted small mb-3"),
                             # Top row of plots
                             dcc.Loading(
                                 id="loading-cumulative-charts",
@@ -421,7 +444,7 @@ def _qc_technical_stats_accordion():
                         html.Div(id="qc-proportions-info", children="(percentages of total removed sequences)"),
                         html.Div(id="qc-low-quality", children="Too low quality: 0 (0%)"),
                         html.Div(id="qc-too-short", children="Too short: 0 (0%)"),
-                        html.Div(id="qc-low-complexity", children="Too low complexity: 0 (0%)"),
+                        html.Div(id="qc-low-complexity", children="Too many N bases: 0 (0%)"),
 
                         html.Hr(),
 
@@ -514,48 +537,50 @@ def _qc_help_card():
 
 
 def _qc_help_modal():
-    """Detailed QC help modal (opened from the help card)."""
+    """Detailed QC help modal (opened from the help card).
+
+    It states what the charts and the statistic lines measure and that the
+    read filter is the one the run was configured with (correction C9 of
+    plan 3c; the earlier text described raw per-batch data and fastp's
+    default filter parameters).
+    """
     return dbc.Modal([
         dbc.ModalHeader("QC Help"),
         dbc.ModalBody([
-            html.P([
-                "The two upper graphs show the cumulative reads and base pairs produced by the sequencer ",
-                "over time, using the pre-filtered data, i.e. the raw data from the sequencer."
-            ]),
-            html.P([
-                "The lower two plots show the number of reads and base pairs produced in each batch, also ",
-                "using the unfiltered sequencer data."
-            ]),
-            html.P([
-                "The FILTERING info displays the total number of sequences produced, the number of passed ",
-                "and removed sequences, and the reasons for removal."
-            ]),
-            html.P("The filter parameters are the following:"),
-            html.Ul([
-                html.Li([
-                    html.Strong("Too low quality: "),
-                    "removes sequences with too many unqualified bases. Bases with phred quality <15 are unqualified. ",
-                    "Sequences with more than 40% unqualified bases are discarded."
-                ]),
-                html.Li([
-                    html.Strong("Too short: "),
-                    "removes sequences that are shorter than 15 bp."
-                ]),
-                html.Li([
-                    html.Strong("Too low complexity: "),
-                    "filters by the percentage of bases that are different from its next base. ",
-                    "This way, sequences with long stretches of the same nucleotide are filtered out. ",
-                    "At least 30% complexity is required."
-                ])
-            ]),
-            html.P("The filtering also automatically removes adapters."),
-            html.P([
-                "CLASSIFICATION shows the number of reads that were successfully classified."
-            ]),
-            html.P([
-                "FILE PROCESSING shows the number of batch files that have been processed ",
-                "and the number that still remain."
-            ])
+            html.P(
+                "The charts read fastp's reports when they exist, else SeqKit's statistics, "
+                "else the Kraken2 reports. fastp and SeqKit count the reads that passed the "
+                "read filter; Kraken2 counts the reads it classified or left unclassified. "
+                "The charts cover all samples, whatever sample is selected."
+            ),
+            html.P(
+                "In the two upper charts each point is one sample, placed at the time its "
+                "output was last written, with the reads and base pairs of that sample and "
+                "of every sample before it. They do not show a sample's progress batch by batch."
+            ),
+            html.P(
+                "The lower two charts show the reads and base pairs of each sample."
+            ),
+            html.P(
+                "QUALITY FILTERING states the reads counted before the read filter, the reads "
+                "that passed it and the reads it removed. The filter is the read filter "
+                "configured for the run (QC tool, minimum read length and minimum mean "
+                "quality in the Configuration tab). A count before filtering is recorded by "
+                "fastp and by chopper; where the read filter recorded none, the lines state "
+                "that the count was not recorded."
+            ),
+            html.P(
+                "REMOVAL REASONS (too low quality, too short, too many N bases) are recorded "
+                "by fastp only, each as a share of the reads removed."
+            ),
+            html.P(
+                "ORGANISM CLASSIFICATION states the reads Kraken2 classified and left "
+                "unclassified, each as a share of all reads Kraken2 processed."
+            ),
+            html.P(
+                "FILE PROCESSING states the number of input files processed and the number "
+                "still waiting in the input folder."
+            ),
         ]),
         dbc.ModalFooter(
             dbc.Button("Close", id="close-qc-help", className="ms-auto")
@@ -579,7 +604,10 @@ def _qc_export_modal():
         ]),
         dbc.ModalFooter([
             dbc.Button("Export", id="confirm-qc-export", color="primary"),
-            dbc.Button("Cancel", id="cancel-qc-export", color="secondary")
+            dbc.Button("Cancel", id="cancel-qc-export", color="secondary"),
+            # Written by the main-process gate for a page on this machine;
+            # the plot export worker starts from it.
+            dcc.Store(id="qc-export-request"),
         ])
     ], id="qc-export-modal")
 
@@ -604,6 +632,10 @@ def create_qc_layout():
         # global -- it reset on every call, so the guard never fired and every
         # poll re-walked the whole fastp/seqkit tree.
         dcc.Store(id="qc-stats-rendered-fp", data=None),
+        # What each of the other QC callbacks last put on this tab's screen
+        # (qc_tab._rendered); written in the response that carries the
+        # render. No data, so mounting starts no callback.
+        *[dcc.Store(id=store) for store in QC_RENDERED_STORES],
 
         # STAGE STRIP - Pipeline overview: Raw -> Quality-filtered -> Classified
         dcc.Loading(

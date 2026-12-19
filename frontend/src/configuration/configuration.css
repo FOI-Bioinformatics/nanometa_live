@@ -1,0 +1,358 @@
+/* The Configuration page: the form of the current configuration, its groups
+   (the advanced ones collapsed) and Apply (the folder dialog has its own
+   rules, components/FolderDialog.css). Sizes follow
+   the shell (8 px grid; 12, 14, 18 px text); colours are theme tokens, so
+   one rule serves both schemes. */
+
+.nm-config {
+  max-width: 1100px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nm-config-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nm-config-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-config-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.nm-config-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--nm-text);
+}
+
+.nm-config-modified {
+  border-color: var(--nm-tone-caution-border);
+  background: var(--nm-tone-caution-bg);
+  color: var(--nm-tone-caution-fg);
+}
+
+.nm-config-banner,
+.nm-config-group-note,
+.nm-config-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-config-group-note {
+  font-size: 12px;
+}
+
+.nm-config-results {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-config-group {
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-config-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-config-advanced .nm-config-group-title {
+  padding: 0;
+}
+
+.nm-config-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nm-config-toggle:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.nm-config-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+
+.nm-config-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px 16px;
+}
+
+.nm-config-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nm-config-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.nm-config-label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.nm-config-tip {
+  display: inline-flex;
+  color: var(--nm-text-muted);
+  cursor: help;
+}
+
+.nm-config-input {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-bg);
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.nm-config-input:focus-visible,
+.nm-config-switch:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.nm-config-input:disabled,
+.nm-config-switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.nm-config-input[aria-invalid='true'] {
+  border-color: var(--nm-tone-caution-border);
+}
+
+.nm-config-multi {
+  min-height: 64px;
+}
+
+/* A switch: a native checkbox (role switch) drawn as a track and a knob. */
+.nm-config-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 4px 0;
+  border: 1px solid var(--nm-border);
+  border-radius: 10px;
+  background: var(--nm-bg);
+  cursor: pointer;
+}
+
+.nm-config-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--nm-text-muted);
+  transition: transform 120ms ease;
+}
+
+.nm-config-switch:checked {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-filled);
+}
+
+.nm-config-switch:checked::before {
+  transform: translateX(16px);
+  background: var(--mantine-primary-color-contrast);
+}
+
+.nm-config-path {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.nm-config-path > .nm-config-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nm-config-path > button {
+  flex: none;
+}
+
+/* A live region with nothing to say takes no place in the column (it stays
+   in the page, so that what it says later is announced). */
+.nm-config-live:empty {
+  position: absolute;
+}
+
+.nm-config-sentence {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.nm-config-sentence-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-config-error {
+  color: var(--nm-tone-caution-fg);
+}
+
+.nm-config-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.nm-config-notices:has(> div:not(:empty)) {
+  padding-bottom: 8px;
+}
+
+.nm-config-notice-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* A refusal's message keeps the lines the server sent (one per problem). */
+.nm-config-message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.nm-config-notice-lines {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.nm-config-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* The fields' wrapper while Apply is answered: no frame of its own. */
+.nm-config-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Load, Save for Later and Reset beside Apply; they wrap at narrow widths. */
+.nm-config-more-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nm-config-dialog-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-config-dialog-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+/* The saved configurations: label and date, then Load and Delete. */
+.nm-config-preset-list {
+  max-height: 400px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-config-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.nm-config-preset + .nm-config-preset {
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-config-preset-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-config-preset-actions {
+  display: flex;
+  gap: 8px;
+}

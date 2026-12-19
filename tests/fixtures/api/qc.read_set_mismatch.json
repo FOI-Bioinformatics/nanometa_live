@@ -1,0 +1,152 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "after_filtering_heading": "(SeqKit \u00b7 chopped.fastq.gz)",
+    "amplicon_mode": false,
+    "base_quality": {
+      "accent": "good",
+      "curve": [],
+      "curve_note": "Per-position quality curve not available (Chopper QC)",
+      "q20": {
+        "label": "Good",
+        "level": "good",
+        "text": "80.0%",
+        "value": 80.0
+      },
+      "q30": {
+        "label": "Good",
+        "level": "good",
+        "text": "60.0%",
+        "value": 60.0
+      },
+      "read_set": {
+        "caption": "Based on 120 reads measured by SeqKit",
+        "mismatch": "Kraken2 processed 100 reads (classified and unclassified). The two counts come from different files and do not describe the same set of reads."
+      },
+      "source": "seqkit",
+      "total_bases": 120000,
+      "total_bases_detail": "120,000 bp",
+      "total_bases_text": "120.0 Kb"
+    },
+    "guidance": {
+      "body": null,
+      "items": [
+        "Fewer than 1,000 total sequences. Continue sequencing for more reliable results, especially for low-abundance organisms."
+      ],
+      "lead": "Review recommended: ",
+      "tone": "review"
+    },
+    "message": "",
+    "read_statistics": {
+      "gc": {
+        "label": "Normal",
+        "level": "good",
+        "text": "49.0%",
+        "value": 49.0
+      },
+      "length_change_pct": null,
+      "length_change_text": null,
+      "mean_length": 1000.0,
+      "mean_length_detail": "1,000 bp",
+      "mean_length_text": "1,000 bp",
+      "n50": {
+        "label": "Fair",
+        "level": "fair",
+        "text": "1,500 bp",
+        "value": 1500.0
+      },
+      "read_set": {
+        "caption": "Based on 120 reads measured by SeqKit",
+        "mismatch": "Kraken2 processed 100 reads (classified and unclassified). The two counts come from different files and do not describe the same set of reads."
+      },
+      "source": "seqkit"
+    },
+    "sample": "barcode01",
+    "stage": {
+      "classification_rate": {
+        "label": "Good",
+        "level": "good",
+        "text": "80.0%",
+        "value": 80.0
+      },
+      "classified": {
+        "count": 80,
+        "count_text": "80",
+        "heading": "CLASSIFIED",
+        "note": null,
+        "subtitle": "(Kraken2)"
+      },
+      "data_changed_at": 1789999940.0,
+      "filter_delta_text": "20.0% removed",
+      "filtered": {
+        "count": 100,
+        "count_text": "100",
+        "heading": "QUALITY-FILTERED",
+        "note": null,
+        "subtitle": "(entered classification)"
+      },
+      "raw": {
+        "count": 150,
+        "count_text": "150",
+        "heading": "RAW READS",
+        "note": null,
+        "subtitle": "(Chopper)"
+      }
+    },
+    "state": "ok",
+    "technical": [
+      {
+        "key": "qc-reads-pre-filtering",
+        "text": "Raw reads (before filtering): 150",
+        "value": 150
+      },
+      {
+        "key": "qc-reads-passed",
+        "text": "Reads that passed filtering: 120 (80.0%)",
+        "value": 120
+      },
+      {
+        "key": "qc-reads-removed",
+        "text": "Total reads removed: 30 (20.0%)",
+        "value": 30
+      },
+      {
+        "key": "qc-low-quality",
+        "text": "Too low quality: not recorded by the read filter",
+        "value": null
+      },
+      {
+        "key": "qc-too-short",
+        "text": "Too short: not recorded by the read filter",
+        "value": null
+      },
+      {
+        "key": "qc-low-complexity",
+        "text": "Too many N bases: not recorded by the read filter",
+        "value": null
+      },
+      {
+        "key": "qc-classified-reads",
+        "text": "Classified reads: 80 (80.0%)",
+        "value": 80
+      },
+      {
+        "key": "qc-unclassified-reads",
+        "text": "Unclassified reads: 20 (20.0%)",
+        "value": 20
+      },
+      {
+        "key": "qc-processed-files",
+        "text": "Files processed: 5",
+        "value": 5
+      },
+      {
+        "key": "qc-waiting-files",
+        "text": "Files awaiting processing: --",
+        "value": null
+      }
+    ],
+    "title": ""
+  }
+}

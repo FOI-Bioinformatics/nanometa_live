@@ -1,0 +1,16 @@
+{
+  "action_items": [],
+  "blockers": [],
+  "kind": "bundle_export",
+  "needs_confirmation": [],
+  "notes": [],
+  "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
+  "refusal": null,
+  "restart_note": null,
+  "size_text": "3.3 GB",
+  "stage_links": [],
+  "state": "done",
+  "warnings": [
+    "[conda pre-warm] Pre-warm did not produce a usable env cache."
+  ]
+}

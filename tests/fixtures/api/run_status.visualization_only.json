@@ -1,0 +1,49 @@
+{
+  "controls": {
+    "start": {
+      "available": false,
+      "label": "Start Analysis",
+      "reason": "Not available in visualization mode - displaying existing results only",
+      "recheck": false
+    },
+    "stop": {
+      "available": false,
+      "label": "Stop Analysis"
+    }
+  },
+  "epoch": 7,
+  "header": {
+    "color": "blue",
+    "details": "Visualization mode - displaying existing results",
+    "text": "VIEWING"
+  },
+  "offline": false,
+  "run": {
+    "color": "secondary",
+    "ended_at": null,
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "STANDBY",
+    "started_at": null
+  },
+  "server_time": 1790000000.0,
+  "status": {
+    "completed": false,
+    "errors": [],
+    "pipeline_status": "stopped",
+    "running": false,
+    "stop_reason": null,
+    "stopped_run": false
+  },
+  "throughput": {
+    "files_per_min": null,
+    "files_text": "--- files/min",
+    "last_data_age_s": null,
+    "last_data_at": null,
+    "last_data_text": null,
+    "reads_per_min": null,
+    "reads_text": "--- reads/min",
+    "state": "idle",
+    "text": "--- reads/min --- files/min"
+  }
+}

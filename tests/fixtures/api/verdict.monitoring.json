@@ -1,0 +1,18 @@
+{
+  "acknowledgements": null,
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": null,
+    "attribution_note": null,
+    "state": "MONITORING",
+    "subtitle": "1 watched organism detected below the alert threshold, across 34,096 reads: Organism 004. Not an alarm -- but not a clear screen either.",
+    "title": "BELOW ALERT THRESHOLD",
+    "tone": "caution",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

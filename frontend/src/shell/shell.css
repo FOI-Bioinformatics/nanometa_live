@@ -1,0 +1,307 @@
+/* The application shell. Laid out for 1366 x 768 first; sizes follow the
+   8 px grid and the three text sizes (12, 14, 18 px). Nothing animates. */
+
+.nm-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--nm-bg);
+  color: var(--nm-text);
+}
+
+.nm-banner {
+  flex: none;
+  background: var(--nm-surface);
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-topbar {
+  display: flex;
+  flex-wrap: wrap;               /* below the design width the controls wrap, never leave the screen */
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 48px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+}
+
+.nm-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nm-spacer {
+  flex: 1 1 0;
+}
+
+.nm-run,
+.nm-header-status,
+.nm-sample {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.nm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.nm-badge-button {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.nm-badge-label {
+  font-weight: 400;
+}
+
+.nm-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.nm-header-status {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-sample-root {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-sample-input {
+  width: 260px;
+}
+
+.nm-sample-marks {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--nm-text);
+  white-space: nowrap;
+}
+
+.nm-topbar-link {
+  font-size: 14px;
+  color: var(--nm-text);
+  white-space: nowrap;
+}
+
+/* The verdict strip: the most prominent line on every page. */
+.nm-strip {
+  padding: 0 16px 8px;
+}
+
+.nm-strip-link {
+  flex: 1 1 auto;               /* fills the strip, also beside the stale text */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+  text-decoration: none;
+  min-width: 0;
+}
+
+/* How many alerts are acknowledged: below the strip, on the Dashboard below the banner. */
+.nm-ack-line {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--nm-text);
+}
+
+.nm-strip > * {
+  min-width: 0;
+}
+
+.nm-strip-icon {
+  flex: none;
+}
+
+.nm-strip-word {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-strip-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+
+.nm-strip-title {
+  font-size: 18px;
+  font-weight: 700;
+  margin-right: 8px;
+}
+
+.nm-strip-pathogen {
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.nm-strip-more {
+  font-weight: 600;
+  margin-right: 8px;
+}
+
+.nm-notice {
+  display: flex;                 /* full width, directly above the strip */
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 4px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-notice-lost {
+  font-weight: 600;
+}
+
+.nm-details {
+  padding: 0 16px 8px;
+  font-size: 14px;
+}
+
+.nm-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.nm-body {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+}
+
+.nm-nav {
+  flex: none;
+  width: 200px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 16px 8px;
+  border-right: 1px solid var(--nm-border);
+  background: var(--nm-surface);
+}
+
+.nm-nav-group + .nm-nav-group {
+  margin-top: 16px;
+}
+
+.nm-nav-heading {
+  padding: 0 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.nm-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  color: var(--nm-text);
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.nm-nav-link[aria-current='page'] {
+  font-weight: 600;
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+}
+
+.nm-nav-foot {
+  margin-top: 24px;
+  padding: 8px 8px 0;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-nav-foot-link {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-nav-foot-link[aria-current='page'] {
+  font-weight: 600;
+  color: var(--nm-text);
+}
+
+.nm-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 24px;
+  /* Visually hidden text is positioned absolutely; contained here, it scrolls
+     with the page instead of making the window itself scrollable. */
+  position: relative;
+}
+
+.nm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.nm-panel section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The throughput tile, beside the run state. */
+.nm-throughput {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.nm-throughput-rate {
+  font-weight: 600;
+}

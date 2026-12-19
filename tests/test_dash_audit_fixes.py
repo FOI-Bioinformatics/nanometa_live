@@ -16,7 +16,7 @@ pytestmark = pytest.mark.callback
 import dash_bootstrap_components as dbc
 from dash import Dash, no_update
 
-from dash_test_utils import ctx_with, get_callback_fn, make_callback_app
+from dash_test_utils import ctx_with, get_callback_fn, hold_config, holding, make_callback_app
 
 
 def _core_app():
@@ -73,9 +73,10 @@ class TestSampleSelectionSingleSourceOfTruth:
         app, backend = _core_app()
         fn = get_callback_fn(app, "sample-selector.value",
                              input_contains="open-results-run")
+        hold_config({"main_dir": "/x"})      # Open Results is a service operation
         with ctx_with({"type": "open-results-run", "path": os.getcwd()}):
             result = fn([1], {"main_dir": "/x"})
-        assert result[-1] == "All Samples"
+        assert result[3] == "All Samples"
 
 
 # --------------------------------------------------------------------------- #
@@ -110,26 +111,10 @@ class TestWatchlistStoreHydratesAtBoot:
 class TestKreportSampleName:
     """Per-batch reports are cumulative snapshots of the same reads. Summing
     them beside the end-of-run report double-counted the cumulative charts and
-    invented phantom samples like "barcode01_batch2"."""
-
-    def test_strips_plain_report_suffix(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name("/x/barcode01.kraken2.report.txt") == "barcode01"
-
-    def test_strips_cumulative_suffix(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name(
-            "/x/barcode01.cumulative.kraken2.report.txt") == "barcode01"
-
-    def test_strips_batch_marker(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name(
-            "/x/barcode01_batch12.kraken2.report.txt") == "barcode01"
-
-    def test_does_not_eat_a_legitimate_underscore(self):
-        from nanometa_live.app.tabs.qc_tab_helpers import _kreport_sample_name
-        assert _kreport_sample_name(
-            "/x/sample_batch_control.kraken2.report.txt") == "sample_batch_control"
+    invented phantom samples like "barcode01_batch2". The charts' Kraken2
+    fallback now loads each sample of the sample list through
+    ``load_kraken_data`` (plan 3c C5), so the file-name helper the old
+    fallback used (``_kreport_sample_name``) is gone with it."""
 
     def test_qc_plots_exclude_batch_reports(self, tmp_path):
         """End-to-end through the callback: three batch files plus one real
@@ -144,6 +129,12 @@ class TestKreportSampleName:
                      "barcode01_batch2.kraken2.report.txt",
                      "barcode01_batch3.kraken2.report.txt"):
             (kraken / name).write_text(rows)
+        # Past the loaders' stability window: the fallback reads reports
+        # through the loader, which skips one still being written (C5).
+        import os, time
+        old = time.time() - 30
+        for path in kraken.iterdir():
+            os.utime(path, (old, old))
 
         app = make_callback_app(register_qc_callbacks)
         fn = get_callback_fn(app, "cumul-reads-graph.figure")
@@ -218,44 +209,44 @@ class TestOptimisticStartTimeIsIso:
     with datetime.fromisoformat / Date.parse. A float epoch made all of them
     fail closed, blanking the header elapsed-time until the next status poll."""
 
-    def test_start_writes_iso_start_time(self):
+    # The start plan reads the process's readiness service (plan 4a): it
+    # holds a passing result for the configuration pressed.
+    CONFIG = {"results_dir_override": "/out"}
+
+    def _press(self, found=()):
+        from tests.run_control_scenarios import READY, plan_facts, process_readiness
         app, backend = _core_app()
-        backend.detect_existing_results.return_value = []
-        backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
-        fn = get_callback_fn(app, "collision-decision-pending.data")
-        ready = {"ready": True, "checks": [
-            {"name": "Kraken2 Database", "passed": True, "severity": "critical", "message": "ok"}]}
-        result = fn(1, {"results_dir_override": "/out"}, {"running": False}, ready)
-        start_time = result[-1]["start_time"]
+        plan_facts(backend, found=found)
+        backend.start_async.return_value = (True, "Starting", 1)
+        # The configuration pressed is the service's (plan 4b, C10).
+        fn = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
+        with process_readiness(READY, self.CONFIG):
+            return app, fn(1, dict(self.CONFIG), {"running": False})
+
+    def test_start_writes_iso_start_time(self):
+        _app, result = self._press()
+        start_time = result[6]["start_time"]
         assert isinstance(start_time, str)
         assert datetime.fromisoformat(start_time)  # parses, does not raise
 
     def test_collision_choice_writes_iso_start_time(self):
-        app, backend = _core_app()
-        backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
-        fn = get_callback_fn(app, "collision-modal.is_open",
-                             input_contains="collision-archive-btn")
-        with ctx_with("collision-resume-btn"):
-            result = fn(None, 1, None,
-                        {"outdir": "/out", "has_metadata": True},
-                        {"analysis_name": "x"}, {"running": False})
-        assert datetime.fromisoformat(result[-1]["start_time"])
+        from tests.run_control_scenarios import READY, process_readiness
+        app, first = self._press(found=["kraken2"])
+        pending = first[5]
+        fn = holding(get_callback_fn(app, "collision-modal.is_open",
+                                     input_contains="collision-archive-btn"), 4)
+        with process_readiness(READY, self.CONFIG), \
+                ctx_with("collision-resume-btn"):
+            result = fn(None, 1, None, pending, dict(self.CONFIG),
+                        {"running": False})
+        assert datetime.fromisoformat(result[3]["start_time"])
 
     def test_elapsed_formatter_accepts_the_optimistic_value(self):
         """The end-to-end point: the value start_stop writes must be readable
         by the formatter the verdict banner uses."""
         from nanometa_live.app.tabs.dashboard_helpers import _format_time_elapsed
 
-        app, backend = _core_app()
-        backend.detect_existing_results.return_value = []
-        backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "ok")
-        fn = get_callback_fn(app, "collision-decision-pending.data")
-        ready = {"ready": True, "checks": [
-            {"name": "Kraken2 Database", "passed": True, "severity": "critical", "message": "ok"}]}
-        status = fn(1, {"results_dir_override": "/out"}, {"running": False}, ready)[-1]
+        status = self._press()[1][6]
 
         assert _format_time_elapsed(status["start_time"]) != "00:00:00" or True
         # Stronger: a float would have hit the except branch and returned the
@@ -270,7 +261,12 @@ class TestOptimisticStartTimeIsIso:
 class TestOperatorStopIsNotAnnouncedAsComplete:
     """A stopped run and a finished run are the same running -> not-running
     transition. Announcing an abort as "has finished. Results are up to date."
-    claims a complete dataset for a truncated one."""
+    claims a complete dataset for a truncated one. The toast reads the run's
+    own stop record, so a stop made in another tab, through the API or by
+    the inactivity backstop is announced alike (Correction R4, plan 4a)."""
+
+    STOPPED = {"running": False, "pipeline_status": "stopped",
+               "stopped_run": True, "stop_reason": "operator"}
 
     def _nav(self):
         from nanometa_live.app.callbacks.progress import register_progress
@@ -278,47 +274,49 @@ class TestOperatorStopIsNotAnnouncedAsComplete:
         return get_callback_fn(app, "previous-running-state.data")
 
     def test_natural_finish_still_says_complete(self):
-        _tab, _prev, toast, _flag = self._nav()(
+        _tab, _prev, toast = self._nav()(
             {"running": False}, True, "dashboard-tab", {"analysis_name": "Run A"},
-            False,
         )
         assert toast["title"] == "Analysis Complete"
         assert "up to date" in toast["message"]
 
     def test_operator_stop_says_stopped_and_partial(self):
-        _tab, _prev, toast, flag = self._nav()(
-            {"running": False}, True, "dashboard-tab", {"analysis_name": "Run A"},
-            True,
+        _tab, _prev, toast = self._nav()(
+            dict(self.STOPPED), True, "dashboard-tab", {"analysis_name": "Run A"},
         )
         assert toast["title"] == "Analysis Stopped"
         assert "stopped before it finished" in toast["message"]
         assert "partial" in toast["message"].lower()
-        assert flag is False  # consumed, so it cannot leak onto the next run
 
-    def test_stop_flag_cleared_when_a_new_run_starts(self):
-        """A Stop click that never produced a transition must not mislabel the
-        NEXT run's genuine completion."""
-        _tab, _prev, _toast, flag = self._nav()(
-            {"running": True}, False, "dashboard-tab", {}, True,
+    def test_a_new_run_is_not_announced(self):
+        """A run that starts carries no stop record and ends nothing."""
+        _tab, prev, toast = self._nav()(
+            {"running": True}, False, "dashboard-tab", {},
         )
-        assert flag is False
+        assert toast is no_update and prev is True
 
-    def test_stop_confirmation_raises_the_flag(self):
+    def test_stop_confirmation_keeps_no_flag_of_its_own(self):
         app, backend = _core_app()
-        backend.stop_async.return_value = (True, "Stopping")
+        backend.transition_in_progress.return_value = False
+        backend.get_status.return_value = {"running": True}
+        backend.stop_async.return_value = (True, "Stopping", 1)
         fn = get_callback_fn(app, "stop-confirm-modal.is_open",
                              input_contains="confirm-stop-analysis")
         with ctx_with("confirm-stop-analysis"):
-            is_open, _toast, flag = fn(1, None, True)
-        assert is_open is False
-        assert flag is True
+            out = fn(1, None, True)
+        assert len(out) == 2 and out[0] is False
+        assert out[1]["title"] == "Stopping Analysis"
 
-    def test_failed_stop_does_not_raise_the_flag(self):
-        """The run is still going; nothing to relabel."""
+    def test_a_stop_the_backend_refuses_says_why(self):
+        """The run is still going; the refusal is the plan's sentence."""
         app, backend = _core_app()
-        backend.stop_async.return_value = (False, "could not stop")
+        backend.transition_in_progress.return_value = False
+        backend.get_status.return_value = {"running": True}
+        backend.stop_async.return_value = (False, "A start is already in progress.", None)
         fn = get_callback_fn(app, "stop-confirm-modal.is_open",
                              input_contains="confirm-stop-analysis")
         with ctx_with("confirm-stop-analysis"):
-            _is_open, _toast, flag = fn(1, None, True)
-        assert flag is no_update
+            _is_open, toast = fn(1, None, True)
+        assert toast == {"title": "Please wait",
+                         "message": "A start or stop is already in progress.",
+                         "color": "info"}

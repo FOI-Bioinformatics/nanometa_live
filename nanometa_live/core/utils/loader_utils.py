@@ -9,11 +9,13 @@ validation).
 import hashlib
 import logging
 import os
+import sys
 import threading
 import time
 import pandas as pd
 from typing import Any, Dict, List, Optional, Tuple
 
+from nanometa_live.core.utils import walk_snapshot
 from nanometa_live.core.utils.sample_detector import (
     get_available_samples,
     resolve_analysis_directory
@@ -131,6 +133,54 @@ def _stability_window_seconds(wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -
     fingerprint's settling marker covers exactly the files the loaders skip.
     """
     return max(wait_ms / 1000.0, 1.0)
+
+
+def _in_worker_process() -> bool:
+    """Is this a background-callback worker and not the app process?
+
+    Dash runs each background callback in a ``multiprocess`` child. A worker
+    is short-lived and starts with empty module state, so anything throttled
+    "once per file" in the loaders is repeated by every worker that meets
+    the file. ``multiprocess`` is looked up, not imported: the command-line
+    tools use the loaders without it, and there the answer is no.
+    """
+    multiprocess = sys.modules.get("multiprocess")
+    if multiprocess is None:
+        return False
+    try:
+        return multiprocess.parent_process() is not None
+    except Exception:
+        return False
+
+
+def _is_file_settled(filepath: str, wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:
+    """Has the file been left alone for the stability window, whatever its size?
+
+    ``_is_file_stable`` also demands ``FILE_STABILITY_MIN_SIZE_BYTES``, so a
+    report cut off by a full disk read as "still being written" for ever. A
+    loader that must tell "mid-write" from "finished and unusable" asks this:
+    a writer creates a file before it fills it, and a file nobody has touched
+    for the window is as complete as it is going to get.
+    """
+    return _was_settled_at(filepath, time.time(), wait_ms)
+
+
+def _was_settled_at(filepath: str, when: float,
+                    wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:
+    """``_is_file_settled`` as of the clock reading ``when``.
+
+    For a caller that must judge a parser's "skipped, still being written"
+    after the fact: it reads the clock BEFORE the parse and asks here
+    afterwards. Asking the current time instead lets a report cross the
+    window between the parser's read and the caller's, and the caller then
+    takes a skipped report for a final miss and caches the result without
+    it. A report settled before the parse is still settled during it.
+    """
+    try:
+        age_seconds = when - os.stat(filepath).st_mtime
+    except OSError:
+        return False
+    return age_seconds >= _stability_window_seconds(wait_ms)
 
 
 def _is_file_stable(filepath: str, wait_ms: int = FILE_STABILITY_CHECK_INTERVAL_MS) -> bool:
@@ -259,6 +309,7 @@ def clear_data_cache():
         _kraken_cache.clear()
         _fastp_cache.clear()
         _file_mtimes.clear()
+        walk_snapshot.clear()
 
 
 def clear_all_loader_caches():
@@ -302,23 +353,86 @@ def clear_all_loader_caches():
     from nanometa_live.core.utils.chopper_counts import clear_chopper_counts_cache
 
     clear_chopper_counts_cache()
-    # The batch-progress memo is keyed on the chunk plan and the per-batch
-    # report directories of the run that wrote them; a new run into the same
-    # output directory replaces both. Imported here (app from core) because
-    # the memo lives beside its only consumers, the three per-tick callbacks.
-    from nanometa_live.app.utils.batch_progress import clear_batch_progress_memo
-
-    clear_batch_progress_memo()
-    # Same reason: the freshness map is keyed on the results fingerprint,
-    # which a new run into the same directory can repeat while empty.
-    from nanometa_live.app.utils.freshness import clear_freshness_memo
-
-    clear_freshness_memo()
+    _clear_run_memos()
     # Parser singletons carry per-run result caches; a run switch must not
     # let the previous run's validation answer the new one's first tick.
     reset_validation_parsers()
     with _parse_locks_lock:
         _parse_locks.clear()
+
+
+def _clear_run_memos():
+    """The memos of the pages and the loaders that read whole folders, each
+    belonging to the run that wrote its files (``clear_all_loader_caches``).
+    Imports are local: several live in app/ and viewmodels/, beside their
+    consumers."""
+    # The batch-progress memo is keyed on the chunk plan and the per-batch
+    # report directories of the run that wrote them; a new run into the same
+    # output directory replaces both. Imported here (app from core) because
+    # the memo lives beside its only consumers, the three per-tick callbacks.
+    from nanometa_live.app.utils.batch_progress import clear_batch_progress_memo
+    from nanometa_live.core.watchlist.broad_taxa import clear_norm_cache
+
+    clear_norm_cache()
+    clear_batch_progress_memo()
+    # Same reason: the freshness map is keyed on the results fingerprint,
+    # which a new run into the same directory can repeat while empty.
+    from nanometa_live.app.utils.freshness import clear_freshness_memo
+    clear_freshness_memo()
+    # Per-sample organism rows are keyed on frame identity and would not be
+    # served for a new run's frames, but they belong to the run that wrote
+    # them and are dropped here with the frames themselves.
+    from nanometa_live.app.utils.organisms_memo import clear_sample_organisms
+    clear_sample_organisms()
+    # The general alerts are computed once per (results folder, epoch); the
+    # list belongs to the run whose tree it was computed from, and the alert
+    # history it advanced is cleared by clear_all_loader_caches before this.
+    from nanometa_live.viewmodels.notices import clear_notices_memo
+    clear_notices_memo()
+    # So does the sample table, built once per (results folder, epoch).
+    from nanometa_live.viewmodels.dashboard import clear_sample_table_memo
+    clear_sample_table_memo()
+    # And the QC tab's Sample Breakdown table, built once per (folder, epoch).
+    from nanometa_live.viewmodels.qc_table import clear_qc_table_memo
+    clear_qc_table_memo()
+    # And the QC tab's processing charts, built once per (folder, epoch).
+    from nanometa_live.viewmodels.qc_charts import clear_qc_charts_memo
+    clear_qc_charts_memo()
+    # And the Taxonomy views, built once per (folder, epoch, sample, settings, ...).
+    from nanometa_live.viewmodels.taxonomy import clear_taxonomy_memo
+    clear_taxonomy_memo()
+    # And the counts of the real-time batch snapshots the QC view reads.
+    from nanometa_live.viewmodels.qc_inputs import clear_processed_files_memo
+    clear_processed_files_memo()
+    # And the Validation views and the batch-id lists of the batch folders.
+    from nanometa_live.viewmodels.validation import clear_validation_memo
+    clear_validation_memo()
+    # And the parsed per-read BLAST files of the Validation detail.
+    from nanometa_live.viewmodels.validation_reads import clear_reads_memo
+    clear_reads_memo()
+    # And the numbers derived from the PAFs of the coverage detail.
+    from nanometa_live.viewmodels.validation_coverage_detail import (
+        clear_coverage_detail_memo,
+    )
+    clear_coverage_detail_memo()
+    # And the Consensus views.
+    from nanometa_live.viewmodels.validation_consensus import clear_consensus_memo
+    clear_consensus_memo()
+    # And the Configuration view's scan of the input folder.
+    from nanometa_live.viewmodels.configuration import clear_configuration_memo
+    clear_configuration_memo()
+    # And the Deployment page's bundle size estimates.
+    from nanometa_live.viewmodels.deployment import clear_estimate_memo
+    clear_estimate_memo()
+    # And the parsed acknowledgement log of the run's logs/ folder.
+    from nanometa_live.core.workflow.acknowledgements import clear_ack_log_memo
+    clear_ack_log_memo()
+    # And the parsed record of the checks made on demand, beside its run.
+    from nanometa_live.core.workflow.on_demand_helpers import clear_checks_memo
+    clear_checks_memo()
+    # The taxpasta profiles' rows belong to the run that wrote them.
+    from nanometa_live.core.utils.taxpasta_loader import clear_taxpasta_cache
+    clear_taxpasta_cache()
 
 
 _saturation_warned: set = set()
@@ -347,38 +461,13 @@ def _saturated_mtime(observed_mtime: float, label: str) -> float:
     return max(observed_mtime, bucket)
 
 
-def _get_dir_latest_mtime(directory: str) -> Tuple[float, int]:
-    """Return (latest mtime, file count) among files in a directory (recursive).
-
-    Walks the entire tree, stat'ing the first ``_MAX_FINGERPRINT_FILES`` files
-    for their mtime. The recursive walk is required so the freshness
-    fingerprint advances when files land in nested subdirectories such as the
-    real-time Kraken2 layout (``kraken2/<sample>/batch_reports/*``); a
-    non-recursive scandir of ``kraken2/`` finds no direct files there and the
-    fingerprint would otherwise lock in a constant value, leaving fingerprint-
-    gated callbacks permanently stale.
-
-    Files past the stat cap are still COUNTED (no stat, so it stays cheap) --
-    genuinely mirroring ``_get_path_fingerprint``. The earlier hard return at
-    the cap abandoned the walk entirely, so on a tree exceeding the cap in one
-    watched subdir a new file could fail to bump the freshness epoch, and
-    every per-key mtime-cache entry then took the epoch fast-path forever:
-    indefinite staleness, not a one-poll delay.
-    """
-    latest = 0.0
-    files_seen = 0
+def _get_dir_latest_mtime(directory: str, record=None) -> Tuple[float, int]:
+    """Return (latest mtime, file count) among files in a directory
+    (recursive; ``walk_snapshot.scan`` says why), warning once when it
+    cannot be walked; with ``record`` the walk fills a snapshot."""
     try:
-        for root, _dirs, files in os.walk(directory):
-            for name in files:
-                files_seen += 1
-                if files_seen > _MAX_FINGERPRINT_FILES:
-                    continue
-                try:
-                    mt = os.stat(os.path.join(root, name)).st_mtime
-                except OSError:
-                    continue
-                if mt > latest:
-                    latest = mt
+        latest, files_seen = walk_snapshot.scan(
+            directory, _MAX_FINGERPRINT_FILES, record)
     except OSError as e:
         # A walk failure here is how a vanished/unreadable results volume
         # first shows up. Warn once per directory (the verdict banner's
@@ -386,6 +475,7 @@ def _get_dir_latest_mtime(directory: str) -> Tuple[float, int]:
         if directory not in _saturation_warned:
             _saturation_warned.add(directory)
             logging.warning("Cannot walk %s: %s", directory, e)
+        return 0.0, 0
     if files_seen > _MAX_FINGERPRINT_FILES:
         latest = _saturated_mtime(latest, directory)
     return latest, files_seen
@@ -411,6 +501,12 @@ def _get_path_fingerprint(paths: List[str]) -> Tuple[float, int, int]:
 
     For regular files, uses their individual stat values.
     """
+    snap = walk_snapshot.current()
+    if snap is not None:
+        from_snapshot = walk_snapshot.fingerprint_from(
+            snap, paths, _MAX_FINGERPRINT_FILES)
+        if from_snapshot is not None:
+            return from_snapshot
     combined_mtime = 0.0
     combined_size = 0
     file_count = 0
@@ -601,6 +697,30 @@ class StabilitySkips:
         return False
 
 
+def _walk_watched(main_dir: str, now: float, window: float
+                  ) -> Tuple[List[str], walk_snapshot.WalkSnapshot]:
+    """The freshness payload's parts (``<subdir>:<newest mtime>:<count>``,
+    ``:settling`` as ``check_data_freshness`` explains) and the walk's
+    snapshot; nothing under a saturated walk is served from it."""
+    parts = [main_dir]
+    snap = walk_snapshot.WalkSnapshot()
+    for subdir in RESULTS_WATCHED_SUBDIRS:
+        dirpath = os.path.normpath(os.path.join(main_dir, subdir))
+        mt, n_files = _get_dir_latest_mtime(dirpath, record=snap)
+        if n_files <= _MAX_FINGERPRINT_FILES:
+            snap.roots.add(dirpath)
+        else:
+            snap.drop_root(dirpath)
+        settling = (
+            mt > 0
+            and n_files <= _MAX_FINGERPRINT_FILES
+            and now - mt < window
+        )
+        snap.settling = snap.settling or settling
+        parts.append(f"{subdir}:{mt}:{n_files}{':settling' if settling else ''}")
+    return parts, snap
+
+
 def check_data_freshness(main_dir: str) -> str:
     """
     Return a fingerprint string representing the freshness of result data.
@@ -614,7 +734,8 @@ def check_data_freshness(main_dir: str) -> str:
     of which tool the run used. canonical/ is included because the loaders
     consult it before their caches, so a rewritten manifest or
     classification JSON must advance the fingerprint; on_demand_validation/
-    because operator-triggered validation results land there mid-session.
+    because the record of a validation made on demand is written there, after
+    the results it speaks of.
 
     This function is intended to be called once per polling interval by a
     single centralized callback, rather than having each tab poll independently.
@@ -623,7 +744,7 @@ def check_data_freshness(main_dir: str) -> str:
     """
     global _last_freshness_fingerprint, _freshness_epoch
 
-    main_dir = resolve_analysis_directory(main_dir)
+    asked, main_dir = main_dir, resolve_analysis_directory(main_dir)
 
     # The directory itself is part of the payload: the epoch bump below
     # compares against the LAST fingerprint regardless of which directory
@@ -644,16 +765,7 @@ def check_data_freshness(main_dir: str) -> str:
     # than a file mtime, so it is never marked.
     now = time.time()
     window = _stability_window_seconds()
-    parts = [main_dir]
-    for subdir in RESULTS_WATCHED_SUBDIRS:
-        dirpath = os.path.join(main_dir, subdir)
-        mt, n_files = _get_dir_latest_mtime(dirpath)
-        settling = (
-            mt > 0
-            and n_files <= _MAX_FINGERPRINT_FILES
-            and now - mt < window
-        )
-        parts.append(f"{subdir}:{mt}:{n_files}{':settling' if settling else ''}")
+    parts, snap = _walk_watched(main_dir, now, window)
 
     raw = "|".join(parts)
     fingerprint = hashlib.md5(raw.encode()).hexdigest()
@@ -669,6 +781,8 @@ def check_data_freshness(main_dir: str) -> str:
             # First call of the process on an unchanged tree: start the epoch
             # so downstream lookups can use the shortcut.
             _freshness_epoch = 1
+        snap.epoch, snap.asked = _freshness_epoch, asked
+        walk_snapshot.publish(snap)
         _cleanup_stale_cache_entries()
 
     return fingerprint

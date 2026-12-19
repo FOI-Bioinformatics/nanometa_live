@@ -14,6 +14,7 @@ import logging
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import tarfile
@@ -21,7 +22,20 @@ import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+
+# A cancel and an existing destination are the caller's to state; a child
+# process of the export runs through run_child so that a cancel ends it.
+from nanometa_live.core.workflow.bundle_children import (
+    BundleCancelled,
+    BundleExists,
+    run_child,
+)
+from nanometa_live.core.utils.paths import CALLBACK_CACHE_RE
+from nanometa_live.core.workflow.bundle_import_marker import (
+    clear_marker,
+    write_marker,
+)
 
 
 @dataclass
@@ -46,6 +60,28 @@ class ExportResult:
 
 logger = logging.getLogger(__name__)
 
+
+def _never_cancelled() -> bool:
+    """The default ``cancelled``: an export nobody can cancel."""
+    return False
+
+
+#: Said after an import that wrote a configuration file (the GUI's success
+#: message and ``nanometa-prepare import``): the imported configuration is
+#: the session's until the app stops, and boot reads only the file named
+#: with --config, never last-session.yaml.
+IMPORT_RESTART_NOTE = ("After a restart, Nanometa Live uses this configuration "
+                       "only when it is started with --config {path}.")
+
+#: The steps ``import_bundle`` reports through ``progress_cb``, in order. A
+#: cancel is accepted during the first two; from the copy on it is ignored
+#: and the import runs to its end (plan 4f, decision 4).
+IMPORT_EXTRACTING = "Extracting the bundle..."
+IMPORT_CHECKING = "Checking the bundle's contents..."
+COPY_NOT_CANCELLABLE = (
+    "Copying into this installation; this step cannot be cancelled.")
+IMPORT_REVERIFYING = "Checking the copied files against the bundle..."
+
 # Supported offline-deployment engines. The choice is made at bundle
 # build time; the field machine consumes whatever artefacts the
 # selected engine produced. See docs/plan-2026-04-28-throughput-fixes.md
@@ -61,9 +97,9 @@ _HOME_PLACEHOLDER = "${NANOMETA_HOME}"
 _KRAKEN_DB_PLACEHOLDER = "${KRAKEN_DB}"
 
 # Minimum Nextflow the bundled pipeline requires (mirrors the nanometanf
-# manifest floor ``nextflowVersion = '>=26.04.0'``). Recorded in the manifest
+# manifest floor ``nextflowVersion = '>=26.10.8'``). Recorded in the manifest
 # at export and warned about on import when the field machine is older.
-_NEXTFLOW_MIN_VERSION = "26.04.0"
+_NEXTFLOW_MIN_VERSION = "26.10.8"
 
 # Recognised Nextflow plugin name prefixes. Used both when selecting plugins to
 # bundle and when checking the restored plugins directory is non-empty on import.
@@ -74,6 +110,10 @@ _PLUGIN_PREFIXES = ("nf-schema", "nf-validation", "nf-wave", "nf-console")
 # staging directory which holds operator-managed BLAST containers
 # copied from ``~/.nanometa/containers``.
 _BUNDLED_PIPELINE_CONTAINERS_DIRNAME = "pipeline_containers"
+
+# The watchlist state file (plan 4d), at the top level of a bundle. Its name
+# is ``NanometaPaths.watchlist_state``'s.
+_WATCHLIST_STATE_FILENAME = "watchlist_state.yaml"
 
 # Default container registry for refs that omit one. nanometanf sets
 # `docker.registry = 'quay.io'` (nextflow.config), so a bare ref like
@@ -110,6 +150,17 @@ _OCI_ARCH_ALIASES = {
     "aarch64": "arm64",
     "arm64": "arm64",
 }
+
+
+def _child_reason(exc: BaseException) -> str:
+    """The last line a failed child wrote to its error stream, as
+    " (<line>)", or "" when it wrote none. ``CalledProcessError`` names only
+    the exit status; the tool's own line says why (apptainer's FATAL)."""
+    err = getattr(exc, "stderr", None)
+    if isinstance(err, bytes):
+        err = err.decode("utf-8", "replace")
+    lines = [ln.strip() for ln in (err or "").splitlines() if ln.strip()]
+    return f" ({lines[-1][:300]})" if lines else ""
 
 
 def _sif_architecture(image: Path) -> Optional[str]:
@@ -214,8 +265,36 @@ _SUPPORTED_MANIFEST_VERSIONS = {"1.0", "1.1"}
 
 # Home subdirectories copied into a bundle, used by estimate_bundle_size for the
 # pre-export disk-space preflight. The big ones are genomes and blast.
-_BUNDLE_SOURCE_DIRS = ("genomes", "blast", "mappings", "cache",
+# The taxid mappings are counted from the project's folder
+# (``_mappings_dir_for``), where export reads them.
+_BUNDLE_SOURCE_DIRS = ("genomes", "blast", "cache",
                        "watchlists", "containers")
+
+# The running app's background-callback cache: ``<data_dir>/cache/
+# run-<pid>-<unix time>/`` (``paths.CALLBACK_CACHE_RE``, the one definition
+# the app's naming and sweep use too), SQLite databases its workers write
+# while it runs. Not part of a bundle: of no use on another machine, and
+# copying them in the app's process opens and closes the database files
+# beside SQLite's connections, which releases that process's POSIX locks on
+# them (plan 4f Task 10).
+
+
+#: Why a bundle could not be read, for the import and the dry run alike
+#: (a ``tarfile`` error, an ``OSError`` or a gzip cut off in transfer,
+#: ``EOFError``).
+EXTRACT_FAILED = ("Could not extract the bundle: {exc}. The archive is likely "
+                  "truncated or corrupted in transfer; re-transfer it and "
+                  "retry.")
+
+
+def _without_callback_caches(top: Path) -> Callable[[str, List[str]], List[str]]:
+    """A ``shutil.copytree`` ignore that leaves out the app's
+    background-callback caches directly under ``top``."""
+    def ignore(folder: str, names: List[str]) -> List[str]:
+        if os.fspath(folder) != os.fspath(top):
+            return []
+        return [n for n in names if CALLBACK_CACHE_RE.match(n)]
+    return ignore
 
 
 def human_size(num_bytes: int) -> str:
@@ -300,6 +379,7 @@ def estimate_bundle_size(
     """
     home = Path(nanometa_home)
     total = sum(_dir_size(home / d) for d in _BUNDLE_SOURCE_DIRS)
+    total += _dir_size(_mappings_dir_for(config, home))
     if pre_warm:
         existing_cache = _dir_size(home / _BUNDLED_CONDA_CACHE_DIRNAME)
         total += max(existing_cache, _PREWARM_SIZE_ESTIMATE)
@@ -691,7 +771,9 @@ bioconda/conda-forge and fail.
 - pipeline_containers/           Pipeline module images pulled at export
                                  (docker .tar / singularity .img), for
                                  docker/singularity bundles
-- watchlist_toggle_state.yaml    Per-entry enable/disable selections
+- watchlist_state.yaml           The watchlist: switched-on lists, entries
+                                 switched off, custom species, edited
+                                 fields and verification results
 - config.yaml                    Application configuration snapshot
 - manifest.json                  Bundle manifest with checksums
 
@@ -706,6 +788,13 @@ bioconda/conda-forge and fail.
   the singularity images automatically via ``NXF_SINGULARITY_CACHEDIR``
   (recorded as ``nxf_singularity_cachedir`` in config.yaml); no manual
   step is required.
+- The imported configuration names the import folder as its project, so
+  the watchlist (``watchlist_state.yaml``), the operator's own watchlist
+  files and the taxid mappings and database index (``mappings/``) are
+  restored under ``<import folder>/.nanometa/``. Launch with
+  ``--config <import folder>/config.yaml`` to screen with them; an
+  application already running adopts the watchlist at import and copies
+  the mappings it does not already hold into its own project.
 - Tool versions used during preparation are recorded in manifest.json.
 - Build-time tools such as ``conda-pack`` and ``datasets`` are not
   required at runtime; if a version warning lists them as missing
@@ -748,6 +837,8 @@ class BundleManager:
         containerization: Optional[ContainerizationMode] = None,
         target_platform: Optional[str] = None,
         progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
+        replace: bool = False,
     ) -> "ExportResult":
         """
         Export a portable bundle containing all prepared data.
@@ -785,6 +876,20 @@ class BundleManager:
                 installed. ``"singularity"`` runs ``apptainer pull``
                 into the same staging dir as ``.sif`` files; field
                 machine must be Linux with Apptainer installed.
+            progress_cb: ``str -> None`` sink for stage messages; its own
+                exceptions are logged and ignored.
+            cancelled: Asked between staging steps, per container image,
+                per pre-warm scenario, per tar member and before the
+                rename; a true answer ends a running child process
+                (``run_child``) and raises ``BundleCancelled``.
+            replace: Whether an existing file at ``output_path`` may be
+                replaced. When false, an existing file raises
+                ``BundleExists`` before any work.
+
+        The archive is written under a temporary name in the destination
+        folder and renamed when complete (``_write_archive``): a failed or
+        cancelled export leaves no file under the bundle's name and an
+        existing bundle unchanged.
 
         Returns:
             ExportResult with the bundle path, the export warnings the
@@ -806,6 +911,12 @@ class BundleManager:
             nanometa_home = str(NanometaPaths.from_config(config or {}).data_dir)
         home = Path(nanometa_home)
         output = Path(output_path)
+        if not replace and (output.exists() or output.is_symlink()):
+            raise BundleExists(output)
+
+        def _check() -> None:
+            if cancelled():
+                raise BundleCancelled()
 
         def _progress(message: str) -> None:
             # Stage feedback for the GUI/CLI; never let a progress sink's
@@ -819,6 +930,7 @@ class BundleManager:
 
         _progress("Staging data directories (genomes, BLAST DBs, mappings, "
                   "watchlists)...")
+        _check()
 
         with tempfile.TemporaryDirectory() as tmpdir:
             staging = Path(tmpdir) / "bundle"
@@ -873,14 +985,34 @@ class BundleManager:
 
                 from nanometa_live.core.taxonomy.taxid_mapping import get_database_hash
                 manifest["db_hash"] = get_database_hash(db_path)
+                mappings_dir = _mappings_dir_for(config, home)
+                if not (mappings_dir / f"{manifest['db_hash']}_mappings.json").is_file():
+                    manifest["export_warnings"].append(
+                        f"No taxid mappings for this database were found in "
+                        f"{mappings_dir}. The bundle carries none, so the "
+                        "field machine must build the database index and "
+                        "the mappings again (Watchlist & Preparation tab)."
+                    )
 
-            # Copy directories
-            dirs_to_copy = ["genomes", "blast", "mappings", "cache"]
-            for dirname in dirs_to_copy:
-                src = home / dirname
+            # Copy directories. The taxid mappings and the database index
+            # are the project's (``NanometaPaths.mappings``): the app always
+            # sets a project, and every writer and reader of the mappings
+            # resolves that folder. Reading ``<data_dir>/mappings`` shipped
+            # none of the mappings built in the GUI.
+            dirs_to_copy = {
+                "genomes": home / "genomes",
+                "blast": home / "blast",
+                "mappings": _mappings_dir_for(config, home),
+                "cache": home / "cache",
+            }
+            for dirname, src in dirs_to_copy.items():
+                _check()
                 if src.exists():
                     dst = staging / dirname
-                    shutil.copytree(src, dst)
+                    shutil.copytree(src, dst, ignore=(
+                        _without_callback_caches(src)
+                        if dirname == "cache" else None))
+            _check()
 
             # Copy watchlists (include actual YAML files, not just references).
             # Under --project-dir the GUI writes uploads to
@@ -910,11 +1042,13 @@ class BundleManager:
 
             # Also include built-in watchlists from the package
             self._copy_builtin_watchlists(staging / "watchlists", manifest)
+            _check()
 
             # Copy containers if available
             containers_dir = home / "containers"
             if containers_dir.exists() and any(containers_dir.iterdir()):
                 shutil.copytree(containers_dir, staging / "containers")
+            _check()
 
             # Export taxonomy snapshot
             try:
@@ -939,13 +1073,12 @@ class BundleManager:
                 )
                 manifest["export_warnings"].extend(meta_warnings)
 
-            # Copy per-entry watchlist toggle state so the field machine
-            # restores the operator's enable/disable selections instead of
-            # falling back to defaults. Older bundles may lack this file.
-            toggle_src = home / "watchlist_toggle_state.yaml"
-            if toggle_src.exists():
-                toggle_dst = staging / "watchlist_toggle_state.yaml"
-                shutil.copy2(toggle_src, toggle_dst)
+            # Carry the project's watchlist state file (plan 4d): the
+            # configuration holds no watchlist, so this file is the only
+            # record of which lists are on, the entries switched off, the
+            # custom species, edited fields and verification results.
+            self._stage_watchlist_state(staging, config, home, manifest)
+            _check()
 
             # Bundle the pipeline source checkout so the field machine does
             # not depend on the build-machine's absolute path.
@@ -955,6 +1088,7 @@ class BundleManager:
                 pipeline_path=pipeline_path,
             )
             manifest["pipeline_source"] = pipeline_source_meta
+            _check()
 
             # Bundle the Nextflow plugin cache so registry probes do not
             # fire on a network-restricted field machine.
@@ -963,6 +1097,7 @@ class BundleManager:
                 config=config,
             )
             manifest["nextflow_plugins"] = nxf_plugins_meta
+            _check()
 
             # Save config (with kraken_db as placeholder and relative
             # pipeline_source when the source was bundled). The
@@ -1004,6 +1139,7 @@ class BundleManager:
                     config=config,
                     pipeline_path=pipeline_path,
                     progress_cb=_progress,
+                    cancelled=cancelled,
                 )
                 if pre_warm_result["success"]:
                     # Embed the operator activation script next to the
@@ -1057,7 +1193,9 @@ class BundleManager:
                     pipeline_path=pipeline_path,
                     target_platform=resolved_target_platform,
                     progress_cb=_progress,
+                    cancelled=cancelled,
                 )
+            _check()
             manifest["containerization"] = {
                 "engine": containerization,
                 "pull_result": container_pull_result,
@@ -1150,27 +1288,19 @@ class BundleManager:
             # A single trailing pass is what makes the coverage a property of
             # the bundle rather than of each copy site, so a future staged
             # directory cannot silently reintroduce the gap.
+            _check()
             _progress("Checksumming bundle files...")
             _checksum_staging_tree(staging, manifest)
+            _check()
 
             # Save manifest (excluded from its own checksums above).
             with open(staging / "manifest.json", "w") as f:
                 json.dump(manifest, f, indent=2)
 
-            # Create tar.gz. Exclude macOS AppleDouble sidecars (._*) and
-            # .DS_Store -- they ride along when a bundle is built on macOS onto
-            # a non-HFS+ volume and confuse Nextflow / extraction on the target.
-            def _tar_filter(tarinfo):
-                base = Path(tarinfo.name).name
-                if base.startswith("._") or base == ".DS_Store":
-                    return None
-                return tarinfo
-
             _progress("Writing the compressed archive (large bundles take a "
                       "few minutes)...")
-            with tarfile.open(str(output), "w:gz") as tar:
-                for item in staging.iterdir():
-                    tar.add(str(item), arcname=item.name, filter=_tar_filter)
+            _write_archive(staging, output, replace=replace,
+                           check_cancel=_check)
 
         if manifest["export_warnings"]:
             logger.warning(
@@ -1191,6 +1321,7 @@ class BundleManager:
         self,
         bundle_path: str,
         kraken_db_path: Optional[str] = None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Dict[str, Any]:
         """Verify a bundle without writing anything to this machine.
 
@@ -1205,6 +1336,10 @@ class BundleManager:
             bundle_path: Path to the bundle tar.gz.
             kraken_db_path: Optional Kraken2 DB to check the manifest hash
                 against.
+            cancelled: Asked per extracted member and before the checks;
+                when it answers True, ``BundleCancelled`` is raised (only
+                the temporary extraction directory was written, and it is
+                removed).
 
         Returns:
             Dict with ``success``, ``warnings``, ``blockers``, ``manifest``
@@ -1229,15 +1364,22 @@ class BundleManager:
             result["warnings"].append("File is not a valid tar archive")
             return result
 
+        def _extract_member(member, dest_path):
+            if cancelled():
+                raise BundleCancelled()
+            return tarfile.data_filter(member, dest_path)
+
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
                 with tarfile.open(bundle_path, "r:gz") as tar:
-                    tar.extractall(path=tmpdir, filter="data")
-            except (tarfile.TarError, OSError) as e:
+                    tar.extractall(path=tmpdir, filter=_extract_member)
+            except (tarfile.TarError, OSError, EOFError) as exc:
                 result["success"] = False
-                result["warnings"].append(f"Could not extract bundle: {e}")
+                result["warnings"].append(EXTRACT_FAILED.format(exc=exc))
                 return result
 
+            if cancelled():
+                raise BundleCancelled()
             report = self._verify_extracted_bundle(
                 Path(tmpdir), kraken_db_path=kraken_db_path
             )
@@ -1643,6 +1785,9 @@ class BundleManager:
         kraken_db_path: str,
         nanometa_home: Optional[str] = None,
         force: bool = False,
+        progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
+        holder: str = "cli",
     ) -> Dict[str, Any]:
         """
         Import a bundle and set up for offline operation.
@@ -1656,10 +1801,44 @@ class BundleManager:
             kraken_db_path: Path to the Kraken2 database on this machine.
             nanometa_home: Target ~/.nanometa directory.
             force: If True, continue import despite checksum mismatches.
+            progress_cb: ``str -> None`` sink for the steps
+                (``IMPORT_EXTRACTING``, ``IMPORT_CHECKING``,
+                ``COPY_NOT_CANCELLABLE``, ``IMPORT_REVERIFYING``); its own
+                exceptions are logged and ignored.
+            cancelled: Asked per extracted member, after the checks and
+                before the first write into the installation; a true answer
+                there raises ``BundleCancelled`` and nothing has been
+                written. From the first write on it is not asked: the
+                import runs to its end.
+            holder: Who runs the import (``v2``, ``dash``, ``cli``),
+                recorded in the import marker.
+
+        Before its first write the import writes the marker
+        ``<home>/.bundle-import-in-progress.json`` and removes it when the
+        copy finished and the post-copy checksum pass found no mismatch; a
+        copy that raised or a mismatch leaves it, and the readiness
+        checklist then states an import that stopped partway.
 
         Returns:
             Dict with import results (success, warnings, manifest).
         """
+
+        def _check() -> None:
+            if cancelled():
+                raise BundleCancelled()
+
+        def _progress(message: str) -> None:
+            if progress_cb is None:
+                return
+            try:
+                progress_cb(message)
+            except Exception:
+                logger.debug("progress_cb failed", exc_info=True)
+
+        def _extract_member(member, dest_path):
+            _check()
+            return tarfile.data_filter(member, dest_path)
+
         if nanometa_home is None:
             # import_bundle has no config in scope (it runs before
             # the bundle's own config.yaml is rebased onto the field
@@ -1689,9 +1868,10 @@ class BundleManager:
             # symlinks so a compliant bundle never trips it, but a
             # hand-built or pre-fix bundle can -- turn that into an
             # actionable refusal instead of an uncaught traceback.
+            _progress(IMPORT_EXTRACTING)
             try:
                 with tarfile.open(bundle_path, "r:gz") as tar:
-                    tar.extractall(path=tmpdir, filter='data')
+                    tar.extractall(path=tmpdir, filter=_extract_member)
             except tarfile.FilterError as exc:
                 result["success"] = False
                 result["warnings"].append(
@@ -1704,17 +1884,15 @@ class BundleManager:
                 return result
             except (tarfile.TarError, OSError, EOFError) as exc:
                 result["success"] = False
-                result["warnings"].append(
-                    f"Could not extract the bundle: {exc}. The archive is "
-                    "likely truncated or corrupted in transfer; re-transfer "
-                    "it and retry."
-                )
+                result["warnings"].append(EXTRACT_FAILED.format(exc=exc))
                 return result
 
             tmp = Path(tmpdir)
 
             # Read-only verification, shared with verify_bundle so the
             # dry run and the real import cannot drift apart.
+            _check()
+            _progress(IMPORT_CHECKING)
             verify = self._verify_extracted_bundle(
                 tmp, kraken_db_path=kraken_db_path, stop_on_blocker=not force
             )
@@ -1737,9 +1915,32 @@ class BundleManager:
                 result["warnings"].append(blocker["message"])
                 return result
 
+            # The imported configuration names this home as its project
+            # (rebase below), so the project's files (the operator's own
+            # watchlist files, the watchlist state file, the taxid mappings
+            # and database index) go where that configuration resolves them.
+            # Without a configuration in the bundle there is no project:
+            # the data home's folders.
+            from nanometa_live.core.utils.paths import NanometaPaths
+
+            config_src = tmp / "config.yaml"
+            field_paths = NanometaPaths.from_config({
+                "data_dir": str(home),
+                "project_dir": str(home) if config_src.exists() else "",
+            })
+            # The last moment a cancel is taken: from here the import writes
+            # into the installation and runs to its end, leaving the marker
+            # behind if it stops partway.
+            _check()
+            write_marker(home, bundle.name, holder)
+            _progress(COPY_NOT_CANCELLABLE)
+            mappings_src = tmp / "mappings"
+            if mappings_src.exists():
+                self._restore_mappings(mappings_src, field_paths.mappings, result)
+
             # Copy directories to home (handle partial imports gracefully)
             for dirname in [
-                "genomes", "blast", "mappings", "cache",
+                "genomes", "blast", "cache",
                 "watchlists", "containers",
                 _BUNDLED_CONDA_CACHE_DIRNAME,
                 _BUNDLED_PIPELINE_DIRNAME,
@@ -1802,13 +2003,20 @@ class BundleManager:
                 f"{_BUNDLED_PIPELINE_CONTAINERS_DIRNAME}/",
             )
             _mutated = {"genome_metadata.json", "config.yaml"}
+            _progress(IMPORT_REVERIFYING)
             post_copy_mismatches = []
             for rel_path, expected_md5 in manifest.get("checksums", {}).items():
                 if rel_path in _mutated:
                     continue
                 if not rel_path.startswith(_copied_roots):
                     continue
-                dst_file = home / rel_path
+                if rel_path.startswith("mappings/"):
+                    name = rel_path[len("mappings/"):]
+                    if name in result.get("mappings_kept", []):
+                        name += _BUNDLE_COPY_SUFFIX
+                    dst_file = field_paths.mappings / name
+                else:
+                    dst_file = home / rel_path
                 if not dst_file.exists():
                     post_copy_mismatches.append(f"{rel_path} (missing)")
                 elif _file_md5(dst_file) != expected_md5:
@@ -1889,20 +2097,18 @@ class BundleManager:
             # update offline_mode and rebase paths. Without this step
             # the file would only exist at home if a prior import had
             # already placed it there.
-            config_src = tmp / "config.yaml"
             if config_src.exists():
                 shutil.copy2(config_src, home / "config.yaml")
 
-            # Restore per-entry watchlist toggle state if the bundle
-            # carries one. Older bundles predate this file, so absence
-            # is silently tolerated.
-            toggle_src = tmp / "watchlist_toggle_state.yaml"
-            if toggle_src.exists():
-                toggle_dst = home / "watchlist_toggle_state.yaml"
-                shutil.copy2(toggle_src, toggle_dst)
-                logger.info(
-                    "Imported watchlist_toggle_state.yaml from bundle"
-                )
+            # The operator's own watchlist files and the watchlist state
+            # file go to the project ``field_paths`` names (above). Older
+            # bundles carry no state file, so its absence is tolerated.
+            self._restore_operator_watchlists(
+                tmp / "watchlists", field_paths.watchlists, result)
+            state_src = tmp / _WATCHLIST_STATE_FILENAME
+            if state_src.exists():
+                self._restore_watchlist_state(
+                    state_src, field_paths.watchlist_state, result)
 
             # Import taxonomy snapshot
             taxonomy_snapshot = tmp / "cache" / "taxonomy_snapshot.json"
@@ -2085,7 +2291,11 @@ class BundleManager:
                 try:
                     from nanometa_live.core.config.config_loader import ConfigLoader
                     import_loader = ConfigLoader(str(home))
-                    cfg = import_loader.load_config(str(config_path))
+                    # The build machine's paths are rewritten below; a
+                    # report of them as missing would be about paths this
+                    # import is about to replace.
+                    cfg = import_loader.load_config(
+                        str(config_path), report_missing=False)
                     cfg["offline_mode"] = True
                     # The bundle's config was written on the build machine
                     # and names that machine's installation root.
@@ -2107,15 +2317,34 @@ class BundleManager:
                     # directory, which always exists on this machine.
                     if cfg.get("results_dir_override"):
                         cfg["results_dir_override"] = ""
+                    # The input folder is kept (a field machine may mount the
+                    # same path) and stated when it is not here: the import
+                    # loads the file without the missing-path report.
+                    input_dir = str(cfg.get("nanopore_output_directory") or "")
+                    if input_dir and not os.path.isdir(input_dir):
+                        result["input_folder_missing"] = True
+                        result["warnings"].append(
+                            f"The input folder '{input_dir}' does not exist "
+                            "on this machine; set the input folder on the "
+                            "Configuration page before starting analysis.")
+                    # The project folder is the build machine's too: the
+                    # import folder becomes the project (plan 4d, Ruling H).
+                    # The watchlist state file and the operator's own
+                    # watchlist files were restored under it, and a launch
+                    # with --config <home>/config.yaml boots on it
+                    # (resolve_project_dir honours a configuration's existing
+                    # project folder when no --project is given).
+                    cfg["project_dir"] = str(home)
                     if kraken_db_path:
                         cfg["kraken_db"] = kraken_db_path
                     # No DB path supplied: config still carries the export-time
                     # placeholder (or is empty). The run will fail cryptically
                     # later, so flag it now -- but do not abort, since
                     # importing first and pointing the DB later is a valid flow.
-                    # ConfigLoader normalises path keys, so the export-time
-                    # "${KRAKEN_DB}" placeholder arrives here as
-                    # "<cwd>/${KRAKEN_DB}" -- match the token as a substring.
+                    # normalise_path keeps the export-time "${KRAKEN_DB}"
+                    # placeholder; a bundle made before it did arrives as
+                    # "<cwd>/${KRAKEN_DB}", so the token is matched as a
+                    # substring.
                     eff_db = str(cfg.get("kraken_db", ""))
                     if not kraken_db_path and (
                         not eff_db or _KRAKEN_DB_PLACEHOLDER in eff_db
@@ -2227,6 +2456,11 @@ class BundleManager:
         # resolve nf-schema.
         self._check_bundled_plugins(home, result)
 
+        # The last write is done: the import ran to its end. A copy that the
+        # checksum pass found incomplete without ``force`` returned above and
+        # keeps its marker; with ``force`` the import finished and its result
+        # states the mismatches, so the marker goes.
+        clear_marker(home)
         logger.info(f"Bundle imported to {home}")
         return result
 
@@ -2238,6 +2472,7 @@ class BundleManager:
         pipeline_path: Optional[str],
         target_platform: Optional[str] = None,
         progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Dict[str, Any]:
         """Pull every unique container image referenced by the pipeline.
 
@@ -2257,6 +2492,8 @@ class BundleManager:
             pipeline_path: Explicit local path to the nanometanf
                 checkout. Required -- the inventory walker needs
                 ``modules/`` to be present.
+            cancelled: Asked before each image and while each child
+                process runs; a true answer raises ``BundleCancelled``.
 
         Returns:
             Status dict with ``attempted``, ``engine``, ``image_count``,
@@ -2344,8 +2581,14 @@ class BundleManager:
 
         images_dir = staging / _BUNDLED_PIPELINE_CONTAINERS_DIRNAME
         images_dir.mkdir(parents=True, exist_ok=True)
+        # A module's docker image, by its singularity URL: pulled in that
+        # URL's place when the URL itself cannot be pulled.
+        docker_for = {e.singularity_url: e.docker_ref for e in entries
+                      if e.singularity_url and e.docker_ref}
 
         for i, ref in enumerate(refs, start=1):
+            if cancelled():
+                raise BundleCancelled()
             # Apply the pipeline's default registry to bare refs (quay.io),
             # mirroring Nextflow's docker.registry; otherwise biocontainers
             # images are pulled from Docker Hub where they do not exist.
@@ -2360,12 +2603,13 @@ class BundleManager:
             try:
                 if engine == "docker":
                     self._pull_one_docker_image(
-                        pull_ref, images_dir, platform=target_platform
+                        pull_ref, images_dir, platform=target_platform,
+                        cancelled=cancelled,
                     )
                 else:
-                    self._pull_one_singularity_image(
-                        pull_ref, images_dir, cli, platform=target_platform
-                    )
+                    self._pull_singularity_or_its_docker_image(
+                        pull_ref, docker_for.get(ref), images_dir, cli,
+                        target_platform, cancelled, result)
                     # Record what actually landed. `--arch` is a request:
                     # apptainer serves the only published architecture when
                     # the requested one does not exist, so the bundle can
@@ -2382,10 +2626,11 @@ class BundleManager:
                 result["pulled"].append(pull_ref)
                 result["image_count"] += 1
             except subprocess.SubprocessError as exc:
+                reason = _child_reason(exc)
                 result["warnings"].append(
-                    f"Failed to pull {pull_ref}: {exc}"
+                    f"Failed to pull {pull_ref}: {exc}{reason}"
                 )
-                logger.warning(f"{engine} pull failed for {pull_ref}: {exc}")
+                logger.warning(f"{engine} pull failed for {pull_ref}: {exc}{reason}")
             except OSError as exc:
                 result["warnings"].append(f"OSError pulling {pull_ref}: {exc}")
                 logger.warning(f"{engine} pull OSError for {pull_ref}: {exc}")
@@ -2466,7 +2711,11 @@ class BundleManager:
         )
 
     def _pull_one_docker_image(
-        self, ref: str, target_dir: Path, platform: Optional[str] = None
+        self,
+        ref: str,
+        target_dir: Path,
+        platform: Optional[str] = None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> None:
         """``docker pull`` then ``docker save`` one image to a tar.
 
@@ -2478,18 +2727,20 @@ class BundleManager:
         if platform:
             pull_cmd += ["--platform", platform]
         pull_cmd.append(ref)
-        subprocess.run(
+        run_child(
             pull_cmd,
             check=True,
             timeout=_CONTAINER_PULL_TIMEOUT_S,
             capture_output=True,
+            cancelled=cancelled,
         )
         out = target_dir / f"{self._ref_to_safe_filename(ref)}.tar"
-        subprocess.run(
+        run_child(
             ["docker", "save", "-o", str(out), ref],
             check=True,
             timeout=_CONTAINER_PULL_TIMEOUT_S,
             capture_output=True,
+            cancelled=cancelled,
         )
 
     @staticmethod
@@ -2510,18 +2761,50 @@ class BundleManager:
         name = name.replace(":", "-").replace("/", "-")
         return f"{name}.img"
 
+    def _pull_singularity_or_its_docker_image(
+        self, ref, docker_ref, images_dir, cli, platform, cancelled, result,
+    ) -> None:
+        """Pull a module's singularity image; when that fails and the module
+        names a docker image, pull the docker image into the file Nextflow
+        looks for (the singularity URL's cache name). nanometanf's
+        blastn_validation names an ``oras://`` image that is a docker image
+        of 14 layers, which apptainer refuses ("ORAS SIF image should have a
+        single layer"). Raises the first failure when both fail."""
+        try:
+            self._pull_one_singularity_image(
+                ref, images_dir, cli, platform=platform, cancelled=cancelled)
+            return
+        except subprocess.SubprocessError as first:
+            if not docker_ref:
+                raise
+            fallback = "docker://" + self._apply_default_registry(docker_ref)
+            logger.info("singularity pull of %s failed%s; pulling %s in its place",
+                        ref, _child_reason(first), fallback)
+            try:
+                self._pull_one_singularity_image(
+                    fallback, images_dir, cli, platform=platform,
+                    cancelled=cancelled, cache_ref=ref)
+            except subprocess.SubprocessError:
+                raise first
+        result.setdefault("fallbacks", []).append(
+            {"singularity": ref, "pulled": fallback})
+
     def _pull_one_singularity_image(
         self,
         ref: str,
         target_dir: Path,
         cli: str,
         platform: Optional[str] = None,
+        cancelled: Callable[[], bool] = _never_cancelled,
+        cache_ref: Optional[str] = None,
     ) -> None:
         """``apptainer pull`` (or ``singularity pull``) one image.
 
         The output is named per Nextflow's cache convention (see
         ``_singularity_cache_name``) so the field machine reuses it via
-        ``NXF_SINGULARITY_CACHEDIR`` instead of re-pulling.
+        ``NXF_SINGULARITY_CACHEDIR`` instead of re-pulling. ``cache_ref``
+        names the file by another reference than the one pulled (a docker
+        image stored in its module's singularity URL's place).
 
         ``platform`` is passed only for OCI sources (``docker://``, ``oras://``
         or a bare registry ref), where there is a manifest list to choose from.
@@ -2539,16 +2822,17 @@ class BundleManager:
         "the image's architecture (amd64) could not run on the host's (arm64)".
         Docker, by contrast, does take ``--platform linux/amd64``.
         """
-        out = target_dir / self._singularity_cache_name(ref)
+        out = target_dir / self._singularity_cache_name(cache_ref or ref)
         cmd = [cli, "pull", "--force"]
         if platform and not ref.startswith(("http://", "https://")):
             cmd += ["--arch", _oci_arch(platform)]
         cmd += [str(out), ref]
-        subprocess.run(
+        run_child(
             cmd,
             check=True,
             timeout=_CONTAINER_PULL_TIMEOUT_S,
             capture_output=True,
+            cancelled=cancelled,
         )
 
     def _resolve_local_pipeline_path(
@@ -2576,6 +2860,7 @@ class BundleManager:
         config: Dict[str, Any],
         pipeline_path: Optional[str],
         progress_cb=None,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Dict[str, Any]:
         """
         Populate ``staging/conda_cache`` with every per-process env
@@ -2595,6 +2880,9 @@ class BundleManager:
         pipeline checkout) the function logs a warning and returns
         ``success=False`` so the caller falls back to the manual
         workaround documented in the README.
+
+        ``cancelled`` is asked before each scenario and while each Nextflow
+        run lasts; a true answer raises ``BundleCancelled``.
         """
         outcome: Dict[str, Any] = {
             "attempted": True,
@@ -2654,6 +2942,8 @@ class BundleManager:
         env.setdefault("NXF_OFFLINE", "false")
 
         for scenario_no, scenario in enumerate(_PRE_WARM_SCENARIOS, start=1):
+            if cancelled():
+                raise BundleCancelled()
             if progress_cb is not None:
                 try:
                     progress_cb(
@@ -2668,6 +2958,7 @@ class BundleManager:
                 pipeline_dir=resolved_pipeline,
                 staging=staging,
                 env=env,
+                cancelled=cancelled,
             )
             if scenario_ok:
                 outcome["scenarios"].append(scenario["name"])
@@ -2691,10 +2982,13 @@ class BundleManager:
                 )
             except Exception:
                 logger.debug("progress_cb failed", exc_info=True)
+        if cancelled():
+            raise BundleCancelled()
         mat_ok, mat_msg, mat_count = self._materialise_all_module_envs(
             pipeline_dir=resolved_pipeline,
             staging=staging,
             env=env,
+            cancelled=cancelled,
         )
         outcome["module_env_files"] = mat_count
         if not mat_ok:
@@ -2995,6 +3289,7 @@ class BundleManager:
         pipeline_dir: Path,
         staging: Path,
         env: Dict[str, str],
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Tuple[bool, str, int]:
         """Build EVERY module env into the cache via a generated stub run.
 
@@ -3025,7 +3320,8 @@ class BundleManager:
 
         base_dir = staging / "_pre_warm" / "_env_materialise"
         ok, msg = BundleManager._run_env_materialise_workflow(
-            env_files, base_dir / "batch", env, timeout=3600
+            env_files, base_dir / "batch", env, timeout=3600,
+            cancelled=cancelled,
         )
         if ok:
             return True, "ok", len(env_files)
@@ -3035,8 +3331,11 @@ class BundleManager:
         # alone and get named.
         failures: List[str] = []
         for i, env_file in enumerate(env_files):
+            if cancelled():
+                raise BundleCancelled()
             one_ok, one_msg = BundleManager._run_env_materialise_workflow(
-                [env_file], base_dir / f"single_{i}", env, timeout=900
+                [env_file], base_dir / f"single_{i}", env, timeout=900,
+                cancelled=cancelled,
             )
             if not one_ok:
                 module = env_file.parent.relative_to(pipeline_dir)
@@ -3056,11 +3355,11 @@ class BundleManager:
         run_dir: Path,
         env: Dict[str, str],
         timeout: int,
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> Tuple[bool, str]:
         """One ``nextflow run -stub`` over generated processes for
-        ``env_files``. Returns ``(ok, message)``."""
-        import subprocess
-
+        ``env_files``. Returns ``(ok, message)``; a cancel ends the run and
+        raises ``BundleCancelled``."""
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "main.nf").write_text(
             _env_materialise_workflow_text(env_files)
@@ -3073,13 +3372,14 @@ class BundleManager:
             "-work-dir", str(run_dir / "work"),
         ]
         try:
-            result = subprocess.run(
+            result = run_child(
                 cmd,
                 cwd=str(run_dir),
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
+                cancelled=cancelled,
             )
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
             return False, f"subprocess error: {exc}"
@@ -3101,13 +3401,13 @@ class BundleManager:
         pipeline_dir: Path,
         staging: Path,
         env: Dict[str, str],
+        cancelled: Callable[[], bool] = _never_cancelled,
     ) -> tuple:
         """
         Run a single ``nextflow run -stub -profile conda`` invocation
-        for one scenario. Returns ``(ok, message)``.
+        for one scenario. Returns ``(ok, message)``; a cancel ends the run
+        and raises ``BundleCancelled``.
         """
-        import subprocess
-
         scenario_dir = staging / "_pre_warm" / scenario["name"]
         scenario_dir.mkdir(parents=True, exist_ok=True)
 
@@ -3132,13 +3432,14 @@ class BundleManager:
         ]
 
         try:
-            result = subprocess.run(
+            result = run_child(
                 cmd,
                 cwd=str(scenario_dir),
                 env=env,
                 capture_output=True,
                 text=True,
                 timeout=1800,
+                cancelled=cancelled,
             )
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as exc:
             return False, f"subprocess error: {exc}"
@@ -3175,6 +3476,183 @@ class BundleManager:
         if shutil.which("docker"):
             return "docker"
         return None
+
+    def _stage_watchlist_state(
+        self,
+        staging: Path,
+        config: Optional[Dict[str, Any]],
+        home: Path,
+        manifest: Dict[str, Any],
+    ) -> None:
+        """Copy the exporting project's watchlist state file into the bundle.
+
+        The file is the one ``NanometaPaths`` resolves for the configuration
+        (its project, else ``home``). Every change replaces it atomically, so
+        a plain copy reads one complete version. A project without a state
+        file (no watchlist service has run on it) ships none; a file that
+        cannot be read is not shipped and the export says so.
+        """
+        from nanometa_live.core.utils.paths import NanometaPaths
+        import yaml
+
+        from nanometa_live.core.watchlist.state_file import (
+            StateFileError,
+            WatchlistState,
+        )
+
+        src = NanometaPaths.from_config(
+            {**(config or {}), "data_dir": str(home)}).watchlist_state
+        if not src.exists():
+            logger.info("No watchlist state file at %s; the bundle carries none",
+                        src)
+            return
+        try:
+            data = src.read_bytes()
+            WatchlistState.from_yaml(yaml.safe_load(data.decode("utf-8")))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, StateFileError) as exc:
+            manifest["export_warnings"].append(
+                f"The watchlist state file {src} could not be read "
+                f"({type(exc).__name__}); the bundle carries no watchlist, and "
+                "the field machine starts without one.")
+            return
+        (staging / _WATCHLIST_STATE_FILENAME).write_bytes(data)
+
+    def _restore_operator_watchlists(
+        self, src_dir: Path, dest_dir: Path, result: Dict[str, Any]
+    ) -> None:
+        """Copy the bundle's operator watchlist files into ``dest_dir``, the
+        operator watchlist folder of the imported configuration's project.
+
+        The bundle's ``watchlists/`` also holds the built-in lists the export
+        adds; a file named as a built-in list of this installation is left
+        out (an operator file of that name would shadow the built-in). A
+        file of the same name already there is replaced when it differs, and
+        the import says so. The names copied and the folder are returned in
+        ``result["operator_watchlists"]`` and
+        ``result["operator_watchlists_dir"]``.
+        """
+        if not src_dir.is_dir():
+            return
+        builtin_dir = _resolve_builtin_watchlist_dir()
+        builtin = ({f.stem for f in builtin_dir.iterdir()
+                    if f.suffix in (".yaml", ".yml")}
+                   if builtin_dir is not None and builtin_dir.is_dir() else set())
+        files = sorted(f for f in src_dir.iterdir()
+                       if f.is_file() and f.suffix in (".yaml", ".yml")
+                       and not f.name.startswith(".") and f.stem not in builtin)
+        if not files:
+            return
+        copied: List[str] = []
+        replaced: List[str] = []
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            for src in files:
+                dst = dest_dir / src.name
+                if dst.exists():
+                    if _file_md5(src) == _file_md5(dst):
+                        copied.append(src.name)
+                        continue
+                    replaced.append(src.name)
+                shutil.copy2(src, dst)
+                copied.append(src.name)
+        except OSError as exc:
+            result["warnings"].append(
+                f"The bundle's watchlist files could not be copied to {dest_dir} "
+                f"({type(exc).__name__}); lists they hold are not screened.")
+        if replaced:
+            result["warnings"].append(
+                f"The watchlist file{'s' if len(replaced) > 1 else ''} "
+                f"{', '.join(replaced)} in {dest_dir} "
+                f"{'were' if len(replaced) > 1 else 'was'} replaced by the "
+                "bundle's.")
+        if copied:
+            result["operator_watchlists"] = copied
+            result["operator_watchlists_dir"] = str(dest_dir)
+
+    def _restore_mappings(
+        self, src: Path, dest: Path, result: Dict[str, Any]
+    ) -> None:
+        """Copy the bundle's taxid mappings and database index to ``dest``.
+
+        ``dest`` is the mappings folder of the project the rebased
+        configuration names (``<home>/.nanometa/mappings``), or
+        ``<home>/mappings`` for a bundle without a configuration. A file
+        ``dest`` already holds with other content is kept: it can carry this
+        machine's own verifications or profile override, and ``dest`` is the
+        running session's own folder after a relaunch with
+        ``--config <home>/config.yaml``. The bundle's copy is put beside it
+        (``<name>.from-bundle``) and both are named in a warning. The folder
+        is returned in ``result["mappings_path"]``, the files copied and kept
+        in ``result["mappings_copied"]`` and ``result["mappings_kept"]``: a
+        running app copies from it into its own project
+        (``_adopt_bundle_mappings``).
+        """
+        copied: List[str] = []
+        kept: List[str] = []
+        dest.mkdir(parents=True, exist_ok=True)
+        for src_file in sorted(src.rglob("*")):
+            if not src_file.is_file() or src_file.is_symlink():
+                continue
+            rel = src_file.relative_to(src).as_posix()
+            dst_file = dest / rel
+            dst_file.parent.mkdir(parents=True, exist_ok=True)
+            if not dst_file.exists():
+                shutil.copy2(src_file, dst_file)
+                copied.append(rel)
+            elif _file_md5(src_file) != _file_md5(dst_file):
+                shutil.copy2(src_file, dest / (rel + _BUNDLE_COPY_SUFFIX))
+                kept.append(rel)
+        result["mappings_path"] = str(dest)
+        result["mappings_copied"] = copied
+        result["mappings_kept"] = kept
+        if kept:
+            result["warnings"].append(
+                f"This machine's own {', '.join(kept)} in {dest} "
+                f"{'was' if len(kept) == 1 else 'were'} kept; the bundle's "
+                f"{'copy is' if len(kept) == 1 else 'copies are'} beside "
+                f"{'it' if len(kept) == 1 else 'them'} with the suffix "
+                f"{_BUNDLE_COPY_SUFFIX}.")
+        logger.info("Restored the bundle's taxid mappings to %s", dest)
+
+    def _restore_watchlist_state(
+        self, src: Path, dest: Path, result: Dict[str, Any]
+    ) -> None:
+        """Write the bundle's watchlist state as the state file ``dest``.
+
+        ``dest`` is the state file of the project the rebased configuration
+        names (the import folder). The file is written as every watchlist
+        change writes it (under its lock, atomically, the replaced file kept
+        as ``.previous``), and its path is returned in
+        ``result["watchlist_state_path"]``: a running app adopts it into its
+        own watchlist (``WatchlistService.adopt_state_file``).
+        """
+        import yaml
+
+        from nanometa_live.core.watchlist.state_file import (
+            StateFileError,
+            StateWriteError,
+            WatchlistState,
+            change_state,
+        )
+
+        try:
+            imported = WatchlistState.from_yaml(
+                yaml.safe_load(src.read_bytes().decode("utf-8")))
+        except (OSError, UnicodeDecodeError, yaml.YAMLError, StateFileError) as exc:
+            result["warnings"].append(
+                "The watchlist state in the bundle could not be read "
+                f"({type(exc).__name__}); the watchlist was not restored.")
+            return
+        try:
+            change_state(dest, lambda _held: imported, datetime.now())
+        except StateWriteError as exc:
+            result["warnings"].append(
+                f"The watchlist state could not be written to {dest} "
+                f"({type(exc).__name__}); the watchlist was not restored.")
+            return
+        result["watchlist_state_path"] = str(dest)
+        logger.info("Restored the watchlist state file from the bundle to %s",
+                    dest)
 
     def _copy_builtin_watchlists(
         self, dst_dir: Path, manifest: Dict[str, Any]
@@ -3344,6 +3822,23 @@ def _resolve_builtin_watchlist_dir() -> Optional[Path]:
     return None
 
 
+#: Suffix of the bundle's copy of a mapping file the importing machine
+#: already holds with other content (``_restore_mappings``).
+_BUNDLE_COPY_SUFFIX = ".from-bundle"
+
+
+def _mappings_dir_for(config: Optional[Dict[str, Any]], home: Path) -> Path:
+    """The taxid-mappings folder an export reads: the project's
+    (``<project>/.nanometa/mappings``, where the app's index build, mapping
+    generation and profile override write) when the configuration names a
+    project, else ``<home>/mappings``."""
+    if (config or {}).get("project_dir"):
+        from nanometa_live.core.utils.paths import NanometaPaths
+
+        return NanometaPaths.from_config(config).mappings
+    return home / "mappings"
+
+
 def _file_md5(path: Path) -> str:
     """Compute MD5 hash of a file."""
     h = hashlib.md5()
@@ -3423,6 +3918,70 @@ def _is_tar_excluded(name: str) -> bool:
     verify would report a spurious "missing file".
     """
     return name.startswith("._") or name == ".DS_Store"
+
+
+def _write_archive(
+    staging: Path,
+    output: Path,
+    *,
+    replace: bool,
+    check_cancel: Callable[[], None],
+) -> None:
+    """Write ``staging`` as the tar.gz ``output``, complete or not at all.
+
+    The archive is written as ``.<name>.<random>.partial`` in the
+    destination folder, fsynced, and renamed over ``output`` only after
+    ``tarfile`` closed it without error (plan 4f, decision 5): a failure, a
+    full disk or a cancel removes the partial file and leaves an existing
+    ``output`` as it was, so a file carrying the bundle's name is always a
+    finished bundle. ``check_cancel`` raises ``BundleCancelled``; it is asked
+    once per tar member and before the rename. macOS AppleDouble sidecars
+    (``._*``) and ``.DS_Store`` are left out (they confuse Nextflow and
+    extraction on the target).
+    """
+
+    def _member(tarinfo):
+        check_cancel()
+        if _is_tar_excluded(Path(tarinfo.name).name):
+            return None
+        return tarinfo
+
+    partial = output.parent / f".{output.name}.{secrets.token_hex(4)}.partial"
+    # Opened before the ``try`` that removes it: a name collision
+    # (FileExistsError) names a file this export did not create.
+    raw_file = open(partial, "xb")
+    try:
+        with raw_file as raw:
+            # ``name`` keeps the bundle's own name in the gzip header.
+            with tarfile.open(name=str(output), mode="w:gz",
+                              fileobj=raw) as tar:
+                for item in sorted(staging.iterdir()):
+                    tar.add(str(item), arcname=item.name, filter=_member)
+            raw.flush()
+            os.fsync(raw.fileno())
+        check_cancel()
+        if not replace and (output.exists() or output.is_symlink()):
+            # Another writer made the file while this export ran.
+            raise BundleExists(output)
+        os.replace(partial, output)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    _fsync_folder(output.parent)
+
+
+def _fsync_folder(folder: Path) -> None:
+    """Make a rename in ``folder`` durable where the platform allows it."""
+    try:
+        fd = os.open(str(folder), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _checksum_staging_tree(staging: Path, manifest: Dict[str, Any]) -> None:

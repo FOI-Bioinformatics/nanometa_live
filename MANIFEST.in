@@ -5,3 +5,6 @@ include requirements.txt
 
 # Data files
 recursive-include nanometa_live/core/config/data *.yaml
+
+# The built web interface (git-ignored; present after the frontend build)
+recursive-include nanometa_live/web/dist *

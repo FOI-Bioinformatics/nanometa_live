@@ -1,0 +1,23 @@
+{
+  "error": null,
+  "presets": [
+    {
+      "deletable": false,
+      "label": "Last Session (auto-saved)",
+      "name": "last-session",
+      "saved_at": "2026-12-02 10:15:00"
+    },
+    {
+      "deletable": true,
+      "label": "Field kit",
+      "name": "Field kit",
+      "saved_at": "2026-12-01 16:40:12"
+    },
+    {
+      "deletable": true,
+      "label": "Barcelona exercise",
+      "name": "Barcelona exercise",
+      "saved_at": "2026-10-14 08:02:55"
+    }
+  ]
+}

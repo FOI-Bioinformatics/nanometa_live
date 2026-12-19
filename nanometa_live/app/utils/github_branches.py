@@ -15,10 +15,10 @@ Usage:
     )
     branches = fetch_nanometanf_branches()  # list[str]
 
-The fallback is intentionally conservative: it includes ``dev`` (the
-current default working branch) and ``main`` (the GitHub default for
-new repos) so the operator has at least one selectable value even
-when the network is down.
+The fallback names the two branches upstream nanometanf has, ``master``
+and ``dev``, so the operator has a selectable value when the network is
+down. It offered ``main``, which the repository does not have (plan 4b,
+C4).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ NANOMETANF_BRANCHES_URL = (
 )
 FETCH_TIMEOUT_SECONDS = 5.0
 CACHE_TTL_SECONDS = 600  # 10 minutes
-FALLBACK_BRANCHES = ["dev", "main"]
+FALLBACK_BRANCHES = ["master", "dev"]
 PRIORITY_BRANCHES = ("main", "master", "dev")  # sort to top in this order
 
 _cache: dict = {"timestamp": 0.0, "branches": None}

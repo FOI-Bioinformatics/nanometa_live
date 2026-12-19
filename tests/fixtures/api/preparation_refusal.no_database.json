@@ -1,0 +1,5 @@
+{
+  "code": "invalid",
+  "detail": "Set a Kraken2 database path in Configuration first.",
+  "title": "Request refused"
+}

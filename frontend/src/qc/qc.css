@@ -1,0 +1,495 @@
+/* The Quality Control page. Sizes follow the 8 px grid and the three text
+   sizes (12, 14, 18 px); colours are the theme's variables, so one rule
+   serves light and dark. Nothing here is green or red: a band is told by its
+   word and icon. */
+
+.nm-qc-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+}
+
+.nm-qc-page > div:empty {
+  display: none;
+}
+
+.nm-qc-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-qc-qualifier {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+
+.nm-qc-waiting {
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  text-align: center;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.nm-qc-slot {
+  flex: 1 1 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-qc-slot-heading {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-count {
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-qc-count[data-measured='false'] {
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-slot-note,
+.nm-qc-slot-subtitle {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-arrow {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 96px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-qc-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.nm-qc-guidance,
+.nm-qc-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-qc-guidance ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.nm-qc-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-qc-card-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+}
+
+.nm-qc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-qc-card-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.nm-qc-card-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-card-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  text-align: center;
+}
+
+.nm-qc-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nm-qc-metric-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-metric-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-qc-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--nm-border);
+  overflow: hidden;
+}
+
+.nm-qc-bar > div {
+  height: 100%;
+}
+
+.nm-qc-curve {
+  display: flex;
+  justify-content: center;
+}
+
+.nm-qc-curve-note,
+.nm-qc-readset-mismatch {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.nm-qc-curve-note,
+.nm-qc-readset-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-readset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-qc-disclosure {
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-qc-disclosure-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-disclosure-heading button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nm-qc-disclosure-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 16px 16px;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-qc-group h3 {
+  margin: 8px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-lead,
+.nm-qc-line {
+  margin: 0;
+  font-size: 14px;
+}
+
+.nm-qc-lead {
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-line {
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-qc-help {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-qc-help-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+  font-size: 14px;
+}
+
+.nm-qc-help-lead {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.nm-qc-help ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.nm-qc-dialog p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.nm-qc-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .nm-qc-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .nm-qc-arrow {
+    min-width: 100%;
+    flex-direction: row;
+  }
+}
+
+/* The export link beside the cards, at the right as in the current interface. */
+.nm-qc-export {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nm-qc-export a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+/* The Sample Breakdown. The table takes the Dashboard table's layout
+   (nm-st-table); its rows select nothing, so they keep the default cursor. */
+.nm-qc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-qc-st {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-qc-st-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-st-table tbody tr {
+  cursor: default;
+}
+
+.nm-qc-st-table .nm-st-sticky {
+  background: var(--nm-surface);
+}
+
+.nm-qc-st-table th.nm-qc-st-group {
+  text-align: center;
+  font-weight: 700;
+}
+
+.nm-qc-st-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.nm-qc-st-word {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* The processing charts: two charts a row where there is room. */
+.nm-qc-chart-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 16px;
+}
+
+.nm-qc-chart {
+  min-width: 0;
+}
+
+.nm-qc-chart h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-qc-chart-note {
+  margin: 0;
+  padding: 8px;
+  border: 1px dashed var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-chart-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-qc-export-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--nm-text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: not-allowed;
+}
+
+/* The section's title with Export Plots beside it. */
+.nm-qc-disclosure-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 16px;
+}
+
+.nm-qc-disclosure-head .nm-qc-disclosure-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nm-qc-plots-export {
+  flex: none;
+}
+
+/* What Export Plots came to; empty, it takes no room. */
+.nm-qc-plots-status {
+  margin: 0;
+  padding: 0 16px 8px;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.nm-qc-plots-status:empty {
+  padding: 0;
+}
+
+/* The charts' frame, a box for the export to read the drawn charts from. */
+.nm-qc-chart-set {
+  display: contents;
+}

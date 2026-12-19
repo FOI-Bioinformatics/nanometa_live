@@ -1,0 +1,56 @@
+.nm-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A changed value is highlighted briefly; nothing else animates. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--nm-tone-info-border);
+  outline-offset: 2px;
+}
+
+/* Mantine removes the outline of a focused input and marks focus by its
+   border colour alone (.m_8fb7ebe7:focus); the sample selector's input
+   takes the same ring as every other control (tests/e2e keyboard test). */
+input.mantine-Input-input:focus-visible {
+  outline: 2px solid var(--nm-tone-info-border);
+  outline-offset: 2px;
+}
+
+/* A stale mark: see StaleMark in components/StateFrame.tsx. */
+.nm-stale-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: 4px;
+  line-height: 1.5;
+  white-space: nowrap;
+  flex: none;
+}
+
+.nm-stale-mark-compact {
+  padding: 2px 4px;
+}
+
+/* A sample mark: see components/SampleMark.tsx. */
+.nm-mark {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}

@@ -8,7 +8,7 @@ requires three components that are not part of the package:
 
 | Component | Purpose | How it is obtained |
 |-----------|---------|--------------------|
-| **Nextflow** (>= 26.04.0) | Runs the analysis pipeline as a subprocess | Included in `nanometa_live_env.yml` (option 4). For the other options, install separately: `mamba install -c bioconda "nextflow>=26.04.0"` |
+| **Nextflow** (>= 26.10.8) | Runs the analysis pipeline as a subprocess | Included in `nanometa_live_env.yml` (option 4). For the other options, install separately: `mamba install -c bioconda "nextflow>=26.10.8"` |
 | **nanometanf pipeline** | The workflow itself (Kraken2, QC, validation) | Fetched by Nextflow on first run from `pipeline_source: "remote:dev"`, or point `pipeline_source` at a local checkout of [nanometanf](https://github.com/FOI-Bioinformatics/nanometanf). A local checkout is required for offline deployment. |
 | **Kraken2 database** | Taxonomic classification reference | Downloaded through the Setup tab, or supplied separately and set as `kraken_db` in the config. Databases range from a few GB to over 100 GB and are never bundled with the software. |
 
@@ -52,7 +52,7 @@ performs the run-specific readiness check.
     environment:
 
     ```bash
-    mamba install -c bioconda "nextflow>=26.04.0"
+    mamba install -c bioconda "nextflow>=26.10.8"
     nanometa-prepare doctor
     ```
 

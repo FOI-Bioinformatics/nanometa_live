@@ -314,3 +314,44 @@ class TestGenuineStallIsStopped:
             "a failed stop() left the GUI believing the pipeline still runs"
         )
         assert manager._lock_fd is None
+
+
+class TestThePipelinesOwnTimerEndsAHealthyRun:
+    """96-barcode live run, 2026-12-17: nanometanf ends a real-time run
+    ``realtime_timeout_minutes`` plus its grace period after the last file;
+    the backstop used the timeout alone, fired about five minutes earlier,
+    and recorded every such run as stopped with partial counts."""
+
+    STALL = [
+        status(processes_running=1, complete=1),
+        status(processes_running=0, complete=2),
+    ]
+
+    def _stopped_after(self, tmp_path, monkeypatch, config_extra=None):
+        manager = make_manager(tmp_path, mode="realtime", timeout_minutes=20)
+        manager.config.update(config_extra or {})
+        clock = run_monitor(manager, monkeypatch, self.STALL,
+                            tick_seconds=60.0, max_ticks=120)
+        assert manager.workflow_manager.stop.call_count == 1
+        return (clock.now - 1_000_000.0) / 60, manager
+
+    def test_the_backstop_waits_past_timeout_grace_and_margin(
+            self, tmp_path, monkeypatch):
+        minutes, manager = self._stopped_after(tmp_path, monkeypatch)
+        # Last progress at minute 1; default grace 5, margin 5.
+        assert 1 + 20 + 5 + 5 <= minutes <= 1 + 20 + 5 + 5 + 2
+        assert manager.status["stop_reason"] == (
+            "inactivity timeout: no task progress for 30 minutes")
+
+    def test_a_configured_grace_period_is_counted(self, tmp_path, monkeypatch):
+        minutes, _ = self._stopped_after(
+            tmp_path, monkeypatch, {"realtime_processing_grace_period": 12})
+        assert 1 + 20 + 12 + 5 <= minutes <= 1 + 20 + 12 + 5 + 2
+
+    @pytest.mark.parametrize("grace", [None, "", 0, "x"])
+    def test_a_grace_the_launch_does_not_send_is_the_pipelines_default(
+            self, tmp_path, grace):
+        manager = make_manager(tmp_path, mode="realtime")
+        manager.config["realtime_processing_grace_period"] = grace
+        assert manager._pipeline_grace_minutes() == (
+            bm_module.PIPELINE_DEFAULT_GRACE_MINUTES)

@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "readiness_other_config",
+    "level": "info",
+    "message": "The last readiness check describes a different configuration. This configuration is being checked now; start again when the check has finished.",
+    "title": "Readiness is being checked"
+  }
+}

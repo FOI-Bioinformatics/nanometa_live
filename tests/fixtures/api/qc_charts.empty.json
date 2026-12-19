@@ -1,0 +1,13 @@
+{
+  "charts": {
+    "bars": [],
+    "bases_note": null,
+    "caption": "",
+    "message": "No processed data available. Plots will appear once fastp, seqkit, or Kraken2 outputs land in the results directory.",
+    "points": [],
+    "source": "none",
+    "state": "empty"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

@@ -1,0 +1,18 @@
+{
+  "acknowledgements": null,
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": null,
+    "attribution_note": null,
+    "state": "STANDBY",
+    "subtitle": "Start an analysis to begin",
+    "title": "STANDBY",
+    "tone": "neutral",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

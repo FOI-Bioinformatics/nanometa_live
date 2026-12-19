@@ -60,10 +60,25 @@ class TestNoConfig:
 
 
 class TestStartingPrecedence:
-    def test_starting_beats_data(self):
-        # "starting" must win even when Kraken data with a critical hit exists.
+    def test_data_in_hand_beats_a_starting_flag(self):
+        # "Starting" says a read gave zero reads. The flag comes from a
+        # status cache that may be one render behind, while the data comes
+        # from the read made for this verdict. Until 2026-11-27 the flag won
+        # here (and the read was skipped in that state), which could hold a
+        # detection behind SCREENING for one refresh.
         d = verdict(overall_status_starting=True,
                     dangerous=[{"threat_level": "critical"}])
+        assert d.state == "ACTION_REQUIRED"
+
+    def test_a_detection_is_not_hidden_by_a_crash_during_startup(self):
+        # A detection always wins; the error is noted beside it.
+        d = verdict(overall_status_starting=True, pipeline_error=True,
+                    pipeline_error_detail="exit 1",
+                    dangerous=[{"threat_level": "critical"}])
+        assert d.state == "ACTION_REQUIRED"
+
+    def test_starting_without_data_is_screening(self):
+        d = verdict(overall_status_starting=True, kraken_has_data=False)
         assert d.state == "SCREENING"
 
     def test_starting_beats_standby(self):
@@ -446,6 +461,38 @@ class TestResultsDirLost:
                     kraken_has_data=False, pipeline_running=True)
         assert d.state == "RESULTS_UNAVAILABLE"
 
+    def test_lost_dir_outranks_starting(self):
+        # "Starting" means the run is active with zero reads, which is also
+        # what a vanished results directory reads as. Before 2026-11-26 the
+        # starting branch was checked first and a run whose results folder
+        # disappeared kept reading SCREENING.
+        d = verdict(results_dir_lost=True, main_dir_available=False,
+                    kraken_has_data=False, pipeline_running=True,
+                    overall_status_starting=True)
+        assert d.state == "RESULTS_UNAVAILABLE"
+
+    def test_lost_dir_outranks_a_crash_during_startup(self):
+        # Same order as the no-data tail: a lost directory is reported
+        # before a pipeline error.
+        d = verdict(results_dir_lost=True, main_dir_available=False,
+                    kraken_has_data=False, overall_status_starting=True,
+                    pipeline_error=True, pipeline_error_detail="boom")
+        assert d.state == "RESULTS_UNAVAILABLE"
+
+    def test_starting_before_the_dir_exists_is_still_screening(self):
+        # A results directory that has not been created yet is not lost:
+        # the first seconds of a run in a new folder stay SCREENING.
+        d = verdict(results_dir_lost=False, main_dir_available=False,
+                    kraken_has_data=False, pipeline_running=True,
+                    overall_status_starting=True)
+        assert d.state == "SCREENING"
+
+    def test_starting_with_the_dir_back_ignores_a_stale_flag(self):
+        d = verdict(results_dir_lost=True, main_dir_available=True,
+                    kraken_has_data=False, pipeline_running=True,
+                    overall_status_starting=True)
+        assert d.state == "SCREENING"
+
     def test_lost_dir_is_not_green_or_grey(self):
         d = verdict(results_dir_lost=True, main_dir_available=False,
                     kraken_has_data=False)
@@ -496,7 +543,7 @@ class TestErrorOutranksStarting:
         assert d.state == "PIPELINE_ERROR"
 
     def test_starting_without_error_is_still_screening(self):
-        d = verdict(overall_status_starting=True)
+        d = verdict(overall_status_starting=True, kraken_has_data=False)
         assert d.state == "SCREENING"
 
 
@@ -537,3 +584,33 @@ class TestDiskLowClause:
         d = verdict(disk_low="only 1.2 GB free on the results volume - new output may be truncated or lost")
         assert d.state == "ALL_CLEAR"
         assert "1.2 GB free" in d.subtitle
+
+
+class TestStartingNeedsAReadableResult:
+    """"Starting" means the run is active and a read of the results gave
+    zero reads. A read that failed gives zero reads as well, so with the
+    starting branch first an unreadable report was shown as SCREENING IN
+    PROGRESS (found by the review of the Phase 1 fix wave, 2026-11-26)."""
+
+    def test_failed_load_outranks_starting(self):
+        d = verdict(overall_status_starting=True, pipeline_running=True,
+                    main_dir_available=True, kraken_has_data=False,
+                    load_failed=True, load_error="I/O error")
+        assert d.state == "RESULTS_UNREADABLE"
+
+    def test_starting_with_a_readable_empty_result_is_still_screening(self):
+        d = verdict(overall_status_starting=True, pipeline_running=True,
+                    main_dir_available=True, kraken_has_data=False,
+                    load_failed=False)
+        assert d.state == "SCREENING"
+
+    def test_a_crash_during_startup_still_outranks_the_failed_load(self):
+        d = verdict(overall_status_starting=True, pipeline_running=False,
+                    main_dir_available=True, kraken_has_data=False,
+                    load_failed=True, load_error="I/O error",
+                    pipeline_error=True, pipeline_error_detail="exit 1")
+        assert d.state == verdict(
+            overall_status_starting=True, pipeline_running=False,
+            main_dir_available=True, kraken_has_data=False,
+            pipeline_error=True, pipeline_error_detail="exit 1").state
+        assert d.state != "RESULTS_UNREADABLE"

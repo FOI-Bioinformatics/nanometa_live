@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 from dash import Dash, no_update
 
-from dash_test_utils import get_callback_fn
+from dash_test_utils import get_callback_fn, holding
 from nanometa_live.app.callbacks import register_core_callbacks
 from nanometa_live.app.utils.start_gate import (
     NOT_CHECKED_MESSAGE,
@@ -72,10 +72,20 @@ class TestReadinessBlocksStart:
 
 @pytest.fixture
 def start_stop():
+    """Dash's Start callback; the readiness result each test names is held
+    by the process's readiness service for the configuration pressed (the
+    gate reads the service, Correction R6, not the tab's copy)."""
+    from tests.run_control_scenarios import plan_facts, process_readiness
     app = Dash(__name__, suppress_callback_exceptions=True)
-    backend = MagicMock()
+    backend = plan_facts(MagicMock())
     register_core_callbacks(app, backend)
-    return get_callback_fn(app, "collision-decision-pending.data"), backend
+    # The configuration pressed is the service's (plan 4b, C10).
+    start = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
+
+    def press(n_clicks, config, status, readiness):
+        with process_readiness(readiness, config or {}):
+            return start(n_clicks, config, status)
+    return press, backend
 
 
 class TestStartCallbackGate:
@@ -104,7 +114,7 @@ class TestStartCallbackGate:
         fn, backend = start_stop
         backend.detect_existing_results.return_value = []
         backend.transition_in_progress.return_value = False
-        backend.start_async.return_value = (True, "Starting")
+        backend.start_async.return_value = (True, "Starting", 1)
         cfg = {"results_dir_override": "/out", "start_without_readiness": True}
         result = fn(1, cfg, {"running": False}, self.NOT_READY)
         backend.start_async.assert_called_once()

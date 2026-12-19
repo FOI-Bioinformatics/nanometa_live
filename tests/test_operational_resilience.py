@@ -12,7 +12,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from dash import Dash
-from dash.exceptions import PreventUpdate
 
 pytestmark = pytest.mark.unit
 
@@ -32,34 +31,44 @@ class TestCollisionTransitionGuard:
     archived TWICE (two timestamped folders, results split) before the
     second start was refused."""
 
+    # The decision is the start plan's, over the folder and key the dialog
+    # showed (plan 4a): a first press of the same configuration opens it.
+    CONFIG = {"analysis_name": "x", "results_dir_override": "/out"}
+
     def _backend(self):
-        backend = MagicMock()
-        backend.transition_in_progress.return_value = False
-        backend.archive_existing_results.return_value = "/out/_archive_x"
-        backend.start_async.return_value = (True, "started")
+        from tests.run_control_scenarios import plan_facts
+        backend = plan_facts(MagicMock(), found=["kraken2"])
+        backend.start_async.return_value = (True, "started", 1)
         return backend
 
     def _fire(self, app, backend, transition_in_progress):
         import nanometa_live.app.callbacks.start_stop as ss
-        fn = get_callback_fn(app, "collision-modal.is_open",
-                             input_contains="collision-archive-btn")
-        backend.transition_in_progress.return_value = transition_in_progress
-        with patch.object(ss.dash, "ctx") as ctx:
-            ctx.triggered_id = "collision-archive-btn"
-            return fn(1, 0, 0, {"outdir": "/out"}, {"analysis_name": "x"},
-                      {})
+        from tests.run_control_scenarios import READY, process_readiness
+        from tests.dash_test_utils import holding
+        # The configuration pressed is the service's (plan 4b, C10).
+        start = holding(get_callback_fn(app, "collision-decision-pending.data"), 1)
+        fn = holding(get_callback_fn(app, "collision-modal.is_open",
+                                     input_contains="collision-archive-btn"), 4)
+        with process_readiness(READY, self.CONFIG):
+            pending = start(1, dict(self.CONFIG), {})[5]
+            backend.transition_in_progress.return_value = transition_in_progress
+            with patch.object(ss.dash, "ctx") as ctx:
+                ctx.triggered_id = "collision-archive-btn"
+                return fn(1, 0, 0, pending, dict(self.CONFIG), {})
 
     def test_archive_during_transition_is_refused(self):
         backend = self._backend()
         app = _collision_app(backend)
         self._fire(app, backend, transition_in_progress=True)
-        backend.archive_existing_results.assert_not_called()
+        backend.start_async.assert_not_called()
 
     def test_normal_archive_still_works(self):
         backend = self._backend()
         app = _collision_app(backend)
         self._fire(app, backend, transition_in_progress=False)
-        backend.archive_existing_results.assert_called_once()
+        backend.start_async.assert_called_once()
+        kwargs = backend.start_async.call_args.kwargs
+        assert (kwargs["resume"], kwargs["archive_outdir"]) == (False, "/out")
 
 
 class TestPortInUseMessage:
@@ -147,78 +156,6 @@ class TestDiskSpaceGating:
         from nanometa_live.core.workflow.readiness_checker import Severity
         result = self._check(2.0, monkeypatch, override=True)
         assert result.severity == Severity.WARNING
-
-
-class TestRefreshReseed:
-    """A browser refresh mid-run must not lose the dashboard.
-
-    Only 3 of ~70 Stores persist; app-config reset to the boot default on
-    refresh and nothing re-seeded it from the live backend, so the header
-    said RUNNING while every tab said "no results" (round-3 audit). The
-    reseed callback restores the applied config from the backend
-    singleton within one tick. The once-guard is a memory Store: it
-    resets on page load (re-arming the reseed) but persists across
-    callbacks, so a deliberate Reset in the Configuration tab is never
-    overridden.
-    """
-
-    def _app(self, backend):
-        from nanometa_live.app.callbacks.startup import register_startup
-        app = Dash(__name__, suppress_callback_exceptions=True)
-        register_startup(app, backend)
-        return app
-
-    def _backend(self, running=True, live_config=None):
-        backend = MagicMock()
-        backend.config = live_config
-        backend.status = {"running": running,
-                          "pipeline_status": "running" if running else "idle"}
-        return backend
-
-    def _fn(self, app):
-        return get_callback_fn(app, "config-reseeded",
-                               input_contains="update-interval")
-
-    def test_refresh_during_run_restores_the_config(self):
-        live = {"analysis_name": "run1",
-                "results_dir_override": "/results/run1"}
-        backend = self._backend(running=True, live_config=live)
-        fn = self._fn(self._app(backend))
-        config_out, reseeded = fn(1, {}, False)
-        assert config_out == live
-        assert reseeded is True
-
-    def test_once_per_page_load(self):
-        live = {"analysis_name": "run1",
-                "results_dir_override": "/results/run1"}
-        backend = self._backend(running=True, live_config=live)
-        fn = self._fn(self._app(backend))
-        with pytest.raises(PreventUpdate):
-            fn(2, {}, True)
-
-    def test_store_with_a_results_dir_is_left_alone(self):
-        live = {"analysis_name": "run1",
-                "results_dir_override": "/results/run1"}
-        backend = self._backend(running=True, live_config=live)
-        fn = self._fn(self._app(backend))
-        with pytest.raises(PreventUpdate):
-            fn(1, {"results_dir_override": "/results/other"}, False)
-
-    def test_fresh_boot_without_backend_config_is_untouched(self):
-        backend = self._backend(running=False, live_config=None)
-        fn = self._fn(self._app(backend))
-        with pytest.raises(PreventUpdate):
-            fn(1, {}, False)
-
-    def test_completed_run_also_reseeds(self):
-        live = {"analysis_name": "run1",
-                "results_dir_override": "/results/run1"}
-        backend = self._backend(running=False, live_config=live)
-        backend.status = {"running": False, "pipeline_status": "completed",
-                          "completed": True}
-        fn = self._fn(self._app(backend))
-        config_out, reseeded = fn(1, {}, False)
-        assert config_out == live
 
 
 class TestExportWorkerWatchdog:

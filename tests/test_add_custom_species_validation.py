@@ -63,17 +63,14 @@ def test_callback_refuses_a_duplicate_without_adding(monkeypatch):
     from nanometa_live.app.tabs import watchlist_tab
     from tests.dash_test_utils import get_callback_fn
 
-    class Manager:
-        added = []
+    from tests.organism_trees import build_watchlist_manager, service_for
 
-        def get_all_entries(self):
-            return EXISTING
-
-        def add_custom_entry(self, data):
-            self.added.append(data)
-
-    manager = Manager()
-    monkeypatch.setattr(watchlist_tab, "get_watchlist_manager", lambda: manager)
+    # The addition goes through the watchlist service (plan 4d), which asks
+    # custom_species_problem before it changes anything.
+    manager = build_watchlist_manager(
+        [{"name": "Escherichia coli", "taxid": 562, "enabled": True}])
+    service = service_for(manager)
+    monkeypatch.setattr(watchlist_tab, "get_watchlist_service", lambda: service)
     app = dash.Dash(__name__)
     watchlist_tab.register_watchlist_callbacks(app)
     fn = get_callback_fn(app, "watchlist-add-feedback.children",
@@ -81,4 +78,4 @@ def test_callback_refuses_a_duplicate_without_adding(monkeypatch):
     out = fn(1, "Escherichia coli", 562, None, "high", 10, None, "", None)
     assert out[0] is no_update
     assert "already on the watchlist" in str(out[1].children)
-    assert manager.added == []
+    assert list(manager.get_all_entries()) == [562]

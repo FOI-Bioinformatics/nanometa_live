@@ -3,8 +3,8 @@ State-management coverage for WatchlistManager (core/watchlist/watchlist_manager
 
 The existing ``test_watchlist_manager.py`` exercises the entry-store accessors
 against a hand-built custom entry set. This file complements it by covering the
-config-driven loading path, per-entry toggle/threshold mutation with disk
-persistence stubbed, custom-species addition, and the project > user > builtin
+config-driven loading path, per-entry toggle/threshold mutation (in memory:
+the manager persists nothing since plan 4d), custom-species addition, and the project > user > builtin
 source-priority resolution that the WatchlistLoader feeds the manager.
 
 All disk and home-directory access is redirected to ``tmp_path`` so nothing
@@ -13,7 +13,6 @@ exercised here.
 """
 
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 import yaml
@@ -66,10 +65,13 @@ def _write_watchlist(path: Path, wl_id: str, pathogens, *, name=None):
 
 
 @pytest.fixture
-def no_disk():
-    """Stub toggle-state persistence so mutation tests never write to disk."""
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        yield
+def no_disk(tmp_path):
+    """The manager's mutators write nothing (plan 4d: the watchlist service
+    persists changes); checked after each mutation test."""
+    yield
+    data = tmp_path / "data"
+    written = [p.name for p in data.rglob("watchlist_*")] if data.exists() else []
+    assert written == [], f"the manager wrote {written}"
 
 
 # ---------------------------------------------------------------------------
@@ -99,12 +101,11 @@ class TestLoadFromProject:
         loader._project_dir = project
         monkeypatch.setattr(wl_loader_mod, "_watchlist_loader", loader)
 
-        with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-            mgr = WatchlistManager()
-            mgr.load_config({
-                "results_output_directory": str(project),
-                "watchlist": {"enabled": True, "builtin": ["mylist"]},
-            })
+        mgr = WatchlistManager()
+        mgr.load_config({
+            "results_output_directory": str(project),
+            "watchlist": {"enabled": True, "builtin": ["mylist"]},
+        })
 
         entries = mgr.get_all_entries()
         assert 1392 in entries
@@ -146,16 +147,15 @@ class TestToggle:
     def test_toggle_unknown_taxid_returns_false(self, mgr):
         assert mgr.toggle_entry(999999, True) is False
 
-    def test_toggle_persists_via_save_call(self):
-        """toggle_entry calls _save_toggle_state; verify it is invoked."""
+    def test_toggle_changes_memory_only(self, no_disk):
+        """toggle_entry persists nothing (the watchlist service records a
+        change in the state file); ``no_disk`` checks no file was written."""
         m = WatchlistManager()
         m._entries.clear()
         m._name_index.clear()
-        with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-            m.add_custom_entry({"taxid": 33, "name": "Gamma", "enabled": False})
-        with patch.object(WatchlistManager, "_save_toggle_state") as save:
-            assert m.toggle_entry(33, True) is True
-            save.assert_called_once()
+        m.add_custom_entry({"taxid": 33, "name": "Gamma", "enabled": False})
+        assert m.toggle_entry(33, True) is True
+        assert m._entries[33].enabled is True
 
 
 # ---------------------------------------------------------------------------

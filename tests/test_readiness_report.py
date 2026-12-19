@@ -68,21 +68,22 @@ class TestCheckOutputDirectory:
 
     def test_existing_writable_dir(self, tmp_path):
         r = ReadinessChecker()._check_output_directory(
-            {"results_output_directory": str(tmp_path)}
+            {"results_dir_override": str(tmp_path)}
         )
         assert r.passed is True
         assert "exists" in r.message
 
     def test_creatable_when_parent_exists(self, tmp_path):
         r = ReadinessChecker()._check_output_directory(
-            {"results_output_directory": str(tmp_path / "new_out")}
+            {"results_dir_override": str(tmp_path / "new_out")}
         )
         assert r.passed is True
         assert "will be created" in r.message
 
     def test_not_creatable_when_parent_missing(self, tmp_path):
+        # The launch validates the parameters before it makes the folder.
         r = ReadinessChecker()._check_output_directory(
-            {"results_output_directory": str(tmp_path / "a" / "b" / "c")}
+            {"results_dir_override": str(tmp_path / "a" / "b" / "c")}
         )
         assert r.passed is False
 
@@ -92,7 +93,7 @@ class TestCheckReadinessOrchestration:
         config = {
             "offline_mode": True,          # skip network probe (no real calls)
             "blast_validation": False,
-            "results_output_directory": str(tmp_path),
+            "results_dir_override": str(tmp_path),
         }
         with patch.object(rc.shutil, "which", return_value=None), \
              patch.object(rc.subprocess, "run", side_effect=FileNotFoundError("absent")):

@@ -1,0 +1,772 @@
+{
+ "_comment": "Recorded from the Dash QC tab before plan 3c Task 10 made it render the view models (ruling P2). Regenerate never: the code that produced these values was removed.",
+ "by_barcode_inbox_lines": [
+  "Raw reads (before filtering): 100",
+  "Reads that passed filtering: 0 (0.0%)",
+  "Total reads removed: 0 (0.0%)",
+  "Too low quality: 0 (0%)",
+  "Too short: 0 (0%)",
+  "Too low complexity: 0 (0%)",
+  "Classified reads: 80 (80.0%)",
+  "Unclassified reads: 20 (20.0%)",
+  "Files processed: 5",
+  "Files awaiting processing: 0"
+ ],
+ "fastp_barcode01_strip": {
+  "classified": [
+   "CLASSIFIED",
+   "600",
+   null,
+   "(Kraken2)"
+  ],
+  "filter_delta": "30.0% removed",
+  "filtered": [
+   "QUALITY-FILTERED",
+   "700",
+   null,
+   "(entered classification)"
+  ],
+  "rate": [
+   "85.7%",
+   "good"
+  ],
+  "raw": [
+   "RAW READS",
+   "1,000",
+   null,
+   "(FASTP)"
+  ]
+ },
+ "no_pre_filter_raw_line": {
+  "absent": "Raw reads (before filtering): 5,000",
+  "incomplete": "Raw reads (before filtering): 5,000"
+ },
+ "oracle": {
+  "chopper-All Samples-long": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): 1,150",
+    "Reads that passed filtering: 1,020 (88.7%)",
+    "Total reads removed: 130 (11.3%)",
+    "Too low quality: not recorded by the read filter",
+    "Too short: not recorded by the read filter",
+    "Too low complexity: not recorded by the read filter",
+    "Classified reads: 580 (58.0%)",
+    "Unclassified reads: 420 (42.0%)",
+    "Files processed: 5",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "580",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "11.3% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "1,000",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "58.0%",
+     "fair"
+    ],
+    "raw": [
+     "RAW READS",
+     "1,150",
+     null,
+     "(Chopper)"
+    ]
+   }
+  },
+  "chopper-barcode01-long": {
+   "guidance": [
+    "review",
+    "Review recommended: ",
+    [
+     "Fewer than 1,000 total sequences. Continue sequencing for more reliable results, especially for low-abundance organisms."
+    ],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): 150",
+    "Reads that passed filtering: 120 (80.0%)",
+    "Total reads removed: 30 (20.0%)",
+    "Too low quality: not recorded by the read filter",
+    "Too short: not recorded by the read filter",
+    "Too low complexity: not recorded by the read filter",
+    "Classified reads: 80 (80.0%)",
+    "Unclassified reads: 20 (20.0%)",
+    "Files processed: 5",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "80",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "20.0% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "100",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "80.0%",
+     "good"
+    ],
+    "raw": [
+     "RAW READS",
+     "150",
+     null,
+     "(Chopper)"
+    ]
+   }
+  },
+  "chopper-barcode02-amp": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): 1,000",
+    "Reads that passed filtering: 900 (90.0%)",
+    "Total reads removed: 100 (10.0%)",
+    "Too low quality: not recorded by the read filter",
+    "Too short: not recorded by the read filter",
+    "Too low complexity: not recorded by the read filter",
+    "Classified reads: 500 (55.6%)",
+    "Unclassified reads: 400 (44.4%)",
+    "Files processed: 5",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "500",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "10.0% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "900",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "55.6%",
+     "good"
+    ],
+    "raw": [
+     "RAW READS",
+     "1,000",
+     null,
+     "(Chopper)"
+    ]
+   }
+  },
+  "fastp-All Samples-long": {
+   "guidance": [
+    "review",
+    "Review recommended: ",
+    [
+     "Pass rate is moderate. Results are usable but quality could be improved."
+    ],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): 3,000",
+    "Reads that passed filtering: 1,800 (60.0%)",
+    "Total reads removed: 1,200 (40.0%)",
+    "Too low quality: 820 (68.3%)",
+    "Too short: 310 (25.8%)",
+    "Too low complexity: 70 (5.8%)",
+    "Classified reads: 900 (56.2%)",
+    "Unclassified reads: 700 (43.8%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "900",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "46.7% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "1,600",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "56.2%",
+     "fair"
+    ],
+    "raw": [
+     "RAW READS",
+     "3,000",
+     null,
+     "(FASTP)"
+    ]
+   }
+  },
+  "fastp-barcode01-long": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): 1,000",
+    "Reads that passed filtering: 800 (80.0%)",
+    "Total reads removed: 200 (20.0%)",
+    "Too low quality: 120 (60.0%)",
+    "Too short: 60 (30.0%)",
+    "Too low complexity: 20 (10.0%)",
+    "Classified reads: 600 (85.7%)",
+    "Unclassified reads: 100 (14.3%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "600",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "30.0% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "700",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "85.7%",
+     "good"
+    ],
+    "raw": [
+     "RAW READS",
+     "1,000",
+     null,
+     "(FASTP)"
+    ]
+   }
+  },
+  "fastp-barcode02-long": {
+   "guidance": [
+    "action",
+    "Action needed: ",
+    [
+     "Pass rate is below 60% - consider checking flow cell health and sample quality. Re-sequencing may be needed for reliable results.",
+     "Less than 40% of sequences could be identified. This may indicate the sample contains organisms not in the database, or that sequencing quality is limiting identification."
+    ],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): 2,000",
+    "Reads that passed filtering: 1,000 (50.0%)",
+    "Total reads removed: 1,000 (50.0%)",
+    "Too low quality: 700 (70.0%)",
+    "Too short: 250 (25.0%)",
+    "Too low complexity: 50 (5.0%)",
+    "Classified reads: 300 (33.3%)",
+    "Unclassified reads: 600 (66.7%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "300",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "55.0% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "900",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "33.3%",
+     "poor"
+    ],
+    "raw": [
+     "RAW READS",
+     "2,000",
+     null,
+     "(FASTP)"
+    ]
+   }
+  },
+  "fastp_good-barcode01-long": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): 5,000",
+    "Reads that passed filtering: 4,800 (96.0%)",
+    "Total reads removed: 200 (4.0%)",
+    "Too low quality: 150 (75.0%)",
+    "Too short: 40 (20.0%)",
+    "Too low complexity: 10 (5.0%)",
+    "Classified reads: 4,500 (93.8%)",
+    "Unclassified reads: 300 (6.2%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "4,500",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "4.0% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "4,800",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "93.8%",
+     "good"
+    ],
+    "raw": [
+     "RAW READS",
+     "5,000",
+     null,
+     "(FASTP)"
+    ]
+   }
+  },
+  "fastp_small-All Samples-long": {
+   "guidance": [
+    "review",
+    "Review recommended: ",
+    [
+     "Pass rate is moderate. Results are usable but quality could be improved.",
+     "Fewer than 1,000 total sequences. Continue sequencing for more reliable results, especially for low-abundance organisms."
+    ],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): 600",
+    "Reads that passed filtering: 420 (70.0%)",
+    "Total reads removed: 180 (30.0%)",
+    "Too low quality: 100 (55.6%)",
+    "Too short: 70 (38.9%)",
+    "Too low complexity: 10 (5.6%)",
+    "Classified reads: 400 (95.2%)",
+    "Unclassified reads: 20 (4.8%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "400",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "30.0% removed",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "420",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "95.2%",
+     "good"
+    ],
+    "raw": [
+     "RAW READS",
+     "600",
+     null,
+     "(FASTP)"
+    ]
+   }
+  },
+  "kraken_only-All Samples-long": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 0",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 930 (77.5%)",
+    "Unclassified reads: 270 (22.5%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "930",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "1,200",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "77.5%",
+     "fair"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "1,200",
+     "Pre-filter count not recorded by this QC tool",
+     "(Chopper)"
+    ]
+   }
+  },
+  "kraken_only-barcode01-amp": {
+   "guidance": [
+    "action",
+    "Action needed: ",
+    [
+     "Less than 40% of sequences could be identified. This may indicate the sample contains organisms not in the database, or that sequencing quality is limiting identification.",
+     "Fewer than 1,000 total sequences. Continue sequencing for more reliable results, especially for low-abundance organisms."
+    ],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 0",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 30 (15.0%)",
+    "Unclassified reads: 170 (85.0%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "30",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "200",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "15.0%",
+     "poor"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "200",
+     "Pre-filter count not recorded by this QC tool",
+     "(Chopper)"
+    ]
+   }
+  },
+  "kraken_only-barcode02-amp": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 0",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 900 (90.0%)",
+    "Unclassified reads: 100 (10.0%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "900",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "1,000",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "90.0%",
+     "good"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "1,000",
+     "Pre-filter count not recorded by this QC tool",
+     "(Chopper)"
+    ]
+   }
+  },
+  "nanoplot_only-All Samples-long": {
+   "guidance": [
+    "none",
+    null,
+    [],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 0",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 0 (0%)",
+    "Unclassified reads: 0 (0%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "--",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "0",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "--",
+     "not_measured"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "--",
+     "Awaiting QC output",
+     "(Chopper)"
+    ]
+   }
+  },
+  "nanoplot_only-barcode01-long": {
+   "guidance": [
+    "none",
+    null,
+    [],
+    null
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 0",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 0 (0%)",
+    "Unclassified reads: 0 (0%)",
+    "Files processed: 0",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "--",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "0",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "--",
+     "not_measured"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "--",
+     "Awaiting QC output",
+     "(Chopper)"
+    ]
+   }
+  },
+  "seqkit_only-All Samples-long": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 1,900",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 0 (0%)",
+    "Unclassified reads: 0 (0%)",
+    "Files processed: 4",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "--",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "1,900",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "--",
+     "not_measured"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "1,900",
+     "Pre-filter count not recorded by this QC tool",
+     "(Chopper)"
+    ]
+   }
+  },
+  "seqkit_only-barcode02-amp": {
+   "guidance": [
+    "good",
+    "Data quality looks good. ",
+    [],
+    "Proceed to the Organisms or Validation tabs to review findings."
+   ],
+   "lines": [
+    "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+    "Reads that passed filtering: 1,500",
+    "Total reads removed: not recorded",
+    "Too low quality: not recorded",
+    "Too short: not recorded",
+    "Too low complexity: not recorded",
+    "Classified reads: 0 (0%)",
+    "Unclassified reads: 0 (0%)",
+    "Files processed: 4",
+    "Files awaiting processing: 0"
+   ],
+   "strip": {
+    "classified": [
+     "CLASSIFIED",
+     "--",
+     null,
+     "(Kraken2)"
+    ],
+    "filter_delta": "N/A",
+    "filtered": [
+     "QUALITY-FILTERED",
+     "1,500",
+     null,
+     "(entered classification)"
+    ],
+    "rate": [
+     "--",
+     "not_measured"
+    ],
+    "raw": [
+     "READS PROCESSED",
+     "1,500",
+     "Pre-filter count not recorded by this QC tool",
+     "(Chopper)"
+    ]
+   }
+  }
+ },
+ "seqkit_only_barcode01_lines": [
+  "Raw reads (before filtering): not recorded (the read filter reports no input count)",
+  "Reads that passed filtering: 400",
+  "Total reads removed: not recorded",
+  "Too low quality: not recorded",
+  "Too short: not recorded",
+  "Too low complexity: not recorded",
+  "Classified reads: 0 (0%)",
+  "Unclassified reads: 0 (0%)",
+  "Files processed: 4",
+  "Files awaiting processing: 0"
+ ],
+ "seqkit_only_filtlong_barcode01_strip": {
+  "classified": [
+   "CLASSIFIED",
+   "--",
+   null,
+   "(Kraken2)"
+  ],
+  "filter_delta": "N/A",
+  "filtered": [
+   "QUALITY-FILTERED",
+   "400",
+   null,
+   "(entered classification)"
+  ],
+  "rate": [
+   "--",
+   "not_measured"
+  ],
+  "raw": [
+   "READS PROCESSED",
+   "400",
+   "Pre-filter count not recorded by this QC tool",
+   "(Chopper)"
+  ]
+ },
+ "strip_time_line_prefix": "Last updated "
+}

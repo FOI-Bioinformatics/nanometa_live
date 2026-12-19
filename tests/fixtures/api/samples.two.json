@@ -1,0 +1,22 @@
+{
+  "epoch": 7,
+  "samples": [
+    {
+      "display_name": "barcode01",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode01",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode02",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode02",
+      "negative_control": false,
+      "unreadable_reports": 0
+    }
+  ],
+  "server_time": 1790000000.0
+}

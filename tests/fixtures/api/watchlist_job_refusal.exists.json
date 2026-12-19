@@ -1,0 +1,5 @@
+{
+  "code": "exists",
+  "detail": "A watchlist file named 'imported_survey.yaml' is already among your watchlists. Replace it, or rename the file and import it again.",
+  "title": "File already exists"
+}

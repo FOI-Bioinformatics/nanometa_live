@@ -1,0 +1,51 @@
+{
+  "controls": {
+    "start": {
+      "available": true,
+      "label": "Start Analysis",
+      "reason": null,
+      "recheck": false
+    },
+    "stop": {
+      "available": false,
+      "label": "Stop Analysis"
+    }
+  },
+  "epoch": 7,
+  "header": {
+    "color": "red",
+    "details": "KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137",
+    "text": "ERROR"
+  },
+  "offline": false,
+  "run": {
+    "color": "danger",
+    "ended_at": null,
+    "from_previous_run": false,
+    "previous_duration_s": null,
+    "run_state": "ERROR",
+    "started_at": null
+  },
+  "server_time": 1790000000.0,
+  "status": {
+    "completed": false,
+    "errors": [
+      "KRAKEN2_KRAKEN2 (barcode03) failed with exit status 137"
+    ],
+    "pipeline_status": "error",
+    "running": false,
+    "stop_reason": null,
+    "stopped_run": false
+  },
+  "throughput": {
+    "files_per_min": null,
+    "files_text": "--- files/min",
+    "last_data_age_s": null,
+    "last_data_at": null,
+    "last_data_text": null,
+    "reads_per_min": null,
+    "reads_text": "--- reads/min",
+    "state": "idle",
+    "text": "--- reads/min --- files/min"
+  }
+}

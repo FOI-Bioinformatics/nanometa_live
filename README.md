@@ -62,6 +62,18 @@ Tabs are grouped by workflow: an **Analysis** group for monitoring a run and a
 | Watchlist & Preparation | Setup | Built-in watchlists and custom imports, reference-genome download and BLAST-database build, readiness checks |
 | Deployment | Setup | Offline bundle export and import for air-gapped field laboratories |
 
+A preview of a new interface is served at `/v2` when the package was built
+with its frontend (release wheels from the next release on; a source
+checkout needs
+`npm --prefix frontend ci --ignore-scripts && npm --prefix frontend run build`
+once). The header links to it only under the default server, not with
+`--debug` or `NANOMETA_SERVER=werkzeug`. It has a page for each tab above,
+and changes can be made from it only on the machine running Nanometa Live.
+Starting a run from it has been tested only with a stand-in for the
+pipeline, so the interface described above remains the one to operate from.
+Developer notes are in
+[`frontend/README.md`](frontend/README.md).
+
 ## Requirements
 
 Python 3.11+ and, for the dashboard, the core runtime stack:
@@ -82,7 +94,7 @@ The complete, authoritative list (including the background-callback and
 export dependencies) is in [`requirements.txt`](requirements.txt) and is
 installed automatically by `pip install`.
 
-For pipeline execution: Nextflow 26.04.0 or later (the version nanometanf
+For pipeline execution: Nextflow 26.10.8 or later (the version nanometanf
 floors at). Container engines are not required; nanometanf runs under the
 `conda` profile by default.
 
@@ -97,7 +109,7 @@ command for that home.
 
 | Nanometa Live | nanometanf | Nextflow |
 |---------------|------------|----------|
-| 0.20.x | 1.12.0 | >= 26.04.0 |
+| 0.20.x | 1.12.1 | >= 26.10.8 |
 | 0.19.x | 1.11.0 | >= 26.04.0 |
 | 0.18.x | 1.10.0 | >= 26.04.0 |
 | 0.17.x | 1.9.0 | >= 26.04.0 |

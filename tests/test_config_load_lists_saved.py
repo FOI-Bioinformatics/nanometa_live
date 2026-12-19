@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from nanometa_live.core.utils.paths import NanometaPaths
-from tests.dash_test_utils import get_callback_fn, make_callback_app
+from tests.dash_test_utils import get_callback_fn, hold_config, make_callback_app
 
 pytestmark = pytest.mark.callback
 
@@ -33,9 +33,12 @@ def _config(tmp_path):
 def test_save_writes_where_load_looks(app, tmp_path):
     config = _config(tmp_path)
     save = get_callback_fn(app, "notification-trigger.data", input_contains="confirm-save-config")
-    save(1, "My Preset", config, str(tmp_path / "data"))
+    # Save is a configuration service operation; the name is kept as
+    # typed, sanitised (plan 4b, C6).
+    hold_config(config)
+    save(1, "My Preset")
     configs_dir = NanometaPaths.from_config(config).configs
-    assert (configs_dir / "my_preset.yaml").exists()
+    assert (configs_dir / "My Preset.yaml").exists()
 
 
 def test_opening_load_reads_the_folder_even_with_an_empty_store(app, tmp_path):
@@ -44,6 +47,8 @@ def test_opening_load_reads_the_folder_even_with_an_empty_store(app, tmp_path):
     configs_dir.mkdir(parents=True, exist_ok=True)
     (configs_dir / "last-session.yaml").write_text("analysis_name: Last\n")
     populate = get_callback_fn(app, "load-config-list.children")
-    children, store = populate(True, config)
+    # The list is the configuration service's, by name (plan 4b).
+    hold_config(config)
+    children, store = populate(True)
     assert "No saved configurations" not in str(children)
-    assert any(c.get("path", "").endswith("last-session.yaml") for c in json.loads(store))
+    assert "last-session" in json.loads(store)

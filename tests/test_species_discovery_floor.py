@@ -101,7 +101,11 @@ class TestNoInlineFloorFilters:
             return fh.read()
 
     def test_dashboard_tab_has_no_inline_reads_floor(self):
-        src = self._source("dashboard_tab.py")
+        import nanometa_live.viewmodels.verdict as verdict_mod
+        # The verdict banner's call site moved to the verdict view model;
+        # the tab and the view model together hold the dashboard call sites.
+        with open(verdict_mod.__file__) as fh:
+            src = self._source("dashboard_tab.py") + fh.read()
         assert 'kraken_df["reads"] >=' not in src
         assert src.count("_species_discovery_df(") >= 2
 

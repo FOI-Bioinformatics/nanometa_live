@@ -200,14 +200,14 @@ pathogens:
 
   - name: "Aspergillus fumigatus"
     names_alt: ["Aspergillus_fumigatus"]
-    taxid_ncbi: 5085
+    taxid_ncbi: 746128
     common_name: "Aspergillosis"
     threat_level: "high"
     bsl_level: 2
     category: "Respiratory"
     alert_threshold: 15
     action_required: "Assess immunocompromised status. Environmental mold assessment."
-    notes: "Using taxid 5085 for broader Kraken2 database compatibility."
+    notes: "Taxid 746128 is the species; NCBI merged the former taxid 5085 into it."
 
   - name: "Corynebacterium diphtheriae"
     names_alt: ["Corynebacterium_diphtheriae"]

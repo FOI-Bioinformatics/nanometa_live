@@ -1,0 +1,21 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "data_changed_at": 1789999940.0,
+    "message": "",
+    "organisms_found": 4,
+    "quality": {
+      "label": "--",
+      "level": "no_reads",
+      "mean_q": null,
+      "mean_q_text": ""
+    },
+    "sample": "All Samples",
+    "sequences_analysed": 12170,
+    "state": "ok",
+    "title": "",
+    "waiting": null,
+    "waiting_until": null
+  }
+}

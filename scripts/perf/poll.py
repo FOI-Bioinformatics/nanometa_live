@@ -4,8 +4,8 @@ The harness calls the loaders and figure builders directly rather than
 driving the real Dash callbacks through ``tests/dash_test_utils``. Three
 reasons:
 
-* The callbacks are gated by ``interval_tick_is_redundant`` module state and
-  ``PreventUpdate``. Driving them faithfully would mean reimplementing Dash's
+* The callbacks are gated by each tab's rendered-fingerprint Stores
+  (``interval_tick_is_redundant_store``) and ``PreventUpdate``. Driving them faithfully would mean reimplementing Dash's
   scheduler inside the harness, which is where fidelity bugs would live.
 * In the running app these callbacks fire concurrently off one fingerprint;
   a harness measures a serial sum either way, and the serial sum is the right
@@ -164,13 +164,11 @@ def simulate_poll(
     from nanometa_live.core.parsers.blast_validation_parser import (
         get_validation_parser,
     )
-    from nanometa_live.app.tabs.validation_tab_helpers import (
-        _enumerate_batch_ids,
-    )
+    from nanometa_live.viewmodels.validation import enumerate_batch_ids
     validation_results = len(
         get_validation_parser(main_dir).get_validation_results())
     validation_batches_seen = len(
-        _enumerate_batch_ids({"results_dir_override": main_dir}))
+        enumerate_batch_ids(main_dir))
 
     return PollResult(
         kraken_loads=kraken_loads,

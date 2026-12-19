@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 from dash import Dash, no_update
 
-from nanometa_live.core.workflow.on_demand_validator import (
+from nanometa_live.core.workflow.on_demand_helpers import (
     _DEFAULT_VALIDATION_TIMEOUT_MINUTES,
     _genome_file_looks_valid,
     _is_int_str,
@@ -110,13 +110,15 @@ def test_export_blast_empty_emits_warning_toast():
     assert "BLAST" in toast["message"]
 
 
-def test_export_blast_success_returns_csv_no_toast():
+def test_export_blast_success_returns_csv_no_toast(tmp_path):
+    from nanometa_live.app.tabs.validation_tab_helpers import build_validation_store
+    from tests.validation_trees import write_synthetic
     fn = get_callback_fn(_validation_app(), "download-blast-report")
-    data = {"results": [{
-        "species": "Escherichia coli", "sample_id": "barcode01",
-        "validation_method": "blast", "total_reads": 100,
-        "validated_reads": 90, "percent_validated": 90.0,
-    }]}
+    write_synthetic(tmp_path)
+    # The store holds the Validation view (plan 3e Task 8).
+    data = build_validation_store({"blast_validation": True,
+                                   "results_output_directory": str(tmp_path)},
+                                  None, "barcode01", None)
     download, toast = fn(1, data, {"analysis_name": "demo"})
     assert toast is no_update
     assert download["filename"].startswith("blast_validation_demo_")
@@ -219,11 +221,11 @@ def test_minimap2_and_blast_coexist_for_same_taxid(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# R1: on-demand status determination delegates to the parser (no drift)
+# R1: the status word comes from the parser alone (no drift); an on-demand
+# validation's outcome carries it as read
+# (test_on_demand_run.py::test_the_outcome_holds_every_samples_published_result)
 # ---------------------------------------------------------------------------
 
-from nanometa_live.core.workflow.on_demand_validator import (
-    OnDemandValidator, ValidationJob, ValidationStatus as ODStatus)
 from nanometa_live.core.parsers.blast_validation_parser import (
     ValidationResult, ValidationStatus)
 
@@ -234,116 +236,19 @@ from nanometa_live.core.parsers.blast_validation_parser import (
     (10.0, 80.0, 20, 2, "low"),
     (0.0, 0.0, 0, 0, "no_data"),
 ])
-def test_on_demand_status_matches_parser(tmp_path, pct, identity, total, validated, expected):
-    """_save_results must label status identically to the parser's
-    ValidationResult.determine_status for the same metrics (R1: no drift)."""
-    v = OnDemandValidator(str(tmp_path))
-    job = ValidationJob(taxid=263, name="Francisella tularensis", sample="barcode14")
-    job.total_reads = total
-    job.validated_reads = validated
-    job.validation_rate = pct
-    job.avg_identity = identity
-    v._save_results(job)
-
-    written = json.loads(
-        (tmp_path / "on_demand_validation" / "barcode14_263_validation.json").read_text()
-    )
-    parser_status = ValidationResult(
-        sample_id="barcode14", taxid=263, total_reads=total, validated_reads=validated,
-        percent_validated=pct, percent_identity_mean=identity,
-    ).determine_status().value
-    assert written["validation_status"] == expected
-    assert written["validation_status"] == parser_status
-
-
-# ---------------------------------------------------------------------------
-# R3: an on-demand result supersedes the pipeline result for the same
-# (sample, taxid, method); other methods are untouched.
-# ---------------------------------------------------------------------------
-
-def _write_pipeline_blast(results_dir, sample, taxid, pident):
-    blast = results_dir / "validation" / "blast"
-    blast.mkdir(parents=True, exist_ok=True)
-    (blast / f"{sample}_taxid{taxid}.blast.tsv").write_text(
-        f"read1\tACC\t{pident}\t500\t0\t0\t1\t500\t1\t500\t1e-50\t900\n"
-    )
-
-
-def _write_on_demand_validation_json(results_dir, sample, taxid, **fields):
-    od = results_dir / "on_demand_validation"
-    od.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "sample_id": sample, "taxid": taxid, "species": "X",
-        "total_reads": 100, "validated_reads": 95, "percent_validated": 95.0,
-        "percent_identity_mean": 99.0, "validation_method": "blast",
-        "validation_status": "confirmed",
-    }
-    payload.update(fields)
-    (od / f"{sample}_{taxid}_validation.json").write_text(json.dumps(payload))
-
-
-def test_on_demand_supersedes_pipeline_blast(tmp_path):
-    """An on-demand blast result replaces the pipeline blast row for the same
-    (sample, taxid) rather than being dropped as a duplicate (R3)."""
-    _write_pipeline_blast(tmp_path, "barcode14", 263, pident=91.0)
-    _write_on_demand_validation_json(
-        tmp_path, "barcode14", 263, percent_identity_mean=99.5, validated_reads=95)
-    results = ValidationParser(str(tmp_path)).get_validation_results()
-    blast = [r for r in results
-             if r.sample_id == "barcode14" and r.taxid == 263
-             and r.validation_method == "blast"]
-    assert len(blast) == 1                       # not duplicated
-    assert blast[0].percent_identity_mean == 99.5  # on-demand value won
-
-
-def test_on_demand_does_not_clobber_other_method(tmp_path):
-    """On-demand blast must not remove a pipeline minimap2 result for the
-    same (sample, taxid) -- different method (R3)."""
-    _write_minimap2_stats(
-        tmp_path, "barcode14", 263, total_reads=24, mapped_reads=24,
-        hit_rate=1.0, avg_identity=99.0, avg_coverage=0.9, validation_status="confirmed")
-    _write_on_demand_validation_json(tmp_path, "barcode14", 263)
-    results = ValidationParser(str(tmp_path)).get_validation_results()
-    methods = {r.validation_method for r in results
-               if r.sample_id == "barcode14" and r.taxid == 263}
-    assert "minimap2" in methods and "blast" in methods
-
-
-def test_on_demand_aggregate_supersedes_pipeline_blast(tmp_path):
-    """An on-demand run can also write an aggregate validation_results.json (the
-    AGGREGATE_VALIDATION_RESULTS path). That aggregate must supersede the pipeline
-    blast row in place, exercising the _supersede() aggregate branch that the
-    individual-file tests above do not reach."""
-    _write_pipeline_blast(tmp_path, "barcode14", 263, pident=91.0)
-    od = tmp_path / "on_demand_validation"
-    od.mkdir(parents=True, exist_ok=True)
-    (od / "validation_results.json").write_text(json.dumps({
-        "timestamp": "2026-06-07T00:00:00",
-        "validation_method": "blast",
-        "results": {
-            "barcode14": {
-                "263": {
-                    "species": "Francisella tularensis",
-                    "kraken_reads": 100, "blast_hits": 98, "hit_rate": 0.98,
-                    "avg_identity": 99.7,
-                }
-            }
-        },
-    }))
-    results = ValidationParser(str(tmp_path)).get_validation_results()
-    blast = [r for r in results
-             if r.sample_id == "barcode14" and r.taxid == 263
-             and r.validation_method == "blast"]
-    assert len(blast) == 1                          # superseded, not duplicated
-    assert blast[0].percent_identity_mean == pytest.approx(99.7)
+def test_the_status_follows_the_figures(pct, identity, total, validated, expected):
+    assert ValidationResult(
+        sample_id="barcode14", taxid=263, total_reads=total,
+        validated_reads=validated, percent_validated=pct,
+        percent_identity_mean=identity,
+    ).determine_status().value == expected
 
 
 # ---------------------------------------------------------------------------
 # Cumulative / per-batch realtime drill-down
 # ---------------------------------------------------------------------------
 
-from nanometa_live.app.tabs.validation_tab_helpers import (
-    _enumerate_batch_ids, _load_real_coverage)
+from nanometa_live.viewmodels.validation import enumerate_batch_ids
 
 _PAF_LINE = "r1\t100\t0\t100\t+\tref1\t1000\t0\t100\t100\t100\t60\n"
 
@@ -371,16 +276,16 @@ def _write_batch_blast(results_dir, sample, taxid, batch_id):
 
 
 def test_enumerate_batch_ids_empty_without_batch_dir(tmp_path):
-    assert _enumerate_batch_ids({"results_output_directory": str(tmp_path)}) == []
+    assert enumerate_batch_ids(str(tmp_path)) == ()
 
 
 def test_enumerate_batch_ids_most_recent_first(tmp_path):
     _write_batch_minimap2(tmp_path, "barcode14", 263, "batch_1000")
     _write_batch_minimap2(tmp_path, "barcode14", 263, "batch_2000")
     _write_batch_blast(tmp_path, "barcode14", 263, "batch_3000")
-    assert _enumerate_batch_ids({"results_output_directory": str(tmp_path)}) == [
+    assert enumerate_batch_ids(str(tmp_path)) == (
         "batch_3000", "batch_2000", "batch_1000",
-    ]
+    )
 
 
 def test_get_validation_results_batch_id_reads_batch_dir(tmp_path):
@@ -400,24 +305,14 @@ def test_get_validation_results_batch_id_reads_batch_dir(tmp_path):
     assert len(blast) == 1 and blast[0].sample_id == "barcode14" and blast[0].taxid == 263
 
 
-def test_load_real_coverage_batch_path(tmp_path):
-    _write_batch_minimap2(tmp_path, "barcode14", 263, "batch_2000")
-    cfg = {"results_output_directory": str(tmp_path)}
-    cov, state = _load_real_coverage("barcode14_263", cfg, 0, batch_id="batch_2000")
-    assert cov is not None
-    assert state == "ok"
-    assert cov.ref_name == "ref1"
-    assert round(cov.breadth, 3) == 0.1   # 100 of 1000 bp covered in this batch
-
-
 def test_enumerate_batch_ids_numeric_sort(tmp_path):
     """Real batch_ids are per-sample integer counters; sort numerically (most
     recent first), not lexically (which would put '9' before '58')."""
     for b in ["3", "9", "30", "58"]:
         _write_batch_minimap2(tmp_path, "barcode14", 263, b)
-    assert _enumerate_batch_ids({"results_output_directory": str(tmp_path)}) == [
+    assert enumerate_batch_ids(str(tmp_path)) == (
         "58", "30", "9", "3",
-    ]
+    )
 
 
 def test_batch_selector_numeric_labels_and_default(tmp_path):

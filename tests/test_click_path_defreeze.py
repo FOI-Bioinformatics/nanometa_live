@@ -73,12 +73,14 @@ class TestBackgroundExport:
         return main
 
     def test_generator_reports_monotonic_stage_progress(self, tmp_path):
-        from nanometa_live.core.export.report_generator import ReportGenerator
+        from nanometa_live.core.export.report_generator import (
+            ReportGenerator, WatchlistInput)
         main = self._results_tree(tmp_path)
         stages = []
         gen = ReportGenerator(str(main), {"analysis_name": "t"})
         report = gen.generate(
             str(tmp_path / "out"), include_raw=False,
+            watchlist=WatchlistInput({}, None),
             progress_cb=lambda pct, label: stages.append((pct, label)))
         assert report.exists()
         percents = [p for p, _ in stages]
@@ -87,14 +89,16 @@ class TestBackgroundExport:
         assert all(label for _, label in stages)
 
     def test_a_failing_progress_callback_never_fails_the_export(self, tmp_path):
-        from nanometa_live.core.export.report_generator import ReportGenerator
+        from nanometa_live.core.export.report_generator import (
+            ReportGenerator, WatchlistInput)
         main = self._results_tree(tmp_path)
 
         def broken(_pct, _label):
             raise RuntimeError("ui went away")
 
         report = ReportGenerator(str(main), {}).generate(
-            str(tmp_path / "out"), include_raw=False, progress_cb=broken)
+            str(tmp_path / "out"), include_raw=False,
+            watchlist=WatchlistInput({}, None), progress_cb=broken)
         assert report.exists()
 
     def test_worker_returns_success_into_the_modal_and_a_toast(self, tmp_path):
@@ -105,11 +109,13 @@ class TestBackgroundExport:
         main = self._results_tree(tmp_path)
         app = make_callback_app(register_dashboard_callbacks)
         fn = get_callback_fn(app, "export-status-message",
-                             input_contains="export-generate-btn")
+                             input_contains="export-request")
         progress_calls = []
         status, toast = fn(
             lambda payload: progress_calls.append(payload),
-            1, str(tmp_path / "out"), False,
+            # The gate's request: the click and the live watchlist (read,
+            # nothing active).
+            {"clicks": 1, "entries": []}, str(tmp_path / "out"), False,
             {"results_dir_override": str(main)})
         assert "report.html" in str(status)
         assert toast["color"] == "success"

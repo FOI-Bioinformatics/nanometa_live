@@ -15,19 +15,26 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
-
 from dash import Dash, Input, Output, State, ctx, ALL, MATCH, no_update
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
 from dash import html
 
-from nanometa_live.app.tabs.watchlist_add_helpers import custom_species_problem
+from nanometa_live.core.watchlist.service import (
+    CHANGED_SINCE_OPENED,
+    FILE_NOT_REMOVED,
+    FILE_NOT_REMOVED_TITLE,
+    INVALID,
+    NO_SERVICE_SENTENCE,
+    OK,
+    NOT_CHANGED_TITLE,
+    ensure_manager_loaded,
+    entry_values,
+    get_watchlist_service,
+)
 from nanometa_live.core.watchlist.watchlist_manager import (
+    entry_ref,
     get_watchlist_manager,
-    WatchlistEntry,
-    ThreatLevel,
-    normalize_organism_type,
 )
 from nanometa_live.app.layouts.watchlist_layout import (
     _create_watchlist_pathogen_list,
@@ -38,106 +45,44 @@ from nanometa_live.app.layouts.watchlist_layout import (
     create_missing_genome_item,
 )
 from nanometa_live.app.app import background_callback_manager
+from nanometa_live.app.utils.watchlist_follow import rendered_version, tab_state
+from nanometa_live.app.utils.config_follow import (
+    refusal_alert, remote_refusal, toast_message)
 
 logger = logging.getLogger(__name__)
-
-
-def _save_last_session(config: Dict[str, Any]) -> None:
-    """Persist the WATCHLIST block to last-session.yaml, nothing else.
-
-    A watchlist toggle owns the ``watchlist`` key and no other setting, so
-    the rest of the file is taken from what is already persisted rather than
-    from this callback's in-memory ``app-config``. That store re-seeds from
-    the BOOT config on every page load (boot is fresh by design), so writing
-    it wholesale silently reverted settings the operator had applied:
-    Apply min_reads_for_validation=50, reload, toggle a watchlist, and the
-    file said 1 again (2026-08-19 config audit). This is the mirror of the
-    protection ``autosave_session_config`` already gives the watchlist when
-    a config write runs with an empty singleton.
-
-    Falls back to the supplied config when nothing is persisted yet (first
-    write) or the file is unreadable -- the toggle must never be lost.
-
-    The persisted block's ``custom`` entries are re-fattened from the live
-    singleton: the app-config Store carries the slim six-field form
-    (round-2 audit, 2026-08-22), and persisting it verbatim would strip
-    action_required/notes/lineage from the file that session restore
-    rebuilds entries from. The rest of the block (enabled/builtin/
-    overrides) stays authoritative from the caller -- it is the toggle
-    that just happened. Fallback rule: with an empty singleton
-    (fresh-boot edge), keep the file's existing custom entries -- never
-    overwrite full data with slim data.
-    """
-    try:
-        from nanometa_live.core.config.config_loader import ConfigLoader
-        from nanometa_live.core.utils.paths import NanometaPaths
-        paths = NanometaPaths.from_config(config)
-        session_path = Path(paths.configs) / "last-session.yaml"
-
-        persisted = None
-        if session_path.is_file():
-            try:
-                import yaml
-                with open(session_path) as fh:
-                    persisted = yaml.safe_load(fh)
-            except (OSError, yaml.YAMLError):
-                logger.debug(
-                    "last-session.yaml unreadable; writing the in-memory "
-                    "config so the watchlist change is not lost",
-                    exc_info=True,
-                )
-
-        persisted_block = (persisted or {}).get("watchlist") \
-            if isinstance(persisted, dict) else None
-        watchlist_block = _full_watchlist_block(
-            config.get("watchlist"), persisted_block)
-
-        if isinstance(persisted, dict):
-            persisted["watchlist"] = (
-                watchlist_block if watchlist_block is not None
-                else persisted.get("watchlist")
-            )
-            save_config = persisted
-        else:
-            save_config = dict(config)
-            if watchlist_block is not None:
-                save_config["watchlist"] = watchlist_block
-
-        loader = ConfigLoader(str(paths.configs))
-        loader.save_config(save_config, "last-session.yaml")
-    except Exception:
-        logger.debug("Could not save last-session.yaml", exc_info=True)
-
-
-def _full_watchlist_block(store_block, persisted_block):
-    """The block to persist: caller's structure, full-form custom entries.
-
-    ``store_block`` is what the callback holds (slim custom entries);
-    ``persisted_block`` is what last-session.yaml already carries. The
-    singleton is the source of full custom data; when it is empty, the
-    persisted full entries win over the caller's slim ones.
-    """
-    if not isinstance(store_block, dict):
-        return store_block if store_block is not None else persisted_block
-    block = dict(store_block)
-    entries_available = False
-    try:
-        manager = get_watchlist_manager()
-        if manager._entries:
-            block["custom"] = manager.export_config(slim=False)["custom"]
-            entries_available = True
-    except Exception:
-        logger.debug("full watchlist export unavailable", exc_info=True)
-    if (not entries_available
-            and isinstance(persisted_block, dict)
-            and persisted_block.get("custom")):
-        block["custom"] = persisted_block["custom"]
-    return block
 
 
 # Rows per page in the pathogens table. Row action ids are keyed by taxid,
 # so pattern-matching callbacks work regardless of which page is shown.
 WATCHLIST_TABLE_PAGE_SIZE = 25
+
+# The quick-start buttons and the built-in list each switches.
+QUICK_START_LISTS = (
+    ("quick-start-clinical", "clinical_pathogens"),
+    ("quick-start-foodborne", "foodborne"),
+    ("quick-start-water", "who_drinking_water"),
+    ("quick-start-respiratory", "respiratory"),
+    ("quick-start-cdc", "cdc_bioterrorism"),
+    ("quick-start-who", "who_priority"),
+    ("quick-start-nosocomial", "nosocomial_eskape"),
+    ("quick-start-wastewater", "wastewater_surveillance"),
+    ("quick-start-zoonotic", "zoonotic_one_health"),
+)
+
+
+def _not_changed(sentence: str) -> Dict[str, str]:
+    """A ``toast-message`` toast for a refused watchlist change."""
+    return toast_message(NOT_CHANGED_TITLE, sentence, "warning")
+
+
+def _take_on_other_instances_changes() -> None:
+    """Reload the watchlist when another instance on the project changed
+    its state file (D2b; one ``stat`` when nothing changed). Called by the
+    tab's table and stats renders in the app process; a process without
+    the service (a background worker) has nothing to reload."""
+    service = get_watchlist_service()
+    if service is not None:
+        service.refresh_if_changed()
 
 
 def register_watchlist_callbacks(app: Dash) -> None:
@@ -164,6 +109,100 @@ def register_watchlist_callbacks(app: Dash) -> None:
         logger.debug("Pending-upload sweep skipped", exc_info=True)
 
     # ---------------------------------------------------------------------
+    # Following a change made elsewhere (plan 4d Task 12b; goal 4, D12)
+    # ---------------------------------------------------------------------
+
+    @app.callback(
+        Output("watchlist-version-seen", "data"),
+        Input("watchlist-tab-state", "data"),
+        prevent_initial_call=False,
+    )
+    def record_watchlist_version(_tab_state):
+        """The watchlist service's version as this tab's renders read it.
+
+        Every render of the tab's watchlist (stats, quick start, files,
+        table, startup note) fires on ``watchlist-tab-state``, and so does
+        this: the page load, a change made in this tab and the follow below
+        all record the version the renders are reading, so the follow does
+        not render again a change this tab already shows. Per tab, in a
+        Store, never in a module variable."""
+        service = get_watchlist_service()
+        return service.version if service is not None else None
+
+    def _moved_past(service, seen, tab_state_now) -> bool:
+        """Whether the service's version is neither the one this tab last
+        recorded nor the one its ``watchlist-tab-state`` carries."""
+        return service.version not in (seen, rendered_version(tab_state_now))
+
+    @app.callback(
+        Output("watchlist-follow-check", "disabled"),
+        Output("watchlist-follow-check", "max_intervals"),
+        Input("config-announced", "data"),
+        Input("update-interval", "n_intervals"),
+        State("watchlist-version-seen", "data"),
+        State("watchlist-tab-state", "data"),
+        State("watchlist-follow-check", "n_intervals"),
+        prevent_initial_call=True,
+    )
+    def follow_watchlist_service(_announced, _tick, seen, tab_state_now, checks):
+        """Notice that the watchlist changed elsewhere; the check below
+        renders it.
+
+        A change made in /v2, in another Dash tab or by another instance on
+        the project moves the service's version without writing this tab's
+        Stores, so an open Watchlist tab kept its quick start, files and
+        table until a reload (Task 12b). ``config.changed`` (whose data
+        carries the watchlist version) marks ``config-announced`` at once;
+        without an event stream the polling tick picks the change up, and
+        the tick also takes on another instance's write to the state file
+        (``refresh_if_changed``, one ``stat`` when nothing changed). Main
+        process, synchronous and cheap: an unchanged version is
+        ``PreventUpdate``.
+
+        A moved version is not rendered here but armed for one check
+        ``FOLLOW_SETTLE_MS`` later (the ``watchlist-follow-check`` interval,
+        one more interval than it has fired). A change made in this tab
+        sends its ``config.changed`` while the change's own answer is on its
+        way, and that answer renders the change and carries the version it
+        produced (``app/utils/watchlist_follow.tab_state``): measured in
+        Chromium, the event's request left 85 ms after the click and before
+        the answer arrived, so rendering at once rendered every same-tab
+        change twice (fix round 1 of Task 12). By the check, the answer has
+        arrived and there is nothing to render."""
+        service = get_watchlist_service()
+        if service is None:
+            raise PreventUpdate
+        service.refresh_if_changed()
+        if not _moved_past(service, seen, tab_state_now):
+            raise PreventUpdate
+        return False, (checks or 0) + 1
+
+    @app.callback(
+        Output("watchlist-tab-state", "data", allow_duplicate=True),
+        Output("watchlist-version-seen", "data", allow_duplicate=True),
+        Output("watchlist-follow-check", "disabled", allow_duplicate=True),
+        Input("watchlist-follow-check", "n_intervals"),
+        State("watchlist-version-seen", "data"),
+        State("watchlist-tab-state", "data"),
+        prevent_initial_call=True,
+    )
+    def render_watchlist_followed(checks, seen, tab_state_now):
+        """Bump ``watchlist-tab-state`` when the service is still past what
+        this tab renders, ``FOLLOW_SETTLE_MS`` after the follow noticed it.
+        Every reader of the Store follows: the tab's renders, the entries
+        snapshot of the background workers and the verdict banner. Measured
+        in Chromium: one stats render per same-tab click
+        (tests/e2e/test_v2_watchlist.py::test_a_change_made_in_the_dash_tab_is_rendered_once)
+        and a change from /v2 on an open tab within about a second."""
+        if not checks:
+            raise PreventUpdate
+        service = get_watchlist_service()
+        if service is None or not _moved_past(service, seen, tab_state_now):
+            return no_update, no_update, True
+        version = service.version
+        return tab_state(f"followed-{version}"), version, True
+
+    # ---------------------------------------------------------------------
     # Stats Bar Update
     # ---------------------------------------------------------------------
 
@@ -188,9 +227,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Update statistics displays in the stats bar."""
         manager = get_watchlist_manager()
 
-        # Initialize manager with config if not loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
+        _take_on_other_instances_changes()
 
         stats = manager.get_statistics()
         # Count validated against the ENABLED set so un-ticking a watchlist
@@ -218,92 +256,62 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
             Output("quick-start-feedback", "children"),
-            Output("app-config", "data", allow_duplicate=True),
         ],
-        [
-            Input("quick-start-clinical", "n_clicks"),
-            Input("quick-start-foodborne", "n_clicks"),
-            Input("quick-start-water", "n_clicks"),
-            Input("quick-start-respiratory", "n_clicks"),
-            Input("quick-start-cdc", "n_clicks"),
-            Input("quick-start-who", "n_clicks"),
-            Input("quick-start-nosocomial", "n_clicks"),
-            Input("quick-start-wastewater", "n_clicks"),
-            Input("quick-start-zoonotic", "n_clicks"),
-        ],
-        [
-            State("watchlist-table-refresh", "data"),
-            State("app-config", "data"),
-        ],
+        [Input(button, "n_clicks") for button, _wl in QUICK_START_LISTS],
+        [State(button, "outline") for button, _wl in QUICK_START_LISTS]
+        + [State("watchlist-table-refresh", "data")],
         prevent_initial_call=True,
     )
-    def quick_start_watchlist(clinical, foodborne, water, respiratory, cdc, who, nosocomial, wastewater, zoonotic, current_refresh, current_config):
-        """Toggle a predefined watchlist on/off with one click."""
+    def quick_start_watchlist(*args):
+        """Switch a predefined watchlist on or off with one click.
+
+        The click asks for the state opposite to the one the button shows
+        (an outlined button shows the list off), never for a flip of the
+        held state: two clicks answered before the buttons are drawn again
+        ask for the same state (plan 4d, decision 3).
+        """
         if not ctx.triggered_id:
             raise PreventUpdate
+        count = len(QUICK_START_LISTS)
+        outlines = dict(zip((b for b, _wl in QUICK_START_LISTS),
+                            args[count:2 * count]))
+        current_refresh = args[2 * count]
 
         button_id = ctx.triggered_id
-        watchlist_map = {
-            "quick-start-clinical": "clinical_pathogens",
-            "quick-start-foodborne": "foodborne",
-            "quick-start-water": "who_drinking_water",
-            "quick-start-respiratory": "respiratory",
-            "quick-start-cdc": "cdc_bioterrorism",
-            "quick-start-who": "who_priority",
-            "quick-start-nosocomial": "nosocomial_eskape",
-            "quick-start-wastewater": "wastewater_surveillance",
-            "quick-start-zoonotic": "zoonotic_one_health",
-        }
-
-        wl_id = watchlist_map.get(button_id)
-        if wl_id:
-            manager = get_watchlist_manager()
-            try:
-                # Check if watchlist is currently enabled
-                watchlists = manager.get_available_watchlists()
-                is_enabled = any(
-                    wl["id"] == wl_id and wl.get("enabled", False)
-                    for wl in watchlists
-                )
-
-                new_refresh = (current_refresh or 0) + 1
-
-                if is_enabled:
-                    # Disable the watchlist
-                    count = manager.disable_watchlist(wl_id)
-                    feedback = html.Span([
-                        html.I(className="bi bi-x-circle text-secondary me-1"),
-                        f"Disabled {wl_id.replace('_', ' ').title()} ({count} entries removed)"
-                    ], className="text-secondary")
-                else:
-                    # Enable the watchlist
-                    manager.enable_watchlist(wl_id)
-                    pathogens = manager.get_watchlist_pathogens_preview(wl_id)
-                    count = len(pathogens)
-                    feedback = html.Span([
-                        html.I(className="bi bi-check-circle text-success me-1"),
-                        f"Enabled {wl_id.replace('_', ' ').title()} ({count} pathogens)"
-                    ], className="text-success")
-
-                # Sync watchlist state to app-config and save to disk
-                updated_config = dict(current_config) if current_config else {}
-                # Slim store form; _save_last_session persists the full
-                # form from the singleton (round-2 audit, 2026-08-22).
-                updated_config["watchlist"] = manager.export_config(slim=True)
-                _save_last_session(updated_config)
-
-                action = "disable" if is_enabled else "enable"
-                return {"last_update": f"{action}-{wl_id}"}, new_refresh, feedback, updated_config
-
-            except Exception as e:
-                logger.warning(f"Failed to toggle watchlist {wl_id}: {e}")
-                feedback = html.Span([
-                    html.I(className="bi bi-exclamation-triangle text-warning me-1"),
-                    f"Error toggling watchlist: {str(e)}"
-                ], className="text-warning")
-                return no_update, no_update, feedback, no_update
-
-        raise PreventUpdate
+        wl_id = dict(QUICK_START_LISTS).get(button_id)
+        if not wl_id:
+            raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, refusal_alert(refused)
+        wanted = outlines.get(button_id) is not False
+        title = wl_id.replace('_', ' ').title()
+        service = get_watchlist_service()
+        manager = get_watchlist_manager()
+        before = len(manager.get_all_entries())
+        outcome = (service.set_list_enabled(wl_id, wanted)
+                   if service is not None else None)
+        if outcome is None or not outcome.ok:
+            feedback = html.Span([
+                html.I(className="bi bi-exclamation-triangle text-warning me-1"),
+                outcome.sentence if outcome is not None else NO_SERVICE_SENTENCE,
+            ], className="text-warning")
+            return no_update, no_update, feedback
+        if wanted:
+            pathogens = manager.get_watchlist_pathogens_preview(wl_id)
+            feedback = html.Span([
+                html.I(className="bi bi-check-circle text-success me-1"),
+                f"Enabled {title} ({len(pathogens)} pathogens)"
+            ], className="text-success")
+        else:
+            removed = max(0, before - len(manager.get_all_entries()))
+            feedback = html.Span([
+                html.I(className="bi bi-x-circle text-secondary me-1"),
+                f"Disabled {title} ({removed} entries removed)"
+            ], className="text-secondary")
+        action = "enable" if wanted else "disable"
+        return (tab_state(f"{action}-{wl_id}"),
+                (current_refresh or 0) + 1, feedback)
 
     # ---------------------------------------------------------------------
     # Quick Start Button Styling
@@ -340,8 +348,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
     def update_quick_start_button_styles(tab_state, table_refresh, config):
         """Update quick-start button colors based on enabled watchlists."""
         manager = get_watchlist_manager()
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         watchlists = manager.get_available_watchlists()
         enabled_ids = {wl["id"] for wl in watchlists if wl.get("enabled")}
@@ -384,9 +391,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Update the watchlist files lists with expandable items."""
         manager = get_watchlist_manager()
 
-        # Initialize manager with config if not loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
+        _take_on_other_instances_changes()
 
         watchlists = manager.get_available_watchlists()
 
@@ -452,17 +458,16 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
-            Output("app-config", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-file-toggle", "index": ALL}, "value"),
         [
             State({"type": "watchlist-file-toggle", "index": ALL}, "id"),
             State("watchlist-table-refresh", "data"),
-            State("app-config", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_watchlist_file(values: List[bool], ids: List[Dict], current_refresh: int, current_config: Optional[Dict]) -> Tuple[Dict, int, Dict]:
+    def toggle_watchlist_file(values: List[bool], ids: List[Dict], current_refresh: int) -> Tuple[Dict, int, Any]:
         """Handle watchlist file enable/disable toggles."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -484,28 +489,31 @@ def register_watchlist_callbacks(app: Dash) -> None:
         # Spurious-fire guard, as in toggle_nested_pathogen: Dash re-fires
         # this ALL callback when the toggles are ADDED to the layout (page
         # load, list re-render) with their current values. Without it every
-        # page load "applied" the current state and rewrote
-        # last-session.yaml, flipping the header badge to Auto-saved with
-        # no operator action.
+        # page load "applied" the current state as an operator change.
         if changed_id and bool(changed_value) == (
                 changed_id in manager.get_enabled_watchlists()):
             raise PreventUpdate
-        if changed_id:
-            if changed_value:
-                manager.enable_watchlist(changed_id)
-            else:
-                manager.disable_watchlist(changed_id)
-
-        # Sync watchlist state to app-config and save to disk
-        updated_config = dict(current_config) if current_config else {}
-        # Slim store form; _save_last_session persists the full form
-        # from the singleton (round-2 audit, 2026-08-22).
-        updated_config["watchlist"] = manager.export_config(slim=True)
-        _save_last_session(updated_config)
+        refused = remote_refusal()
+        if refused:
+            # The tab state moves so the list is drawn again with the switch
+            # at the state the watchlist holds; nothing else changes.
+            return (tab_state(f"refused-{changed_id}"), no_update,
+                    toast_message(*refused))
+        if not changed_id:
+            raise PreventUpdate
+        service = get_watchlist_service()
+        if service is None:
+            return (tab_state(f"not-changed-{changed_id}"), no_update,
+                    _not_changed(NO_SERVICE_SENTENCE))
+        outcome = service.set_list_enabled(changed_id, bool(changed_value))
+        if not outcome.ok:
+            # Drawn again at the held state, with the reason.
+            return (tab_state(f"not-changed-{changed_id}"), no_update,
+                    _not_changed(outcome.sentence))
 
         # Return updated state and increment refresh counter
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": str(ctx.triggered_id)}, new_refresh, updated_config
+        return tab_state(str(ctx.triggered_id)), new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Watchlist Expand/Collapse
@@ -560,16 +568,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
     @app.callback(
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
-            Output("app-config", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "value"),
-        [
-            State({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "id"),
-            State("app-config", "data"),
-        ],
+        State({"type": "watchlist-nested-pathogen-toggle", "index": ALL, "watchlist": ALL}, "id"),
         prevent_initial_call=True,
     )
-    def toggle_nested_pathogen(values: List[bool], ids: List[Dict], current_config: Optional[Dict]) -> Tuple[Dict, Dict]:
+    def toggle_nested_pathogen(values: List[bool], ids: List[Dict]) -> Tuple[Dict, Any]:
         """Handle individual pathogen enable/disable toggles within watchlist sections."""
         if not ctx.triggered_id:
             raise PreventUpdate
@@ -589,6 +594,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         for value, id_info in zip(values, ids):
             if id_info.get("index") == taxid and id_info.get("watchlist") == watchlist_id:
                 manager = get_watchlist_manager()
+                service = get_watchlist_service()
                 # Spurious-fire guard: expanding a watchlist ADDS its nested
                 # checkboxes to the layout, and Dash re-fires this ALL
                 # callback for newly added components with their current
@@ -599,22 +605,30 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 entry = manager.get_entry_by_taxid(taxid)
                 if entry is not None and bool(entry.enabled) == bool(value):
                     raise PreventUpdate
-                if not manager.toggle_entry(taxid, value):
-                    # The manager cannot resolve this taxid (entries from a
-                    # db_taxid-keyed watchlist are stored under the database
-                    # node, not the NCBI taxid the row carries). Nothing
-                    # changed, so writing config/tab-state here would only
-                    # feed the re-render cascade.
+                # The manager cannot resolve this key (a row of a list that
+                # is not switched on carries the NCBI taxid, which is not a
+                # storage key there). Nothing would change, so writing
+                # tab-state here would only feed the re-render cascade.
+                if entry is None:
                     raise PreventUpdate
+                refused = remote_refusal()
+                if refused:
+                    # Drawn again at the held state; nothing else changes.
+                    return (tab_state(f"refused-{taxid}"),
+                            toast_message(*refused))
+                if service is None:
+                    return (tab_state(f"not-changed-{taxid}"),
+                            _not_changed(NO_SERVICE_SENTENCE))
+                entry_id = service.entry_id_of(taxid)
+                if entry_id is None:
+                    raise PreventUpdate
+                outcome = service.set_entries_enabled([entry_id], bool(value))
+                if not outcome.ok:
+                    # Drawn again at the held state, with the reason.
+                    return (tab_state(f"not-changed-{taxid}"),
+                            _not_changed(outcome.sentence))
 
-                # Sync watchlist state to app-config and save to disk
-                updated_config = dict(current_config) if current_config else {}
-                # Slim store form; _save_last_session persists the full
-                # form from the singleton (round-2 audit, 2026-08-22).
-                updated_config["watchlist"] = manager.export_config(slim=True)
-                _save_last_session(updated_config)
-
-                return {"last_update": f"nested-toggle-{taxid}"}, updated_config
+                return tab_state(f"nested-toggle-{taxid}"), no_update
 
         raise PreventUpdate
 
@@ -655,13 +669,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """
         manager = get_watchlist_manager()
 
-        # Initialize manager with config if not loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
+        _take_on_other_instances_changes()
 
         entries = manager.get_entries_with_toggle_state()
 
-        # Filter by search term
+        # Filter by search term: name, common name, taxid and category, as
+        # the search box's placeholder says (plan 4d, D12).
         if search_term:
             search_lower = search_term.lower()
             entries = [
@@ -669,6 +683,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
                 if search_lower in e.get("name", "").lower()
                 or search_lower in (e.get("common_name") or "").lower()
                 or search_lower in str(e.get("taxid", ""))
+                or search_lower in (e.get("category") or "").lower()
             ]
 
         if not entries:
@@ -691,6 +706,15 @@ def register_watchlist_callbacks(app: Dash) -> None:
         page = min(requested_page, total_pages)
         page_start = (page - 1) * WATCHLIST_TABLE_PAGE_SIZE
         page_entries = entries[page_start:page_start + WATCHLIST_TABLE_PAGE_SIZE]
+
+        # A custom species can be removed (plan 4d, D6); an entry of a
+        # watchlist file can only be switched off, and so can a custom
+        # species that a switched-on list also holds (removing its record
+        # would leave it on the watchlist).
+        service = get_watchlist_service()
+        removable = service.removable_keys() if service is not None else set()
+        page_entries = [dict(e, custom=e.get("manager_key") in removable)
+                        for e in page_entries]
 
         # Build mapping dict from taxmap-collection store data
         # This data comes from the background rescan callback
@@ -863,32 +887,54 @@ def register_watchlist_callbacks(app: Dash) -> None:
         )
 
     @app.callback(
-        Output("toast-message", "data", allow_duplicate=True),
+        [
+            Output("watchlist-startup-note", "is_open"),
+            Output("watchlist-startup-note-text", "children"),
+        ],
         Input("watchlist-tab-state", "data"),
-        prevent_initial_call="initial_duplicate",
+        prevent_initial_call=False,
     )
-    def surface_toggle_restore_warning(_tab_state):
-        """One-shot toast when the saved enable/disable state was corrupt.
+    def show_watchlist_startup_note(_tab_state):
+        """What the watchlist service found at boot, on every render of the
+        tab until the operator dismisses it (ruling G): a state file that
+        could not be opened (changes are not saved until it can be read),
+        one moved aside and its previous copy used, switched-on lists that
+        cannot be found, or saved records that name no organism of any
+        list. A render never consumes the note, so every tab, and the
+        page at ``/v2``, can state it."""
+        service = get_watchlist_service()
+        note = service.startup_note if service is not None else None
+        if note is None or not note.sentence:
+            return False, ""
+        return True, note.sentence
 
-        ``_restore_toggle_state`` fails toward all-enabled (more screening,
-        not less), but silently reversing an operator's disable decisions
-        must be said on screen, not only in the log (round 3). The manager
-        records the condition; this surfaces it the first time the
-        watchlist state renders after the restore attempt.
-        """
-        msg = get_watchlist_manager().consume_toggle_restore_warning()
-        if not msg:
+    @app.callback(
+        [
+            Output("watchlist-startup-note", "is_open", allow_duplicate=True),
+            Output("watchlist-startup-note-feedback", "children"),
+        ],
+        Input("watchlist-startup-note-dismiss", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def dismiss_watchlist_startup_note(n_clicks):
+        """The operator's Dismiss: the note is removed for the process. A
+        page from another computer cannot dismiss it (C14); the refusal is
+        stated inside the note."""
+        if not n_clicks:
             raise PreventUpdate
-        return {
-            "type": "warning",
-            "title": "Watchlist enable/disable state reset",
-            "message": msg,
-        }
+        refused = remote_refusal()
+        if refused:
+            return no_update, refusal_alert(refused)
+        service = get_watchlist_service()
+        if service is not None:
+            service.dismiss_startup_note()
+        return False, None
 
     @app.callback(
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         [
             Input("watchlist-enable-all-btn", "n_clicks"),
@@ -901,37 +947,33 @@ def register_watchlist_callbacks(app: Dash) -> None:
         enable_clicks: int,
         disable_clicks: int,
         current_refresh: int,
-    ) -> Tuple[Dict, int]:
+    ) -> Tuple[Dict, int, Any]:
         """Enable or disable ALL pathogens in the current watchlist."""
         if not ctx.triggered_id:
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, toast_message(*refused)
 
-        manager = get_watchlist_manager()
-        entries = manager.get_entries_with_toggle_state()
-
-        if not entries:
+        if not get_watchlist_manager().get_all_entries():
             raise PreventUpdate
 
         enable = "enable-all" in ctx.triggered_id
 
-        # One batched save: per-entry toggle_entry fsynced the toggle-state
-        # YAML once PER ENTRY, tens of seconds on a large watchlist.
-        # Addressed by manager_key, not the dict's NCBI taxid: fork entries
-        # (one NCBI taxid, two db nodes) are stored under their db_taxid, so
-        # toggling by "taxid" left them untouched -- Disable All on the
-        # Bioshield list kept 4 of 129 active (verified live, 2026-08-24).
-        manager.set_entries_enabled(
-            [
-                entry.get("manager_key") or entry.get("taxid")
-                for entry in entries
-                if entry.get("manager_key") or entry.get("taxid")
-            ],
-            enable,
-        )
+        # Every entry, on or off, in one write (ruling B). The service
+        # addresses each entry by its stable id, so fork entries (one NCBI
+        # taxid, two database nodes) are switched too: Disable All by NCBI
+        # taxid once kept 4 of 129 Bioshield entries active (2026-08-24).
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, no_update, _not_changed(NO_SERVICE_SENTENCE)
+        outcome = service.set_all_enabled(enable)
+        if not outcome.ok:
+            return no_update, no_update, _not_changed(outcome.sentence)
 
         new_refresh = (current_refresh or 0) + 1
         action = "enable-all" if enable else "disable-all"
-        return {"last_update": action}, new_refresh
+        return tab_state(action), new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Individual Pathogen Actions
@@ -941,16 +983,27 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-table-refresh", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         Input({"type": "watchlist-row-toggle", "index": ALL}, "n_clicks"),
         [
             State({"type": "watchlist-row-toggle", "index": ALL}, "id"),
+            State({"type": "watchlist-row-toggle", "index": ALL}, "value"),
             State("watchlist-table-refresh", "data"),
         ],
         prevent_initial_call=True,
     )
-    def toggle_pathogen_entry(n_clicks: List[int], ids: List[Dict], current_refresh: int) -> Tuple[Dict, int]:
-        """Handle individual pathogen enable/disable toggles."""
+    def toggle_pathogen_entry(n_clicks: List[int], ids: List[Dict],
+                              values: List[Optional[str]],
+                              current_refresh: int) -> Tuple[Dict, int, Any]:
+        """Switch one entry on or off.
+
+        The button carries the state it asks for (``value`` "on" or "off",
+        the opposite of the state the row shows), so two clicks answered
+        before the row is drawn again ask for the same state, never a flip
+        of the held one (plan 4d, decision 3). A row without that state
+        changes nothing.
+        """
         if not ctx.triggered_id or not any(n_clicks):
             raise PreventUpdate
 
@@ -963,23 +1016,80 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if taxid is None:
             raise PreventUpdate
 
-        manager = get_watchlist_manager()
-        entry = manager.get_entry_by_taxid(taxid)
-        if entry:
-            manager.toggle_entry(taxid, not entry.enabled)
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, toast_message(*refused)
+
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, no_update, _not_changed(NO_SERVICE_SENTENCE)
+        entry = get_watchlist_manager().get_entry_by_taxid(taxid)
+        entry_id = service.entry_id_of(taxid) if entry is not None else None
+        if entry_id is None:
+            raise PreventUpdate
+        wanted = None
+        for id_info, value in zip(ids or [], values or []):
+            if id_info.get("index") == taxid and value in ("on", "off"):
+                wanted = value == "on"
+        if wanted is None:
+            # A row drawn without the state it asks for changes nothing: no
+            # operation is a flip of the held state.
+            raise PreventUpdate
+        outcome = service.set_entries_enabled([entry_id], wanted)
+        if not outcome.ok:
+            return no_update, no_update, _not_changed(outcome.sentence)
 
         new_refresh = (current_refresh or 0) + 1
-        return {"last_update": f"toggle-{taxid}"}, new_refresh
+        return tab_state(f"toggle-{taxid}"), new_refresh, no_update
 
     # ---------------------------------------------------------------------
     # Edit Modal
     # ---------------------------------------------------------------------
 
+    def _kraken_mapping(taxmap_collection, ncbi_taxid):
+        """(database taxid, database name) of an NCBI taxid in the
+        ``taxmap-collection`` Store, "-" for each that is not there."""
+        kraken_taxid = "-"
+        kraken_name = "-"
+        if taxmap_collection and isinstance(taxmap_collection, dict):
+            mappings = taxmap_collection.get("mappings", {})
+            if isinstance(mappings, dict):
+                mapping_data = mappings.get(str(ncbi_taxid), {})
+            elif isinstance(mappings, list):
+                mapping_data = next(
+                    (m for m in mappings if m.get("ncbi_taxid") == ncbi_taxid),
+                    {}
+                )
+            else:
+                mapping_data = {}
+            if mapping_data:
+                db_taxid = mapping_data.get("db_taxid")
+                db_name = mapping_data.get("db_name", "")
+                if db_taxid:
+                    kraken_taxid = str(db_taxid)
+                if db_name:
+                    kraken_name = db_name
+        return kraken_taxid, kraken_name
+
+    def _dialog_fields(entry) -> Tuple:
+        """The dialog's field values (name to annotation) for ``entry``."""
+        return (
+            entry.name,
+            entry.common_name or "",
+            entry.threat_level.value,
+            str(entry.bsl_level.value) if entry.bsl_level else "",
+            entry.alert_threshold,
+            entry.enabled,
+            entry.notes or "",
+            entry.organism_type or "",
+            entry.annotation or "",
+        )
+
     @app.callback(
         [
             Output("watchlist-tab-state", "data", allow_duplicate=True),
             Output("watchlist-edit-modal", "is_open"),
-            Output("watchlist-edit-taxid", "data"),
+            Output("watchlist-edit-opened", "data"),
             Output("watchlist-edit-name", "value"),
             Output("watchlist-edit-common", "value"),
             Output("watchlist-edit-threat", "value"),
@@ -992,6 +1102,8 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("watchlist-edit-ncbi-taxid", "children"),
             Output("watchlist-edit-kraken-taxid", "children"),
             Output("watchlist-edit-kraken-name", "children"),
+            Output("watchlist-edit-feedback", "children"),
+            Output("toast-message", "data", allow_duplicate=True),
         ],
         [
             Input({"type": "watchlist-row-edit", "index": ALL}, "n_clicks"),
@@ -1001,7 +1113,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         [
             State({"type": "watchlist-row-edit", "index": ALL}, "id"),
             State("watchlist-edit-modal", "is_open"),
-            State("watchlist-edit-taxid", "data"),
+            State("watchlist-edit-opened", "data"),
             State("watchlist-edit-common", "value"),
             State("watchlist-edit-threat", "value"),
             State("watchlist-edit-bsl", "value"),
@@ -1020,7 +1132,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
         cancel_clicks: int,
         edit_ids: List[Dict],
         is_open: bool,
-        edit_taxid: int,
+        opened: Optional[Dict],
         common: str,
         threat: str,
         bsl: str,
@@ -1031,44 +1143,68 @@ def register_watchlist_callbacks(app: Dash) -> None:
         annotation: Optional[str],
         taxmap_collection: Dict,
     ) -> Tuple:
-        """Handle the edit modal open/close and save."""
+        """Open the edit dialog, save it, or close it.
+
+        On open the dialog keeps the entry's stable id and the values it
+        opened with (``watchlist-edit-opened``). Save sends both to
+        ``WatchlistService.update_entry``, which refuses when the entry was
+        changed since the dialog opened (by another tab, the API or another
+        instance on the project): the dialog then shows the current values
+        and the sentence, and a second Save sends them (plan 4d, decision 4).
+        """
         if not ctx.triggered_id:
             raise PreventUpdate
 
         trigger = str(ctx.triggered_id)
 
-        # Default return values (15 outputs)
-        default_return = (no_update, False, None, "", "", "moderate", "", 10, True, "", "", "", "-", "-", "-")
+        # Default return values (16 outputs and the toast)
+        default_return = (no_update, False, None, "", "", "moderate", "", 10, True,
+                          "", "", "", "-", "-", "-", None, no_update)
 
         # Cancel or close
         if "cancel" in trigger:
             return default_return
 
         # Save
-        if "save" in trigger and edit_taxid:
-            from nanometa_live.core.config.pathogen_loader import BiosaftyLevel
-            manager = get_watchlist_manager()
-            entry = manager.get_entry_by_taxid(edit_taxid)
-            if entry:
-                entry.common_name = common
-                threat_map = {
-                    "critical": ThreatLevel.CRITICAL,
-                    "high": ThreatLevel.HIGH,
-                    "moderate": ThreatLevel.MODERATE,
-                    "low": ThreatLevel.LOW,
-                }
-                entry.threat_level = threat_map.get(threat, ThreatLevel.MODERATE)
-                # Save BSL level (convert string to BiosaftyLevel enum)
-                bsl_map = {"1": BiosaftyLevel.BSL1, "2": BiosaftyLevel.BSL2,
-                           "3": BiosaftyLevel.BSL3, "4": BiosaftyLevel.BSL4}
-                entry.bsl_level = bsl_map.get(bsl) if bsl else None
-                entry.alert_threshold = int(threshold) if threshold else 10
-                entry.enabled = enabled
-                entry.notes = notes or ""
-                entry.organism_type = normalize_organism_type(organism_type)
-                entry.annotation = (annotation or "").strip()
-            # Return tab state update to trigger table refresh
-            return ({"last_update": f"edit-{edit_taxid}"}, False, None, "", "", "moderate", "", 10, True, "", "", "", "-", "-", "-")
+        if "save" in trigger and opened:
+            refused = remote_refusal()
+            if refused:
+                # The dialog stays open with the edits; nothing is saved.
+                return (no_update,) * 16 + (toast_message(*refused),)
+            service = get_watchlist_service()
+            if service is None:
+                return ((no_update, True) + (no_update,) * 13
+                        + (dbc.Alert(NO_SERVICE_SENTENCE, color="danger",
+                                     className="mt-2 py-2"), no_update))
+            fields = {
+                "common_name": common or "",
+                "threat_level": threat or "moderate",
+                "bsl_level": bsl or None,
+                # An empty threshold box keeps Dash's default of 10.
+                "alert_threshold": threshold if threshold not in (None, "") else 10,
+                "enabled": bool(enabled),
+                "notes": notes or "",
+                "organism_type": organism_type or None,
+                "annotation": annotation or "",
+            }
+            outcome = service.update_entry(opened.get("entry_id"), fields,
+                                           opened.get("values") or {})
+            if outcome.ok:
+                return (tab_state(f"edit-{opened.get('entry_id')}"),) \
+                    + default_return[1:]
+            feedback = dbc.Alert(outcome.sentence, color="warning",
+                                 className="mt-2 py-2")
+            if outcome.code == CHANGED_SINCE_OPENED:
+                # The current values replace the edits, and are what the
+                # next Save is checked against.
+                key = service.key_of(opened.get("entry_id"))
+                entry = (get_watchlist_manager().get_entry_by_taxid(key)
+                         if key is not None else None)
+                if entry is not None:
+                    held = dict(opened, values=entry_values(entry))
+                    return ((no_update, True, held) + _dialog_fields(entry)
+                            + (no_update, no_update, no_update, feedback, no_update))
+            return (no_update, True) + (no_update,) * 13 + (feedback, no_update)
 
         # Open modal for edit
         if any(edit_clicks):
@@ -1079,52 +1215,24 @@ def register_watchlist_callbacks(app: Dash) -> None:
             taxid = triggered_id.get("index")
 
             manager = get_watchlist_manager()
+            service = get_watchlist_service()
             entry = manager.get_entry_by_taxid(taxid)
-            if entry:
+            entry_id = (service.entry_id_of(taxid)
+                        if service is not None and entry is not None else None)
+            if entry is not None:
                 # The row index is the manager's storage key; NCBI-scoped
                 # lookups (taxmap, the displayed NCBI id) use the entry's own
                 # taxid, which differs from the key for fork entries.
                 ncbi_taxid = entry.taxid
-
-                # Get Kraken2 mapping info
-                kraken_taxid = "-"
-                kraken_name = "-"
-                if taxmap_collection and isinstance(taxmap_collection, dict):
-                    mappings = taxmap_collection.get("mappings", {})
-                    if isinstance(mappings, dict):
-                        mapping_data = mappings.get(str(ncbi_taxid), {})
-                    elif isinstance(mappings, list):
-                        mapping_data = next(
-                            (m for m in mappings if m.get("ncbi_taxid") == ncbi_taxid),
-                            {}
-                        )
-                    else:
-                        mapping_data = {}
-
-                    if mapping_data:
-                        db_taxid = mapping_data.get("db_taxid")
-                        db_name = mapping_data.get("db_name", "")
-                        if db_taxid:
-                            kraken_taxid = str(db_taxid)
-                        if db_name:
-                            kraken_name = db_name
-
+                kraken_taxid, kraken_name = _kraken_mapping(
+                    taxmap_collection, ncbi_taxid)
+                held = {"entry_id": entry_id, "key": taxid,
+                        "values": entry_values(entry)}
                 return (
-                    no_update,
-                    True,
-                    taxid,
-                    entry.name,
-                    entry.common_name or "",
-                    entry.threat_level.value,
-                    str(entry.bsl_level.value) if entry.bsl_level else "",
-                    entry.alert_threshold,
-                    entry.enabled,
-                    entry.notes or "",
-                    entry.organism_type or "",
-                    entry.annotation or "",
-                    str(ncbi_taxid),
-                    kraken_taxid,
-                    kraken_name,
+                    (no_update, True, held)
+                    + _dialog_fields(entry)
+                    + (str(ncbi_taxid), kraken_taxid, kraken_name, None,
+                       no_update)
                 )
 
         raise PreventUpdate
@@ -1135,6 +1243,7 @@ def register_watchlist_callbacks(app: Dash) -> None:
 
     @app.callback(
         Output("watchlist-validate-request", "data"),
+        Output("toast-message", "data", allow_duplicate=True),
         [
             Input("watchlist-validate-all-btn", "n_clicks"),
             Input({"type": "watchlist-row-validate", "index": ALL}, "n_clicks"),
@@ -1161,13 +1270,18 @@ def register_watchlist_callbacks(app: Dash) -> None:
         triggered_value = ctx.triggered[0].get("value") if ctx.triggered else None
         if not triggered_value:
             raise PreventUpdate
+        # The worker serves no request, so a page on another machine is
+        # refused here (C14, extended by the owner's answer of 2026-12-03).
+        refused = remote_refusal()
+        if refused:
+            return no_update, toast_message(*refused)
         if (
             isinstance(ctx.triggered_id, dict)
             and ctx.triggered_id.get("type") == "watchlist-row-validate"
         ):
             return {"scope": "row", "taxid": ctx.triggered_id.get("index"),
-                    "requested_at": datetime.now().isoformat()}
-        return {"scope": "all", "requested_at": datetime.now().isoformat()}
+                    "requested_at": datetime.now().isoformat()}, no_update
+        return {"scope": "all", "requested_at": datetime.now().isoformat()}, no_update
 
     @app.callback(
         Output("watchlist-validation-results", "data"),
@@ -1200,10 +1314,14 @@ def register_watchlist_callbacks(app: Dash) -> None:
         Runs in a DiskcacheManager worker so the (potentially multi-minute)
         NCBI/GTDB probes never hold the Werkzeug request thread. The
         WatchlistManager singleton is empty in this worker, so it is loaded
-        from config here; the per-entry results are returned as
-        WatchlistEntry.to_dict() payloads via the watchlist-validation-results
-        store, and apply_background_validation_results (main process) copies
-        them onto the singleton the table reads. set_progress drives the
+        from the project's state file (``ensure_manager_loaded``); the
+        per-entry results are returned as WatchlistEntry.to_dict() payloads,
+        each with the entry's stable ``entry_id``, via the
+        watchlist-validation-results store, and
+        apply_background_validation_results (main process) records them
+        through the watchlist service (``apply_verification``), which saves
+        them in the state file and loads them into the singleton the table
+        reads. set_progress drives the
         modal progress bar; the modal open/close and button-disable are
         handled by the running= clause. Fires only from the request Store that
         request_validation writes for a genuine click (see there for why the
@@ -1230,10 +1348,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not use_ncbi and not use_gtdb:
             return {"error": "no_databases"}
 
-        # The singleton is empty in this worker process; load it from config.
+        # The singleton is empty in this worker process: load it from the
+        # project's state file, as the app process holds it.
+        ensure_manager_loaded(config)
         manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(config or {})
 
         if request.get("scope") == "all":
             entries = manager.get_entries_with_toggle_state()
@@ -1263,6 +1381,20 @@ def register_watchlist_callbacks(app: Dash) -> None:
             pct = int(current / total_ * 100) if total_ else 100
             set_progress((pct, f"Validating {current}/{total_}", api_label))
 
+        # The stable id names each entry in the main process (a fork pair
+        # shares the NCBI taxid, and storage keys depend on load order). It
+        # is taken BEFORE the check: verification can fill a name-only
+        # entry's NCBI taxid, which changes the id, and the main process
+        # still holds the entry under the old one.
+        ids_before: Dict[int, str] = {}
+        for taxid in taxids_to_validate:
+            try:
+                entry = manager._entries.get(int(taxid))
+            except (TypeError, ValueError):
+                entry = None
+            if entry is not None:
+                ids_before[int(taxid)] = entry_ref(entry).id
+
         summary = manager.bulk_validate_entries(
             taxids=taxids_to_validate,
             use_ncbi=use_ncbi,
@@ -1279,7 +1411,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
             except (TypeError, ValueError):
                 entry = None
             if entry is not None:
-                payloads.append(entry.to_dict())
+                payloads.append({**entry.to_dict(),
+                                 "entry_id": ids_before.get(int(taxid))
+                                 or entry_ref(entry).id})
 
         validated = summary.get("validated", 0)
         set_progress((100, f"Validated {validated} of {total} entries", api_label))
@@ -1303,15 +1437,15 @@ def register_watchlist_callbacks(app: Dash) -> None:
             Output("toast-message", "data", allow_duplicate=True),
         ],
         Input("watchlist-validation-results", "data"),
-        [
-            State("watchlist-table-refresh", "data"),
-            State("app-config", "data"),
-        ],
+        State("watchlist-table-refresh", "data"),
         prevent_initial_call=True,
     )
-    def apply_background_validation_results(payload, current_refresh, config):
-        """Apply background-validation results onto the main-process
-        WatchlistManager singleton and refresh the table."""
+    def apply_background_validation_results(payload, current_refresh):
+        """Record the background verification's results through the
+        watchlist service (``apply_verification``): one change that saves
+        them in the state file and loads them into the main-process
+        WatchlistManager, then refresh the table. A change the service
+        refuses is stated and nothing is refreshed."""
         if not payload:
             raise PreventUpdate
 
@@ -1324,10 +1458,16 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if payload.get("error") == "no_entries":
             raise PreventUpdate
 
-        manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(config or {})
-        applied = manager.apply_validation_results(payload.get("results", []))
+        refused = remote_refusal()
+        if refused:
+            return no_update, no_update, toast_message(*refused)
+
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, no_update, _not_changed(NO_SERVICE_SENTENCE)
+        outcome = service.apply_verification(payload.get("results") or [])
+        if not outcome.ok:
+            return no_update, no_update, _not_changed(outcome.sentence)
 
         validated = payload.get("validated", 0)
         total = payload.get("total", 0)
@@ -1347,12 +1487,18 @@ def register_watchlist_callbacks(app: Dash) -> None:
             detail += f" | {reasons}"
 
         new_refresh = (current_refresh or 0) + 1
+        # A check whose results named no entry the watchlist holds (it
+        # changed meanwhile) applied nothing: a warning, never a success.
+        applied_nothing = outcome.code != OK
         toast = {
-            "type": "success" if validated and not failed else "warning" if failed else "info",
+            "type": ("warning" if failed or applied_nothing
+                     else "success" if validated else "info"),
             "title": "Validation complete",
-            "message": f"Validated {validated} of {total} entries. {detail}",
+            "message": (f"Validated {validated} of {total} entries. "
+                        f"{outcome.sentence} {detail}"),
         }
-        return {"last_update": f"validate-{validated}-{applied}"}, new_refresh, toast
+        return (tab_state(f"validate-{validated}-{outcome.version}"),
+                new_refresh, toast)
 
     # ---------------------------------------------------------------------
     # API Details Modal
@@ -1585,86 +1731,125 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not n_clicks or not name:
             raise PreventUpdate
 
-        manager = get_watchlist_manager()
-
-        problem = custom_species_problem(
-            name, taxid, db_taxid, threshold, manager.get_all_entries())
-        if problem:
-            return (no_update, dbc.Alert(problem, color="warning", duration=6000),
-                    *([no_update] * 7))
+        refused = remote_refusal()
+        if refused:
+            return (no_update, refusal_alert(refused), *([no_update] * 7))
 
         entry_data = {
             "name": name.strip(),
-            "taxid": int(taxid) if taxid else 0,
-            "db_taxid": int(db_taxid) if db_taxid else None,  # GTDB/custom DB taxid
+            "taxid": taxid or None,
+            "db_taxid": db_taxid or None,  # GTDB/custom DB taxid
             "threat_level": threat or "moderate",
-            "alert_threshold": int(threshold) if threshold else 10,
+            "alert_threshold": threshold if threshold not in (None, "") else 10,
             "organism_type": organism_type or None,
             "annotation": (annotation or "").strip(),
         }
 
-        # Add API data if available
-        if lookup_result:
-            ncbi = lookup_result.get("ncbi")
-            gtdb = lookup_result.get("gtdb")
-
-            if ncbi:
-                entry_data["ncbi_link"] = ncbi.get("ncbi_link")
-                entry_data["api_sciname"] = ncbi.get("sciname")
-                entry_data["api_commonname"] = ncbi.get("commonname")
-                entry_data["api_rank"] = ncbi.get("rank")
-                entry_data["lineage"] = ncbi.get("lineage")
-                entry_data["validated"] = True
-                if not entry_data["taxid"] and ncbi.get("taxid"):
-                    entry_data["taxid"] = ncbi["taxid"]
-
-            if gtdb:
-                entry_data["gtdb_link"] = gtdb.get("gtdb_link")
-                entry_data["gtdb_taxonomy"] = gtdb.get("gtdb_taxonomy")
-                entry_data["validated"] = True
-
-            if entry_data.get("validated"):
-                from datetime import datetime, timezone
-                entry_data["validation_date"] = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
-
+        # Add the lookup's fields when there is a result; the API's Add
+        # custom species records the same ones (``lookup_fields``).
+        from nanometa_live.viewmodels.watchlist import (
+            LookupNotUnderstood, lookup_fields)
         try:
-            entry = manager.add_custom_entry(entry_data)
-            if entry:
-                return (
-                    {"last_update": f"add-{entry.taxid}"},
-                    dbc.Alert(f"Added: {entry.name}", color="success", duration=3000),
-                    "",  # Clear name
-                    "",  # Clear taxid
-                    "moderate",  # Reset threat
-                    10,  # Reset threshold
-                    "",  # Reset organism type
-                    "",  # Clear annotation
-                    {"display": "none"},  # Hide lookup section
-                )
-            else:
-                return (
-                    no_update,
-                    dbc.Alert("Failed to add entry.", color="danger", duration=3000),
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                    no_update,
-                )
-        except Exception as e:
-            return (
-                no_update,
-                dbc.Alert(f"Error: {e}", color="danger", duration=3000),
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-                no_update,
-            )
+            entry_data.update(lookup_fields(
+                lookup_result or None, has_taxid=bool(entry_data["taxid"])))
+        except LookupNotUnderstood:
+            logger.warning("Add custom species: the lookup result was not "
+                           "understood and is not recorded")
+
+        # The service checks the numbers and duplicates
+        # (``custom_species_problem``) and saves the species to the state
+        # file; a refusal is stated beside the form with its sentence.
+        service = get_watchlist_service()
+        if service is None:
+            return (no_update,
+                    dbc.Alert(NO_SERVICE_SENTENCE, color="danger", duration=6000),
+                    *([no_update] * 7))
+        outcome = service.add_custom(entry_data)
+        if not outcome.ok:
+            color = "warning" if outcome.code == INVALID else "danger"
+            return (no_update, dbc.Alert(outcome.sentence, color=color, duration=6000),
+                    *([no_update] * 7))
+        return (
+            tab_state(f"add-{outcome.version}"),
+            dbc.Alert(outcome.sentence, color="success", duration=3000),
+            "",  # Clear name
+            "",  # Clear taxid
+            "moderate",  # Reset threat
+            10,  # Reset threshold
+            "",  # Reset organism type
+            "",  # Clear annotation
+            {"display": "none"},  # Hide lookup section
+        )
+
+    # ---------------------------------------------------------------------
+    # Remove a custom species (plan 4d, D6)
+    # ---------------------------------------------------------------------
+
+    @app.callback(
+        [
+            Output("watchlist-remove-modal", "is_open"),
+            Output("watchlist-remove-target", "data"),
+            Output("watchlist-remove-name", "children"),
+            Output("watchlist-tab-state", "data", allow_duplicate=True),
+            Output("watchlist-table-refresh", "data", allow_duplicate=True),
+            Output("toast-message", "data", allow_duplicate=True),
+        ],
+        [
+            Input({"type": "watchlist-row-remove", "index": ALL}, "n_clicks"),
+            Input("watchlist-remove-confirm-btn", "n_clicks"),
+            Input("watchlist-remove-cancel-btn", "n_clicks"),
+        ],
+        [
+            State("watchlist-remove-target", "data"),
+            State("watchlist-table-refresh", "data"),
+        ],
+        prevent_initial_call=True,
+    )
+    def handle_remove_custom(row_clicks, confirm_clicks, cancel_clicks,
+                             target, current_refresh):
+        """Remove a custom species after a confirmation.
+
+        Only a custom species has a Remove control; an entry of a watchlist
+        file can be switched off, not removed. The click on the row opens
+        the confirmation and changes nothing; Remove in the dialog calls
+        ``WatchlistService.remove_custom``.
+        """
+        trigger = ctx.triggered_id
+        if not trigger:
+            raise PreventUpdate
+        closed = (False, None, "", no_update, no_update, no_update)
+        if trigger == "watchlist-remove-cancel-btn":
+            return closed
+        if trigger == "watchlist-remove-confirm-btn":
+            if not confirm_clicks or not target:
+                raise PreventUpdate
+            refused = remote_refusal()
+            if refused:
+                return closed[:5] + (toast_message(*refused),)
+            service = get_watchlist_service()
+            if service is None:
+                return closed[:5] + (_not_changed(NO_SERVICE_SENTENCE),)
+            outcome = service.remove_custom(target.get("entry_id"))
+            if not outcome.ok:
+                return closed[:5] + (_not_changed(outcome.sentence),)
+            return (False, None, "", tab_state(f"remove-{outcome.version}"),
+                    (current_refresh or 0) + 1,
+                    toast_message("Watchlist", outcome.sentence, "success"))
+        # A row's Remove: rows added by a new page re-fire this ALL input
+        # with their current clicks; act only on a real click.
+        clicked = ctx.triggered[0].get("value") if ctx.triggered else None
+        if not isinstance(trigger, dict) or not clicked:
+            raise PreventUpdate
+        key = trigger.get("index")
+        entry = get_watchlist_manager().get_entry_by_taxid(key)
+        service = get_watchlist_service()
+        if entry is None or service is None:
+            raise PreventUpdate
+        entry_id = service.entry_id_of(key)
+        if entry_id is None or key not in service.removable_keys():
+            raise PreventUpdate
+        return (True, {"entry_id": entry_id, "name": entry.name}, entry.name,
+                no_update, no_update, no_update)
 
     # ---------------------------------------------------------------------
     # File Upload
@@ -1754,8 +1939,24 @@ def register_watchlist_callbacks(app: Dash) -> None:
         return pending_path
 
     def _discard_pending_upload(path_str) -> None:
-        if path_str:
-            Path(path_str).unlink(missing_ok=True)
+        """Remove a staged upload. The path comes back from a browser-held
+        Store, so only a file directly inside the pending directory is
+        removed; any other path is left alone."""
+        if not path_str:
+            return
+        from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
+        try:
+            pending_dir = _pending_upload_dir(get_watchlist_loader()).resolve()
+            target = Path(path_str).resolve()
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return
+        if target.parent != pending_dir or (target.exists() and not target.is_file()):
+            logger.warning("Not removing %s: it is not a staged upload", path_str)
+            return
+        try:
+            target.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not remove staged upload %s: %s", path_str, exc)
 
     def _replace_offer_alert(message: str) -> dbc.Alert:
         """The confirm-or-cancel offer shown on a replaceable collision."""
@@ -1799,6 +2000,10 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """
         if not contents or not filename:
             raise PreventUpdate
+
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
 
         from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
 
@@ -1957,41 +2162,48 @@ def register_watchlist_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def finalize_watchlist_import(result: Dict) -> Tuple:
-        """Main-process half of the import: session side effects + render.
+        """Main-process half of the import: the watchlist change + render.
 
-        The worker ran in a separate OS process, so its loader cache clears
-        and any manager state died with it. Everything the live app must
-        see happens here: cache invalidation, loading the imported file
-        into the WatchlistManager singleton, and the tab-state bump that
-        re-renders the watchlist views.
+        The worker ran in a separate OS process and only wrote the file.
+        The watchlist service switches the imported list on
+        (``adopt_imported_list``): it reads the file's current content, so
+        a replaced file's removed entries stop being screened, saves the
+        change in the state file and loads it into the WatchlistManager
+        singleton. The tab-state bump re-renders the watchlist views. A
+        change the service refuses is stated below the import's result.
         """
         if not result:
             raise PreventUpdate
 
-        from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
+        refused = remote_refusal()
+        if refused:
+            return no_update, refusal_alert(refused)
 
         _discard_pending_upload(result.get("path"))
 
         if not result.get("success"):
             return no_update, _render_import_result(result)
 
-        loader = get_watchlist_loader()
-        loader.invalidate_cache()
-
-        # Load into active session. The destination name must come from
-        # the same sanitizer import_watchlist used -- deriving it from
-        # the raw browser filename made the two disagree for any name
-        # the sanitizer changed, so the file was imported but never
-        # activated while the alert still claimed success (finding W1).
-        manager = get_watchlist_manager()
+        # The destination name must come from the same sanitizer
+        # import_watchlist used -- deriving it from the raw browser filename
+        # made the two disagree for any name the sanitizer changed, so the
+        # file was imported but never activated while the alert still
+        # claimed success (finding W1).
         dest_file = Path(result.get("dest_dir", "")) / result.get("dest_name", "")
-        if dest_file.exists():
-            # Reload, not add: a replaced file's removed entries must stop
-            # being screened (live test 2026-11-24).
-            manager.reload_custom_yaml_file(str(dest_file))
+        service = get_watchlist_service()
+        if service is None:
+            sentence = NO_SERVICE_SENTENCE
+        else:
+            outcome = service.adopt_imported_list(dest_file)
+            sentence = None if outcome.ok else outcome.sentence
+        if sentence is not None:
+            return no_update, html.Div([
+                _render_import_result(result),
+                dbc.Alert(sentence, color="warning", className="mt-2"),
+            ])
 
         filename = result.get("filename", "")
-        return {"last_update": f"upload-{filename}"}, _render_import_result(result)
+        return tab_state(f"upload-{filename}"), _render_import_result(result)
 
     @app.callback(
         [
@@ -2007,6 +2219,9 @@ def register_watchlist_callbacks(app: Dash) -> None:
         """Operator confirmed replacing their existing watchlist file."""
         if not n_clicks or not pending:
             raise PreventUpdate
+        refused = remote_refusal()
+        if refused:
+            return refusal_alert(refused), no_update, no_update
 
         filename = pending.get("filename", "")
         return (
@@ -2029,7 +2244,13 @@ def register_watchlist_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def handle_cancel_replace(n_clicks: int, pending: Optional[Dict]) -> Tuple:
-        """Operator declined the replacement; drop the pending upload."""
+        """Operator declined the replacement; drop the pending upload.
+
+        Not refused for a page from another computer: it removes only a
+        file staged under ``.pending/`` (``_discard_pending_upload`` refuses
+        any other path), which no other action reads, and the watchlist
+        itself is not touched (fence allow-list,
+        tests/test_dash_refuses_remote_changes.py)."""
         if not n_clicks:
             raise PreventUpdate
         if pending:
@@ -2052,32 +2273,20 @@ def register_watchlist_callbacks(app: Dash) -> None:
     def handle_download_watchlist(n_clicks):
         """Serialise the active watchlist selection to a shareable YAML file.
 
-        Species added through "Add custom species" exist only in the session
-        (they reach disk only indirectly, inside last-session.yaml), so this
-        is the only way to turn a curated selection into a file that can be
-        re-imported or handed to another operator.
+        Species added through "Add custom species" are not written to any
+        watchlist file, so this is the only way to turn a curated selection
+        into a file that can be re-imported or handed to another operator.
         """
         if not n_clicks:
             raise PreventUpdate
 
-        import yaml as _yaml
-        from nanometa_live.core.watchlist.watchlist_loader import (
-            build_watchlist_yaml,
-        )
+        # One definition with the API's GET /watchlist/download.yaml.
+        from nanometa_live.viewmodels import watchlist as watchlist_view
 
-        manager = get_watchlist_manager()
-        entries = [e.to_dict() for e in manager.get_active_entries().values()]
-        doc = build_watchlist_yaml(
-            entries,
-            name="Nanometa Live watchlist export",
-            description=(
-                f"{len(entries)} active organisms, exported "
-                f"{datetime.now().strftime('%Y-%m-%d %H:%M')}."
-            ),
-        )
-        text = _yaml.safe_dump(doc, sort_keys=False, allow_unicode=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        return dict(content=text, filename=f"watchlist-{stamp}.yaml")
+        now = watchlist_view._now()
+        text = watchlist_view.active_watchlist_yaml(get_watchlist_manager(), now)
+        return dict(content=text,
+                    filename=watchlist_view.download_filename(now))
 
     # -----------------------------------------------------------------
     # Delete custom watchlist
@@ -2092,7 +2301,11 @@ def register_watchlist_callbacks(app: Dash) -> None:
         prevent_initial_call=True,
     )
     def handle_delete_watchlist(n_clicks_list):
-        """Delete a custom (user) watchlist file and remove from session."""
+        """Delete a custom (user) watchlist through the watchlist service
+        (``delete_list``): the list is switched off in the state file, its
+        file is deleted and its entries leave the manager. A built-in list,
+        or one of the project's own folder, is refused with the service's
+        sentence."""
         if not n_clicks_list or not any(n_clicks_list):
             raise PreventUpdate
 
@@ -2104,47 +2317,34 @@ def register_watchlist_callbacks(app: Dash) -> None:
         if not watchlist_id:
             raise PreventUpdate
 
-        from pathlib import Path
-        from nanometa_live.core.watchlist.watchlist_loader import get_watchlist_loader
+        refused = remote_refusal()
+        if refused:
+            return no_update, refusal_alert(refused)
 
-        # Only allow deleting user watchlists
-        loader = get_watchlist_loader()
-        watchlists = loader.discover_watchlists()
-        target = None
-        for wl in watchlists:
-            if wl.id == watchlist_id and wl.source == "user":
-                target = wl
-                break
-
-        if not target:
-            return (
-                no_update,
-                dbc.Alert("Only custom watchlists can be deleted.", color="warning", duration=5000),
-            )
-
-        try:
-            # Disable in manager first
-            manager = get_watchlist_manager()
-            manager.disable_watchlist(watchlist_id)
-
-            # Delete the file
-            target.file_path.unlink(missing_ok=True)
-
-            # Clear loader cache so it's no longer discovered
-            loader._cached_watchlists.pop(watchlist_id, None)
-            loader._loaded_pathogens.pop(watchlist_id, None)
-
-            return (
-                {"last_update": f"delete-{watchlist_id}"},
-                dbc.Alert([
-                    html.I(className="bi bi-trash me-2"),
-                    f"Removed: {target.name}",
-                ], color="info", duration=5000),
-            )
-        except Exception as e:
-            return (
-                no_update,
-                dbc.Alert(f"Delete failed: {e}", color="danger", duration=5000),
-            )
+        service = get_watchlist_service()
+        if service is None:
+            return no_update, dbc.Alert(NO_SERVICE_SENTENCE, color="warning",
+                                        duration=5000)
+        before = service.version
+        outcome = service.delete_list(watchlist_id)
+        # A list switched off whose file could not be deleted is a change
+        # (the version moved) stated under its own title
+        # (``file_not_removed``): the views are drawn again.
+        state = (tab_state(f"delete-{watchlist_id}")
+                 if outcome.version != before else no_update)
+        if outcome.code == FILE_NOT_REMOVED:
+            return state, dbc.Alert([html.Strong(f"{FILE_NOT_REMOVED_TITLE}: "),
+                                     outcome.sentence], color="warning",
+                                    duration=8000)
+        if not outcome.ok:
+            return state, dbc.Alert(outcome.sentence, color="warning",
+                                    duration=8000)
+        return (
+            state,
+            dbc.Alert([
+                html.I(className="bi bi-trash me-2"),
+                outcome.sentence,
+            ], color="info", duration=5000),
+        )
 
     logger.info("Watchlist tab callbacks registered")

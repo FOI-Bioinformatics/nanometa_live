@@ -174,14 +174,8 @@ def _database_taxids_are_ncbi() -> bool:
     remapped-taxid database a colliding taxid raised an alert for the wrong
     organism (2026-08-17 reaudit, G3).
     """
-    try:
-        from nanometa_live.core.taxonomy.taxid_mapping import (
-            get_mapping_collection,
-        )
-        collection = get_mapping_collection()
-        return bool(collection and collection.profile.taxids_are_ncbi)
-    except (ImportError, AttributeError):
-        return False
+    from nanometa_live.core.taxonomy import database_profile
+    return database_profile.loaded_database_taxids_are_ncbi()
 
 
 def _database_generates_gtdb_variants() -> bool:
@@ -193,14 +187,8 @@ def _database_generates_gtdb_variants() -> bool:
     generate, matching the unknown-nomenclature default. Mirrors
     WatchlistManager._database_generates_gtdb_variants.
     """
-    try:
-        from nanometa_live.core.taxonomy.taxid_mapping import (
-            get_mapping_collection,
-        )
-        collection = get_mapping_collection()
-        return bool(collection and collection.profile.generates_gtdb_variants)
-    except (ImportError, AttributeError):
-        return True
+    from nanometa_live.core.taxonomy import database_profile
+    return database_profile.loaded_database_generates_gtdb_variants()
 
 
 # (organisms digest, custom digest) -> detections. The alert engine calls
@@ -223,6 +211,17 @@ def check_for_dangerous_pathogens(
     """
     import json as _json
 
+    if any(o.get("above_species") for o in detected_organisms):
+        # Rows above species rank are an entry's own row or nothing
+        # (core/watchlist/broad_taxa); species rows keep the code below.
+        from nanometa_live.core.watchlist import broad_taxa
+        species = [o for o in detected_organisms if not o.get("above_species")]
+        marked = [o for o in detected_organisms if o.get("above_species")]
+        return broad_taxa.merge_detections(
+            check_for_dangerous_pathogens(species, custom_watchlist),
+            broad_taxa.broad_detections(
+                marked, custom_watchlist, _database_taxids_are_ncbi()))
+
     try:
         organisms_digest = hash(tuple(
             (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"))
@@ -232,7 +231,11 @@ def check_for_dangerous_pathogens(
             _json.dumps(custom_watchlist, sort_keys=True, default=str)
             if custom_watchlist is not None else None
         )
-        key = (organisms_digest, custom_digest)
+        # The profile decides the matching (the raw-taxid shortcut and the
+        # GTDB name variants), and a profile loads after the first ticks.
+        key = (organisms_digest, custom_digest,
+               _database_taxids_are_ncbi(),
+               _database_generates_gtdb_variants())
     except TypeError:
         return _check_for_dangerous_pathogens_uncached(
             detected_organisms, custom_watchlist)
@@ -293,6 +296,33 @@ def _custom_name_resolver(
     except Exception as exc:  # matching must never break alerting
         logger.debug("Custom watchlist name resolution failed: %s", exc)
         return {}
+
+
+def _entry_of_resolved_name(
+    by_substring: PathogenEntry,
+    resolved: Dict[str, Any],
+    database: Dict[Any, PathogenEntry],
+) -> Optional[PathogenEntry]:
+    """The record a row is reported under when the matcher resolved its name
+    to a watched entry.
+
+    The first substring hit of the built-in loop is an inference; the entry
+    the watchlist matcher resolved is the one the verdict names. A row
+    "Enterovirus coxsackiepol" with Enterovirus and Poliovirus both watched
+    belongs to Poliovirus, whatever the loop met first. When they are the
+    same entry nothing changes. Otherwise the resolved entry's own record is
+    used, or None, which sends the row to the custom-watchlist branch.
+    """
+    def norm(text: Any) -> str:
+        return " ".join(str(text or "").replace("_", " ").lower().split())
+
+    if (by_substring.taxid == resolved.get("taxid")
+            and norm(by_substring.name) == norm(resolved.get("name"))):
+        return by_substring
+    own = database.get(resolved.get("taxid"))
+    if own is not None and norm(own.name) == norm(resolved.get("name")):
+        return own
+    return None
 
 
 def _check_for_dangerous_pathogens_uncached(
@@ -395,6 +425,11 @@ def _check_for_dangerous_pathogens_uncached(
             or custom_by_name.get(name)
         )
 
+        if (pathogen_entry is not None and custom_entry is not None
+                and not (db_is_ncbi and taxid and taxid in dangerous_db)):
+            pathogen_entry = _entry_of_resolved_name(
+                pathogen_entry, custom_entry, dangerous_db)
+
         # If pathogen is in custom watchlist, respect its enabled status
         # If custom watchlist exists but pathogen is disabled, skip alerting
         if custom_entry is not None:
@@ -412,6 +447,9 @@ def _check_for_dangerous_pathogens_uncached(
             if reads >= pathogen_entry.alert_threshold:
                 alerts.append({
                     "taxid": pathogen_entry.taxid,
+                    **({"db_taxid": custom_entry["db_taxid"]}
+                       if custom_entry and custom_entry.get("db_taxid")
+                       else {}),
                     "detected_taxid": taxid,
                     "name": pathogen_entry.name,
                     "common_name": pathogen_entry.common_name,
@@ -439,6 +477,8 @@ def _check_for_dangerous_pathogens_uncached(
             if reads >= int(alert_threshold):
                 alerts.append({
                     "taxid": custom_entry.get("taxid") or taxid,
+                    **({"db_taxid": custom_entry["db_taxid"]}
+                       if custom_entry.get("db_taxid") else {}),
                     "detected_taxid": taxid,
                     "name": organism.get("name", "Unknown"),
                     "common_name": custom_entry.get("common_name"),

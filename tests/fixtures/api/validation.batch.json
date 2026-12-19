@@ -1,0 +1,152 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "batch": {
+      "available": true,
+      "batch": "1",
+      "mode": "batch",
+      "options": [
+        {
+          "label": "Batch 2",
+          "value": "2"
+        },
+        {
+          "label": "Batch 1",
+          "value": "1"
+        }
+      ],
+      "overflow_text": null
+    },
+    "blast": {
+      "checks": 1,
+      "checks_text": "Checks: 1 (sample and organism pairs); species: 1",
+      "checks_without_total": 1,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 1,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "1,200 reads validated; the total examined was not recorded for 1 check.",
+      "reads_total": 0,
+      "reads_validated": 1200,
+      "species": 1
+    },
+    "blast_message": null,
+    "blast_state": "results",
+    "blast_title": null,
+    "chart_keys": [
+      "barcode01|1773|blast"
+    ],
+    "chart_remainder_text": null,
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "diagnosis": null,
+    "identity_below_reference_text": null,
+    "identity_chart_empty_text": null,
+    "message": "",
+    "minimap2": {
+      "checks": 1,
+      "checks_text": "Checks: 1 (sample and organism pairs); species: 1",
+      "checks_without_total": 0,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 1,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "1,200 of 3,500 reads validated (34.3%)",
+      "reads_total": 3500,
+      "reads_validated": 1200,
+      "species": 1
+    },
+    "read_groups": [
+      {
+        "count": 1,
+        "header": "-- barcode01 (1 species) --",
+        "label": "barcode01 (1 species)",
+        "sample": "barcode01"
+      }
+    ],
+    "reference_identity": 90.0,
+    "reference_label": "90% minimum for confidence",
+    "rows": [
+      {
+        "alignment_length_mean": 2213.4619678995114,
+        "alignment_length_mean_text": "2213",
+        "badge": "Low Confidence",
+        "detail_text": "Identity range 92.4-100.0% | Mean align 2213 bp",
+        "explanation": "The number of reads examined was not recorded, so the share validated is unknown.",
+        "identity_below_reference": false,
+        "identity_max": 100.0,
+        "identity_mean": 97.45815771109561,
+        "identity_min": 92.37,
+        "identity_range_text": "92.4-100.0",
+        "identity_text": "97.5%",
+        "key": "barcode01|1773|blast",
+        "method": "blast",
+        "percent_validated": null,
+        "percent_validated_text": "--",
+        "read_alignment": null,
+        "read_alignment_text": "--",
+        "reads_text": "1,200 of --",
+        "reference_accession": "",
+        "reference_length": null,
+        "sample_id": "barcode01",
+        "species": "Mycobacterium tuberculosis",
+        "status": "low",
+        "status_rank": 2,
+        "taxid": 1773,
+        "total_reads": null,
+        "validated_reads": 1200
+      }
+    ],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "sort_options": [
+      {
+        "label": "Validation %",
+        "value": "percent_validated"
+      },
+      {
+        "label": "Read Count",
+        "value": "validated_reads"
+      },
+      {
+        "label": "Identity %",
+        "value": "percent_identity_mean"
+      },
+      {
+        "label": "Species Name",
+        "value": "species"
+      }
+    ],
+    "state": "ok",
+    "status_filters": [
+      {
+        "label": "All",
+        "value": "all"
+      },
+      {
+        "label": "Confirmed",
+        "value": "confirmed"
+      },
+      {
+        "label": "Partial",
+        "value": "partial"
+      },
+      {
+        "label": "Low Confidence",
+        "value": "low"
+      },
+      {
+        "label": "No Data",
+        "value": "no_data"
+      },
+      {
+        "label": "Failed",
+        "value": "failed"
+      }
+    ]
+  }
+}

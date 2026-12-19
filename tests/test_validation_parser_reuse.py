@@ -85,7 +85,10 @@ class TestCallersUseTheFactory:
 
         config = {"blast_validation": True,
                   "results_dir_override": str(tmp_path)}
-        with patch(self._SOURCE, counting):
+        # The store holds the Validation view, which reaches the factory
+        # through its own module (plan 3e Task 8).
+        with patch("nanometa_live.viewmodels.validation.get_validation_parser",
+                   counting):
             vth.build_validation_store(config, {}, "All Samples", None)
         assert calls["n"] >= 1
 

@@ -1,0 +1,5 @@
+{
+  "code": "invalid",
+  "detail": "The request could not be read: its body must be a JSON object.",
+  "title": "Request not understood"
+}

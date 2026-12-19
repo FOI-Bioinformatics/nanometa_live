@@ -21,6 +21,8 @@ The tests below therefore keep the two taxids deliberately distinct.
 from __future__ import annotations
 
 import json
+import os
+import time
 from unittest.mock import patch
 
 import pandas as pd
@@ -95,28 +97,27 @@ def _run_verdict_banner(
     )
 
     with patch(
-        "nanometa_live.app.tabs.dashboard_tab.load_kraken_data",
+        "nanometa_live.viewmodels.verdict.load_kraken_data",
         return_value=kraken_df,
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab._species_df_to_organisms",
+        "nanometa_live.viewmodels.verdict._species_df_to_organisms",
         return_value=detections,
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab._get_active_watchlist_entries",
+        "nanometa_live.viewmodels.verdict._get_active_watchlist_entries",
         return_value=[{"taxid": 1392, "name": "Bacillus anthracis"}],
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab._check_pathogens_both",
+        "nanometa_live.viewmodels.verdict._check_pathogens_both",
         return_value=(detections, []),
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab.get_per_sample_organisms_cached",
+        "nanometa_live.viewmodels.verdict.get_per_sample_organisms_cached",
         **per_sample_kwargs,
     ), patch(
-        "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant",
+        "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant_store",
         return_value=False,
     ):
         outputs = callback_fn(
-            fingerprint, None, 0,
-            config, status, {"status": "ok"}, {"results": []},
-            available_samples,
+            fingerprint, None, 0, None,
+            config, status, available_samples,
         )
 
     assert outputs is not None
@@ -130,6 +131,32 @@ def _sample(name, reads, abundance=5.0, is_nc=False):
         "abundance": abundance,
         "is_negative_control": is_nc,
     }
+
+
+PENDING = "pending confirmatory validation"
+
+
+def test_pending_is_asked_of_the_results_not_of_the_page(tmp_path):
+    """The page's validation store is filled by a callback of its own, after
+    the banner's: a banner that read it said "pending" over a result on disk,
+    beside an API that did not (final review of plan 4g, B-I3)."""
+    def banner():
+        return _run_verdict_banner(
+            tmp_path, available_samples=["barcode01"],
+            taxid_to_samples={1392: [_sample("barcode01", 1000)]},
+            detections=[{"name": "Bacillus anthracis", "taxid": 1392,
+                         "detected_taxid": 1392, "reads": 1000,
+                         "threat_level": "critical", "alert_threshold": 10}])
+    assert PENDING in banner()
+    path = (tmp_path / "results" / "validation" / "blast"
+            / "barcode01_taxid1392.blast.tsv")
+    path.parent.mkdir(parents=True)
+    path.write_text("read1\tNZ_1\t98.0\t500\t0\t0\t1\t500\t1\t500\t"
+                    "1e-50\t900\n")
+    then = time.time() - 60
+    os.utime(path, (then, then))
+    said = banner()
+    assert "ACTION REQUIRED" in said and PENDING not in said
 
 
 # -- Wiring regression ---------------------------------------------------
@@ -460,6 +487,30 @@ class TestNeverCreatedDirIsNotLost:
             status={"running": False, "completed": False, "start_time": None},
         )
         assert "STANDBY" in rendered
+        assert "RESULTS UNAVAILABLE" not in rendered
+
+    def test_lost_dir_during_a_starting_run_is_reported_lost(self, tmp_path):
+        # A run that is active with zero reads is "starting", which is also
+        # what a vanished folder looks like; the banner must still say the
+        # results are unavailable.
+        rendered = _run_verdict_banner(
+            tmp_path, detections=[], taxid_to_samples={},
+            available_samples=["barcode01"], make_results_dir=False,
+            fingerprint={"fp": "abc", "ts": 1.0, "dir_seen": True},
+            status={"running": True, "completed": False, "start_time": None},
+        )
+        assert "RESULTS UNAVAILABLE" in rendered
+        assert "SCREENING" not in rendered
+
+    def test_new_dir_during_a_starting_run_is_screening(self, tmp_path):
+        rendered = _run_verdict_banner(
+            tmp_path, detections=[], taxid_to_samples={},
+            available_samples=["barcode01"], make_results_dir=False,
+            fingerprint={"fp": "abc", "ts": 1.0, "dir_seen": False},
+            status={"running": True, "completed": False, "start_time": None},
+        )
+        assert "SCREENING" in rendered
+        assert "STANDBY" not in rendered
         assert "RESULTS UNAVAILABLE" not in rendered
 
     def test_store_that_saw_the_dir_reports_it_lost(self, tmp_path):

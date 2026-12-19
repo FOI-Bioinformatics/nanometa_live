@@ -11,6 +11,7 @@ import glob
 import time
 import pandas as pd
 from typing import Dict, Any, List, Tuple, Optional
+from dataclasses import replace
 from datetime import datetime
 import logging
 
@@ -20,34 +21,20 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.app.tabs.dashboard_helpers import _fingerprint_marks_dir_seen
+from nanometa_live.app.tabs.screened_rows import above_species_organisms
 from nanometa_live.app.utils.countdown import remaining_from_deadline
-from nanometa_live.core.taxonomy.ranks import count_organisms_found
-from nanometa_live.core.utils.qc_loaders import (
-    get_qc_stats,
-    load_nanoplot_stats,
-    load_seqkit_stats,
-)
 from nanometa_live.core.utils.alert_engine import get_alert_engine
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.app.utils.callback_helpers import (
     safe_load_kraken_data,
-    get_classification_stats,
     format_bp,
     validate_config_and_get_main_dir,
     log_callback_error,
 )
 from nanometa_live.app.utils.debounce import (
-    should_skip_update, interval_tick_is_redundant,
-    mark_rendered,
+    fp_to_store, interval_tick_is_redundant_store, triggered_by,
 )
-from nanometa_live.app.utils.throughput import (
-    advance_throughput,
-    compute_rates,
-    format_age_seconds,
-    last_nonzero_delta_ts,
-)
-from nanometa_live.app.layouts.dashboard_layout import create_alerts_list
 from nanometa_live.app.components.modern_components import (
     LastUpdatedBadge,
 )
@@ -59,78 +46,191 @@ from nanometa_live.app.components.pathogen_alert import (
 from nanometa_live.app.tabs.dashboard_helpers import (
     _species_discovery_df,
     _species_df_to_organisms,
-
-    _get_active_watchlist_entries,
     _check_pathogens_both,
     _count_input_files,
     _make_banner_content,
     _verdict_banner_style,
-    select_verdict,
-    DEFAULT_LOW_READ_FLOOR,
-    _classify_dangerous,
-    build_pathogen_attribution,
     augment_attribution_for_unresolved,
-    unmeasured_samples,
-    _get_idle_alerts,
-    _get_error_alerts,
     _calculate_overall_status,
     _estimate_quality_score,
     _count_processed_samples,
     _generate_status_display,
     _format_time_elapsed,
-    _collect_samples_data,
-    _generate_alerts,
     run_status_for_alerts,
     _estimate_pass_rate_from_quality,
     _estimate_classified_rate,
-    _get_alerts_badge_color,
-    _create_pathogen_alert_panel,
+    render_alert_panel,
     build_reference_links,
     compute_detection_confidence,
-    build_detection_meta,
-    build_report_payload,
 )
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.utils.previous_run import format_duration, previous_run_status
-from nanometa_live.app.utils.batch_progress import batch_progress
-from nanometa_live.core.utils.staleness import stale_sample_count
+from nanometa_live.app.utils.config_follow import notification
+from nanometa_live.app.utils.remote_gate import register_request_gate
+from nanometa_live.app.utils.previous_run import format_duration
+from nanometa_live.viewmodels.alerts import (
+    attribution_failure_text, build_alert_panel, build_failure_text,
+    failed_alert_panel,
+)
+from nanometa_live.app.tabs.dashboard_acknowledge import dialog_alert
+from nanometa_live.core.workflow.acknowledgements import read_log
+from nanometa_live.viewmodels.acknowledgements import summary_line
+from nanometa_live.app.tabs.dashboard_render import (
+    notice_list_component, notices_badge_colour, quality_card_children,
+    sample_table_rows, tile_texts)
+from nanometa_live.viewmodels.notices import EMPTY_NOTICES, gather_notices
+from nanometa_live.viewmodels.dashboard import (
+    gather_dashboard, gather_quality, gather_sample_table, run_start_seconds,
+    waiting_elapsed_label, waiting_sentence)
+from nanometa_live.viewmodels.organisms import ALL_SAMPLES
+from nanometa_live.viewmodels.samples import SampleInfo
+from nanometa_live.viewmodels.throughput import ThroughputBuffer
+from nanometa_live.viewmodels.run import resolve_run_state
+from nanometa_live.viewmodels.verdict import (
+    batch_progress_verdict_clause as _batch_progress_verdict_clause,
+    gather_verdict,
+    resolve_samples,
+    validation_has_results,
+)
 from nanometa_live.app.utils.organisms_memo import get_per_sample_organisms_cached
 from nanometa_live.app.app import background_callback_manager
-
-# Last run-state (ACTIVE/COMPLETE/STANDBY) the verdict banner rendered. A
-# state flip bypasses the banner's fingerprint gate so completion shows on
-# the next tick instead of waiting out the render-memo TTL (see
-# update_verdict_banner). In-process on purpose: after a restart the worst
-# case is one extra render.
-_VERDICT_LAST_RUN_STATE: dict = {}
-_ALERTS_LAST_RUN_STATE: dict = {}
 
 logger = logging.getLogger(__name__)
 
 
-def _batch_progress_verdict_clause(results_dir: Optional[str]) -> Optional[str]:
-    """The verdict subtitle's own words for chunked batch progress, or None.
+def _report_taxid(value):
+    """The taxid a View Report click names, or None when it names none.
 
-    A clause, not a state: a detection still renders ACTION REQUIRED while
-    some barcodes have more chunks to come. Wrapped so a transient read
-    never breaks the safety-critical banner (matches the header's guard).
-    """
-    if not results_dir:
+    0 (a card without a taxid) and anything unreadable open nothing,
+    where they opened a "TaxID 0" dialog. A watched card's Details id
+    ("entry:<manager key>") is no taxid: see ``_watched_entry_key``."""
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+#: The backend-status keys the general alerts read (run_status_for_alerts).
+_ALERT_STATUS_KEYS = ("running", "completed", "files_waiting",
+                      "files_processed", "errors")
+
+
+def _table_samples(config, names):
+    """The sample table's samples: each name of the status cache's list
+    ("All Samples" left out), in its order."""
+    from nanometa_live.core.utils.attribution import is_negative_control
+    from nanometa_live.core.utils.sample_labels import display_sample_name
+    return [SampleInfo(name=n, display_name=display_sample_name(n),
+                       has_output=True,
+                       negative_control=is_negative_control(n, config or {}))
+            for n in (names or ()) if n != ALL_SAMPLES]
+
+
+def _watched_entry_key(value):
+    """The manager key a watched card's Details id carries
+    ("entry:<key>"), or None for any other id."""
+    if not (isinstance(value, str) and value.startswith("entry:")):
         return None
     try:
-        p = batch_progress(results_dir)
-        if p.preliminary or p.pending:
-            n = len(p.preliminary) + len(p.pending)
-            if p.ended_early:
-                # The run is over; nothing is classifying any more. The
-                # stopped/error clause beside this one says why.
-                return f"{n} of {len(p.planned)} barcodes not fully classified"
-            return (
-                f"preliminary: {n} of {len(p.planned)} barcodes still classifying"
-            )
-    except Exception:
-        pass
-    return None
+        return int(value.split(":", 1)[1])
+    except ValueError:
+        return None
+
+
+def _panel_attribution(main_dir, available_samples, config,
+                       dangerous, subthreshold):
+    """Per-sample attribution for the alert cards, or {} when nothing hit.
+
+    Applies the same second look the verdict banner does, so a card and
+    the banner above it cannot disagree about which barcodes carry a
+    detection.
+    """
+    if not (dangerous or subthreshold):
+        return {}
+    panel_samples = resolve_samples(main_dir, available_samples)
+    taxid_to_samples = get_per_sample_organisms_cached(
+        main_dir, panel_samples, config)
+    return augment_attribution_for_unresolved(
+        main_dir, panel_samples, dangerous + subthreshold,
+        taxid_to_samples, config,
+    )
+
+
+def _dash_alert_panel(main_dir, available_samples, config):
+    """The alert panel the Dashboard's cards render, or None when the
+    aggregate report has no rows; only the load may raise. As in the API's
+    ``gather_alert_panel``: a failed attribution gives the cards without
+    samples and an ``error``, and a failed card build a panel with no cards,
+    the hits' identity sets and an ``error`` (``failed_alert_panel``), so
+    the Pathogen Report of an ACTION REQUIRED entry keeps its alarm tone."""
+    kraken_df = load_kraken_data(main_dir, "All Samples")
+    if kraken_df.empty:
+        return None
+    detected_organisms = (
+        _species_df_to_organisms(_species_discovery_df(kraken_df))
+        + above_species_organisms(kraken_df))
+    # Attribution only when something is hit (the memoized check answers
+    # that for free); an all-clear tick used to pay S kraken loads here
+    # unconditionally.
+    dangerous, subthreshold = _check_pathogens_both(detected_organisms,
+                                                    config)
+    error = None
+    try:
+        taxid_to_samples = _panel_attribution(
+            main_dir, available_samples, config, dangerous, subthreshold)
+    except Exception as exc:  # noqa: BLE001 - the cards are built without samples
+        error = attribution_failure_text(exc)
+        logger.error("Dashboard: %s", error)
+        taxid_to_samples = {}
+    # main_dir lets the panel load validation_results.json so each card
+    # can show whether the detection has been validated.
+    try:
+        panel = build_alert_panel(dangerous, taxid_to_samples, main_dir,
+                                  config or {})
+    except Exception as exc:  # noqa: BLE001 - the hits stay known
+        # A panel without cards that keeps the hits' identities, as the
+        # API's does: the Pathogen Report of an ACTION REQUIRED entry keeps
+        # its alarm tone and an alert click states this failure.
+        error = build_failure_text(exc)
+        logger.error("Dashboard: %s", error)
+        return failed_alert_panel(dangerous, error)
+    return replace(panel, error=error) if error else panel
+
+
+#: The report opening of each View Report id type: the Dashboard's alert
+#: cards and the Organisms tab's cards (a watched card's id carries
+#: "entry:<key>", the "watched" opening).
+_OPENED_FROM = {"pathogen-view-report": "alert",
+                "organism-view-report": "organism"}
+
+
+def _report_outputs(number, opened_from, config, selected_sample):
+    """The dialog's 17 outputs for a click: the report view
+    (``gather_pathogen_report``) of the number the control carries, read
+    with the alert panel the Dashboard's cards show, rendered by
+    ``report_dialog_outputs``. A number its control no longer shows (the
+    panel or the page changed after the card was drawn) opens the dialog
+    with the sentence the API answers that request with."""
+    from nanometa_live.app.tabs.dashboard_render import report_dialog_outputs
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    from nanometa_live.viewmodels.pathogen_report import (
+        gather_pathogen_report, not_shown_report,
+    )
+    main_dir = resolve_outdir_for_fingerprint(config) if config else ""
+    try:
+        panel = (_dash_alert_panel(main_dir, None, config) if main_dir
+                 else None)
+    except Exception as exc:  # noqa: BLE001 - the dialog opens without it
+        logger.debug("Alert panel for the pathogen report: %s", exc)
+        panel = None
+    report = gather_pathogen_report(
+        config=config, main_dir=main_dir, taxid=number,
+        sample=selected_sample, snapshot_alerts=panel or EMPTY_ALERT_PANEL,
+        opened_from=opened_from)
+    if report is None:
+        report = not_shown_report(number, opened_from)
+    return report_dialog_outputs(
+        report, alert=dialog_alert(panel, report.identity, main_dir))
 
 
 def register_dashboard_callbacks(app: Dash):
@@ -161,46 +261,31 @@ def register_dashboard_callbacks(app: Dash):
 
     def _resolve_samples(main_dir, available_samples):
         """Resolve available_samples, detecting directly if needed."""
-        if not available_samples or available_samples == ["All Samples"]:
-            from nanometa_live.core.utils.sample_detector import get_available_samples as detect_samples
-            if main_dir and os.path.isdir(main_dir):
-                return detect_samples(main_dir)
-        return available_samples
-
-    def _panel_attribution(main_dir, available_samples, config,
-                           dangerous, subthreshold):
-        """Per-sample attribution for the alert cards, or {} when nothing hit.
-
-        Applies the same second look the verdict banner does, so a card and
-        the banner above it cannot disagree about which barcodes carry a
-        detection.
-        """
-        if not (dangerous or subthreshold):
-            return {}
-        panel_samples = _resolve_samples(main_dir, available_samples)
-        taxid_to_samples = get_per_sample_organisms_cached(
-            main_dir, panel_samples, config)
-        return augment_attribution_for_unresolved(
-            main_dir, panel_samples, dangerous + subthreshold,
-            taxid_to_samples, config,
-        )
+        return resolve_samples(main_dir, available_samples)
 
     # ================================================================
     # D3-pre: Compute overall status once, cache in dcc.Store
     # ================================================================
     @app.callback(
-        Output("dashboard-overall-status-cache", "data"),
+        [
+            Output("dashboard-overall-status-cache", "data"),
+            Output("dashboard-status-rendered-fp", "data"),
+        ],
         [
             Input("results-fingerprint", "data"),
             Input("update-interval", "n_intervals"),
+            Input("run-state", "data"),
         ],
         [
             State("app-config", "data"),
             State("backend-status", "data"),
             State("available-samples", "data"),
+            State("dashboard-status-rendered-fp", "data"),
         ]
     )
-    def compute_overall_status_cache(_fingerprint, _n_intervals, config, status, available_samples):
+    def compute_overall_status_cache(_fingerprint, _n_intervals, _run_state,
+                                     config, status, available_samples,
+                                     rendered_fp=None):
         """Compute overall status once per interval and cache for other callbacks."""
         # A run-state change (e.g. running -> error, or -> completed) must
         # recompute the cache even when no new output files landed: the alert
@@ -208,25 +293,18 @@ def register_dashboard_callbacks(app: Dash):
         # below (run_status_for_alerts), and the results fingerprint does NOT
         # change on an output-less errored run, so a fingerprint-only gate let
         # the dashboard Alerts panel miss the error (bug audit 2026-11-08,
-        # finding 2). Mirrors the verdict banner's _VERDICT_LAST_RUN_STATE
-        # bypass; backend-status stays a State so its every-tick churn does not
-        # defeat the gate.
-        st = status or {}
-        run_state_now = (
-            "ACTIVE" if st.get("running")
-            else "ERROR" if st.get("pipeline_status") == "error"
-            else "COMPLETE" if st.get("completed")
-            else "STOPPED" if st.get("stopped_run")
-            else "STANDBY"
-        )
-        state_changed = _ALERTS_LAST_RUN_STATE.get("v") != run_state_now
-        if (not state_changed
-                and interval_tick_is_redundant(
-                    ctx, "dashboard_overall_status", _fingerprint)):
+        # finding 2). The change arrives through the run-state Store, which
+        # each tab writes for itself (callbacks/status.py); backend-status
+        # stays a State so its every-tick churn does not defeat the gate.
+        if (interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint)
+                and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
-        mark_rendered("dashboard_overall_status", _fingerprint)
-        _ALERTS_LAST_RUN_STATE["v"] = run_state_now
+        return (_overall_status_cache(config, status, available_samples),
+                fp_to_store(_fingerprint))
 
+    def _overall_status_cache(config, status, available_samples):
+        """The status cache's value: the overall status of the results, the
+        alert engine's run-state inputs, the folder and the sample list."""
         should_load, main_dir = _should_load_data(config, status, available_samples)
         if not should_load:
             return None
@@ -237,12 +315,15 @@ def register_dashboard_callbacks(app: Dash):
             overall_status = _calculate_overall_status(main_dir, config, available_samples, pipeline_running)
             # The alert engine's run-state inputs (completion, error and
             # backlog alerts) come from the backend status this callback
-            # already holds; _generate_alerts reads them off this dict.
+            # already holds; the general alerts' view reads them.
             overall_status.update(run_status_for_alerts(status))
-            # Include main_dir and samples_data so downstream callbacks don't recompute
+            # The folder and the sample list the tiles, the table and the
+            # general alerts read; the backend status the alerts' view takes
+            # (the keys run_status_for_alerts reads), as the cache saw it.
             overall_status["_main_dir"] = main_dir
-            overall_status["_samples_data"] = _collect_samples_data(main_dir, available_samples)
             overall_status["_available_samples"] = available_samples
+            overall_status["_status"] = {k: status.get(k)
+                                         for k in _ALERT_STATUS_KEYS}
             return overall_status
         except Exception as e:
             logger.error(f"Error computing overall status cache: {e}", exc_info=True)
@@ -259,23 +340,24 @@ def register_dashboard_callbacks(app: Dash):
             Output("dashboard-time-elapsed", "children"),
             Output("dashboard-run-state-badge", "children"),
             Output("dashboard-run-state-badge", "color"),
+            Output("dashboard-verdict-rendered-fp", "data"),
         ],
         [
             Input("results-fingerprint", "data"),
             Input("watchlist-tab-state", "data"),
             Input("update-interval", "n_intervals"),
+            Input("run-state", "data"),
         ],
         [
             State("app-config", "data"),
             State("backend-status", "data"),
-            State("dashboard-overall-status-cache", "data"),
-            State("validation-data-store", "data"),
             State("available-samples", "data"),
+            State("dashboard-verdict-rendered-fp", "data"),
         ]
     )
     def update_verdict_banner(_fingerprint, watchlist_state, _n_intervals,
-                              config, status, overall_status, validation_data,
-                              available_samples):
+                              _run_state, config, status,
+                              available_samples, rendered_fp=None):
         """Update the clinical verdict banner based on analysis status and pathogen screening."""
         # While the pipeline is running we must re-render every interval tick so
         # the wall-clock auto-stop countdown and elapsed time keep advancing. The
@@ -285,38 +367,39 @@ def register_dashboard_callbacks(app: Dash):
         # applies only when the pipeline is not actively running.
         #
         # A RUN-STATE change also bypasses the gate. backend-status is a State
-        # here (as an Input its every-tick churn would defeat the gate), so
-        # the completion flip arrives only when something else re-renders the
-        # banner -- and the session-end files land BEFORE the status poll
-        # flips, leaving the fingerprint already quiet. Measured on the
-        # 2026-08-19 banner audit: pipeline exit 14:18:59, header "Complete"
-        # 14:19:17, banner chip still "ACTIVE" until the render-memo TTL fired
-        # at 14:21:23. The state memo makes the flip land on the next tick.
+        # here (as an Input its every-tick churn would defeat the gate), and
+        # the session-end files land BEFORE the status poll flips, leaving
+        # the fingerprint already quiet. Measured on the 2026-08-19 banner
+        # audit: pipeline exit 14:18:59, header "Complete" 14:19:17, banner
+        # chip still "ACTIVE" until the render-memo TTL fired at 14:21:23.
+        # The change arrives through the run-state Store, which each tab
+        # writes for itself when its backend-status changes run state
+        # (callbacks/status.py), so the banner follows a start, an end, a
+        # stop and a failure at once and in every tab. A module-level memo
+        # did this before and was one value for the whole process.
         pipeline_running_now = bool(status and status.get("running"))
         pipeline_error_now = bool(
             status and status.get("pipeline_status") == "error"
         )
-        run_state_now = (
-            "ACTIVE" if pipeline_running_now
-            else "ERROR" if pipeline_error_now
-            else "COMPLETE" if bool(status and status.get("completed"))
-            else "STOPPED" if bool(status and status.get("stopped_run"))
-            else "STANDBY"
-        )
-        state_changed = _VERDICT_LAST_RUN_STATE.get("v") != run_state_now
         # ERROR bypasses the render gate like ACTIVE does: the first render
         # after a crash lands during the starting->error transition with the
         # data gather skipped, and gating then froze that transitional
         # wording ("produced no results" over a tree full of detections --
         # live drill, 2026-08-24). Re-rendering per tick while in ERROR is
         # a few cache-hit loads; the state is rare and operator-visible.
+        #
+        # "Rendered" is this tab's own Store, written in the response that
+        # carries the banner: a response dash-renderer discards writes
+        # neither, so the next interval tick renders. The process-wide
+        # memo it replaced was stamped before the browser had the banner,
+        # and a reloaded tab kept the layout's STANDBY text for up to the
+        # memo's 120 s (CI of PR #104, 2026-12-14).
         if (not pipeline_running_now
                 and not pipeline_error_now
-                and not state_changed
-                and interval_tick_is_redundant(ctx, "dashboard_verdict_banner", _fingerprint)):
+                and interval_tick_is_redundant_store(
+                    ctx, rendered_fp, _fingerprint)
+                and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
-        mark_rendered("dashboard_verdict_banner", _fingerprint)
-        _VERDICT_LAST_RUN_STATE["v"] = run_state_now
 
         pipeline_running = status.get("running", False) if status else False
         pipeline_completed = status.get("completed", False) if status else False
@@ -331,270 +414,23 @@ def register_dashboard_callbacks(app: Dash):
         auto_stop_remaining_s = remaining_from_deadline(
             status.get("auto_stop_deadline") if status else None, time.time())
 
-        # Check whether any validation results exist (used for confidence qualifier)
-        validation_has_results = bool(
-            validation_data and validation_data.get("results")
+        run_view = resolve_run_state(config, status)
+        run_state, run_state_color = run_view.run_state, run_view.color
+        if run_view.from_previous_run:
+            time_elapsed = format_duration(run_view.previous_duration_s)
+
+        # The decision inputs, the verdict and its per-sample attribution
+        # come from the view model the API also calls.
+        result = gather_verdict(
+            config=config, status=status,
+            dir_seen=_fingerprint_marks_dir_seen(_fingerprint),
+            # Asked of the results, as the API does. The page's Store is
+            # written by another callback of the same change, after this one.
+            validation_has_results=validation_has_results(
+                resolve_outdir_for_fingerprint(config)),
+            available_samples=available_samples,
         )
-
-        # Run health, from the same backend-status the header pill reads.
-        # A user-initiated Stop clears pipeline_status/errors in the
-        # backend, so a deliberate stop can never trip the error state.
-        pipeline_error = bool(
-            status and status.get("pipeline_status") == "error"
-        )
-        pipeline_errors = (status or {}).get("errors") or []
-        pipeline_error_detail = (
-            str(pipeline_errors[-1]) if pipeline_errors else None
-        )
-
-        # A stopped run (operator Stop or the inactivity backstop) is
-        # neither idle nor complete; round-4 H2 found it wearing the badge of
-        # a run that never started.
-        run_stopped = bool(status and status.get("stopped_run"))
-        stop_reason = (status or {}).get("stop_reason")
-        # Isolated task failures (errorStrategy ignore) drop their reads
-        # from every count without stopping the run; say so (round-4 H20).
-        try:
-            failed_tasks = int((status or {}).get("processes_failed") or 0)
-        except (TypeError, ValueError):
-            failed_tasks = 0
-
-        if pipeline_running:
-            run_state = "ACTIVE"
-            run_state_color = "success"
-        elif pipeline_error:
-            run_state = "ERROR"
-            run_state_color = "danger"
-        elif pipeline_completed:
-            run_state = "COMPLETE"
-            run_state_color = "info"
-        elif run_stopped:
-            run_state = "STOPPED"
-            run_state_color = "warning"
-        else:
-            run_state = "STANDBY"
-            run_state_color = "secondary"
-            # Results reopened after their run ended: the tile shows that
-            # run's outcome and duration rather than 00:00:00.
-            prev = previous_run_status(resolve_outdir_for_fingerprint(config))
-            if prev is not None:
-                run_state, run_state_color = {
-                    "completed": ("COMPLETE", "info"),
-                    "stopped": ("STOPPED", "warning"),
-                    "error": ("ERROR", "danger"),
-                }[prev.run_state]
-                time_elapsed = format_duration(prev.duration_s)
-
-        # ----------------------------------------------------------------
-        # Gather the decision inputs (file I/O isolated to this block), then
-        # delegate the safety-critical state choice to the pure
-        # select_verdict() helper so the verdict logic stays unit-testable.
-        # ----------------------------------------------------------------
-        has_config = bool(config)
-        overall_status_starting = bool(
-            overall_status and overall_status.get("status") == "starting"
-        )
-        main_dir = resolve_outdir_for_fingerprint(config)
-        main_dir_available = bool(main_dir and os.path.isdir(main_dir))
-        # A non-empty results fingerprint proves this session already read
-        # data from the results dir; its absence NOW is an event (unmounted
-        # volume, deleted folder), not idleness. Without the fingerprint
-        # guard a never-created dir would false-positive on every boot.
-        results_dir_lost = bool(
-            main_dir and not main_dir_available
-            and _fingerprint_marks_dir_seen(_fingerprint)
-        )
-
-        kraken_has_data = False
-        load_failed = False
-        load_error: Optional[str] = None
-        dangerous: List[Dict[str, Any]] = []
-        subthreshold: List[Dict[str, Any]] = []
-        n_watched = 0
-        # None (not 0) means "depth unknown", which must not be treated as
-        # "zero reads" -- the verdict keeps its previous behaviour then.
-        total_reads: Optional[int] = None
-        highest_alert_threshold: Optional[int] = None
-        # Only touch disk when there is a configured, ready results directory
-        # and we are not already short-circuiting on "starting" -- mirrors the
-        # original control flow so no Kraken load runs in those states.
-        if has_config and not overall_status_starting and main_dir_available:
-            try:
-                kraken_df = load_kraken_data(main_dir, "All Samples")
-                if not kraken_df.empty:
-                    species_df = _species_discovery_df(kraken_df)
-                    detected_organisms = _species_df_to_organisms(species_df)
-                    watched_species = _get_active_watchlist_entries(config)
-                    n_watched = len(watched_species)
-                    # Depth actually screened. A negative measured over almost
-                    # no reads is not a negative, and the verdict cannot tell
-                    # without being told: kraken_has_data only means the report
-                    # had rows.
-                    classified, unclassified, _rate = get_classification_stats(
-                        kraken_df
-                    )
-                    total_reads = classified + unclassified
-                    # Self-calibrating to the operator's own watchlist: if the
-                    # sample is shallower than the highest threshold in play,
-                    # that organism could not have been called even if every
-                    # read were it.
-                    thresholds = [
-                        int(w.get("alert_threshold") or 0)
-                        for w in watched_species
-                        if isinstance(w, dict)
-                    ]
-                    highest_alert_threshold = max(thresholds) if thresholds else None
-                    # One matching pass yields both sides. Sub-threshold hits
-                    # are shown rather than dropped: the threshold decides
-                    # whether a hit alarms, not whether it exists, and a green
-                    # banner over one is the worst answer available.
-                    dangerous, subthreshold = _check_pathogens_both(
-                        detected_organisms, config
-                    )
-                    kraken_has_data = True
-            except Exception as e:
-                logger.error(f"Error updating verdict banner: {e}", exc_info=True)
-                # A load failure is its own state, RESULTS UNREADABLE: it
-                # used to fall back to STANDBY, which rendered a running run
-                # whose report could not be parsed as "nothing to do"
-                # (field audit 2026-10-28, M1).
-                load_failed = True
-                load_error = f"{type(e).__name__}: {str(e)[:160]}"
-                kraken_has_data = False
-                dangerous = []
-                subthreshold = []
-
-        descriptor = select_verdict(
-            has_config=has_config,
-            pipeline_running=pipeline_running,
-            overall_status_starting=overall_status_starting,
-            main_dir_available=main_dir_available,
-            kraken_has_data=kraken_has_data,
-            dangerous=dangerous,
-            subthreshold=subthreshold,
-            n_watched=n_watched,
-            validation_has_results=validation_has_results,
-            total_reads=total_reads,
-            highest_alert_threshold=highest_alert_threshold,
-            # The operator's own "too thin to trust" figure. The Organisms
-            # caveat and the exported report already read it; the banner used
-            # to apply the module fallback, so lowering the config value made
-            # the three disagree about the same run.
-            low_read_floor=int(
-                (config or {}).get("min_reads_for_validation")
-                or DEFAULT_LOW_READ_FLOOR
-            ),
-            pipeline_error=pipeline_error,
-            pipeline_error_detail=pipeline_error_detail,
-            results_dir_lost=results_dir_lost,
-            stale_samples=stale_sample_count(main_dir),
-            run_stopped=run_stopped,
-            stop_reason=stop_reason,
-            failed_tasks=failed_tasks,
-            # What arrived versus what was declared (round-5 drills, C13):
-            # the verdict's attribution names the pipeline's grouping.
-            input_layout_mismatch=(status or {}).get("input_layout_mismatch"),
-            batch_progress_clause=_batch_progress_verdict_clause(main_dir),
-            # Free space on the results volume, polled by the backend each
-            # tick (field audit 2026-10-28, M3).
-            disk_low=(status or {}).get("disk_low"),
-            load_failed=load_failed,
-            load_error=load_error,
-        )
-
-        # Per-sample attribution for the ACTION REQUIRED subhead (closes
-        # P0-T02 from docs/audit-2026-04-28-throughput-ux.md). The per-sample
-        # IO is shared via the loader cache + per-key parse lock, so this adds
-        # minimal cost on top of the main aggregation above. Only ACTION
-        # REQUIRED needs it -- the operator must know which barcode is hot.
-        total_real_samples: Optional[int] = None
-        triggering_pathogens: Optional[List[str]] = None
-        triggering_attribution = None
-        attribution_failed = False
-        attribution_note: Optional[str] = None
-        if descriptor.needs_attribution:
-            critical, high_risk = _classify_dangerous(dangerous)
-            # Name the pathogens above threshold (critical first), deduped.
-            # In-memory only -- independent of the per-sample disk I/O below,
-            # so the names render even if that attribution fails.
-            seen_names: set = set()
-            pathogen_names: List[str] = []
-            for d in critical + high_risk:
-                nm = d.get("name") or d.get("common_name")
-                if nm and nm not in seen_names:
-                    seen_names.add(nm)
-                    annotation = d.get("annotation")
-                    label = f"{nm} ({annotation})" if annotation else nm
-                    # The database cannot separate these organisms, so the
-                    # banner must not name one as though it could. On a
-                    # biothreat panel the two can be different diseases --
-                    # GTDB merges Burkholderia mallei into pseudomallei, so
-                    # melioidosis would otherwise be announced as glanders.
-                    ambiguous = [a for a in (d.get("ambiguous_with") or []) if a]
-                    if ambiguous:
-                        label += " or " + " or ".join(ambiguous)
-                    pathogen_names.append(label)
-            triggering_pathogens = pathogen_names or None
-            total_count = 0
-            try:
-                resolved_samples = _resolve_samples(
-                    main_dir, available_samples or []
-                )
-                total_count = len(
-                    [s for s in resolved_samples if s != "All Samples"]
-                )
-                taxid_to_samples = get_per_sample_organisms_cached(
-                    main_dir, resolved_samples, config
-                )
-                # Keep each pathogen paired with its own samples: two
-                # organisms in two different barcodes must not collapse into
-                # one undifferentiated list.
-                detections = critical + high_risk
-                triggering_attribution = build_pathogen_attribution(
-                    detections, taxid_to_samples
-                )
-
-                # Second look for anything that resolved nothing. The
-                # aggregate reaches an alert threshold by summing per-sample
-                # counts that are individually under the discovery floor, so
-                # a spread-thin select agent resolved no samples at all --
-                # B. anthracis at 3/4/3 reads across three barcodes, called
-                # ACTION REQUIRED and attributed to nobody (live realtime run,
-                # 2026-09-01).
-                augmented = augment_attribution_for_unresolved(
-                    main_dir, resolved_samples, detections,
-                    taxid_to_samples, config,
-                )
-                if augmented is not taxid_to_samples:
-                    triggering_attribution = build_pathogen_attribution(
-                        detections, augmented
-                    )
-
-                attribution_failed = not all(
-                    a.resolved for a in triggering_attribution
-                )
-                # A sample the loader could not read this poll is a gap in
-                # the screen, not a clean barcode. Realtime detects a sample
-                # as soon as its directory appears and rewrites its report
-                # every batch, so the silence used to read as a negative.
-                unread = unmeasured_samples(main_dir, resolved_samples, config)
-                if unread:
-                    shown = ", ".join(unread[:3])
-                    if len(unread) > 3:
-                        shown += f", +{len(unread) - 3} more"
-                    attribution_note = (
-                        f"{len(unread)} sample"
-                        f"{'s' if len(unread) != 1 else ''} not readable this "
-                        f"poll, so not screened: {shown}."
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "Verdict-banner attribution unavailable: %s",
-                    exc,
-                    exc_info=True,
-                )
-                attribution_failed = True
-            total_real_samples = total_count or None
+        descriptor = result.descriptor
 
         return (
             _make_banner_content(
@@ -606,14 +442,15 @@ def register_dashboard_callbacks(app: Dash):
                 last_updated_str=last_updated_str,
                 auto_stop_remaining_s=auto_stop_remaining_s,
                 icon_extra_class=descriptor.icon_extra_class,
-                total_sample_count=total_real_samples,
-                triggering_pathogens=triggering_pathogens,
-                triggering_attribution=triggering_attribution,
-                attribution_failed=attribution_failed,
-                attribution_note=attribution_note,
+                total_sample_count=result.total_sample_count,
+                triggering_pathogens=result.triggering_pathogens,
+                triggering_attribution=result.triggering_attribution,
+                attribution_failed=result.attribution_failed,
+                attribution_note=result.attribution_note,
             ),
             _verdict_banner_style(descriptor.bg_color, descriptor.border_color),
-            time_elapsed, run_state, run_state_color
+            time_elapsed, run_state, run_state_color,
+            fp_to_store(_fingerprint),
         )
 
     # ================================================================
@@ -627,66 +464,22 @@ def register_dashboard_callbacks(app: Dash):
         State("backend-status", "data"),
     )
     def update_quality_card(_fingerprint, config, status):
-        """Update the Sample Quality card with Q-score level and value."""
-        if should_skip_update("dashboard_quality_card", debounce_ms=2000):
-            raise PreventUpdate
+        """Update the Sample Quality card with Q-score level and value.
 
-        default_content = [
-            html.I(className="bi bi-shield-check",
-                   style={"fontSize": "28px", "color": "#6c757d"}),
-            html.H3("--", className="dashboard-metric-value mb-0"),
-            html.P("Sample Quality", className="dashboard-metric-label text-muted mb-0")
-        ]
+        Its only Input is the tab's results-fingerprint, so every invocation
+        carries news for the tab and none is debounced: a 2 s process-wide
+        debounce here dropped the settled refresh that follows a settling
+        one 1 s later, and the same change in a second tab, and this card
+        has no interval backstop. The tab's fingerprint can move at most
+        once per write of ``sse-tick`` (the bridge writes it at most every
+        250 ms) or polling tick; hub events usually come one hub interval
+        apart (at least ``StateHub.ACTIVE_TICK_S``), and sooner only after
+        a ``StateHub.wake()`` (a start, a stop, a configuration or readiness
+        change).
+        """
 
-        if not config:
-            return default_content
-
-        visualization_mode = config.get("visualization_only", False)
-        pipeline_running = status.get("running", False) if status else False
-        pipeline_completed = status.get("completed", False) if status else False
-        main_dir = resolve_outdir_for_fingerprint(config)
-        has_main_dir = bool(main_dir and os.path.isdir(main_dir))
-
-        if not (visualization_mode or pipeline_running or pipeline_completed or has_main_dir):
-            return default_content
-
-        try:
-            nanoplot_stats = load_nanoplot_stats(main_dir)
-            mean_quality = nanoplot_stats.get("mean_read_quality", 0)
-
-            if not mean_quality:
-                qc_stats = get_qc_stats(main_dir)
-                mean_quality = qc_stats.get("mean_quality", 0) or qc_stats.get("q_score", 0)
-
-            if mean_quality and mean_quality > 0:
-                # Q-score thresholds matching QualityScoreBadge logic
-                if mean_quality >= 20:
-                    level = "Excellent"
-                    icon_color = "#28a745"
-                elif mean_quality >= 15:
-                    level = "Good"
-                    icon_color = "#0dcaf0"
-                elif mean_quality >= 10:
-                    level = "Fair"
-                    icon_color = "#ffc107"
-                else:
-                    level = "Poor"
-                    icon_color = "#dc3545"
-
-                return [
-                    html.I(className="bi bi-shield-check",
-                           style={"fontSize": "28px", "color": icon_color}),
-                    html.H3(level, className="dashboard-metric-value mb-0",
-                            style={"color": icon_color}),
-                    html.P(f"Q{mean_quality:.1f}", className="text-muted small mb-0"),
-                    html.P("Sample Quality",
-                           className="dashboard-metric-label text-muted mb-0")
-                ]
-
-        except Exception as e:
-            logger.error(f"Error updating quality card: {e}")
-
-        return default_content
+        main_dir = resolve_outdir_for_fingerprint(config) if config else ""
+        return quality_card_children(gather_quality(main_dir))
 
     # ================================================================
     # D3b: Metrics callback (sequences + organisms counts)
@@ -696,6 +489,7 @@ def register_dashboard_callbacks(app: Dash):
             Output("dashboard-sequences-count", "children"),
             Output("dashboard-organisms-count", "children"),
             Output("dashboard-data-cache", "data"),
+            Output("dashboard-metrics-rendered-fp", "data"),
         ],
         [
             Input("dashboard-overall-status-cache", "data"),
@@ -711,66 +505,47 @@ def register_dashboard_callbacks(app: Dash):
             # pathogens above threshold (2026-08-19 multi-pathogen run).
             # Every other tab already follows this Store.
             Input("selected-sample", "data"),
-            # Backstop tick: this callback's data is already in the browser
-            # (the cache Store), so re-deriving the two counters per tick is
-            # near-free -- and it repairs the tile within one poll if the
-            # response for a cache update was dropped. Observed live
-            # (2026-08-19 banner audit): Sequences Analyzed sat at 12,798
-            # for ~5 minutes mid-run while the cache Store already carried
-            # 51,669.
+            # Backstop tick: it repairs the tile if the response for a cache
+            # update was dropped. Observed live (2026-08-19 banner audit):
+            # Sequences Analyzed sat at 12,798 for ~5 minutes mid-run while
+            # the cache Store already carried 51,669. A tick with nothing
+            # new since this tab's tiles were drawn is skipped, so a quiet
+            # tab does no load; a lost answer leaves the tab's
+            # dashboard-metrics-rendered-fp unchanged, so the next tick
+            # draws the tiles again.
             Input("update-interval", "n_intervals"),
         ],
         [
             State("app-config", "data"),
             State("available-samples", "data"),
-            State("dashboard-data-cache", "data"),
+            # What the gate keys on: the results this tab has seen.
+            State("results-fingerprint", "data"),
+            State("dashboard-metrics-rendered-fp", "data"),
         ]
     )
     def update_dashboard_metrics(overall_status, selected_dashboard_sample,
                                  _n_intervals, config, available_samples,
-                                 prev_cache):
-        """Update sequences and organisms counts from cached overall status."""
-        idle_metrics = ("0", "0", prev_cache or {})
-
-        if not overall_status:
-            return idle_metrics
-
-        try:
-            main_dir = overall_status.get("_main_dir", "")
-            available_samples = _resolve_samples(main_dir, available_samples)
-            metric_sample = selected_dashboard_sample if selected_dashboard_sample else "All Samples"
-
-            if metric_sample and metric_sample != "All Samples":
-                sample_kraken_df = load_kraken_data(main_dir, metric_sample)
-                # Same root.cumul_reads + unclassified accounting as the
-                # All-Samples branch; sum(reads) misses anything parked
-                # at root level (degenerate small-input case).
-                sample_classified, sample_unclassified, _ = get_classification_stats(
-                    sample_kraken_df
-                )
-                sample_reads = sample_classified + sample_unclassified
-                sequences_count = f"{sample_reads:,}"
-                # Same rule as the Organisms tab (count_organisms_found).
-                organisms_count = str(count_organisms_found(sample_kraken_df))
-            else:
-                sequences_count = f"{overall_status['total_reads']:,}"
-                organisms_count = str(overall_status['organisms_detected'])
-
-            try:
-                cur_reads = int(sequences_count.replace(",", ""))
-            except (ValueError, AttributeError):
-                cur_reads = 0
-            try:
-                cur_organisms = int(organisms_count)
-            except (ValueError, TypeError):
-                cur_organisms = 0
-
-            new_cache = {"reads": cur_reads, "organisms": cur_organisms}
-            return sequences_count, organisms_count, new_cache
-
-        except Exception as e:
-            logger.error(f"Error updating dashboard metrics: {e}", exc_info=True)
-            return "0", "0", prev_cache or {}
+                                 fingerprint=None, rendered_fp=None):
+        """The two tiles of the selected sample (or of all samples), from
+        the Dashboard view. A count the view does not state is "--"."""
+        sample = selected_dashboard_sample or ALL_SAMPLES
+        fp = fingerprint.get("fp") if isinstance(fingerprint, dict) \
+            else fingerprint
+        rendered = {"fp": f"{fp}|{sample}"}
+        if interval_tick_is_redundant_store(ctx, rendered_fp, rendered):
+            raise PreventUpdate
+        main_dir = (overall_status or {}).get("_main_dir") or (
+            resolve_outdir_for_fingerprint(config) if config else "")
+        # The tiles do not show the waiting banner, so the run is not
+        # described here (toggle_waiting_banner renders the sentence), and
+        # the quality card is rendered by update_quality_card.
+        view = gather_dashboard(
+            config=config, sample=sample, main_dir=main_dir, running=False,
+            run_started_at=None, with_quality=False)
+        sequences_count, organisms_count = tile_texts(view)
+        return sequences_count, organisms_count, {
+            "reads": view.sequences_analysed,
+            "organisms": view.organisms_found}, fp_to_store(rendered)
 
     # ================================================================
     # D3c: Sample table callback
@@ -783,18 +558,18 @@ def register_dashboard_callbacks(app: Dash):
         [
             Input("dashboard-overall-status-cache", "data"),
         ],
+        State("app-config", "data"),
     )
-    def update_dashboard_sample_table(overall_status):
-        """Update the dashboard sample table using cached samples data."""
+    def update_dashboard_sample_table(overall_status, config=None):
+        """The sample table: one row per sample of the status cache's list,
+        built once per (results folder, epoch, list) by the view."""
         if not overall_status:
             return [], "0 samples"
-
-        try:
-            samples_data = overall_status.get("_samples_data", [])
-            return samples_data, f"{len(samples_data)} samples"
-        except Exception as e:
-            logger.error(f"Error updating dashboard sample table: {e}", exc_info=True)
-            return [], "0 samples"
+        rows = gather_sample_table(
+            config=config, main_dir=overall_status.get("_main_dir", ""),
+            samples=_table_samples(
+                config, overall_status.get("_available_samples")))
+        return sample_table_rows(rows), f"{len(rows)} samples"
 
     # ================================================================
     # D3d: Alerts panel callback (reads cached overall status)
@@ -814,23 +589,23 @@ def register_dashboard_callbacks(app: Dash):
         ]
     )
     def update_dashboard_alerts(overall_status, config, available_samples):
-        """Update the dashboard alerts panel using cached overall status."""
+        """The general alerts list: ``gather_notices``, computed once per
+        (results folder, epoch, signature) for Dash and the API alike. The
+        sample list is passed as the API passes it ("All Samples" first,
+        then the samples in the cache's order), so the two share one
+        computation; without a status cache there is no list."""
         if not overall_status:
-            return _get_idle_alerts()
-
-        try:
-            main_dir = overall_status.get("_main_dir", "")
-
-            samples_data = overall_status.get("_samples_data", [])
-            alerts_data = _generate_alerts(overall_status, main_dir, config, samples_data)
-
-            alerts_panel = create_alerts_list(alerts_data)
-            alerts_badge_color = _get_alerts_badge_color(alerts_data)
-
-            return alerts_panel, str(len(alerts_data)), alerts_badge_color
-        except Exception as e:
-            logger.error(f"Error updating dashboard alerts: {e}", exc_info=True)
-            return _get_error_alerts(str(e))
+            notices = EMPTY_NOTICES
+        else:
+            samples = [s for s in overall_status.get("_available_samples")
+                       or available_samples or () if s != ALL_SAMPLES]
+            notices = gather_notices(
+                config=config, main_dir=overall_status.get("_main_dir", ""),
+                status=overall_status.get("_status"),
+                available_samples=[ALL_SAMPLES] + samples)
+        return (notice_list_component(notices),
+                str(notices.counts.get("total", 0)),
+                notices_badge_colour(notices))
 
     @app.callback(
         Output("sample-selector", "value", allow_duplicate=True),
@@ -892,7 +667,10 @@ def register_dashboard_callbacks(app: Dash):
     @app.callback(
         [
             Output("dashboard-pathogen-alert-container", "children"),
-            Output("dashboard-pathogen-alert-container", "style")
+            Output("dashboard-pathogen-alert-container", "style"),
+            Output("dashboard-acknowledgement-line", "children"),
+            Output("alert-panel-dir", "data"),
+            Output("dashboard-alert-rendered-fp", "data"),
         ],
         [
             # Mirrors the verdict banner's trigger set. With only the
@@ -904,11 +682,15 @@ def register_dashboard_callbacks(app: Dash):
             Input("results-fingerprint", "data"),
             Input("watchlist-tab-state", "data"),
             Input("update-interval", "n_intervals"),
+            # An acknowledgement, made in this tab or elsewhere
+            # (dashboard_acknowledge.follow_acknowledgements).
+            Input("acknowledgements-seen", "data"),
         ],
         [
             State("app-config", "data"),
             State("backend-status", "data"),
             State("available-samples", "data"),
+            State("dashboard-alert-rendered-fp", "data"),
         ],
         prevent_initial_call=False
     )
@@ -916,31 +698,43 @@ def register_dashboard_callbacks(app: Dash):
         _fingerprint: Dict[str, Any],
         _watchlist_state: Dict[str, Any],
         _n_intervals: int,
+        _acknowledgements: Optional[List[int]],
         config: Dict[str, Any],
         status: Dict[str, Any],
-        available_samples: Optional[List[str]]
-    ) -> Tuple[html.Div, Dict[str, str]]:
+        available_samples: Optional[List[str]],
+        rendered_fp: Optional[str] = None,
+    ) -> Tuple[html.Div, Dict[str, str], Optional[str], Optional[str], Any]:
         """
         Update the pathogen alert panel with detected dangerous organisms.
 
         Checks CDC Category A/B/C agents, WHO priority pathogens, and the
         configured watchlist. Per-sample attribution (which barcodes carry
         each pathogen) comes from the shared per-tick organisms memo, and
-        only when something is hit.
+        only when something is hit. The line on the acknowledgements is of
+        the same hits, the ones that put the verdict in ACTION REQUIRED, and
+        stands in an element of its own below the banner. The last output is
+        the folder these cards are of, which an Acknowledge carries.
         """
-        # Interval ticks re-render only when the fingerprint moved; direct
-        # triggers (fingerprint change, watchlist toggle) always render.
-        if interval_tick_is_redundant(ctx, "dashboard_pathogen_alert", _fingerprint):
+        # Interval ticks re-render only when this tab has not shown the
+        # current fingerprint; direct triggers (fingerprint change,
+        # watchlist toggle, acknowledgement) always render. "Shown" is the
+        # tab's own Store, written in the same response as the cards, so a
+        # response dash-renderer discards is rendered again at the next
+        # tick. With the process-wide memo and 2 s debounce it replaced, a
+        # discarded first render left a freshly opened tab without its
+        # cards for up to 120 s (CI of PR #104, 2026-12-14). An interval
+        # tick reaches the build only after such a lost render, so no time
+        # debounce is needed.
+        if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
-        # Stamp the memo only after the debounce: a debounced trigger never
-        # reached the screen, and recording it as rendered made every
-        # backstop tick for the memo TTL (120 s) skip the refresh.
-        if should_skip_update("dashboard_pathogen_alert", debounce_ms=2000):
-            raise PreventUpdate
-        mark_rendered("dashboard_pathogen_alert", _fingerprint)
+        return (*_alert_panel_outputs(config, status, available_samples),
+                fp_to_store(_fingerprint))
 
+    def _alert_panel_outputs(config, status, available_samples):
+        """The panel's cards, their style, the acknowledgement line and the
+        folder the cards are of."""
         if not config:
-            return html.Div(), {"display": "none"}
+            return html.Div(), {"display": "none"}, None, None
 
         visualization_mode = config.get("visualization_only", False)
         pipeline_running = status.get("running", False) if status else False
@@ -950,42 +744,19 @@ def register_dashboard_callbacks(app: Dash):
         # Only check when we have data
         if not (visualization_mode or pipeline_running or pipeline_completed):
             if not (main_dir and os.path.isdir(main_dir)):
-                return html.Div(), {"display": "none"}
+                return html.Div(), {"display": "none"}, None, None
 
         try:
-            # Load aggregated Kraken2 data for pathogen detection
-            kraken_df = load_kraken_data(main_dir, "All Samples")
-
-            if kraken_df.empty:
-                return html.Div(), {"display": "none"}
-
-            # Extract species-level detections (vectorized)
-            species_df = _species_discovery_df(kraken_df)
-            detected_organisms = _species_df_to_organisms(species_df)
-
-            # Attribution only when something is hit (the memoized check
-            # answers that for free); an all-clear tick used to pay S
-            # kraken loads here unconditionally.
-            dangerous, subthreshold = _check_pathogens_both(
-                detected_organisms, config)
-            taxid_to_samples = _panel_attribution(
-                main_dir, available_samples, config, dangerous, subthreshold)
-
-            # Get only ENABLED watchlist entries for alerting
-            watched_species = _get_active_watchlist_entries(config)
-
-            # Create alert panel with per-sample attribution +
-            # validation badges. main_dir lets the panel load
-            # validation_results.json so each card can show whether the
-            # detection has been validated and at what confidence.
-            return _create_pathogen_alert_panel(
-                detected_organisms, watched_species, config, taxid_to_samples,
-                main_dir=main_dir,
-            )
+            panel = _dash_alert_panel(main_dir, available_samples, config)
+            if panel is None:
+                return html.Div(), {"display": "none"}, None, None
+            log = read_log(main_dir)
+            return (*render_alert_panel(panel, log),
+                    summary_line(panel, log), main_dir)
 
         except Exception as e:
             logger.error(f"Error updating pathogen alert panel: {e}")
-            return html.Div(), {"display": "none"}
+            return html.Div(), {"display": "none"}, None, None
 
     @app.callback(
         Output({"type": "attr-popover-body", "taxid": MATCH}, "children"),
@@ -1052,11 +823,8 @@ def register_dashboard_callbacks(app: Dash):
             Input({"type": "pathogen-view-report", "taxid": ALL}, "n_clicks"),
             Input({"type": "organism-view-report", "taxid": ALL}, "n_clicks"),
             Input("pathogen-modal-close", "n_clicks"),
-            Input("pathogen-modal-acknowledge", "n_clicks"),
         ],
         [
-            State("pathogen-report-modal", "is_open"),
-            State("pathogen-report-data", "data"),
             State("app-config", "data"),
             State("sample-selector", "value"),
         ],
@@ -1066,9 +834,6 @@ def register_dashboard_callbacks(app: Dash):
         view_clicks: List[Optional[int]],
         organism_clicks: List[Optional[int]],
         close_clicks: Optional[int],
-        ack_clicks: Optional[int],
-        is_open: bool,
-        report_data: dict,
         config: dict,
         selected_sample: str,
     ):
@@ -1076,22 +841,12 @@ def register_dashboard_callbacks(app: Dash):
         Handle 'View Report' button clicks on pathogen alerts.
 
         Opens a modal with detailed pathogen information from the database.
-        Also handles modal close and acknowledge actions.
+        Also handles the modal's close button.
         """
         triggered = ctx.triggered_id
 
         # Handle close button
         if triggered == "pathogen-modal-close":
-            return [False] + [no_update] * 16
-
-        # Handle acknowledge button - close modal and log acknowledgment
-        if triggered == "pathogen-modal-acknowledge":
-            taxid = report_data.get("taxid", "unknown") if report_data else "unknown"
-            name = report_data.get("name", f"TaxID {taxid}") if report_data else f"TaxID {taxid}"
-            logger.warning(
-                f"PATHOGEN ALERT ACKNOWLEDGED (modal): {name} (TaxID {taxid}) "
-                f"at {datetime.now().isoformat()}"
-            )
             return [False] + [no_update] * 16
 
         # Handle view report buttons (either surface)
@@ -1113,77 +868,19 @@ def register_dashboard_callbacks(app: Dash):
         if not triggered_value:
             return [no_update] * 17
 
-        taxid = triggered.get("taxid", 0)
-
-        # All report-body assembly (Kraken lookup, pathogen/watchlist resolution,
-        # reference links, threat banner) lives in build_report_payload, which is
-        # wrapped in try/except so a genuine click always opens the modal -- with
-        # the full report or a legible error -- instead of failing to a 500.
-        return build_report_payload(taxid, config, selected_sample)
-
-    @app.callback(
-        Output("notification-trigger", "data", allow_duplicate=True),
-        Input({"type": "pathogen-acknowledge", "taxid": ALL}, "n_clicks"),
-        prevent_initial_call=True
-    )
-    def handle_acknowledge_pathogen(n_clicks_list: List[Optional[int]]):
-        """
-        Handle 'Acknowledge' button clicks on critical pathogen alerts.
-
-        Logs the acknowledgment for audit purposes.
-        """
-        if not n_clicks_list or not any(n_clicks_list):
-            return no_update
-
-        triggered_id = ctx.triggered_id
-        if not triggered_id:
-            return no_update
-
-        taxid = triggered_id.get("taxid", 0)
-
-        # Log the acknowledgment
-        logger.warning(f"PATHOGEN ALERT ACKNOWLEDGED: TaxID {taxid} at {datetime.now().isoformat()}")
-
-        # Get pathogen details for the notification
-        from nanometa_live.core.utils.pathogen_database import get_pathogen_by_taxid
-        pathogen = get_pathogen_by_taxid(taxid) if taxid else None
-        pathogen_name = pathogen.name if pathogen else f"TaxID {taxid}"
-
-        return {
-            "message": f"Alert acknowledged for {pathogen_name}. This action has been logged for audit purposes.",
-            "type": "success",
-            "timestamp": datetime.now().isoformat()
-        }
-
-    @app.callback(
-        Output("notification-trigger", "data", allow_duplicate=True),
-        Input({"type": "pathogen-dismiss", "taxid": ALL}, "n_clicks"),
-        prevent_initial_call=True
-    )
-    def handle_dismiss_pathogen(n_clicks_list: List[Optional[int]]):
-        """
-        Handle 'Dismiss' button clicks on high-risk pathogen alerts.
-
-        Allows dismissing alerts for pathogens that have been reviewed.
-        """
-        if not n_clicks_list or not any(n_clicks_list):
-            return no_update
-
-        triggered_id = ctx.triggered_id
-        if not triggered_id:
-            return no_update
-
-        taxid = triggered_id.get("taxid", 0)
-
-        # Log the dismissal
-        logger.info(f"Pathogen alert dismissed: TaxID {taxid} at {datetime.now().isoformat()}")
-
-        return {
-            "message": f"Alert for TaxID {taxid} dismissed. The pathogen will still appear in classification results.",
-            "type": "info",
-            "timestamp": datetime.now().isoformat()
-        }
-
+        # The id names the opening and its number: an alert card's report
+        # taxid, an Organisms row's taxid, or a watched card's entry key.
+        # The view decides the report; a genuine click always opens the
+        # dialog, with the report or a sentence that says why there is none.
+        clicked = triggered.get("taxid", 0)
+        key = _watched_entry_key(clicked)
+        if key is not None:
+            return _report_outputs(key, "watched", config, selected_sample)
+        taxid = _report_taxid(clicked)
+        opened_from = _OPENED_FROM.get(triggered.get("type"))
+        if taxid is None or opened_from is None:
+            return [no_update] * 17
+        return _report_outputs(taxid, opened_from, config, selected_sample)
 
     @app.callback(
         [
@@ -1251,21 +948,62 @@ def register_dashboard_callbacks(app: Dash):
             return True
         return is_open
 
+    # Main-process gate in front of the export worker, which serves no
+    # request (C14 as extended on 2026-12-03; app/utils/remote_gate.py). A
+    # refusal is stated as the worker states a failure: in the dialog and
+    # as a notification.
+    #
+    # The request carries the live manager's watchlist, read here in the
+    # main process at the click, so the report screens what the verdict
+    # screens at that moment. The tab's watchlist-entries-snapshot Store is
+    # refreshed only by this tab's watchlist edits and could hold an older
+    # list (plan 4c Task 2 review, I1). A failed read travels as a
+    # load_error, never as an empty list. The slim rows (about 0.3 kB per
+    # entry) are written once per click.
+    def _export_request(n_clicks):
+        from nanometa_live.api.config_service import get_config_service
+        from nanometa_live.core.export.report_inputs import (
+            live_watchlist_request)
+        # A raise here reaches the worker as a load error, stated in the
+        # report and the toast; outside the try it made the click do
+        # nothing visible (Task 2 minor, fixed in the final fix wave).
+        try:
+            service = get_config_service()
+            config = service.config() if service is not None else None
+        except Exception as exc:  # noqa: BLE001 -- stated, never hidden
+            logger.warning("The configuration could not be read for the "
+                           "export: %s", exc, exc_info=True)
+            return {"clicks": n_clicks,
+                    "load_error": f"{type(exc).__name__}: {exc}"}
+        return {"clicks": n_clicks, **live_watchlist_request(config)}
+
+    register_request_gate(
+        app, button="export-generate-btn", request="export-request",
+        refusal_outputs=[
+            Output("export-status-message", "children", allow_duplicate=True),
+            Output("notification-trigger", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (
+            html.Div(f"{refused[0]}: {refused[1]}", className="text-warning mt-2"),
+            notification(*refused)),
+        accept=_export_request,
+    )
+
     @app.callback(
         [
             Output("export-status-message", "children"),
             Output("notification-trigger", "data", allow_duplicate=True),
         ],
-        Input("export-generate-btn", "n_clicks"),
+        Input("export-request", "data"),
         State("export-output-dir", "value"),
         State("export-include-raw", "value"),
         State("app-config", "data"),
+        # The watchlist the report screens comes in the request, from the
+        # live manager at the click (the gate above): the worker's
+        # WatchlistManager singleton is empty (CLAUDE.md, "Background
+        # callback isolation"), and the tab's snapshot Store can be older.
         # Minutes of raw-file copying (up to the 5 GiB cap) plus chart and
         # report builds ran synchronously on the request thread until
-        # round 2. Safe in a worker process: the only singleton touch on
-        # this path, _screen_watchlist, self-hydrates its (empty) local
-        # WatchlistManager from the config + watchlist files -- the second
-        # sanctioned worker pattern in test_background_callback_contract.
+        # round 2.
         background=True,
         manager=background_callback_manager,
         progress=[
@@ -1283,15 +1021,10 @@ def register_dashboard_callbacks(app: Dash):
         cancel=[Input("export-cancel-btn", "n_clicks")],
         prevent_initial_call=True,
     )
-    def generate_export(set_progress, n_clicks, output_dir, include_raw, config):
-        if not n_clicks or not config:
+    def generate_export(set_progress, request, output_dir, include_raw,
+                        config):
+        if not request or not config:
             raise PreventUpdate
-
-        if not output_dir or not output_dir.strip():
-            return html.Div(
-                "Please specify an output directory.",
-                className="text-danger"
-            ), no_update
 
         main_dir = resolve_outdir_for_fingerprint(config)
         if not main_dir:
@@ -1300,18 +1033,45 @@ def register_dashboard_callbacks(app: Dash):
                 className="text-danger"
             ), no_update
 
+        # The destination rule of POST /exports: ~ expanded, a relative
+        # folder refused, a folder inside a result folder the export
+        # copies refused (final review of plan 4c, S-M2 and S-M4).
+        from nanometa_live.core.export.destination import check_destination
+        folder, refused = check_destination(output_dir, main_dir)
+        if refused:
+            return html.Div(refused[1], className="text-danger"), no_update
+
         def _progress(percent, label):
             set_progress(({"display": "block"}, percent, label))
 
         try:
-            from nanometa_live.core.export.report_generator import ReportGenerator
+            from nanometa_live.core.export.report_generator import (
+                ReportGenerator, WatchlistInput)
 
+            watchlist = WatchlistInput.from_request(request)
             generator = ReportGenerator(main_dir, config)
+            # Each export writes a new subfolder of the chosen folder, so an
+            # earlier export is never overwritten (plan 4c, E3).
             report_path = generator.generate(
-                output_dir=output_dir.strip(),
+                folder,
+                watchlist=watchlist,
                 include_raw=include_raw,
                 progress_cb=_progress,
             )
+            # Whatever the report states beside NOT SCREENED (a watchlist
+            # not loaded, a screen that failed, no Kraken2 report read) is
+            # stated here too, never "Export complete".
+            note = generator.unscreened[1]
+            if note:
+                return html.Div([
+                    html.I(className="bi bi-exclamation-triangle-fill "
+                                     "text-warning me-2"),
+                    f"Report exported to: {report_path}. {note}",
+                ], className="text-warning mt-2"), {
+                    "title": "Export complete, not screened",
+                    "message": f"Report exported to {report_path}. {note}",
+                    "color": "warning",
+                }
             return html.Div([
                 html.I(className="bi bi-check-circle-fill text-success me-2"),
                 f"Report exported to: {report_path}"
@@ -1419,37 +1179,21 @@ def register_dashboard_callbacks(app: Dash):
         ],
     )
     def toggle_waiting_banner(fingerprint, status, _n_intervals):
-        """Show the waiting banner only while running and pre-first-batch.
-
-        Hides itself once the fingerprint reports first_batch_seen, after
-        ten minutes (the verdict banner's red treatment owns the failure
-        narrative beyond that point), or whenever the pipeline is not
-        running.
-        """
-        hidden = {"display": "none"}
-        if not status or not status.get("running"):
-            return hidden, ""
-
-        first_batch = bool((fingerprint or {}).get("first_batch_seen", False))
-        if first_batch:
-            return hidden, ""
-
-        # Bound visibility to the first ten minutes; longer than that
-        # implies a real failure rather than normal startup latency.
-        elapsed_text = ""
-        start_iso = status.get("start_time")
-        if start_iso:
-            try:
-                start_dt = datetime.fromisoformat(start_iso)
-                elapsed_s = int((datetime.now() - start_dt).total_seconds())
-            except (TypeError, ValueError):
-                elapsed_s = 0
-            if elapsed_s >= 600:
-                return hidden, ""
-            minutes, seconds = divmod(max(0, elapsed_s), 60)
-            elapsed_text = f"elapsed: {minutes}m {seconds:02d}s"
-
-        return {"display": "block"}, elapsed_text
+        """The waiting banner while the view's rule holds
+        (``waiting_sentence``: running, before the first batch, within the
+        cut-off of the start), with the time since the start; hidden
+        otherwise. The first batch is the fingerprint Store's flag."""
+        now = time.time()
+        started = run_start_seconds(status)
+        sentence = waiting_sentence(
+            running=bool(status and status.get("running")),
+            run_started_at=started, now=now,
+            first_batch=bool((fingerprint or {}).get("first_batch_seen")))
+        if sentence is None:
+            return {"display": "none"}, ""
+        elapsed = ("" if started is None
+                   else f"elapsed: {waiting_elapsed_label(now - started)}")
+        return {"display": "block"}, elapsed
 
     # ========================================================================
     # U1 — Throughput tile (header)
@@ -1473,112 +1217,53 @@ def register_dashboard_callbacks(app: Dash):
         ],
     )
     def update_throughput_tile(_fp, _n, buffer, status, overall_status, config):
-        """Update the header throughput tile and rolling buffer.
-
-        Pulls cumulative reads from dashboard-overall-status-cache (already
-        computed elsewhere) and the count of nanometanf input files from
-        backend-status. The buffer keeps the last few ticks so reads/min
-        and files/min can be derived from the deltas; state classification
-        flips between idle, normal, and stalled.
-        """
-        import time as _time
-
-        from nanometa_live.app.utils.outdir_resolution import (
-            resolve_outdir_for_fingerprint,
-        )
-
-        # A tick buffer carried across an outdir switch computes its first
-        # delta between two different runs' cumulative totals -- one
-        # nonsense rate right after Open Results (2026-08-17 audit,
-        # finding C9). Key the buffer to the directory it measured.
-        current_dir = resolve_outdir_for_fingerprint(config)
-        buffer_dir = (buffer or {}).get("dir")
-        if buffer_dir is not None and buffer_dir != current_dir:
-            buffer = {}
-
-        running = bool(status and status.get("running"))
-
-        total_reads = 0
-        if overall_status:
-            try:
-                total_reads = int(overall_status.get("total_reads", 0) or 0)
-            except (TypeError, ValueError):
-                total_reads = 0
-
-        total_files = 0
-        if status:
-            try:
-                total_files = int(status.get("files_processed", 0) or 0)
-            except (TypeError, ValueError):
-                total_files = 0
-
-        now = _time.time()
-        # advance_throughput carries the last-progress time across ticks:
-        # the rate window is shorter than the stall threshold, so from the
-        # window alone a stalled run read "idle" for ever.
-        new_buffer, state = advance_throughput(
-            buffer, now, total_reads, total_files, running)
-        new_ticks = new_buffer["ticks"]
-        rpm, fpm = compute_rates(new_ticks)
-        new_buffer.update(
-            dir=current_dir,
-            reads_per_min=rpm,
-            files_per_min=fpm,
-            stalled_since=(
-                new_buffer.get("last_progress") if state == "stalled" else None
-            ),
-        )
-
-        children, class_name = _render_throughput_tile(
-            state, rpm, fpm, new_ticks, now,
-            last_progress=new_buffer.get("last_progress"),
-            watch_since=new_buffer.get("watch_since"),
-        )
-        return children, class_name, new_buffer
+        """The header throughput tile from this tab's buffer
+        (``ThroughputBuffer``, kept in the ``throughput-buffer`` Store),
+        advanced once per tick with the backend status and the status
+        cache's total reads (None when the cache has none: the last total
+        is kept). The buffer is reset when the results folder changes."""
+        now = time.time()
+        buf = ThroughputBuffer.from_store(buffer)
+        total = (overall_status or {}).get("total_reads")
+        buf.advance(status or {}, now,
+                    resolve_outdir_for_fingerprint(config) if config else "",
+                    total_reads=total)
+        children, class_name = _render_throughput_tile(buf.view(now))
+        return children, class_name, buf.to_store()
 
 # Helper functions
 
 
-def _render_throughput_tile(state, rpm, fpm, ticks, now,
-                            last_progress=None, watch_since=None):
-    """(children, className) for the header throughput tile."""
-    if state == "idle":
+def _render_throughput_tile(view):
+    """(children, className) of the header throughput tile for a
+    ``ThroughputView``."""
+    if view.state == "idle":
         return (
             [
                 html.I(className="bi bi-speedometer2 me-2"),
-                html.Span("--- reads/min", className="me-2"),
-                html.Span("--- files/min"),
+                html.Span(view.reads_text, className="me-2"),
+                html.Span(view.files_text),
             ],
             "throughput-tile ms-3 small text-muted",
         )
-    if state == "stalled":
-        if last_progress is None:
-            last_progress = last_nonzero_delta_ts(ticks)
-        if last_progress is None:
-            last_progress = watch_since
-        age = (now - last_progress) if last_progress else (
-            now - float(ticks[0]["ts"]) if ticks else 0
-        )
+    if view.state == "stalled":
         return (
             [
                 html.I(className="bi bi-exclamation-triangle me-2 text-warning"),
                 html.Span("Throughput stalled ", className="fw-semibold"),
                 html.Span(
-                    f"  0 reads/min   last data {format_age_seconds(age)}",
+                    f"  {view.reads_text}   last data {view.last_data_text}",
                     className="ms-2",
                 ),
             ],
             # Amber tokens reused from _verdict_banner_style call sites.
             "throughput-tile ms-3 small fw-semibold throughput-tile-stalled",
         )
-    rpm_text = f"{int(round(rpm or 0)):,} reads/min"
-    fpm_text = f"{int(round(fpm or 0))} files/min"
     return (
         [
             html.I(className="bi bi-speedometer2 me-2 text-primary"),
-            html.Span(rpm_text, className="fw-semibold me-2"),
-            html.Span(fpm_text, className="text-muted"),
+            html.Span(view.reads_text, className="fw-semibold me-2"),
+            html.Span(view.files_text, className="text-muted"),
         ],
         "throughput-tile ms-3 small",
     )
-

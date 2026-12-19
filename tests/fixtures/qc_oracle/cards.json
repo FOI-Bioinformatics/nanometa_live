@@ -1,0 +1,1222 @@
+{
+ "_comment": "Recorded from the Dash QC tab before plan 3c Task 10 made it render the view models (ruling P2). Regenerate never: the code that produced these values was removed.",
+ "bands": {
+  "gc": {
+   "False": {
+    "0": [
+     "0.0%",
+     "poor",
+     "Atypical"
+    ],
+    "34.99": [
+     "35.0%",
+     "poor",
+     "Atypical"
+    ],
+    "35": [
+     "35.0%",
+     "fair",
+     "Unusual"
+    ],
+    "35.01": [
+     "35.0%",
+     "fair",
+     "Unusual"
+    ],
+    "39.99": [
+     "40.0%",
+     "fair",
+     "Unusual"
+    ],
+    "40": [
+     "40.0%",
+     "good",
+     "Normal"
+    ],
+    "40.01": [
+     "40.0%",
+     "good",
+     "Normal"
+    ],
+    "59.99": [
+     "60.0%",
+     "good",
+     "Normal"
+    ],
+    "60": [
+     "60.0%",
+     "good",
+     "Normal"
+    ],
+    "60.01": [
+     "60.0%",
+     "fair",
+     "Unusual"
+    ],
+    "64.99": [
+     "65.0%",
+     "fair",
+     "Unusual"
+    ],
+    "65": [
+     "65.0%",
+     "fair",
+     "Unusual"
+    ],
+    "65.01": [
+     "65.0%",
+     "poor",
+     "Atypical"
+    ]
+   },
+   "True": {
+    "0": [
+     "0.0%",
+     "poor",
+     "Atypical"
+    ],
+    "34.99": [
+     "35.0%",
+     "poor",
+     "Atypical"
+    ],
+    "35": [
+     "35.0%",
+     "fair",
+     "Unusual"
+    ],
+    "35.01": [
+     "35.0%",
+     "fair",
+     "Unusual"
+    ],
+    "39.99": [
+     "40.0%",
+     "fair",
+     "Unusual"
+    ],
+    "40": [
+     "40.0%",
+     "good",
+     "Normal"
+    ],
+    "40.01": [
+     "40.0%",
+     "good",
+     "Normal"
+    ],
+    "59.99": [
+     "60.0%",
+     "good",
+     "Normal"
+    ],
+    "60": [
+     "60.0%",
+     "good",
+     "Normal"
+    ],
+    "60.01": [
+     "60.0%",
+     "fair",
+     "Unusual"
+    ],
+    "64.99": [
+     "65.0%",
+     "fair",
+     "Unusual"
+    ],
+    "65": [
+     "65.0%",
+     "fair",
+     "Unusual"
+    ],
+    "65.01": [
+     "65.0%",
+     "poor",
+     "Atypical"
+    ]
+   }
+  },
+  "n50": {
+   "False": {
+    "0": [
+     "0 bp",
+     "poor",
+     "Short"
+    ],
+    "1000": [
+     "1,000 bp",
+     "fair",
+     "Fair"
+    ],
+    "1001": [
+     "1,001 bp",
+     "fair",
+     "Fair"
+    ],
+    "1999": [
+     "1,999 bp",
+     "fair",
+     "Fair"
+    ],
+    "2000": [
+     "2,000 bp",
+     "good",
+     "Good"
+    ],
+    "2001": [
+     "2,001 bp",
+     "good",
+     "Good"
+    ],
+    "999": [
+     "999 bp",
+     "poor",
+     "Short"
+    ]
+   },
+   "True": {
+    "0": [
+     "0 bp",
+     "poor",
+     "Short"
+    ],
+    "100": [
+     "100 bp",
+     "fair",
+     "Short"
+    ],
+    "101": [
+     "101 bp",
+     "fair",
+     "Short"
+    ],
+    "199": [
+     "199 bp",
+     "fair",
+     "Short"
+    ],
+    "200": [
+     "200 bp",
+     "good",
+     "Short"
+    ],
+    "201": [
+     "201 bp",
+     "good",
+     "Short"
+    ],
+    "99": [
+     "99 bp",
+     "poor",
+     "Short"
+    ]
+   }
+  },
+  "q20": {
+   "False": {
+    "0": [
+     "0.0%",
+     "poor",
+     "Poor"
+    ],
+    "49.99": [
+     "50.0%",
+     "poor",
+     "Poor"
+    ],
+    "50": [
+     "50.0%",
+     "fair",
+     "Fair"
+    ],
+    "50.01": [
+     "50.0%",
+     "fair",
+     "Fair"
+    ],
+    "64.99": [
+     "65.0%",
+     "fair",
+     "Fair"
+    ],
+    "65": [
+     "65.0%",
+     "good",
+     "Good"
+    ],
+    "65.01": [
+     "65.0%",
+     "good",
+     "Good"
+    ]
+   },
+   "True": {
+    "0": [
+     "0.0%",
+     "poor",
+     "Poor"
+    ],
+    "19.99": [
+     "20.0%",
+     "poor",
+     "Poor"
+    ],
+    "20": [
+     "20.0%",
+     "fair",
+     "Fair"
+    ],
+    "20.01": [
+     "20.0%",
+     "fair",
+     "Fair"
+    ],
+    "39.99": [
+     "40.0%",
+     "fair",
+     "Fair"
+    ],
+    "40": [
+     "40.0%",
+     "good",
+     "Good"
+    ],
+    "40.01": [
+     "40.0%",
+     "good",
+     "Good"
+    ]
+   }
+  },
+  "q30": {
+   "False": {
+    "0": [
+     "0.0%",
+     "poor",
+     "Poor"
+    ],
+    "24.99": [
+     "25.0%",
+     "poor",
+     "Poor"
+    ],
+    "25": [
+     "25.0%",
+     "fair",
+     "Fair"
+    ],
+    "25.01": [
+     "25.0%",
+     "fair",
+     "Fair"
+    ],
+    "44.99": [
+     "45.0%",
+     "fair",
+     "Fair"
+    ],
+    "45": [
+     "45.0%",
+     "good",
+     "Good"
+    ],
+    "45.01": [
+     "45.0%",
+     "good",
+     "Good"
+    ]
+   },
+   "True": {
+    "0": [
+     "0.0%",
+     "poor",
+     "Poor"
+    ],
+    "10": [
+     "10.0%",
+     "fair",
+     "Fair"
+    ],
+    "10.01": [
+     "10.0%",
+     "fair",
+     "Fair"
+    ],
+    "24.99": [
+     "25.0%",
+     "fair",
+     "Fair"
+    ],
+    "25": [
+     "25.0%",
+     "good",
+     "Good"
+    ],
+    "25.01": [
+     "25.0%",
+     "good",
+     "Good"
+    ],
+    "9.99": [
+     "10.0%",
+     "poor",
+     "Poor"
+    ]
+   }
+  }
+ },
+ "base": {
+  "fastp_change_under_one_bp": {
+   "accent": "good",
+   "curve": [],
+   "curve_note": null,
+   "q20": [
+    "90.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "80.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,300,000 bp",
+   "total_bases_text": "1.3 Mb"
+  },
+  "fastp_fair_long_read": {
+   "accent": "fair",
+   "curve": [],
+   "curve_note": null,
+   "q20": [
+    "55.0%",
+    "fair",
+    "Fair"
+   ],
+   "q30": [
+    "30.0%",
+    "fair",
+    "Fair"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,300,000 bp",
+   "total_bases_text": "1.3 Mb"
+  },
+  "fastp_large_bases": {
+   "accent": "good",
+   "curve": [],
+   "curve_note": null,
+   "q20": [
+    "70.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "50.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": null,
+   "total_bases_detail": "2,400,000,000 bp",
+   "total_bases_text": "2.40 Gb"
+  },
+  "fastp_no_gc": {
+   "accent": "good",
+   "curve": [],
+   "curve_note": null,
+   "q20": [
+    "90.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "80.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,300,000 bp",
+   "total_bases_text": "1.3 Mb"
+  },
+  "fastp_no_q_curve10": {
+   "accent": "not_measured",
+   "curve": [],
+   "curve_note": null,
+   "q20": [
+    "--",
+    "not_measured",
+    "Not recorded"
+   ],
+   "q30": [
+    "--",
+    "not_measured",
+    "Not recorded"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,300,000 bp",
+   "total_bases_text": "1.3 Mb"
+  },
+  "fastp_poor_long_read": {
+   "accent": "poor",
+   "curve": [],
+   "curve_note": null,
+   "q20": [
+    "40.0%",
+    "poor",
+    "Poor"
+   ],
+   "q30": [
+    "20.0%",
+    "poor",
+    "Poor"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,300,000 bp",
+   "total_bases_text": "1.3 Mb"
+  },
+  "fastp_q_curve200": {
+   "accent": "good",
+   "curve": [
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0
+   ],
+   "curve_note": null,
+   "q20": [
+    "82.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "61.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,300,000 bp",
+   "total_bases_text": "1.3 Mb"
+  },
+  "fastp_two_amplicon": {
+   "accent": "poor",
+   "curve": [
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0,
+    25.0,
+    26.0,
+    27.0,
+    28.0,
+    29.0,
+    30.0,
+    31.0,
+    32.0,
+    33.0,
+    34.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0,
+    15.0,
+    16.0,
+    17.0,
+    18.0,
+    19.0,
+    20.0,
+    21.0,
+    22.0,
+    23.0,
+    24.0
+   ],
+   "curve_note": null,
+   "q20": [
+    "41.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "24.0%",
+    "fair",
+    "Fair"
+   ],
+   "read_set": null,
+   "total_bases_detail": "1,000,000 bp",
+   "total_bases_text": "1.0 Mb"
+  },
+  "fastp_zero_bases_no_seqkit": null,
+  "fastp_zero_bases_then_seqkit": {
+   "accent": "good",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "80.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "60.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "150,000 bp",
+   "total_bases_text": "150.0 Kb"
+  },
+  "nothing": null,
+  "seqkit_long_reads_k_format": {
+   "accent": "good",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "90.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "70.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 10 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "150,000 bp",
+   "total_bases_text": "150.0 Kb"
+  },
+  "seqkit_pooled_mismatch_amplicon": {
+   "accent": "poor",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "37.5%",
+    "fair",
+    "Fair"
+   ],
+   "q30": [
+    "14.0%",
+    "fair",
+    "Fair"
+   ],
+   "read_set": [
+    "Based on 400 reads measured by SeqKit",
+    "Kraken2 processed 200 reads (classified and unclassified). The two counts come from different files and do not describe the same set of reads."
+   ],
+   "total_bases_detail": "120,000 bp",
+   "total_bases_text": "120.0 Kb"
+  },
+  "seqkit_single_amplicon_n50_150": {
+   "accent": "poor",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "30.0%",
+    "fair",
+    "Fair"
+   ],
+   "q30": [
+    "18.0%",
+    "fair",
+    "Fair"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "15,000 bp",
+   "total_bases_text": "15.0 Kb"
+  },
+  "seqkit_single_amplicon_short": {
+   "accent": "poor",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "15.0%",
+    "poor",
+    "Poor"
+   ],
+   "q30": [
+    "5.0%",
+    "poor",
+    "Poor"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "15,000 bp",
+   "total_bases_text": "15.0 Kb"
+  },
+  "seqkit_single_fair_n50": {
+   "accent": "poor",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "52.0%",
+    "fair",
+    "Fair"
+   ],
+   "q30": [
+    "28.0%",
+    "fair",
+    "Fair"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "160,000 bp",
+   "total_bases_text": "160.0 Kb"
+  },
+  "seqkit_single_long_read": {
+   "accent": "good",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "80.0%",
+    "good",
+    "Good"
+   ],
+   "q30": [
+    "60.0%",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "150,000 bp",
+   "total_bases_text": "150.0 Kb"
+  },
+  "seqkit_single_short_n50": {
+   "accent": "fair",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "55.0%",
+    "fair",
+    "Fair"
+   ],
+   "q30": [
+    "30.0%",
+    "fair",
+    "Fair"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    "Kraken2 processed 15 reads (classified and unclassified). The two counts come from different files and do not describe the same set of reads."
+   ],
+   "total_bases_detail": "60,000 bp",
+   "total_bases_text": "60.0 Kb"
+  },
+  "seqkit_without_quality_columns": {
+   "accent": "not_measured",
+   "curve": [],
+   "curve_note": "Per-position quality curve not available (Chopper QC)",
+   "q20": [
+    "--",
+    "not_measured",
+    "Not recorded"
+   ],
+   "q30": [
+    "--",
+    "not_measured",
+    "Not recorded"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ],
+   "total_bases_detail": "150,000 bp",
+   "total_bases_text": "150.0 Kb"
+  }
+ },
+ "read": {
+  "fastp_change_under_one_bp": {
+   "change": null,
+   "gc": [
+    "48.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": "1,300 bp",
+   "mean_length_text": "1,300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_fair_long_read": {
+   "change": [
+    "8.3% vs raw",
+    "up"
+   ],
+   "gc": [
+    "38.0%",
+    "fair",
+    "Unusual"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "1,300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_large_bases": {
+   "change": [
+    "6.7% vs raw",
+    "up"
+   ],
+   "gc": [
+    "48.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "2,667 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_no_gc": {
+   "change": [
+    "8.3% vs raw",
+    "up"
+   ],
+   "gc": [
+    "--",
+    "not_measured",
+    "N/A"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "1,300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_no_q_curve10": {
+   "change": [
+    "8.3% vs raw",
+    "up"
+   ],
+   "gc": [
+    "48.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "1,300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_poor_long_read": {
+   "change": [
+    "8.3% vs raw",
+    "up"
+   ],
+   "gc": [
+    "70.0%",
+    "poor",
+    "Atypical"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "1,300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_q_curve200": {
+   "change": [
+    "8.3% vs raw",
+    "up"
+   ],
+   "gc": [
+    "48.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "1,300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_two_amplicon": {
+   "change": [
+    "10.0% vs raw",
+    "down"
+   ],
+   "gc": [
+    "48.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": null,
+   "mean_length_text": "400 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": null
+  },
+  "fastp_zero_bases_no_seqkit": null,
+  "fastp_zero_bases_then_seqkit": {
+   "change": null,
+   "gc": [
+    "49.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": "1,500 bp",
+   "mean_length_text": "1,500 bp",
+   "n50": [
+    "2,500 bp",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ]
+  },
+  "nothing": null,
+  "seqkit_long_reads_k_format": {
+   "change": null,
+   "gc": [
+    "40.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": "15,000 bp",
+   "mean_length_text": "15.0K bp",
+   "n50": [
+    "18.0K bp",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 10 reads measured by SeqKit",
+    null
+   ]
+  },
+  "seqkit_pooled_mismatch_amplicon": {
+   "change": null,
+   "gc": [
+    "51.5%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": "300 bp",
+   "mean_length_text": "300 bp",
+   "n50": [
+    "--",
+    "not_measured",
+    "Not measured for this selection"
+   ],
+   "read_set": [
+    "Based on 400 reads measured by SeqKit",
+    "Kraken2 processed 200 reads (classified and unclassified). The two counts come from different files and do not describe the same set of reads."
+   ]
+  },
+  "seqkit_single_amplicon_n50_150": {
+   "change": null,
+   "gc": [
+    "36.0%",
+    "fair",
+    "Unusual"
+   ],
+   "mean_length_detail": "150 bp",
+   "mean_length_text": "150 bp",
+   "n50": [
+    "150 bp",
+    "fair",
+    "Short"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ]
+  },
+  "seqkit_single_amplicon_short": {
+   "change": null,
+   "gc": [
+    "64.0%",
+    "fair",
+    "Unusual"
+   ],
+   "mean_length_detail": "150 bp",
+   "mean_length_text": "150 bp",
+   "n50": [
+    "50 bp",
+    "poor",
+    "Short"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ]
+  },
+  "seqkit_single_fair_n50": {
+   "change": null,
+   "gc": [
+    "62.0%",
+    "fair",
+    "Unusual"
+   ],
+   "mean_length_detail": "1,600 bp",
+   "mean_length_text": "1,600 bp",
+   "n50": [
+    "1,500 bp",
+    "fair",
+    "Fair"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ]
+  },
+  "seqkit_single_long_read": {
+   "change": null,
+   "gc": [
+    "49.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": "1,500 bp",
+   "mean_length_text": "1,500 bp",
+   "n50": [
+    "2,500 bp",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ]
+  },
+  "seqkit_single_short_n50": {
+   "change": null,
+   "gc": [
+    "33.0%",
+    "poor",
+    "Atypical"
+   ],
+   "mean_length_detail": "600 bp",
+   "mean_length_text": "600 bp",
+   "n50": [
+    "700 bp",
+    "poor",
+    "Short"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    "Kraken2 processed 15 reads (classified and unclassified). The two counts come from different files and do not describe the same set of reads."
+   ]
+  },
+  "seqkit_without_quality_columns": {
+   "change": null,
+   "gc": [
+    "50.0%",
+    "good",
+    "Normal"
+   ],
+   "mean_length_detail": "1,500 bp",
+   "mean_length_text": "1,500 bp",
+   "n50": [
+    "2,100 bp",
+    "good",
+    "Good"
+   ],
+   "read_set": [
+    "Based on 100 reads measured by SeqKit",
+    null
+   ]
+  }
+ }
+}

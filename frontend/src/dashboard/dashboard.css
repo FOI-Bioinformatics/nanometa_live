@@ -1,0 +1,744 @@
+/* The Dashboard page. Laid out for 1366 x 768 first; sizes follow the 8 px
+   grid and the three text sizes (12, 14, 18 px). Nothing animates: the one
+   highlight of a changed verdict is switched on and off, not transitioned. */
+
+.nm-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+}
+
+/* The verdict banner. */
+.nm-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  padding: 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+/* A stale verdict: the mark on a line of its own, first. */
+.nm-verdict-stale {
+  flex: 0 0 100%;
+}
+
+.nm-verdict[data-flash] {
+  box-shadow: 0 0 0 4px var(--nm-flash-ring);
+}
+
+.nm-verdict-mark {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 56px;
+}
+
+.nm-verdict-word {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A zero basis keeps the text beside the icon column however long its lines
+   are (the banner wraps only to put the stale mark on its own line). */
+.nm-verdict-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-verdict-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.nm-verdict-subtitle {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.nm-verdict-pathogens {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.nm-verdict-attr-label {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Many phrases flow into columns rather than one tall list; each phrase
+   wraps within its column and is never cut. */
+.nm-verdict-attribution {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  column-width: 320px;
+  column-gap: 32px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.nm-verdict-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 2px 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  font-style: italic;
+}
+
+.nm-verdict-note {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-style: italic;
+}
+
+/* Sections below the banner. */
+.nm-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-section-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nm-text-muted);
+}
+
+.nm-alerts-total,
+.nm-alerts-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nm-alerts-group {
+  margin: 8px 0;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-boxed {
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-alerts-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Alert cards: compact, so that thirty stay usable. */
+.nm-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-card {
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-left: 6px solid;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  /* Every part takes a line of its own, but the acknowledgement and the
+     controls at the end share one while there is room for them. */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.nm-card > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.nm-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-card-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+}
+
+.nm-card-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 4px;
+}
+
+.nm-card-organism {
+  margin: 0;
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 700;
+}
+
+.nm-card-common {
+  color: var(--nm-text-muted);
+}
+
+.nm-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+}
+
+.nm-card-recommendation {
+  margin: 0;
+}
+
+/* Sample attribution. */
+.nm-attr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+}
+
+.nm-attr-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-chips {
+  display: contents;
+  list-style: none;
+}
+
+.nm-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.nm-chip-name {
+  font-weight: 600;
+}
+
+.nm-chip-more {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.nm-attr-count {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-attr-all {
+  max-width: 560px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+}
+
+.nm-attr-detail {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.nm-attr-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.nm-attr-caption {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.nm-attr-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+
+.nm-attr-table th,
+.nm-attr-table td {
+  padding: 2px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-attr-table th {
+  position: sticky;
+  top: 0;
+  background: var(--nm-surface);
+  color: var(--nm-text-muted);
+  font-weight: 600;
+}
+
+.nm-attr-table .nm-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The sample list. */
+.nm-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-sample-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 32px;
+  padding: 4px 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 14px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.nm-sample-row[aria-selected='true'] {
+  background: var(--nm-tone-info-bg);
+  border-color: var(--nm-tone-info-border);
+  color: var(--nm-tone-info-fg);
+  font-weight: 600;
+}
+
+.nm-chip-body {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.nm-verdict-attribution li {
+  break-inside: avoid;
+}
+
+/* The waiting-for-first-batch banner: information, lighter than the verdict. */
+.nm-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-waiting-detail,
+.nm-waiting-elapsed {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+/* When the results last changed, right-aligned above the figures. */
+.nm-freshness-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-freshness {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-freshness-age {
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--mantine-radius-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The figures: three equal cards. */
+.nm-tiles-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.nm-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  text-align: center;
+}
+
+.nm-tile-icon {
+  color: var(--nm-text-muted);
+}
+
+.nm-tile-value {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-tile-label {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-quality-q {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--nm-text-muted);
+}
+
+.nm-tiles-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-tiles-message {
+  margin: 2px 0 0;
+}
+
+/* The sample table. */
+.nm-st {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-st-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-st-count,
+.nm-notice-count {
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.nm-notice-count {
+  margin-left: 8px;
+}
+
+.nm-st-table tbody tr {
+  cursor: pointer;
+}
+
+.nm-st-table tbody tr[aria-current='true'],
+.nm-st-table tbody tr[aria-current='true'] .nm-st-sticky {
+  background: var(--nm-tone-info-bg);
+}
+
+.nm-st-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-st-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+/* The general alerts. */
+.nm-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-notice-heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.nm-notice-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  border-left: 4px solid;
+}
+
+.nm-notice-at {
+  display: block;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-notice-hidden,
+.nm-notice-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+/* The freshness badge with the Export Results and Help controls at the end
+   of its line. */
+.nm-dashboard-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nm-dashboard-tool-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The Export Results dialog: the folder box with Browse beside it, the raw
+   files switch, the notices (progress, outcome, refusals) and the actions. */
+.nm-export {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nm-export-folder {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.nm-export-folder-box {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nm-export-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* The two live regions stay in the page when empty (so a change is
+   announced); only a region with content takes space. */
+.nm-export-notices > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-export-notices > div:not(:empty) + div:not(:empty) {
+  margin-top: 8px;
+}
+
+.nm-export-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-export-notice-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-export-notice-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* A sentence names a full path: it wraps anywhere rather than widening the dialog. */
+.nm-export-message {
+  overflow-wrap: anywhere;
+}
+
+.nm-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* The end of an alert card: what it states of its acknowledgement, in the
+   card's own colour, then its controls, at the right. */
+.nm-card > .nm-card-ack-text {
+  flex: 1 1 auto;
+  margin: 8px 0 0;
+}
+
+.nm-card > button {
+  flex: 0 1 auto;                /* a label wraps in a narrow column */
+  margin-top: 8px;
+}
+
+.nm-card > :not(button) + button {
+  margin-left: auto;
+}
+
+/* The line below the banner stands closer to it than the sections do. */
+.nm-dashboard > .nm-ack-line {
+  margin-top: -8px;
+}
+
+/* The help dialog. */
+.nm-help h3 {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+}
+
+.nm-help h3:first-child {
+  margin-top: 0;
+}
+
+.nm-help p,
+.nm-help ul {
+  margin: 0 0 8px;
+}
+
+.nm-help-levels {
+  margin: 0;
+}
+
+.nm-help-levels div {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+
+.nm-help-levels dd {
+  margin: 0;
+}
+
+.nm-help-level {
+  display: inline-block;
+  min-width: 80px;
+  padding: 1px 8px;
+  border: 1px solid var(--nm-tone-neutral-border);
+  border-radius: 999px;
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.nm-help-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

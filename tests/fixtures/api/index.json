@@ -1,0 +1,523 @@
+{
+  "acknowledge_changed": [
+    "already",
+    "recorded"
+  ],
+  "acknowledge_refusal": [
+    "alert_changed",
+    "folder_changed",
+    "invalid",
+    "not_an_alert",
+    "not_recorded",
+    "results_unread",
+    "starting"
+  ],
+  "alerts": [
+    "acknowledged",
+    "acknowledgements_unreadable",
+    "attribution_error",
+    "capped_129",
+    "empty",
+    "mixed_tiers",
+    "more_reads_since",
+    "one_critical",
+    "panel_error",
+    "validated",
+    "validation_pending"
+  ],
+  "config_presets": [
+    "empty",
+    "listed"
+  ],
+  "configuration": [
+    "applied",
+    "cannot_delete",
+    "default",
+    "error",
+    "held_values_realtime",
+    "offline",
+    "refused",
+    "run_pinned",
+    "stale"
+  ],
+  "dashboard": [
+    "all_samples",
+    "error",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "one_sample",
+    "quality_fair",
+    "quality_no_reads",
+    "quality_poor",
+    "response_failed",
+    "waiting_for_first_batch"
+  ],
+  "dashboard_samples": [
+    "error",
+    "every_status",
+    "ninety_six",
+    "no_results"
+  ],
+  "deployment": [
+    "default",
+    "error",
+    "interrupted",
+    "refused",
+    "running"
+  ],
+  "deployment_defaults": [
+    "default"
+  ],
+  "deployment_detail": [
+    "export_critical",
+    "export_refused",
+    "export_to_confirm",
+    "export_written",
+    "import_done",
+    "import_failed",
+    "import_running",
+    "import_to_act_on",
+    "verify_blocked",
+    "verify_safe",
+    "verify_warnings"
+  ],
+  "deployment_estimate": [
+    "default",
+    "failed"
+  ],
+  "deployment_job_started": [
+    "bundle_export",
+    "bundle_import",
+    "bundle_verify"
+  ],
+  "deployment_refusal": [
+    "busy",
+    "exists",
+    "invalid",
+    "not_saved",
+    "running",
+    "space"
+  ],
+  "exports": [
+    "defaults",
+    "defaults_no_results",
+    "defaults_running",
+    "refusal_busy",
+    "refusal_folder_in_copied",
+    "refusal_folder_missing",
+    "refusal_folder_not_folder",
+    "refusal_folder_not_writable",
+    "refusal_folder_relative",
+    "refusal_no_results",
+    "refusal_not_understood",
+    "refusal_unexpected",
+    "started",
+    "status_cancelled",
+    "status_done",
+    "status_done_no_report_read",
+    "status_done_not_screened",
+    "status_failed_disk_full",
+    "status_running"
+  ],
+  "jobs": [
+    "bundle_export_cancelled",
+    "bundle_export_checking",
+    "bundle_export_critical",
+    "bundle_export_prerequisite",
+    "bundle_export_to_confirm",
+    "bundle_export_with_warnings",
+    "bundle_export_written",
+    "bundle_import_cancelled",
+    "bundle_import_copying",
+    "bundle_import_done",
+    "bundle_import_during_run",
+    "bundle_import_failed",
+    "bundle_import_to_act_on",
+    "bundle_verify_blocked",
+    "bundle_verify_safe",
+    "bundle_verify_warnings",
+    "cancel_refused_copying",
+    "cancel_refused_ended",
+    "cancel_refused_not_cancellable",
+    "done",
+    "export_cancelled",
+    "export_done",
+    "export_done_not_screened",
+    "export_failed_disk_full",
+    "export_running",
+    "failed",
+    "genome_download_done",
+    "genome_download_failed",
+    "genome_import_cancelled",
+    "genome_import_done",
+    "list",
+    "on_demand_cancelled",
+    "on_demand_done",
+    "on_demand_failed",
+    "on_demand_failed_unexpected",
+    "on_demand_fetching",
+    "on_demand_no_result",
+    "on_demand_running",
+    "preparation_busy",
+    "preparation_cancelled",
+    "preparation_done",
+    "preparation_done_with_warnings",
+    "preparation_running",
+    "preparation_stage_failed",
+    "queued",
+    "running",
+    "watchlist_import_done",
+    "watchlist_import_invalid",
+    "watchlist_lookup_done",
+    "watchlist_verify_cancelled",
+    "watchlist_verify_done",
+    "watchlist_verify_done_offline",
+    "watchlist_verify_running"
+  ],
+  "notices": [
+    "computation_failed",
+    "none_computed",
+    "pathogens_capped",
+    "run_complete",
+    "running_with_backlog"
+  ],
+  "on_demand": [
+    "available",
+    "no_pipeline",
+    "refused",
+    "running",
+    "settings_changed",
+    "unreadable"
+  ],
+  "on_demand_job_started": [
+    "default"
+  ],
+  "on_demand_refusal": [
+    "busy",
+    "import_running",
+    "invalid",
+    "lock_unread",
+    "no_pipeline",
+    "no_reads",
+    "offline_genome",
+    "orphan",
+    "running",
+    "starting",
+    "unexpected",
+    "visualization_only"
+  ],
+  "on_demand_result": [
+    "both_with_a_failed_check",
+    "confirmed",
+    "no_result",
+    "partial"
+  ],
+  "organisms": [
+    "all_samples",
+    "error",
+    "many",
+    "negative_control_and_unreadable",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "one_sample",
+    "shallow_with_caveat",
+    "subspecies",
+    "watched_detected_and_not"
+  ],
+  "pathogen_report": [
+    "alert_acknowledged",
+    "alert_one_sample",
+    "alert_with_negative_control",
+    "below_threshold_watched",
+    "colliding_row_not_watched",
+    "error",
+    "error_from_watched",
+    "fork_e_coli",
+    "fork_e_coli_e",
+    "fork_e_coli_f",
+    "fork_e_coli_f_from_alert",
+    "fork_e_coli_from_alert",
+    "grafted_from_alert",
+    "grafted_from_row",
+    "grafted_from_watched",
+    "not_watched",
+    "watched_not_detected"
+  ],
+  "preparation": [
+    "default",
+    "empty",
+    "error",
+    "offline",
+    "running"
+  ],
+  "preparation_changed": [
+    "deleted_all",
+    "deleted_one",
+    "override_applied",
+    "override_cleared",
+    "readiness_check"
+  ],
+  "preparation_job_started": [
+    "genome_download",
+    "genome_import",
+    "preparation"
+  ],
+  "preparation_refusal": [
+    "busy",
+    "count_changed",
+    "invalid",
+    "no_database",
+    "not_saved",
+    "offline",
+    "running",
+    "unknown_genome"
+  ],
+  "preparation_unrecognised": [
+    "none",
+    "waiting"
+  ],
+  "qc": [
+    "all_samples",
+    "amplicon",
+    "chopper",
+    "error",
+    "fastp",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "read_set_mismatch",
+    "response_failed",
+    "seqkit_only"
+  ],
+  "qc_charts": [
+    "empty",
+    "error",
+    "fastp",
+    "kraken2_only",
+    "no_results",
+    "seqkit"
+  ],
+  "qc_samples": [
+    "empty",
+    "error",
+    "every_status",
+    "ninety_six",
+    "no_results"
+  ],
+  "readiness": [
+    "check_error",
+    "critical_failure",
+    "not_checked",
+    "ready",
+    "unconfigured",
+    "warnings_only"
+  ],
+  "reports": [
+    "assembly_awaiting",
+    "assembly_declined",
+    "assembly_failed",
+    "assembly_failed_beside",
+    "assembly_fragments",
+    "assembly_unknown",
+    "batch_run",
+    "no_results",
+    "realtime_run",
+    "realtime_window",
+    "response_failed"
+  ],
+  "rules": [
+    "age_label",
+    "config_numbers",
+    "coverage_numbers",
+    "duration_label",
+    "organism_filter"
+  ],
+  "run_control": [
+    "start_collision",
+    "start_collision_changed",
+    "start_collision_input_differs",
+    "start_collision_no_record",
+    "start_job",
+    "start_refused_import_running",
+    "start_refused_in_progress",
+    "start_refused_input_differs",
+    "start_refused_no_config",
+    "start_refused_no_folder",
+    "start_refused_not_ready",
+    "start_refused_not_understood",
+    "start_refused_orphan",
+    "start_refused_readiness_other_config",
+    "start_refused_resume_without_record",
+    "start_refused_running",
+    "start_refused_unexpected",
+    "start_refused_validation_running",
+    "start_refused_visualization_only",
+    "stop_job",
+    "stop_refused_in_progress",
+    "stop_refused_not_running",
+    "stop_refused_unexpected"
+  ],
+  "run_status": [
+    "complete_with_skipped_tasks",
+    "error",
+    "not_ready",
+    "offline_mode",
+    "running_batch",
+    "running_realtime",
+    "standby",
+    "starting",
+    "stopped_operator",
+    "throughput_normal",
+    "throughput_stalled",
+    "viewing_previous_run",
+    "visualization_only"
+  ],
+  "samples": [
+    "ninety_six",
+    "two"
+  ],
+  "taxonomy": [
+    "error",
+    "filtered_to_nothing",
+    "no_output",
+    "no_results",
+    "not_measured",
+    "rank_colours",
+    "response_failed",
+    "sankey",
+    "sunburst",
+    "unclassified",
+    "unreadable_report",
+    "watched"
+  ],
+  "validation": [
+    "batch",
+    "blast_not_run",
+    "disabled",
+    "error",
+    "failed",
+    "missing_databases",
+    "no_folder",
+    "no_species",
+    "one_sample",
+    "populated",
+    "running_realtime",
+    "sample_without_results",
+    "waiting"
+  ],
+  "validation_consensus": [
+    "disabled",
+    "error",
+    "no_folder",
+    "not_generated",
+    "one_sample",
+    "populated",
+    "sample_without_results"
+  ],
+  "validation_coverage": [
+    "batch",
+    "disabled",
+    "error",
+    "no_folder",
+    "none_confirmed",
+    "not_run",
+    "one_sample",
+    "populated",
+    "sample_without_results"
+  ],
+  "validation_coverage_detail": [
+    "amplicon",
+    "batch",
+    "error",
+    "filtered",
+    "no_paf",
+    "whole_genome"
+  ],
+  "validation_reads": [
+    "borrowed_coverage",
+    "error",
+    "no_reads",
+    "ok",
+    "sampled"
+  ],
+  "verdict": [
+    "action_required",
+    "action_required_acknowledged",
+    "action_required_acknowledgements_unreadable",
+    "action_required_ambiguous",
+    "action_required_attribution_failed",
+    "action_required_many",
+    "action_required_negative_control",
+    "action_required_shallow",
+    "action_required_unreadable_reports",
+    "all_clear",
+    "all_clear_stopped_run",
+    "insufficient_reads",
+    "monitoring",
+    "not_screened",
+    "pipeline_error",
+    "results_unavailable",
+    "results_unreadable",
+    "screening",
+    "standby"
+  ],
+  "watchlist": [
+    "default",
+    "empty",
+    "error",
+    "no_match",
+    "notes",
+    "second_page",
+    "switched_off"
+  ],
+  "watchlist_changed": [
+    "alert_gone",
+    "custom_removed",
+    "edit_saved",
+    "entries_off",
+    "list_on",
+    "note_dismissed"
+  ],
+  "watchlist_entries": [
+    "error",
+    "list_off",
+    "list_on"
+  ],
+  "watchlist_job_refusal": [
+    "builtin_collision",
+    "busy",
+    "exists",
+    "invalid",
+    "invalid_name",
+    "no_databases",
+    "no_entries",
+    "no_service",
+    "too_large",
+    "unexpected",
+    "unknown_entry"
+  ],
+  "watchlist_job_started": [
+    "import",
+    "lookup",
+    "verify"
+  ],
+  "watchlist_lookup": [
+    "failed",
+    "found",
+    "not_found_offline",
+    "running"
+  ],
+  "watchlist_refusal": [
+    "builtin_list",
+    "changed_since_opened",
+    "confirm_alert",
+    "file_not_removed",
+    "invalid",
+    "not_custom",
+    "not_saved",
+    "unknown_entry",
+    "unknown_list"
+  ]
+}

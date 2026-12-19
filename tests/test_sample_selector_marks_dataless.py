@@ -49,7 +49,7 @@ def selector_fn():
 
 
 def _labels(fn, samples, mapping):
-    options, _value = fn(samples, {}, "All Samples", mapping)
+    options, _value, _signature = fn(samples, {}, "All Samples", mapping)
     return {o["value"]: " ".join(_texts(o["label"])) for o in options}
 
 

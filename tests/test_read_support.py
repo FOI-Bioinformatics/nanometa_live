@@ -68,8 +68,10 @@ def test_organism_card_and_alert_card_agree_at_150_reads():
 
 def test_organisms_tab_uses_the_shared_thresholds():
     """500 reads was Medium on the Organisms tab (High >= 1000) and HIGH on
-    the Dashboard (>= 100); the tab now asks read_support_level."""
-    src = (Path(dashboard_helpers.__file__).parent / "main_tab.py").read_text()
+    the Dashboard (>= 100); the tab now asks read_support_level.
+    Since Task 10 the tab's read-support words are decided in the view model."""
+    src = (Path(dashboard_helpers.__file__).parents[2] / "viewmodels"
+           / "organisms.py").read_text()
     assert "high_confidence_reads" not in src
     assert "medium_confidence_reads" not in src
     assert "read_support_level(" in src

@@ -21,12 +21,9 @@ from nanometa_live.app.tabs.config_field_registry import (
     CONFIG_FORM_FIELDS,
     FORM_FIELD_KWARGS,
 )
-from nanometa_live.app.tabs.config_tab_helpers import (
-    build_config_from_form,
-    config_form_dirty,
-)
+from nanometa_live.app.tabs.config_tab_helpers import config_form_dirty
 from nanometa_live.core.config.config_loader import default_config
-from tests.dash_test_utils import get_callback_fn, make_callback_app
+from tests.dash_test_utils import build_config_from_form, get_callback_fn, make_callback_app
 
 pytestmark = pytest.mark.callback
 

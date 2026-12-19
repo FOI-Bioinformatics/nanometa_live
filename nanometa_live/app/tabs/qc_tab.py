@@ -1,69 +1,51 @@
 """
 Quality Control (QC) tab callbacks for Nanometa Live v2.0.
 
-This module defines the callbacks for the QC tab, which displays quality metrics
-and processing statistics with multi-sample/barcode support.
+Each callback gathers a QC view model and renders it: ``gather_qc`` (the
+stage strip, guidance, the two cards and the "After filtering" heading, the
+ten technical lines and the CSV of one sample or of all samples),
+``gather_qc_table`` (the Sample Breakdown) and ``gather_qc_charts`` (the four
+processing charts and their caption). The HTTP API serialises the same views
+(``api/qc.py``), so the two interfaces state the same numbers; nothing here
+loads a report or decides a band, word or state. The components are laid out
+by ``qc_render.py`` and ``build_qc_figures``.
 """
 
+import glob
 import os
 import logging
-import pandas as pd
-import time
-import json
-import glob
+import threading
 from datetime import datetime
 
-from dash import Dash, Input, Output, State, html, no_update, ctx
+from dash import Dash, Input, Output, State, no_update, ctx
 from dash.exceptions import PreventUpdate
-import dash_bootstrap_components as dbc
-import plotly.express as px
 
 from nanometa_live.core.utils.chopper_counts import load_chopper_counts
-from nanometa_live.core.utils.classification_loaders import load_kraken_data
-from nanometa_live.core.utils.qc_loaders import (
-    get_qc_stats,
-    get_sample_statistics_summary,
-    load_fastp_card_payloads,
-    load_fastp_data,
-    load_seqkit_stats,
-    summarize_seqkit_rows,
-)
-from nanometa_live.app.components.organism_components import (
-    BaseQualityCard,
-    ReadStatisticsCard
-)
-from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.app import background_callback_manager
-from nanometa_live.app.utils.callback_helpers import (
-    validate_config_and_get_main_dir,
-    log_callback_error,
-    get_classification_stats,
-)
 from nanometa_live.app.utils.debounce import (
-    should_skip_update, interval_tick_is_redundant,
     interval_tick_is_redundant_store, fp_to_store,
-    mark_rendered,
 )
-
-
-# Stage-strip + amplicon-mode pure helpers extracted to qc_tab_helpers.py;
-# re-exported so the callbacks below (and any importers) keep working.
-from nanometa_live.app.tabs.qc_tab_helpers import (  # noqa: E402
-    _build_stage_strip_slot,
-    _is_amplicon_mode,
-    _build_stage_strip,
-    _build_stage_strip_empty,
-    _get_empty_qc_figures,
-    _kreport_sample_name,
-    compute_qc_stat_lines,
-    with_read_set_note,
-    build_qc_figures,
-    aggregate_fastp_read_stats,
-    qc_guidance_issues,
-    seqkit_plot_rows,
-    fastp_quality_rates,
+from nanometa_live.app.tabs.qc_render import (
+    after_filtering_source,
+    csv_download,
+    render_base_quality,
+    render_guidance,
+    render_read_statistics,
+    render_stage_strip,
+    table_row_data,
+    technical_texts,
 )
+from nanometa_live.app.tabs.qc_tab_helpers import build_qc_figures
+from nanometa_live.app.layouts.qc_layout import QC_RENDERED_STORES
+from nanometa_live.app.utils.export_dir import export_dir_refusal
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.app.utils.config_follow import notification
+from nanometa_live.app.utils.remote_gate import register_request_gate
+from nanometa_live.viewmodels.qc import gather_qc, qc_csv
+from nanometa_live.viewmodels.qc_charts import gather_qc_charts
+from nanometa_live.viewmodels.qc_inputs import _UNSET, inbox_files_from_status
+from nanometa_live.viewmodels.qc_table import (
+    STATE_ERROR as TABLE_STATE_ERROR, gather_qc_table)
 
 
 def _fastp_files_for_sample(fastp_dir: str, selected_sample):
@@ -87,20 +69,84 @@ def _fastp_files_for_sample(fastp_dir: str, selected_sample):
     return [exact] if os.path.isfile(exact) else []
 
 
-def _kraken_total(main_dir, sample):
-    """Reads Kraken2 classified or left unclassified for this selection."""
-    kraken_df = load_kraken_data(main_dir, sample)
-    if kraken_df is None or kraken_df.empty:
-        return 0
-    classified, unclassified, _ = get_classification_stats(kraken_df)
-    return classified + unclassified
+def _main_dir(config) -> str:
+    """The results folder the tab shows; "" without one (the views' no
+    results state)."""
+    return resolve_outdir_for_fingerprint(config) if config else ""
 
 
-def _seqkit_card_note(card, source, seqkit_reads, main_dir, sample):
-    """A SeqKit-sourced card with the reads it describes named under it."""
-    if source != "seqkit" or not seqkit_reads:
-        return card
-    return with_read_set_note(card, seqkit_reads, _kraken_total(main_dir, sample))
+def _data_changed_at(fingerprint):
+    """When the results last changed: the time the tab's
+    ``results-fingerprint`` Store carries (C8), as the Dashboard's freshness
+    badge reads it; None without one."""
+    if isinstance(fingerprint, dict):
+        ts = fingerprint.get("ts")
+        if isinstance(ts, (int, float)) and not isinstance(ts, bool):
+            return float(ts)
+    return None
+
+
+def _sample_view(config, sample, status, fingerprint=None, chopper=_UNSET):
+    """The QC view of ``sample`` in the tab's results folder."""
+    return gather_qc(config=config or {}, main_dir=_main_dir(config),
+                     sample=sample,
+                     data_changed_at=_data_changed_at(fingerprint),
+                     inbox_files=inbox_files_from_status(status),
+                     chopper=chopper)
+
+
+def _per_sample_inputs(*, tab_gated: bool):
+    """The Inputs of the callbacks that follow the selected sample. A
+    tab-gated callback also takes ``tabs.active_tab`` (round-2 audit): pure
+    display work for a possibly hidden tab, rendered on switching to it.
+    Detection callbacks are never gated this way (see test_tab_gating)."""
+    inputs = [Input("results-fingerprint", "data"),
+              Input("selected-sample", "data"),
+              Input("update-interval", "n_intervals")]
+    if tab_gated:
+        inputs.append(Input("tabs", "active_tab"))
+    return inputs
+
+
+#: Sample Breakdown failure messages already logged in this process. A log
+#: record, not render state: which tab sees the error is decided by the
+#: table view each render returns.
+_table_failures_logged: set = set()
+_table_failures_lock = threading.Lock()
+#: Distinct messages remembered; the set is emptied when it grows past this.
+_TABLE_FAILURES_MAX = 64
+
+
+def _warn_table_failure_once(message: str) -> None:
+    """Warn once per distinct message, as the API routes do (final review
+    of plan 3c, item 1); it was logged at ERROR on every render."""
+    with _table_failures_lock:
+        if message in _table_failures_logged:
+            return
+        if len(_table_failures_logged) >= _TABLE_FAILURES_MAX:
+            _table_failures_logged.clear()
+        _table_failures_logged.add(message)
+    logging.getLogger(__name__).warning("QC table: %s", message)
+
+
+def _rendered(name):
+    """The Output and the State of the Store in which a callback keeps the
+    results fingerprint it last put on this tab's screen. It is written in
+    the response that carries the render, so a render the browser discards
+    leaves it unchanged and the next interval tick renders again (a
+    process-wide memo stamped before the browser had the answer kept a
+    tab stale for up to 120 s; see "Known limits of Phase 3c")."""
+    store = f"qc-{name}-rendered-fp"
+    assert store in QC_RENDERED_STORES, store
+    return Output(store, "data"), State(store, "data")
+
+
+def _skip(fingerprint, rendered_fp, active_tab=None, *, tab_gated=True):
+    """Raise PreventUpdate for a hidden tab or a redundant interval tick."""
+    if tab_gated and active_tab != "qc-tab":
+        raise PreventUpdate
+    if interval_tick_is_redundant_store(ctx, rendered_fp, fingerprint):
+        raise PreventUpdate
 
 
 def register_qc_callbacks(app: Dash):
@@ -110,146 +156,79 @@ def register_qc_callbacks(app: Dash):
     Args:
         app: Dash application
     """
+    _register_charts(app)
+    _register_technical_statistics(app)
+    _register_modals_and_exports(app)
+    _register_table_and_cards(app)
+    _register_strip_and_guidance(app)
 
-    # =========================================================================
-    # QC PLOTS (Processing Graphs)
-    # =========================================================================
 
+# =========================================================================
+# QC PLOTS (Processing Graphs)
+# =========================================================================
+
+def _register_charts(app: Dash):
     @app.callback(
         [
             Output("cumul-reads-graph", "figure"),
             Output("cumul-bp-graph", "figure"),
             Output("reads-graph", "figure"),
             Output("bp-graph", "figure"),
+            _rendered("plots")[0],
         ],
-        [
-            Input("results-fingerprint", "data"),
-            Input("selected-sample", "data"),
-            Input("update-interval", "n_intervals"),
-            # Tab-aware rendering (round-2 audit): pure display work for a
-            # possibly-hidden tab. Switching here fires this Input and
-            # renders the latest fingerprint. Detection callbacks are
-            # NEVER gated this way (see test_tab_gating).
-            Input("tabs", "active_tab"),
-        ],
+        _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
             State("backend-status", "data"),
+            _rendered("plots")[1],
         ],
     )
-    def update_qc_plots(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
+    def update_qc_plots(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                        rendered_fp=None):
+        """The four processing charts, drawn from the charts view.
+
+        The charts cover all samples whatever sample is selected (C6); the
+        selection stays an Input so a change of sample still renders the
+        latest fingerprint.
         """
-        Update the QC plots based on actual processed data from FASTP/Kraken2.
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (*build_qc_figures(gather_qc_charts(config=config or {},
+                                                   main_dir=_main_dir(config))),
+                fp_to_store(_fingerprint))
 
-        Shows actual reads and base pairs that passed through the pipeline,
-        ordered by file modification time to show processing progress.
-        """
-        if active_tab != "qc-tab":
-            raise PreventUpdate
-        if interval_tick_is_redundant(ctx, "qc_plots", _fingerprint):
-            raise PreventUpdate
-        mark_rendered("qc_plots", _fingerprint)
+    @app.callback(
+        [Output("qc-charts-caption", "children"),
+         _rendered("charts-caption")[0]],
+        [
+            Input("results-fingerprint", "data"),
+            Input("update-interval", "n_intervals"),
+            Input("tabs", "active_tab"),
+        ],
+        [State("app-config", "data"), _rendered("charts-caption")[1]],
+    )
+    def update_qc_charts_caption(_fingerprint, _n_intervals, active_tab, config,
+                                 rendered_fp=None):
+        """The caption under the charts (C6): the source, that the charts
+        cover all samples, and what a point over time is. The charts view
+        is built once per epoch, so this reads the build the figures used."""
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (gather_qc_charts(config=config or {},
+                                 main_dir=_main_dir(config)).caption,
+                fp_to_store(_fingerprint))
 
-        # Check if we have valid config and main_dir
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return _get_empty_qc_figures()
 
-        try:
-            fastp_dir = os.path.join(main_dir, "fastp")
-            seqkit_dir = os.path.join(main_dir, "seqkit")
-            kraken_dir = os.path.join(main_dir, "kraken2")
+# =========================================================================
+# TECHNICAL STATISTICS (main-process gate + background worker)
+# =========================================================================
 
-            # Collect actual processed data from FASTP, seqkit, or Kraken2
-            sample_data = []
+_TECHNICAL_OUTPUTS = (
+    "qc-reads-pre-filtering", "qc-reads-passed", "qc-reads-removed",
+    "qc-low-quality", "qc-too-short", "qc-low-complexity",
+    "qc-classified-reads", "qc-unclassified-reads", "qc-processed-files",
+    "qc-waiting-files")
 
-            # Try FASTP first (most detailed). Routed through the
-            # cached per-sample loader so concurrent QC callbacks share
-            # one parse per tick (P1-T01).
-            if os.path.exists(fastp_dir):
-                from nanometa_live.core.utils.qc_loaders import (
-                    load_fastp_per_sample,
-                )
-                for row in load_fastp_per_sample(main_dir):
-                    sample_data.append({
-                        "Sample": row["sample"],
-                        "Time": datetime.fromtimestamp(row["mtime"]),
-                        "Reads": row["reads_after"],
-                        "Bp": row["bases_after"],
-                    })
 
-            # Fallback to seqkit stats if no FASTP (chopper QC tool)
-            if not sample_data and os.path.exists(seqkit_dir):
-                seqkit_df = load_seqkit_stats(main_dir)
-                if not seqkit_df.empty and 'num_seqs' in seqkit_df.columns:
-                    sample_data.extend(seqkit_plot_rows(seqkit_df, seqkit_dir))
-
-            # Last resort: use Kraken2 reports.
-            #
-            # The plain "*.kraken2.report.txt" glob also matches the per-batch
-            # reports ("<sample>_batch3.kraken2.report.txt"), which are
-            # cumulative snapshots of the same reads. Summing them alongside
-            # the end-of-run report double-counts the cumulative charts and
-            # invents phantom samples, because the name derivation below only
-            # strips the report suffix and not "_batchN". _is_standard_report
-            # is the central four-clause exclusion rule the loaders use for
-            # exactly this; going through it keeps the two from drifting.
-            if not sample_data and os.path.exists(kraken_dir):
-                from nanometa_live.core.utils.classification_loaders import (
-                    _is_standard_report,
-                )
-                kreport_files = glob.glob(os.path.join(kraken_dir, "*.cumulative.kraken2.report.txt"))
-                if not kreport_files:
-                    kreport_files = [
-                        f for f in glob.glob(os.path.join(kraken_dir, "*.kraken2.report.txt"))
-                        if _is_standard_report(os.path.basename(f))
-                    ]
-
-                for kreport_file in kreport_files:
-                    try:
-                        kraken_df = pd.read_csv(
-                            kreport_file, sep="\t", header=None,
-                            names=["%", "cumul_reads", "reads", "rank", "taxid", "name"]
-                        )
-                        # Total reads = root + unclassified
-                        root = kraken_df[kraken_df['name'].str.strip() == 'root']
-                        unclass = kraken_df[kraken_df['name'].str.strip() == 'unclassified']
-
-                        classified = int(root.iloc[0]['cumul_reads']) if not root.empty else 0
-                        unclassified = int(unclass.iloc[0]['cumul_reads']) if not unclass.empty else 0
-                        total_reads = classified + unclassified
-
-                        if total_reads > 0:
-                            mtime = os.path.getmtime(kreport_file)
-                            sample_name = _kreport_sample_name(kreport_file)
-
-                            sample_data.append({
-                                "Sample": sample_name,
-                                "Time": datetime.fromtimestamp(mtime),
-                                "Reads": total_reads,
-                                "Bp": total_reads * 1500  # Estimate bp
-                            })
-                    except Exception as e:
-                        # Promote to warning: a skipped report leaves the QC
-                        # table incomplete, which the operator should see
-                        # rather than silently missing a sample's row.
-                        logging.warning(f"Error reading Kraken report {kreport_file}: {e}")
-                        continue
-
-            # Figure construction is a pure function in qc_tab_helpers.
-            return build_qc_figures(sample_data)
-
-        except Exception as e:
-            logging.error(f"Error updating QC plots: {e}")
-            # Return empty plots on error
-            error_figures = [
-                px.line(title=f"Error: {str(e)}"),
-                px.line(title=f"Error: {str(e)}"),
-                px.bar(title=f"Error: {str(e)}"),
-                px.bar(title=f"Error: {str(e)}"),
-            ]
-            return error_figures
-
+def _register_technical_statistics(app: Dash):
     @app.callback(
         Output("qc-stats-due", "data"),
         [
@@ -282,17 +261,7 @@ def register_qc_callbacks(app: Dash):
                 "chopper": [chopper.reads_in, chopper.reads_kept] if chopper else None}
 
     @app.callback(
-        [
-            Output("qc-reads-pre-filtering", "children"),
-            Output("qc-reads-passed", "children"),
-            Output("qc-reads-removed", "children"),
-            Output("qc-low-quality", "children"),
-            Output("qc-too-short", "children"),
-            Output("qc-low-complexity", "children"),
-            Output("qc-classified-reads", "children"),
-            Output("qc-unclassified-reads", "children"),
-            Output("qc-processed-files", "children"),
-            Output("qc-waiting-files", "children"),
+        [Output(key, "children") for key in _TECHNICAL_OUTPUTS] + [
             # Rendered-fingerprint memo -- see the State below and
             # interval_tick_is_redundant_store.
             Output("qc-stats-rendered-fp", "data"),
@@ -314,174 +283,38 @@ def register_qc_callbacks(app: Dash):
         # blocking the Werkzeug request thread on a 1-2 s pandas parse
         # under the GIL. All Inputs / States are dcc.Store values, no
         # singletons, so the callback is safe to isolate in a worker.
+        # The gate starts it at a page load, when the fingerprint is in.
+        prevent_initial_call=True,
         background=True,
         manager=background_callback_manager,
     )
     def update_qc_stats(_due, _fingerprint, selected_sample, config,
                         status, rendered_fp):
-        """Update the QC statistics based on the latest data."""
-        # Redundancy is decided by the main-process gate (round 3); this
-        # worker fires only when qc-stats-due bumps.
-        rendered = fp_to_store(_fingerprint)
+        """The ten technical lines of the QC view.
 
-        # Default values for when no data is available
-        default_values = [
-            "Raw reads (before filtering): \u2014",
-            "Reads that passed filtering: 0",
-            "Total reads removed: 0",
-            "Too low quality: 0 (0%)",
-            "Too short: 0 (0%)",
-            "Too low complexity: 0 (0%)",
-            "Classified reads: 0 (0%)",
-            "Unclassified reads: 0 (0%)",
-            "Files processed: 0",
-            "Files awaiting processing: 0",
-        ]
+        Redundancy is decided by the main-process gate (round 3); this
+        worker fires only when qc-stats-due bumps. It reads no process
+        singleton: chopper's (input, kept) pair comes from the gate (a due
+        Store without the key loads the counts here), the inbox count from
+        backend-status (C4).
+        """
+        chopper = (_due or {}).get("chopper", _UNSET)
+        view = _sample_view(config, selected_sample, status, chopper=chopper)
+        return [*technical_texts(view), fp_to_store(_fingerprint)]
 
-        # Check if we have valid config and main_dir
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return [*default_values, rendered]
 
-        try:
-            # Load necessary files from nanometanf structure
-            batch_stats_dir = os.path.join(main_dir, "realtime_batch_stats")
-            nanopore_dir = config.get("nanopore_output_directory", "")
+# =========================================================================
+# MODALS AND EXPORTS
+# =========================================================================
 
-            # Initialize variables
-            tot_reads_pre_filt = 0
-            tot_passed_reads = 0
-            tot_low_quality_reads = 0
-            tot_too_many_N_reads = 0
-            tot_too_short_reads = 0
-            tot_removed_reads = 0
+def _register_modals_and_exports(app: Dash):
+    _register_help_modal(app)
+    _register_export_modal(app)
+    _register_plot_export(app)
+    _register_csv_export(app)
 
-            processed_files = 0
-            waiting_files = 0
-            chopper_estimated = False
-            breakdown_recorded = True
 
-            # Get batch statistics for read counts
-            if os.path.exists(batch_stats_dir):
-                # Support both naming conventions
-                batch_files = glob.glob(os.path.join(batch_stats_dir, "batch_*_snapshot.json"))
-                if not batch_files:
-                    batch_files = glob.glob(os.path.join(batch_stats_dir, "batch_*.json"))
-                # Exclude non-JSON files
-                batch_files = [f for f in batch_files if f.endswith('.json')]
-
-                for batch_file in batch_files:
-                    try:
-                        with open(batch_file, 'r') as f:
-                            batch = json.load(f)
-                            # Support both new nested format and legacy flat format
-                            if "batch_info" in batch:
-                                file_stats = batch.get("file_statistics", {})
-                                tot_reads_pre_filt += file_stats.get("estimated_total_reads", 0)
-                                processed_files += file_stats.get("file_count", 0)
-                            else:
-                                tot_reads_pre_filt += batch.get("reads_in_batch", 0)
-                                processed_files += batch.get("files_in_batch", 0)
-                    except (json.JSONDecodeError, IOError, KeyError) as e:
-                        logging.debug(f"Error reading batch file {batch_file}: {e}")
-                        continue
-
-            # Get filtering stats from FASTP (sample-filtered) or seqkit if chopper is used
-            fastp_found = False
-            fastp_stats = load_fastp_data(main_dir, selected_sample)
-            if fastp_stats.get('total_reads_after', 0) > 0:
-                reads_before = fastp_stats['total_reads_before']
-                reads_after = fastp_stats['total_reads_after']
-                # When chopper is the QC tool, before_filtering is absent (before=0).
-                # Only treat as fastp-found when genuine pre-filter count exists.
-                fastp_found = reads_before > 0
-                tot_passed_reads = reads_after
-                tot_reads_pre_filt = reads_before
-                tot_low_quality_reads = fastp_stats['low_quality']
-                tot_too_many_N_reads = fastp_stats['too_many_N']
-                tot_too_short_reads = fastp_stats['too_short']
-                tot_removed_reads = tot_low_quality_reads + tot_too_many_N_reads + tot_too_short_reads
-
-            # Fallback to seqkit stats if FASTP not found (used with chopper QC tool)
-            if not fastp_found:
-                seqkit_dir = os.path.join(main_dir, "seqkit")
-                if os.path.exists(seqkit_dir):
-                    seqkit_df = load_seqkit_stats(main_dir, selected_sample)
-                    if not seqkit_df.empty and 'num_seqs' in seqkit_df.columns:
-                        tot_passed_reads = int(seqkit_df['num_seqs'].sum())
-                        # seqkit runs on the filtered reads and Kraken2
-                        # classifies the same filtered reads, so neither is
-                        # a "raw" count. Using the Kraken2 total made every
-                        # run "pass 100%" and the removal breakdown a fixed
-                        # 60/30/10 split. The only input count is chopper's
-                        # own; without it the lines say "not recorded".
-                        tot_reads_pre_filt = 0
-                # The gate hands chopper's (in, kept) over; this worker's
-                # own caches are empty in every fresh process.
-                handed = (_due or {}).get("chopper", "absent")
-                if handed == "absent":
-                    loaded = load_chopper_counts(main_dir, selected_sample)
-                    handed = [loaded.reads_in, loaded.reads_kept] if loaded else None
-                if handed:
-                    # chopper's kept and input counts are one pair; mixing
-                    # its input with SeqKit's output count would pair two
-                    # different read sets.
-                    tot_reads_pre_filt, tot_passed_reads = handed
-                    tot_removed_reads = tot_reads_pre_filt - tot_passed_reads
-                    breakdown_recorded = False
-
-            # Get classification stats from Kraken2 (sample-filtered)
-            classified_reads = 0
-            unclassified_reads = 0
-            kraken_df = load_kraken_data(main_dir, selected_sample)
-            if not kraken_df.empty:
-                classified_reads, unclassified_reads, _ = get_classification_stats(kraken_df)
-
-            # Get waiting files
-            if os.path.exists(nanopore_dir):
-                all_files = [
-                    f
-                    for f in os.listdir(nanopore_dir)
-                    if f.endswith((".fastq", ".fastq.gz"))
-                ]
-                waiting_files = len(all_files) - processed_files
-                if waiting_files < 0:
-                    waiting_files = 0
-
-            # Percentage math + stat-tile string formatting is a pure function
-            # extracted to qc_tab_helpers.compute_qc_stat_lines.
-            return [*compute_qc_stat_lines(
-                tot_reads_pre_filt=tot_reads_pre_filt,
-                tot_passed_reads=tot_passed_reads,
-                tot_removed_reads=tot_removed_reads,
-                tot_low_quality_reads=tot_low_quality_reads,
-                tot_too_short_reads=tot_too_short_reads,
-                tot_too_many_N_reads=tot_too_many_N_reads,
-                classified_reads=classified_reads,
-                unclassified_reads=unclassified_reads,
-                processed_files=processed_files,
-                waiting_files=waiting_files,
-                chopper_estimated=chopper_estimated,
-                breakdown_recorded=breakdown_recorded,
-            ), rendered]
-
-        except Exception as e:
-            logging.error(f"Error updating QC stats: {e}")
-            # Return default values on error
-            return [
-                f"Raw reads (before filtering): error ({str(e)})",
-                "Reads that passed filtering: 0",
-                "Total reads removed: 0",
-                "Too low quality: 0 (0%)",
-                "Too short: 0 (0%)",
-                "Too low complexity: 0 (0%)",
-                "Classified reads: 0 (0%)",
-                "Unclassified reads: 0 (0%)",
-                "Files processed: 0",
-                "Files awaiting processing: 0",
-                rendered,
-            ]
-
+def _register_help_modal(app: Dash):
     @app.callback(
         Output("qc-help-modal", "is_open"),
         Input("qc-help-button", "n_clicks"),
@@ -495,6 +328,8 @@ def register_qc_callbacks(app: Dash):
             return not is_open
         return is_open
 
+
+def _register_export_modal(app: Dash):
     @app.callback(
         Output("qc-export-modal", "is_open"),
         [
@@ -511,9 +346,20 @@ def register_qc_callbacks(app: Dash):
             return not is_open
         return is_open
 
+
+def _register_plot_export(app: Dash):
+    # The plot export writes files on this machine: it starts from a request
+    # Store that this main-process gate writes only for a page on this
+    # machine (C14 as extended on 2026-12-03; app/utils/remote_gate.py).
+    register_request_gate(
+        app, button="confirm-qc-export", request="qc-export-request",
+        refusal_outputs=[Output("notification-trigger", "data", allow_duplicate=True)],
+        refuse_with=lambda refused: (notification(*refused),),
+    )
+
     @app.callback(
         Output("notification-trigger", "data", allow_duplicate=True),
-        Input("confirm-qc-export", "n_clicks"),
+        Input("qc-export-request", "data"),
         [
             State("qc-export-dir", "value"),
             State("qc-export-filename", "value"),
@@ -539,616 +385,202 @@ def register_qc_callbacks(app: Dash):
         """Export QC plots to image files (background worker)."""
         if not n_clicks:
             return no_update
+        return _write_plot_images(set_progress, export_dir, export_filename,
+                                  config, figures)
 
-        try:
-            set_progress(({
-                "title": "Exporting QC plots",
-                "message": "Rendering figures to PNG; a toast will confirm "
-                           "when the files are written.",
-                "color": "info",
-            },))
-            # Determine export directory
-            main_dir = resolve_outdir_for_fingerprint(config)
-            if export_dir:
-                export_path = export_dir
-            else:
-                export_path = os.path.join(main_dir, "reports")
 
-            # Path traversal protection: ensure export path is within main_dir
-            if main_dir:
-                resolved_export = os.path.realpath(export_path)
-                resolved_base = os.path.realpath(main_dir)
-                if not resolved_export.startswith(resolved_base + os.sep) and resolved_export != resolved_base:
-                    return {
-                        "title": "Export Failed",
-                        "message": "Export directory must be within the results directory.",
-                        "color": "danger",
-                    }
-
-            # Create directory if it doesn't exist
-            os.makedirs(export_path, exist_ok=True)
-
-            # Determine base filename
-            base_filename = export_filename or "qc_plots"
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-            # Export each figure
-            figure_names = ["cumul_reads", "cumul_bp", "batch_reads", "batch_bp"]
-            export_files = []
-
-            for i, fig in enumerate(figures):
-                if fig:
-                    filename = f"{base_filename}_{figure_names[i]}_{timestamp}.png"
-                    filepath = os.path.join(export_path, filename)
-
-                    import plotly.io as pio
-
-                    pio.write_image(fig, filepath)
-                    export_files.append(filepath)
-
-            return {
-                "title": "Export Successful",
-                "message": f"Exported {len(export_files)} plots to {export_path}",
-                "color": "success",
-            }
-
-        except Exception as e:
-            return {
-                "title": "Export Failed",
-                "message": f"Failed to export plots: {str(e)}",
-                "color": "danger",
-            }
-
-    @app.callback(
-        Output("per-sample-table", "rowData"),
-        [
-            Input("results-fingerprint", "data"),
-            Input("selected-sample", "data"),
-            Input("update-interval", "n_intervals"),
-            # Tab-aware rendering (round-2 audit): pure display work for a
-            # possibly-hidden tab. Switching here fires this Input and
-            # renders the latest fingerprint. Detection callbacks are
-            # NEVER gated this way (see test_tab_gating).
-            Input("tabs", "active_tab"),
-        ],
-        [
-            State("app-config", "data"),
-            State("backend-status", "data"),
-        ],
-    )
-    def update_per_sample_table(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
-        """
-        Update the per-sample breakdown table with statistics for each barcode.
-
-        This table shows individual stats for each detected sample/barcode.
-        """
-        if active_tab != "qc-tab":
-            raise PreventUpdate
-        if interval_tick_is_redundant(ctx, "qc_per_sample_table", _fingerprint):
-            raise PreventUpdate
-        mark_rendered("qc_per_sample_table", _fingerprint)
-
-        # Check if we have valid config and main_dir
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return []
-
-        try:
-
-            # Get per-sample statistics summary
-            summary_df = get_sample_statistics_summary(main_dir)
-
-            if summary_df.empty:
-                return []
-
-            # Convert to records for DataTable
-            return summary_df.to_dict('records')
-
-        except Exception as e:
-            logging.error(f"Error updating per-sample table: {e}")
-            return []
-
-    @app.callback(
-        Output("base-quality-card-container", "children"),
-        [
-            Input("results-fingerprint", "data"),
-            Input("selected-sample", "data"),
-            Input("update-interval", "n_intervals"),
-            # Tab-aware rendering (round-2 audit): pure display work for a
-            # possibly-hidden tab. Switching here fires this Input and
-            # renders the latest fingerprint. Detection callbacks are
-            # NEVER gated this way (see test_tab_gating).
-            Input("tabs", "active_tab"),
-        ],
-        [
-            State("app-config", "data"),
-            State("backend-status", "data"),
-        ],
-    )
-    def update_base_quality_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
-        """
-        Update the base quality card showing Q20/Q30 rates and optional sparkline.
-
-        Data sources:
-        - FASTP: q20_bases, q30_bases, total_bases, quality_curves
-        - Seqkit (Chopper): Q20(%), Q30(%), sum_len
-        """
-        if active_tab != "qc-tab":
-            raise PreventUpdate
-        if interval_tick_is_redundant(ctx, "qc_base_quality", _fingerprint):
-            raise PreventUpdate
-        mark_rendered("qc_base_quality", _fingerprint)
-
-        # Default empty state
-        empty_state = EmptyStateMessage(
-            title="No Quality Data",
-            message="Base quality metrics will appear here once data is loaded",
-            icon="bi-speedometer2"
-        )
-
-        # Check if we have valid config and main_dir
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return empty_state
-
-        try:
-            fastp_dir = os.path.join(main_dir, "fastp")
-
-            # Initialize metrics. Quality rates are None until a source
-            # actually records them: a QC output without q20/q30 fields
-            # must render as "not recorded", not as 0.0% "Poor"
-            # (2026-08-17 audit, finding Q2).
-            q20_rate = None
-            q30_rate = None
-            total_bases = 0
-            quality_curve = None
-            source, seqkit_reads = "unknown", 0
-
-            # Try FASTP first (cached reduced payloads; the inline
-            # json.load-per-file version cost 2 x S parses per tick)
-            if os.path.exists(fastp_dir):
-                fastp_payloads = load_fastp_card_payloads(
-                    main_dir, selected_sample)
-                if fastp_payloads:
-                    source = "fastp"
-                    rates = fastp_quality_rates(fastp_payloads)
-                    total_bases = rates["total_bases"]
-                    q20_rate, q30_rate = rates["q20"], rates["q30"]
-                    for fastp_data in fastp_payloads:
-                        # Get quality curve (use first file's curve)
-                        read1_after = fastp_data.get("read1_after_filtering", {})
-                        curve = read1_after.get("quality_curves", {}).get("mean", [])
-                        if curve:
-                            quality_curve = curve
-                            break
-
-            # Fallback to seqkit if no FASTP data
-            if total_bases == 0:
-                seqkit_df = load_seqkit_stats(main_dir, selected_sample)
-                if not seqkit_df.empty:
-                    source = "seqkit"
-                    # Base-weighted over samples (a plain mean let a 10-read
-                    # sample count as much as a 1,000-read one).
-                    pooled = summarize_seqkit_rows(seqkit_df)
-                    total_bases, seqkit_reads = pooled["total_bases"], pooled["total_reads"]
-                    q20_rate, q30_rate = pooled["q20_percent"], pooled["q30_percent"]
-
-            # If no data, show empty state
-            if total_bases == 0:
-                return empty_state
-
-            # Generate BaseQualityCard component. Amplicon-mode flag
-            # comes from the operator's config (chopper_minlength<500
-            # or filtlong_min_length<500).
-            card = BaseQualityCard(
-                q20_rate=q20_rate,
-                q30_rate=q30_rate,
-                total_bases=total_bases,
-                quality_curve=quality_curve,
-                source=source,
-                amplicon_mode=_is_amplicon_mode(config),
-            )
-            return _seqkit_card_note(card, source, seqkit_reads, main_dir, selected_sample)
-
-        except Exception as e:
-            logging.error(f"Error updating base quality card: {e}")
-            return dbc.Alert(
-                f"Error loading base quality: {str(e)}",
-                color="danger",
-                className="text-center"
-            )
-
-    @app.callback(
-        Output("read-statistics-card-container", "children"),
-        [
-            Input("results-fingerprint", "data"),
-            Input("selected-sample", "data"),
-            Input("update-interval", "n_intervals"),
-            # Tab-aware rendering (round-2 audit): pure display work for a
-            # possibly-hidden tab. Switching here fires this Input and
-            # renders the latest fingerprint. Detection callbacks are
-            # NEVER gated this way (see test_tab_gating).
-            Input("tabs", "active_tab"),
-        ],
-        [
-            State("app-config", "data"),
-            State("backend-status", "data"),
-        ],
-    )
-    def update_read_statistics_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status):
-        """
-        Update the read statistics card showing mean length, N50, and GC content.
-
-        Data sources:
-        - FASTP: read1_mean_length (before/after), gc_content
-        - Seqkit (Chopper): avg_len, N50, GC(%)
-        """
-        if active_tab != "qc-tab":
-            raise PreventUpdate
-        if interval_tick_is_redundant(ctx, "qc_read_stats", _fingerprint):
-            raise PreventUpdate
-        mark_rendered("qc_read_stats", _fingerprint)
-
-        # Default empty state
-        empty_state = EmptyStateMessage(
-            title="No Read Statistics",
-            message="Read statistics will appear here once data is loaded",
-            icon="bi-rulers"
-        )
-
-        # Check if we have valid config and main_dir
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return empty_state
-
-        try:
-            fastp_dir = os.path.join(main_dir, "fastp")
-
-            # Initialize metrics
-            mean_length = 0.0
-            mean_length_before = None
-            n50 = gc_content = None
-            source, seqkit_reads = "unknown", 0
-
-            # Try FASTP first (cached reduced payloads)
-            if os.path.exists(fastp_dir):
-                fastp_payloads = load_fastp_card_payloads(
-                    main_dir, selected_sample)
-                if fastp_payloads:
-                    source = "fastp"
-                    summaries = [p.get("summary", {}) for p in fastp_payloads]
-
-                    # Weighted-average aggregation is a pure helper.
-                    _stats = aggregate_fastp_read_stats(summaries)
-                    mean_length = _stats["mean_length"]
-                    mean_length_before = _stats["mean_length_before"]
-                    gc_content = _stats["gc_content"]
-
-            # Fallback to seqkit if no FASTP data
-            if mean_length == 0:
-                seqkit_df = load_seqkit_stats(main_dir, selected_sample)
-                if not seqkit_df.empty:
-                    source = "seqkit"
-                    summary = summarize_seqkit_rows(seqkit_df)  # n50 None if pooled
-                    mean_length, n50, gc_content, seqkit_reads = (
-                        summary["mean_length"], summary["n50"],
-                        summary["gc_percent"], summary["total_reads"])
-
-            # If no data, show empty state
-            if mean_length == 0:
-                return empty_state
-
-            card = ReadStatisticsCard(
-                mean_length=mean_length,
-                mean_length_before=mean_length_before,
-                n50=n50,
-                gc_content=gc_content,
-                source=source,
-                amplicon_mode=_is_amplicon_mode(config),
-            )
-            return _seqkit_card_note(card, source, seqkit_reads, main_dir, selected_sample)
-
-        except Exception as e:
-            logging.error(f"Error updating read statistics card: {e}")
-            return dbc.Alert(
-                f"Error loading read statistics: {str(e)}",
-                color="danger",
-                className="text-center"
-            )
-
-    @app.callback(
-        Output("qc-stage-strip", "children"),
-        [
-            Input("results-fingerprint", "data"),
-            Input("selected-sample", "data"),
-            Input("update-interval", "n_intervals"),
-        ],
-        [
-            State("app-config", "data"),
-        ],
-    )
-    def update_stage_strip(_fingerprint, selected_sample, _n_intervals, config):
-        """
-        Render the Stage Strip: Raw -> Quality-filtered -> Classified pipeline overview.
-
-        All counts are cumulative-since-run-start so that every tab shows the
-        same time horizon for the same sample.
-
-        Slot data sources:
-        - Raw: FASTP before_filtering count (unavailable for Chopper pipelines)
-        - Quality-filtered: derived from Kraken2 cumulative as classified + unclassified
-          (total reads Kraken2 processed = total reads that passed chopper filtering,
-          since chopper feeds Kraken2 in the pipeline order)
-        - Classified: Kraken2 cumulative root.cumul_reads (classified reads)
-        """
-        if interval_tick_is_redundant(ctx, "qc_stage_strip", _fingerprint):
-            raise PreventUpdate
-        mark_rendered("qc_stage_strip", _fingerprint)
-
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return _build_stage_strip_empty()
-
-        try:
-            # Raw count only exists when FASTP produced before_filtering stats.
-            # For Chopper pipelines this branch is skipped and raw stays None.
-            raw_reads = kept_reads = None
-            is_chopper = True
-            filter_tool = "Chopper"
-
-            fastp_stats = load_fastp_data(main_dir, selected_sample)
-            reads_before = fastp_stats.get("total_reads_before", 0)
-            if reads_before > 0:
-                raw_reads = reads_before
-                is_chopper = False
-                filter_tool = "FASTP"
-            elif (chopper := load_chopper_counts(main_dir, selected_sample)):
-                raw_reads, kept_reads, is_chopper = (
-                    chopper.reads_in, chopper.reads_kept, False)
-
-            # Classification counts from cumulative Kraken2 — the authoritative
-            # run-total view. Filtered is derived from the same source to keep
-            # the horizon consistent.
-            cumul_df = load_kraken_data(main_dir, selected_sample)
-            classified_reads = 0
-            unclassified_reads = 0
-            if not cumul_df.empty:
-                classified_reads, unclassified_reads, _ = get_classification_stats(cumul_df)
-
-            filtered_reads = classified_reads + unclassified_reads
-
-            # If Kraken2 has not yet produced output (pipeline still warming up)
-            # but SeqKit stats are available, fall back to SeqKit's filtered count.
-            if filtered_reads == 0:
-                seqkit_df = load_seqkit_stats(main_dir, selected_sample)
-                if not seqkit_df.empty and "num_seqs" in seqkit_df.columns:
-                    filtered_reads = int(seqkit_df["num_seqs"].sum())
-
-            timestamp_str = datetime.now().strftime("%H:%M:%S")
-            return _build_stage_strip(
-                raw_reads=raw_reads,
-                filtered_reads=filtered_reads,
-                classified_reads=classified_reads,
-                unclassified_reads=unclassified_reads,
-                is_chopper=is_chopper,
-                filter_tool=filter_tool,
-                timestamp_str=timestamp_str,
-                amplicon_mode=_is_amplicon_mode(config),
-                kept_reads=kept_reads,
-            )
-
-        except Exception as e:
-            logging.error(f"Error updating stage strip: {e}")
-            return _build_stage_strip_empty()
-
-    # =========================================================================
-    # QC REPORT EXPORT
-    # =========================================================================
-
+def _register_csv_export(app: Dash):
     @app.callback(
         Output("download-qc-report", "data"),
         Input("export-qc-report", "n_clicks"),
         [
             State("selected-sample", "data"),
             State("app-config", "data"),
+            State("backend-status", "data"),
         ],
         prevent_initial_call=True,
     )
-    def export_qc_report(n_clicks, selected_sample, config):
-        """Export QC metrics as a CSV report."""
+    def export_qc_report(n_clicks, selected_sample, config, status=None):
+        """The selected sample's QC view as CSV (C10): the numbers the page
+        shows, with the view's state when it holds none."""
         if not n_clicks or not config:
             return no_update
+        view = _sample_view(config, selected_sample, status)
+        return csv_download(selected_sample, qc_csv(view),
+                            datetime.now().strftime('%Y%m%d_%H%M%S'))
 
+
+def _write_plot_images(set_progress, export_dir, export_filename, config,
+                       figures):
+    """Write the four figures as PNG files under the results folder."""
+    try:
+        set_progress(({
+            "title": "Exporting QC plots",
+            "message": "Rendering figures to PNG; a toast will confirm "
+                       "when the files are written.",
+            "color": "info",
+        },))
+        # Determine export directory
         main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir:
-            return no_update
+        export_path = export_dir or os.path.join(main_dir, "reports")
 
-        try:
-            fastp_data = load_fastp_data(main_dir, selected_sample)
-            seqkit_data = load_seqkit_stats(main_dir, selected_sample)
-
-            rows = []
-
-            if fastp_data and fastp_data.get("total_reads_before", 0) > 0:
-                rows.append({
-                    "metric": "Total Reads (pre-filter)",
-                    "value": fastp_data.get("total_reads_before", 0),
-                })
-                rows.append({
-                    "metric": "Total Reads (post-filter)",
-                    "value": fastp_data.get("total_reads_after", 0),
-                })
-                before = fastp_data.get("total_reads_before", 0)
-                after = fastp_data.get("total_reads_after", 0)
-                rate = (after / before * 100) if before > 0 else 0
-                rows.append({
-                    "metric": "Pass Rate (%)",
-                    "value": f"{min(rate, 100.0):.1f}",
-                })
-                # The card's computation: the loader's flat dict carries no
-                # q20/q30/gc keys, so the export wrote "N/A" beside the card.
-                rates = fastp_quality_rates(load_fastp_card_payloads(main_dir, selected_sample))
-                for label, key in (("Q20 Rate (%)", "q20"), ("Q30 Rate (%)", "q30"),
-                                   ("GC Content (%)", "gc")):
-                    rows.append({
-                        "metric": label,
-                        "value": f"{rates[key]:.1f}" if rates[key] is not None else "not recorded",
-                    })
-
-            if not seqkit_data.empty:
-                rows.append({
-                    "metric": "SeqKit Total Sequences",
-                    "value": int(seqkit_data["num_seqs"].sum()) if "num_seqs" in seqkit_data.columns else "N/A",
-                })
-                pooled = summarize_seqkit_rows(seqkit_data)
-                if "avg_len" in seqkit_data.columns:
-                    rows.append({
-                        "metric": "Average Read Length",
-                        "value": f"{pooled['mean_length']:.0f}",
-                    })
-                for label, key in (("Mean Read Quality (Phred)", "mean_quality"),
-                                   ("Q20 Rate (%)", "q20_percent"),
-                                   ("Q30 Rate (%)", "q30_percent"),
-                                   ("GC Content (%)", "gc_percent"),
-                                   ("Read Length N50", "n50")):
-                    if pooled.get(key) is not None:
-                        rows.append({"metric": label, "value": f"{pooled[key]:.1f}"
-                                     if isinstance(pooled[key], float) else pooled[key]})
-
-            if not rows:
-                return no_update
-
-            df = pd.DataFrame(rows)
-            sample_label = selected_sample if selected_sample and selected_sample != "All Samples" else "all_samples"
-            filename = f"qc_report_{sample_label}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-
+        # Path traversal protection: within the results folder only
+        problem = export_dir_refusal(main_dir, export_path)
+        if problem:
             return {
-                "content": df.to_csv(index=False),
-                "filename": filename,
-                "type": "text/csv",
+                "title": "Export Failed",
+                "message": problem,
+                "color": "danger",
             }
 
-        except Exception as e:
-            logging.error(f"Error exporting QC report: {e}")
-            return no_update
+        base_filename = export_filename or "qc_plots"
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        figure_names = ["cumul_reads", "cumul_bp", "batch_reads", "batch_bp"]
+        # Every file's own path is checked too, before any is written: the
+        # file name could otherwise leave the results folder (S-I2).
+        paths = [os.path.join(export_path, f"{base_filename}_{name}_"
+                              f"{timestamp}.png") for name in figure_names]
+        for path in paths:
+            problem = export_dir_refusal(main_dir, path)
+            if problem:
+                return {"title": "Export Failed", "message": problem,
+                        "color": "danger"}
+        os.makedirs(export_path, exist_ok=True)
+        export_files = []
 
-    # =========================================================================
-    # ACTION GUIDANCE BANNER
-    # Provides plain-language next-step guidance based on current QC metrics.
-    # =========================================================================
+        import plotly.io as pio
+        for fig, filepath in zip(figures, paths):
+            if fig:
+                pio.write_image(fig, filepath)
+                export_files.append(filepath)
 
+        return {
+            "title": "Export Successful",
+            "message": f"Exported {len(export_files)} plots to {export_path}",
+            "color": "success",
+        }
+
+    except Exception as e:
+        return {
+            "title": "Export Failed",
+            "message": f"Failed to export plots: {str(e)}",
+            "color": "danger",
+        }
+
+
+# =========================================================================
+# SAMPLE BREAKDOWN AND THE TWO CARDS
+# =========================================================================
+
+def _register_table_and_cards(app: Dash):
     @app.callback(
-        Output("qc-action-guidance-container", "children"),
-        [
-            Input("results-fingerprint", "data"),
-            Input("selected-sample", "data"),
-            Input("update-interval", "n_intervals"),
-        ],
+        [Output("per-sample-table", "rowData"), _rendered("table")[0]],
+        _per_sample_inputs(tab_gated=True),
         [
             State("app-config", "data"),
+            State("backend-status", "data"),
+            _rendered("table")[1],
         ],
     )
-    def update_qc_action_guidance(_fingerprint, selected_sample, _n_intervals, config):
-        """
-        Generate a contextual action guidance banner based on QC metrics.
+    def update_per_sample_table(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                rendered_fp=None):
+        """The Sample Breakdown rows, one per sample whatever the selection,
+        from the table view (built once per results folder and epoch)."""
+        _skip(_fingerprint, rendered_fp, active_tab)
+        table = gather_qc_table(config=config or {}, main_dir=_main_dir(config))
+        if table.state == TABLE_STATE_ERROR:
+            _warn_table_failure_once(table.message)
+        return table_row_data(table), fp_to_store(_fingerprint)
 
-        Translates raw metrics into plain-language recommendations for
-        operators who may not have bioinformatics expertise.
-        """
-        if interval_tick_is_redundant(ctx, "qc_action_guidance", _fingerprint):
-            raise PreventUpdate
-        mark_rendered("qc_action_guidance", _fingerprint)
+    @app.callback(
+        [Output("base-quality-card-container", "children"), _rendered("base-quality")[0]],
+        _per_sample_inputs(tab_gated=True),
+        [
+            State("app-config", "data"),
+            State("backend-status", "data"),
+            _rendered("base-quality")[1],
+        ],
+    )
+    def update_base_quality_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                 rendered_fp=None):
+        """The Base Quality card of the selected sample's view."""
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (render_base_quality(_sample_view(config, selected_sample,
+                                                 status, _fingerprint)),
+                fp_to_store(_fingerprint))
 
-        main_dir = resolve_outdir_for_fingerprint(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return ""
+    @app.callback(
+        [Output("read-statistics-card-container", "children"), _rendered("read-stats")[0]],
+        _per_sample_inputs(tab_gated=True),
+        [
+            State("app-config", "data"),
+            State("backend-status", "data"),
+            _rendered("read-stats")[1],
+        ],
+    )
+    def update_read_statistics_card(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                    rendered_fp=None):
+        """The Read Statistics card of the selected sample's view."""
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (render_read_statistics(_sample_view(config, selected_sample,
+                                                    status, _fingerprint)),
+                fp_to_store(_fingerprint))
 
-        try:
-            # Gather metrics
-            tot_reads_pre_filt = 0
-            tot_passed_reads = 0
-            classified_reads = 0
-            total_kraken_reads = 0
+    @app.callback(
+        [Output("qc-after-filtering-source", "children"), _rendered("after-filtering")[0]],
+        _per_sample_inputs(tab_gated=True),
+        [
+            State("app-config", "data"),
+            State("backend-status", "data"),
+            _rendered("after-filtering")[1],
+        ],
+    )
+    def update_after_filtering_source(_fingerprint, selected_sample, _n_intervals, active_tab, config, status,
+                                      rendered_fp=None):
+        """The source beside "After filtering" (C11): the tool the cards
+        were read from, decided by the view."""
+        _skip(_fingerprint, rendered_fp, active_tab)
+        return (after_filtering_source(_sample_view(config, selected_sample,
+                                                    status, _fingerprint)),
+                fp_to_store(_fingerprint))
 
-            fastp_stats = load_fastp_data(main_dir, selected_sample)
-            if fastp_stats.get("total_reads_after", 0) > 0:
-                tot_reads_pre_filt = fastp_stats["total_reads_before"]
-                tot_passed_reads = fastp_stats["total_reads_after"]
 
-            chopper = (None if tot_reads_pre_filt
-                       else load_chopper_counts(main_dir, selected_sample))
-            if chopper:
-                # chopper's input and kept counts are one measured pair;
-                # its input over SeqKit's (lagging) count is not a pass rate.
-                tot_reads_pre_filt, tot_passed_reads = chopper.reads_in, chopper.reads_kept
+# =========================================================================
+# STAGE STRIP AND ACTION GUIDANCE (not tab-gated)
+# =========================================================================
 
-            kraken_df = load_kraken_data(main_dir, selected_sample)
+def _register_strip_and_guidance(app: Dash):
+    @app.callback(
+        [Output("qc-stage-strip", "children"), _rendered("stage-strip")[0]],
+        _per_sample_inputs(tab_gated=False),
+        [
+            State("app-config", "data"),
+            State("backend-status", "data"),
+            _rendered("stage-strip")[1],
+        ],
+    )
+    def update_stage_strip(_fingerprint, selected_sample, _n_intervals, config, status=None,
+                           rendered_fp=None):
+        """Raw -> quality-filtered -> classified, from the selected sample's
+        view, dated by when the results last changed (C8)."""
+        _skip(_fingerprint, rendered_fp, tab_gated=False)
+        return (render_stage_strip(_sample_view(config, selected_sample,
+                                                status, _fingerprint).stage),
+                fp_to_store(_fingerprint))
 
-            if tot_passed_reads == 0:
-                # Filtered read count only: chopper/filtlong record no
-                # pre-filter count, and Kraken2 classifies FILTERED reads.
-                seqkit_data = load_seqkit_stats(main_dir, selected_sample)
-                if not seqkit_data.empty and "num_seqs" in seqkit_data.columns:
-                    tot_passed_reads = int(seqkit_data["num_seqs"].sum())
-
-            if not kraken_df.empty:
-                classified_reads, unclassified_reads, _ = get_classification_stats(kraken_df)
-                total_kraken_reads = classified_reads + unclassified_reads
-
-            if tot_reads_pre_filt == 0 and tot_passed_reads == 0 and total_kraken_reads == 0:
-                return ""
-
-            issues, is_action = qc_guidance_issues(
-                pre_filter=tot_reads_pre_filt or None,
-                passed=tot_passed_reads,
-                classified=classified_reads,
-                total_classified_input=total_kraken_reads,
-            )
-
-            # Render guidance with the locked WCAG AA token pairs
-            # (matches Stage Strip delta + AgGrid cell colors).
-            def _guidance_box(bg, fg, accent, icon, lead, body):
-                return html.Div(
-                    [
-                        html.I(className=f"bi bi-{icon} me-2"),
-                        html.Strong(lead),
-                        body,
-                    ],
-                    style={
-                        "backgroundColor": bg,
-                        "color": fg,
-                        "border": "1px solid #e9ecef",
-                        "borderLeft": f"6px solid {accent}",
-                        "borderRadius": "8px",
-                        "padding": "12px 16px",
-                    },
-                    className="mb-0",
-                )
-
-            if not issues:
-                if tot_reads_pre_filt > 0 or tot_passed_reads > 0 or total_kraken_reads > 0:
-                    return _guidance_box(
-                        bg="#d4edda", fg="#155724", accent="#155724",
-                        icon="check-circle-fill",
-                        lead="Data quality looks good. ",
-                        body=html.Span(
-                            "Proceed to the Organisms or Validation tabs to review findings."
-                        ),
-                    )
-                return ""
-
-            if is_action:
-                bg, fg, accent, icon = "#f8d7da", "#721c24", "#721c24", "exclamation-octagon-fill"
-                lead = "Action needed: "
-            else:
-                bg, fg, accent, icon = "#fff3cd", "#664d03", "#664d03", "exclamation-triangle-fill"
-                lead = "Review recommended: "
-
-            return _guidance_box(
-                bg=bg, fg=fg, accent=accent, icon=icon, lead=lead,
-                body=html.Ul([html.Li(issue) for issue in issues], className="mb-0 mt-2"),
-            )
-
-        except Exception as e:
-            logging.error(f"Error generating QC action guidance: {e}")
-            return ""
+    @app.callback(
+        [Output("qc-action-guidance-container", "children"), _rendered("guidance")[0]],
+        _per_sample_inputs(tab_gated=False),
+        [
+            State("app-config", "data"),
+            State("backend-status", "data"),
+            _rendered("guidance")[1],
+        ],
+    )
+    def update_qc_action_guidance(_fingerprint, selected_sample, _n_intervals, config, status=None,
+                                  rendered_fp=None):
+        """The plain-language guidance banner of the selected sample's view."""
+        _skip(_fingerprint, rendered_fp, tab_gated=False)
+        return (render_guidance(_sample_view(config, selected_sample, status,
+                                             _fingerprint).guidance),
+                fp_to_store(_fingerprint))

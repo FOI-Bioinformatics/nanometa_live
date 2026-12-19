@@ -25,8 +25,10 @@ _NANOMETANF_PATH = Path(
 _MONITORING = (_NANOMETANF_PATH / "subworkflows" / "local"
                / "realtime_monitoring" / "main.nf")
 _CONFIG = _NANOMETANF_PATH / "nextflow.config"
-_FORM = (Path(__file__).resolve().parents[1] / "nanometa_live" / "app"
-         / "components" / "config_form.py")
+# The form's words live in the field registry since plan 4b; the Dash form
+# (app/components/config_form.py) draws them from there.
+_FORM = (Path(__file__).resolve().parents[1] / "nanometa_live" / "viewmodels"
+         / "configuration_fields.py")
 
 
 @pytest.mark.skipif(

@@ -1,0 +1,23 @@
+{
+  "badge": {
+    "label": "Not configured",
+    "level": "unconfigured",
+    "note": "Load a configuration to see readiness checks."
+  },
+  "blocks_start": [
+    "Readiness check failed: No configuration loaded"
+  ],
+  "checked": true,
+  "checks": [],
+  "computed_at": 1790000000.0,
+  "epoch": 7,
+  "error": "No configuration loaded",
+  "ready": false,
+  "summary": {
+    "critical_failures": 0,
+    "failed": 0,
+    "passed": 0,
+    "total": 0,
+    "warnings": 0
+  }
+}

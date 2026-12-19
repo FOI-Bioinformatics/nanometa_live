@@ -83,8 +83,39 @@ What to do (immediate):
 4. Click "Generate Report" for detailed species info.
 5. Follow your organisation's reporting protocol.
 6. Contact appropriate authorities per local guidelines.
+7. Press **Acknowledge** on the alert card to record that it was seen.
 
 Priority: immediate.
+
+#### What Acknowledge does and does not do
+
+- It writes the time, the organism and its number of reads to
+  `<results folder>/logs/alert_acknowledgements.tsv`, and the card and the
+  exported report state it.
+- It does **not** turn the verdict green, hide the card or stop the screening.
+  The banner stays ACTION REQUIRED.
+- It records no name. Write down who saw the alert as your protocol asks.
+- When more reads arrive afterwards, the card says so and offers
+  **Acknowledge again**.
+- There is no undo.
+
+#### Checking a detection after the run
+
+1. Wait until the analysis has ended.
+2. On the **Organisms** page press **Validate** on the organism's card, choose
+   the method and press **Start Validation**.
+3. To stop it, press **Cancel validation** in the same dialog. Closing the
+   dialog does not stop it.
+4. A new analysis cannot be started until the validation has ended or has been
+   cancelled.
+
+"Partial Match" on a card is not a confirmation. Since December 2026 a card
+reads "BLAST Verified" only where the Validation page reads Confirmed (80% of
+the reads, 90% identity, 10 reads), so a result that read "Verified" in an
+earlier version can read "Partial Match" now.
+
+If a validation fails, the dialog says why, and the details are in
+`<results folder>/logs/on_demand_validation_<date>_<time>.log`.
 
 ---
 
@@ -146,6 +177,55 @@ and the Nextflow plugins -- optionally also pre-warmed conda environments or
 container images. The **Kraken2 database is not included** because of its size;
 copy it separately (for example on the same drive).
 
+The taxid mappings and the database index belong to a project: the export
+takes them from the build machine's project (`<project>/.nanometa/mappings`)
+and the import restores them under `<import folder>/.nanometa/mappings`,
+which a launch with `--config <import folder>/config.yaml` reads. An
+application that is already running when the bundle is imported copies the
+mapping files it does not already hold into its own project. On the command
+line, `nanometa-prepare deploy`, `check` and `export` use the same project
+as the application does for the same `--config`; `--project <folder>`
+names another one.
+
+### Preparing on the command line: `nanometa-prepare deploy`
+
+```bash
+nanometa-prepare deploy --config config.yaml --db /data/kraken2_db
+nanometa-prepare deploy --config config.yaml --output bundle.tar.gz   # then export a bundle
+```
+
+`deploy` runs the same eight preparation stages as the Preparation page
+and the Watchlist & Preparation tab (verify the database, build the
+taxonomy index, generate the taxid mappings, download the reference
+genomes, build their BLAST databases, cache the organism names, check the
+tools, check readiness). It skips the index, the mappings and the
+organism-name cache when they exist; `--no-skip` redoes them. Genomes are
+never fetched again when present. It prints each stage's result (done,
+warnings, failed, skipped or cancelled, with the names of genomes that
+could not be fetched) and writes it where the application reads it, so the
+Preparation page shows the same last results. It exits 1 when the database
+could not be verified or the index could not be built, and exports a bundle
+with `--output` only after a successful run.
+
+**One preparation at a time per computer.** Every preparation, from
+`deploy` or from either interface, and every bundle export and import, takes
+the installation's lock file `<data folder>/preparation.lock` (the data
+folder is `~/.nanometa` unless the configuration's `data_dir`, the
+`NANOMETA_DATA_DIR` environment variable or the application's `--data-dir`
+names another; `deploy --home <folder>` takes the lock in that folder). It
+is held by the installation, not by a
+project, because the genome cache, the BLAST databases and the
+organism-name cache are shared by every project. A second preparation is
+refused at once, never queued: `deploy` prints a sentence naming where the
+running one was started (for example "A preparation started from Dash is
+running (Scan Database). Wait for it to finish or cancel it there.") and
+exits 1, and the interfaces refuse a start while `deploy` runs, naming the
+command line. Wait for the running one to finish, or stop it where it was
+started (Ctrl-C for `deploy`). The lock is released when the process ends,
+also when it is killed. `--project <folder>` names the project whose
+mappings and stage results `deploy` writes; the lock stays the
+installation's.
+
 ### What does NOT transfer: install these on the field machine while it is online
 
 The bundle does not carry Nanometa Live itself, Nextflow, Java or conda.
@@ -205,7 +285,27 @@ departure. A bundle that imports cleanly has not yet proven it can run.
    per-process environments so the field machine does not build them on first
    run; it adds roughly 30 minutes and several GB, and keeps the same-OS/arch
    restriction above.
-4. The bundle is written to the chosen folder.
+4. The bundle is written to the chosen folder. It is written under a
+   temporary name (`.<name>.<random>.partial`) and given its own name only
+   when it is complete, so a file carrying the bundle's name is always a
+   finished bundle. An existing file of that name is not replaced unless
+   **Replace the existing file** is ticked (`--replace` on the command
+   line); a cancelled or failed export leaves the existing file as it was.
+
+The same export, verify and import can be run from the newer interface at
+`http://localhost:8050/v2/deployment` (Set-up > Deployment), and from the
+command line (`nanometa-prepare export`, `verify`, `import`). There, Cancel
+also ends a running `docker pull`, `apptainer pull` or pre-warm run. In the
+Dash tab, Cancel ends the worker; a container pull it had started can keep
+running until it finishes on its own. An export or import is refused while
+a preparation, or another export or import, runs on the computer; the
+sentence names where it was started. Only the computer running Nanometa
+Live can export, verify or import; a page opened from another computer can
+read the Deployment page.
+
+The Deploy Offline wizard was removed (2026-12-09). To prepare and export
+in one go, run **Run Preparation** (Run All on the Preparation page, or
+`nanometa-prepare deploy --output ...`), then export.
 
 ### 2. Transfer
 
@@ -220,6 +320,24 @@ bundle size in free space for extraction.
    this machine.
 3. If the bundle was pre-warmed, run `source activate_offline_envs.sh` from the
    install directory in the shell that launches Nanometa Live.
+
+An import is refused while an analysis is running or starting, or while an
+on-demand validation runs (on the command line only when `--config` names
+the configuration whose run to check), and Start Analysis is refused while
+an import runs. An import can be cancelled while it extracts and checks the
+bundle; once it starts copying into this installation it runs to its end.
+An import that stops partway (the computer was switched off, the process
+was killed) leaves a marker file, and the readiness checklist then shows a
+CRITICAL row **Bundle Import** naming the bundle and its start time: import
+the bundle again. When the bundle is no longer available, the marker file
+`<data folder>/.bundle-import-in-progress.json` can be removed by hand once
+you accept that the installation holds a partly copied bundle (the row then
+clears); alternatively, setting `NANOMETA_ALLOW_NOT_READY=1` before starting
+Nanometa Live overrides the Start gate while the marker stays. Neither makes
+the partial copy complete. When the bundle carried the taxonomy index and the taxid
+mappings for the configured database, the Preparation stages "Building
+taxonomy index" and "Generating taxid mappings" read "Imported from a
+bundle built on <date>." instead of "Not run".
 
 Messages you may see on import, and what to do:
 
@@ -240,6 +358,12 @@ Messages you may see on import, and what to do:
 Offline mode is enabled automatically. Open the **Watchlist & Preparation**
 tab, run the **Readiness** checklist until everything is green, then click
 **Start Analysis**.
+
+The imported configuration is the running application's until it stops.
+Nanometa Live starts from its defaults, or from the file named with
+`--config`, never from the last session, so after a restart start it with
+the file the import wrote: `nanometa-live --config <install directory>/config.yaml`.
+The import's message names that file.
 
 ---
 
@@ -352,6 +476,23 @@ that finds nothing new is near-zero cost. Raise the active interval
 if the dashboard feels sluggish on a slow host (often a sign you
 should also tune the knobs above).
 
+### Returning to the previous server
+
+By default the dashboard is served by a server that also pushes status
+changes to the browser as they occur. A page opened over plain HTTP at a
+network address (for example `http://<machine address>:8050` after
+`--host 0.0.0.0`) receives no pushed changes and updates at its polling
+interval, because browsers provide the interface that shares one stream
+between tabs only over https or on the local machine. If it misbehaves on a particular
+machine, set `NANOMETA_SERVER=werkzeug` before starting Nanometa Live (or
+use `--debug`) to run the previous server. In that mode the HTTP API is
+not available and the dashboard updates only at its polling interval
+(`update_interval_seconds` while a run is active, `idle_update_interval_seconds`
+otherwise), so a change in the results can take up to one interval to appear.
+The browser console may show one error for a request to `/api/v1/events`;
+it is harmless. The same server is used automatically, with a warning in the
+log, when the packages the new server needs cannot be imported.
+
 ### Verifying your tuning
 
 After updating `config.yaml` and restarting Nanometa Live:
@@ -456,6 +597,8 @@ Intermediate
 - [ ] Interpret QC statistics.
 - [ ] Identify samples needing attention.
 - [ ] Follow action guidance for an alert.
+- [ ] Acknowledge an alert and find it in the exported report.
+- [ ] Validate an organism after a run, and cancel a validation.
 - [ ] Export an organism list from the taxonomy tab.
 
 Advanced

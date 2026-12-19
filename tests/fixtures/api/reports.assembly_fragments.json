@@ -1,0 +1,143 @@
+{
+  "epoch": 7,
+  "error": null,
+  "results_dir": "/results/demo",
+  "view": {
+    "assembly": {
+      "assemblies": [
+        {
+          "contigs": [
+            {
+              "circular": false,
+              "depth": 4.0,
+              "depth_text": "4.0x",
+              "length": 38949,
+              "name": "contig_1"
+            }
+          ],
+          "contigs_note": "",
+          "depth_note": "Median contig depth 4x. A usable draft of a bacterial genome needs roughly 30x, so these contigs are fragments rather than a genome.",
+          "kpis": [
+            {
+              "estimated": false,
+              "key": "contigs",
+              "label": "Contigs",
+              "text": "63",
+              "value": 63.0
+            },
+            {
+              "estimated": false,
+              "key": "total_length",
+              "label": "Total bp",
+              "text": "570,013",
+              "value": 570013.0
+            },
+            {
+              "estimated": false,
+              "key": "largest_contig",
+              "label": "Largest bp",
+              "text": "38,949",
+              "value": 38949.0
+            },
+            {
+              "estimated": false,
+              "key": "n50",
+              "label": "N50",
+              "text": "12,368",
+              "value": 12368.0
+            },
+            {
+              "estimated": false,
+              "key": "circular_contigs",
+              "label": "Circular",
+              "text": "0",
+              "value": 0.0
+            },
+            {
+              "estimated": false,
+              "key": "median_depth",
+              "label": "Median depth",
+              "text": "4x",
+              "value": 4.0
+            }
+          ],
+          "low_depth_override": true,
+          "median_depth": 4.0,
+          "override_note": "Assembling taxid 263 in barcode05 at 0.21x: the contigs will be fragments.",
+          "sample": "barcode05",
+          "target": "barcode05, taxid 263",
+          "taxid": 263
+        }
+      ],
+      "declined": [],
+      "declined_message": "",
+      "declined_title": "",
+      "failed_message": "",
+      "failed_tasks": [],
+      "failed_title": "",
+      "message": "",
+      "state": "produced",
+      "title": "",
+      "unrecognised": [
+        {
+          "sample": "barcode09",
+          "target": "barcode09",
+          "taxid": null,
+          "text": "The assembly record for barcode09 is not recognised by this version (decision \"queued\", reason \"later\"). Text the pipeline wrote."
+        }
+      ],
+      "unrecognised_title": "Assembly records not recognised (1)"
+    },
+    "multiqc_key": null,
+    "performance": null,
+    "pipeline_reports": [
+      {
+        "content_stamp": null,
+        "description": "Verdict, pathogen screening, validation and QC summary written when the run ends (self-contained HTML).",
+        "key": "operator_report",
+        "label": "Run Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Aggregated QC + classification across all samples and tools.",
+        "key": "multiqc",
+        "label": "MultiQC Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Per-task CPU / memory / runtime and success/failure summary.",
+        "key": "exec_report",
+        "label": "Nextflow Execution Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Gantt-style task execution over time.",
+        "key": "exec_timeline",
+        "label": "Execution Timeline",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Tab-separated per-task metrics (status, duration, memory).",
+        "key": "exec_trace",
+        "label": "Execution Trace",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      }
+    ],
+    "pipeline_reports_note": "No pipeline reports found in this results directory. MultiQC and the Nextflow execution report appear here after a run completes.",
+    "taxpasta": null
+  }
+}

@@ -15,15 +15,18 @@ import hashlib
 import logging
 import platform
 import threading
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # Windows: file locking not available
+import fcntl
 from datetime import datetime
 from typing import Dict, Any, Optional, Tuple, IO
 
 from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+from nanometa_live.core.workflow import run_lock
+from nanometa_live.core.utils.task_names import task_label
+from nanometa_live.core.workflow.confirmation_settings import (
+    CONFIRMATION_SETTING_KEYS)
 from nanometa_live.core.workflow.nextflow_manager import NextflowManager
+from nanometa_live.core.workflow.process_lock import creation_time
+from nanometa_live.core.workflow.transition_outcomes import BackendTransitions
 
 
 _PROCESS_ERROR_RE = re.compile(r"Error executing process\s*>\s*'([^']+)'")
@@ -38,7 +41,7 @@ def _failed_process_names(error_text):
     """
     names = []
     for full in _PROCESS_ERROR_RE.findall(str(error_text or "")):
-        label = full.split(":")[-1].strip()
+        label = task_label(full)
         if label and label not in names:
             names.append(label)
     return names
@@ -51,7 +54,14 @@ def _parse_bool(value):
     return bool(value)
 
 
-class BackendManager:
+# nanometanf's default realtime_processing_grace_period (nextflow.config).
+PIPELINE_DEFAULT_GRACE_MINUTES = 5
+# How much longer than the pipeline's own timer (timeout plus grace) the
+# GUI's inactivity backstop waits before it stops a real-time run.
+BACKSTOP_MARGIN_MINUTES = 5
+
+
+class BackendManager(BackendTransitions):
     """Manages backend processes for Nanometa Live using nanometanf pipeline."""
 
     def __init__(self, data_dir: str):
@@ -81,15 +91,13 @@ class BackendManager:
         # wake from its final sleep after run 2 had taken a new lock and
         # close run 2's descriptor (audit 2026-11-06, finding 12).
         self._lock_generation = 0
-        # Start/stop transition state for the async click path. start() and
-        # stop() block for tens of seconds (preflight probes, process.wait);
-        # the GUI runs them in a daemon THREAD in this process -- the
-        # subprocess handles live here, so a DiskcacheManager worker process
-        # cannot own them -- and the status tick surfaces the terminal
-        # result via consume_transition_result() (round-2 audit,
-        # 2026-08-22).
-        self._transition_lock = threading.Lock()
-        self._transition: Optional[Dict[str, Any]] = None
+        # The four fields above change together under this lock, so that a
+        # release takes either the whole old lock or nothing of a new one.
+        # Innermost: _release_lock is also called with _status_lock held.
+        self._lock_fields = threading.Lock()
+        # Start/stop transitions and their outcomes by id
+        # (transition_outcomes.py).
+        self._init_transitions()
         self.status = {
             "running": False,
             "pipeline_status": "idle",
@@ -110,6 +118,22 @@ class BackendManager:
         os.makedirs(self.log_dir, exist_ok=True)
 
         logging.info("BackendManager initialized with NextflowManager")
+
+    # Keys describing how the previous run ended; start() drops them
+    # (_mark_started_locked) and a launch in flight reports them as None.
+    _END_RECORD_KEYS = ("stop_reason", "ended_at", "unprocessed_input_files",
+                        "completion_note")
+
+    # Derived or mirrored values a started run has at launch: get_status()
+    # derives completed/stopped_run from pipeline_status "running", start()
+    # sets errors to [], and the launcher's reset gives the task counts.
+    _LAUNCH_RESET_VALUES = {
+        "completed": False,
+        "stopped_run": False,
+        "errors": [],
+        "processes_failed": 0,
+        "failed_tasks": [],
+    }
 
     # Blocked path prefixes for security
     BLOCKED_PATH_PREFIXES = [
@@ -205,28 +229,7 @@ class BackendManager:
             path, description, must_exist=False, allow_creation=True
         )
 
-    @staticmethod
-    def _process_exists(pid: int) -> bool:
-        """
-        Check whether a process with the given PID is still running.
-
-        Args:
-            pid: Process ID to check
-
-        Returns:
-            True if the process exists, False otherwise
-        """
-        try:
-            os.kill(pid, 0)  # Signal 0 checks existence without affecting process
-            return True
-        except PermissionError:
-            # The process exists but belongs to another user: signal 0 is
-            # refused, which is proof of life, not of death. Returning False
-            # here called another operator's live lock stale (audit
-            # 2026-11-06, finding 27).
-            return True
-        except (OSError, ProcessLookupError):
-            return False
+    _process_exists = staticmethod(run_lock.process_exists)
 
     def _lock_target_dir(self) -> str:
         """The directory the exclusive run lock must guard.
@@ -274,30 +277,31 @@ class BackendManager:
             msg = self._orphan_message(orphan)
             logging.error(msg)
             return False, msg
-        self._reclaim_stale_lock(lock_file)
 
         try:
-            # Open without truncating: 'w' emptied the holder's JSON before
-            # flock could refuse, so a second instance reported an empty
-            # "Lock info". Truncate only once the lock is ours.
-            self._lock_fd = open(lock_file, 'a+')
-
-            # Try to acquire exclusive, non-blocking lock
-            if fcntl:
-                fcntl.flock(self._lock_fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with self._status_lock:
+            try:
+                lock = run_lock.open_locked(results_dir)
+            except BlockingIOError:
+                if not self._reclaim_stale_lock(lock_file):
+                    raise
+                lock = run_lock.open_locked(results_dir)
+            except PermissionError:
+                if not run_lock.remove_unwritable_stale(results_dir):
+                    if run_lock.flock_held(results_dir):
+                        raise BlockingIOError from None
+                    raise
+                lock = run_lock.open_locked(results_dir)
+            with self._lock_fields:
+                self._lock_fd = lock
                 self._lock_file_path = lock_file
                 self._lock_generation += 1
-
-            # Write lock info for debugging
-            lock_info = {
-                "pid": os.getpid(),
-                "hostname": platform.node(),
-                "user": os.environ.get("USER", "unknown"),
-                "acquired_at": datetime.now().isoformat(),
-                "data_dir": self.data_dir
-            }
-            self._lock_info = lock_info
+                self._lock_info = {
+                    "pid": os.getpid(),
+                    "hostname": platform.node(),
+                    "user": os.environ.get("USER", "unknown"),
+                    "acquired_at": datetime.now().isoformat(),
+                    "data_dir": self.data_dir
+                }
             self._write_lock_info()
 
             logging.info(f"Acquired lock on results directory: {results_dir}")
@@ -307,21 +311,24 @@ class BackendManager:
             # Another process has the lock
             error_msg = self._held_lock_message(lock_file)
             logging.error(error_msg)
-            self._lock_fd = None
             return False, error_msg
 
-        except (PermissionError, OSError, ValueError) as e:
+        except (OSError, ValueError) as e:
             logging.exception(f"Error acquiring lock: {e}")
-            if self._lock_fd:
-                self._lock_fd.close()
-                self._lock_fd = None
             return False, f"Error acquiring lock: {e}"
 
     @classmethod
-    def _reclaim_stale_lock(cls, lock_file: str) -> None:
-        """Remove a lock whose GUI is dead (the orphan check ran first)."""
-        if not os.path.exists(lock_file):
-            return
+    def _reclaim_stale_lock(cls, lock_file: str) -> bool:
+        """Remove a held lock file whose GUI is dead (the orphan check ran
+        first): a process that GUI forked can keep its flock. Whether it was
+        removed.
+
+        Asked only after the lock was refused for the time ``open_locked``
+        waits. The file of a dead GUI that nobody holds is taken as it is,
+        and a start that has just taken it has written its own record by
+        then; read before the attempt, the old record made a second start
+        remove the file the first one had locked.
+        """
         try:
             with open(lock_file, 'r') as f:
                 lock_data = json.load(f)
@@ -331,8 +338,10 @@ class BackendManager:
                     f"Removing stale lock file (PID {pid} no longer running)"
                 )
                 os.remove(lock_file)
+                return True
         except (json.JSONDecodeError, OSError):
-            pass  # If we cannot read the lock file, proceed to try acquire
+            pass  # If we cannot read the lock file, it stays held
+        return False
 
     @staticmethod
     def _held_lock_message(lock_file: str) -> str:
@@ -353,13 +362,14 @@ class BackendManager:
 
     def _write_lock_info(self) -> None:
         """Rewrite the lock file from ``self._lock_info`` (lock held)."""
-        if not self._lock_fd:
+        lock = self._lock_fd        # a release in another thread clears it
+        if not lock:
             return
         try:
-            self._lock_fd.seek(0)
-            self._lock_fd.truncate()
-            self._lock_fd.write(json.dumps(self._lock_info, indent=2))
-            self._lock_fd.flush()
+            lock.seek(0)
+            lock.truncate()
+            lock.write(json.dumps(self._lock_info, indent=2))
+            lock.flush()
         except (OSError, ValueError) as e:
             logging.warning(f"Could not write lock info: {e}")
 
@@ -375,46 +385,10 @@ class BackendManager:
             return
         self._lock_info["nextflow_pid"] = pid
         self._lock_info["nextflow_started_at"] = datetime.now().isoformat()
+        self._lock_info["nextflow_created"] = creation_time(pid)
         self._write_lock_info()
 
-    @classmethod
-    def read_orphan_run(cls, results_dir: Optional[str]) -> Optional[Dict[str, Any]]:
-        """A pipeline still running in ``results_dir`` that no live GUI owns.
-
-        Returns the lock's record (``nextflow_pid``, ``acquired_at``,
-        ``nextflow_started_at``, ``user``, ``hostname``, ``lock_file``)
-        when the lock names a Nextflow PID that is alive and the GUI that
-        took the lock is not, or is not this process. None otherwise:
-        no lock, no PID recorded, the pipeline finished, or the lock
-        belongs to this very process.
-        """
-        if not results_dir:
-            return None
-        lock_file = os.path.join(results_dir, ".nanometa.lock")
-        try:
-            with open(lock_file, "r") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError, ValueError):
-            return None
-        if not isinstance(data, dict):
-            return None
-        nf_pid = data.get("nextflow_pid")
-        try:
-            nf_pid = int(nf_pid)
-        except (TypeError, ValueError):
-            return None
-        if nf_pid <= 0 or not cls._process_exists(nf_pid):
-            return None
-        if data.get("pid") == os.getpid():
-            return None
-        record = {k: data.get(k) for k in (
-            "nextflow_pid", "nextflow_started_at", "acquired_at", "user",
-            "hostname", "pid",
-        )}
-        record["nextflow_pid"] = nf_pid
-        record["results_dir"] = results_dir
-        record["lock_file"] = lock_file
-        return record
+    read_orphan_run = staticmethod(run_lock.read_orphan_run)
 
     @staticmethod
     def _orphan_message(orphan: Dict[str, Any]) -> str:
@@ -437,26 +411,28 @@ class BackendManager:
         the release is a no-op once a newer lock has been taken: the lock
         then belongs to a later run and is that run's to release.
         """
-        if generation is not None and generation != self._lock_generation:
+        with self._lock_fields:
+            if generation is not None and generation != self._lock_generation:
+                return
+            lock, lock_file = self._lock_fd, self._lock_file_path
+            self._lock_fd = self._lock_file_path = None
+        if not lock:
             return
-        if self._lock_fd:
-            try:
-                if fcntl:
-                    fcntl.flock(self._lock_fd.fileno(), fcntl.LOCK_UN)
-                self._lock_fd.close()
-                logging.info("Released lock on results directory")
-            except (OSError, ValueError) as e:
-                logging.warning(f"Error releasing lock: {e}")
-            finally:
-                self._lock_fd = None
-
-        # Clean up lock file
-        if self._lock_file_path and os.path.exists(self._lock_file_path):
-            try:
-                os.remove(self._lock_file_path)
-            except OSError:
-                pass  # File may already be removed
-            self._lock_file_path = None
+        try:
+            # The file goes while its flock is still held: removed after the
+            # unlock, it could be the file another start had just locked. A
+            # file that is not this lock's (removed by hand, and made anew by
+            # another start) stays.
+            if run_lock.is_lock_file(lock, lock_file):
+                os.remove(lock_file)
+        except (OSError, ValueError) as e:
+            logging.warning(f"Error removing lock file: {e}")
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            lock.close()
+            logging.info("Released lock on results directory")
+        except (OSError, ValueError) as e:
+            logging.warning(f"Error releasing lock: {e}")
 
     def setup_project(self, config: Dict[str, Any]) -> Tuple[bool, str]:
         """Set up a project with the given configuration."""
@@ -655,9 +631,7 @@ class BackendManager:
         ("chopper_maxlength", "Maximum read length"),
         ("chopper_quality", "Minimum read quality"),
         ("filtlong_min_length", "Filtlong minimum length"),
-        ("validation_identity_threshold", "Validation identity"),
-        ("e_val_cutoff", "BLAST e-value"),
-        ("minimap2_min_mapq", "Alignment confidence (MAPQ)"),
+        *CONFIRMATION_SETTING_KEYS,
         ("validation_method", "Validation method"),
     )
 
@@ -870,64 +844,6 @@ class BackendManager:
         )
         return archive_path
 
-    # ------------------------------------------------------------------
-    # Async start/stop (round-2 audit, 2026-08-22)
-    # ------------------------------------------------------------------
-
-    def _launch_transition(self, kind: str, fn) -> Tuple[bool, str]:
-        """Run ``fn`` (start or stop) in a daemon thread, one at a time."""
-        with self._transition_lock:
-            if self._transition is not None and not self._transition.get("done"):
-                return False, (
-                    f"A {self._transition.get('kind', 'start/stop')} is "
-                    f"already in progress."
-                )
-            self._transition = {"kind": kind, "done": False}
-
-        def _run():
-            try:
-                success, message = fn()
-            except Exception as exc:  # a silent preflight failure is worse
-                logging.exception("Async %s failed", kind)
-                success, message = False, str(exc)
-            with self._transition_lock:
-                self._transition = {
-                    "kind": kind, "done": True,
-                    "success": bool(success), "message": message,
-                }
-
-        threading.Thread(
-            target=_run, name=f"backend-{kind}", daemon=True).start()
-        return True, f"{kind.capitalize()} running in the background..."
-
-    def start_async(self, profile: str = None,
-                    resume: bool = False) -> Tuple[bool, str]:
-        """Non-blocking :meth:`start`; the click path must return instantly."""
-        return self._launch_transition(
-            "start", lambda: self.start(profile=profile, resume=resume))
-
-    def stop_async(self) -> Tuple[bool, str]:
-        """Non-blocking :meth:`stop` (process.wait can take 30+ s)."""
-        return self._launch_transition("stop", self.stop)
-
-    def transition_in_progress(self) -> bool:
-        with self._transition_lock:
-            return (self._transition is not None
-                    and not self._transition.get("done"))
-
-    def consume_transition_result(self) -> Optional[Dict[str, Any]]:
-        """The finished transition's result, exactly once, else None."""
-        with self._transition_lock:
-            if self._transition is None or not self._transition.get("done"):
-                return None
-            result = {
-                "kind": self._transition["kind"],
-                "success": self._transition["success"],
-                "message": self._transition["message"],
-            }
-            self._transition = None
-            return result
-
     def start(self, profile: str = None, resume: bool = False) -> Tuple[bool, str]:
         """
         Start the backend processes.
@@ -962,17 +878,9 @@ class BackendManager:
         if not success:
             return False, message
 
-        # Acquire an exclusive lock on the directory the pipeline actually
-        # writes to. Locking main_dir was useless for its stated purpose:
-        # setup_project generates a fresh, uniquely timestamped main_dir on
-        # every launch, so two operators pointing different instances at the
-        # SAME results_output_directory each locked their own never-colliding
-        # path and both pipelines wrote the same output tree concurrently.
-        results_dir = self._lock_target_dir()
-        os.makedirs(results_dir, exist_ok=True)
-        lock_success, lock_message = self._acquire_lock(results_dir)
-        if not lock_success:
-            return False, lock_message
+        success, message = self._claim_results_folder()
+        if not success:
+            return False, message
 
         # Get profile from config if not explicitly passed
         if profile is None:
@@ -1005,6 +913,31 @@ class BackendManager:
 
         logging.info(f"Backend started successfully with profile: {profile}")
         return True, self._start_message(profile)
+
+    def _claim_results_folder(self) -> Tuple[bool, str]:
+        """Take the run lock and, holding it, rule out an on-demand
+        validation. On a refusal the lock is not held."""
+        # Acquire an exclusive lock on the directory the pipeline actually
+        # writes to. Locking main_dir was useless for its stated purpose:
+        # setup_project generates a fresh, uniquely timestamped main_dir on
+        # every launch, so two operators pointing different instances at the
+        # SAME results_output_directory each locked their own never-colliding
+        # path and both pipelines wrote the same output tree concurrently.
+        results_dir = self._lock_target_dir()
+        os.makedirs(results_dir, exist_ok=True)
+        success, message = self._acquire_lock(results_dir)
+        if not success:
+            return False, message
+
+        # The validation lock again (_start_transition read it first), now
+        # that the run lock is held: a validation may have begun during the
+        # preflight, and one that begins from here on finds this lock held
+        # (run_lock.py).
+        validation = self._validation_sentence()
+        if validation:
+            self._release_lock()
+            return False, validation
+        return True, message
 
     def _run_outdir(self) -> str:
         """The directory this run's metadata lives in.
@@ -1074,13 +1007,29 @@ class BackendManager:
             return None
         try:
             from nanometa_live.core.export.report_generator import (
-                ReportGenerator,
+                ReportGenerator, WatchlistInput, not_screened_sentence,
             )
+            from nanometa_live.core.watchlist.watchlist_manager import (
+                get_watchlist_manager,
+            )
+            # The main process's manager, which the Dashboard's verdict
+            # screens; a failed load is stated in the report, never a reason
+            # to skip it (plan 4c, decision 9).
+            watchlist = WatchlistInput.from_manager(
+                get_watchlist_manager(), config)
+            # In place, not a new subfolder: <outdir>/report/report.html is
+            # what the Reports page lists (plan 4c, decision 1).
             report_path = ReportGenerator(outdir, config).generate(
-                output_dir=os.path.join(outdir, "report"),
+                os.path.join(outdir, "report"),
+                watchlist=watchlist,
                 include_raw=False,
+                new_subfolder=False,
             )
             logging.info(f"Run report written to {report_path}")
+            if watchlist.load_error:
+                logging.warning(
+                    "Run report %s: %s", report_path,
+                    not_screened_sentence(watchlist.load_error))
             return str(report_path)
         except Exception as e:
             logging.warning(f"Automatic run report failed: {e}")
@@ -1178,12 +1127,42 @@ class BackendManager:
         """
         for key, default in (
             ("processes_running", 0), ("processes_complete", 0),
-            ("files_processed", 0), ("current_batch", 0),
+            ("current_batch", 0),
             ("stages", []), ("current_stage", None), ("stage_progress", {}),
             ("processes_failed", 0), ("total_processes", 0),
         ):
             self.status[key] = workflow_status.get(key, default)
+        self.status["files_processed"] = self._files_processed(
+            workflow_status.get("files_processed", 0))
         self.status["failed_tasks"] = list(workflow_status.get("failed_tasks") or [])
+
+    def _files_processed(self, reported: Any) -> Optional[int]:
+        """The run's input files processed so far, or None when not measured.
+
+        The pipeline's figure comes from its real-time snapshots, which a
+        batch run never writes, so it read 0 for every batch run; after a
+        Stop the header, the verdict and the report then stated that every
+        input file was left unprocessed (Phase 5 rehearsal, 2026-12-13). In
+        batch mode the figure is taken from nanometanf's chunk plan and the
+        per-batch reports on disk (``BatchProgress.files_processed``), with
+        the chunk sizes the run was launched with; without a plan (chunking
+        off, an older pipeline) it is not measured.
+        """
+        cfg = self.config or {}
+        if cfg.get("processing_mode") == "realtime":
+            return reported
+        outdir = cfg.get("results_output_directory")
+        if not outdir:
+            return None
+        try:
+            from nanometa_live.app.utils.batch_progress import batch_progress
+
+            return batch_progress(outdir).files_processed(
+                max(1, int(cfg.get("batch_first_chunk_files") or 1)),
+                max(1.0, float(cfg.get("batch_chunk_growth") or 2.0)))
+        except Exception as exc:
+            logging.debug("Batch file progress not read: %s", type(exc).__name__)
+            return None
 
     def get_status(self) -> Dict[str, Any]:
         """
@@ -1254,8 +1233,51 @@ class BackendManager:
                 and self.status.get("stop_reason")
             )
 
-            # Return a copy to prevent external modification
-            return dict(self.status)
+            snapshot = dict(self.status)
+
+        # The transition lock is taken after the status lock is released.
+        self._overlay_launch_in_flight(snapshot)
+        return snapshot
+
+    def _overlay_launch_in_flight(self, snapshot: Dict[str, Any]) -> None:
+        """Report a start in flight as starting, in ``snapshot`` only.
+
+        The overlay is on the returned copy only: start() tests
+        self.status["running"] to refuse a second start and the monitor
+        thread owns that dictionary. The previous run's end record is
+        cleared from the copy for the duration of the launch.
+        """
+        with self._transition_lock:
+            transition = self._transition
+            launching = (transition is not None
+                         and transition.get("kind") == "start"
+                         and not transition.get("done"))
+            started_at = transition.get("started_at") if launching else None
+        if launching and not snapshot.get("running"):
+            snapshot.update(self.launch_in_flight_status(snapshot, started_at))
+
+    @classmethod
+    def launch_in_flight_status(cls, status: Optional[Dict[str, Any]],
+                                started_at: Optional[str]) -> Dict[str, Any]:
+        """The status of a run that is being launched, as a new dictionary.
+
+        One definition for the two places that describe a launch before the
+        pipeline is up: get_status() during a start transition, and the
+        status the Start click writes to the page. ``status`` is the status
+        before the launch; the previous run's end record and failure counts
+        are cleared, every other key is kept.
+        """
+        out = dict(status or {})
+        out.update({
+            "running": True,
+            "starting": True,
+            "pipeline_status": "starting",
+            "start_time": started_at,
+        })
+        out.update({k: None for k in cls._END_RECORD_KEYS})
+        out.update({k: (list(v) if isinstance(v, list) else v)
+                    for k, v in cls._LAUNCH_RESET_VALUES.items()})
+        return out
 
     def _compute_auto_stop_remaining(self) -> Optional[int]:
         """Return seconds until the realtime timeout fires, or None."""
@@ -1300,11 +1322,22 @@ class BackendManager:
         # (nanometanf realtime_processing_grace_period, default 5). The chip
         # used to count only the timeout and vanished five minutes before
         # the run actually ended (round-4 audit, H2).
-        try:
-            grace = int(self.config.get("realtime_processing_grace_period", 5) or 0)
-        except (TypeError, ValueError):
-            grace = 5
+        grace = self._pipeline_grace_minutes()
         return int(anchor + (int(timeout_minutes) + grace) * 60)
+
+    def _pipeline_grace_minutes(self) -> int:
+        """nanometanf's ``realtime_processing_grace_period`` for this run.
+
+        The launch sends a configured whole number of at least 1 and nothing
+        otherwise (``parameter_mapping``), and then the pipeline's default
+        applies.
+        """
+        value = (self.config or {}).get("realtime_processing_grace_period")
+        try:
+            minutes = int(value)
+        except (TypeError, ValueError):
+            return PIPELINE_DEFAULT_GRACE_MINUTES
+        return minutes if minutes >= 1 else PIPELINE_DEFAULT_GRACE_MINUTES
 
     # TTL for the cached file count below. Each interval tick on the
     # dashboard ends up calling _update_file_counts at least once; on a
@@ -1443,13 +1476,26 @@ class BackendManager:
         # This is a REALTIME-only inactivity stop. The config validator defaults
         # realtime_timeout_minutes to 60 regardless of mode, so without this
         # processing_mode guard a long batch run would be killed at 60 minutes.
+        #
+        # The pipeline ends itself realtime_timeout_minutes plus its grace
+        # period after the last input file and then runs its end-of-session
+        # steps. With the timeout alone this backstop fired about five
+        # minutes before that, so every real-time run that ended on its own
+        # timer was killed and recorded as stopped, counts partial (96-barcode
+        # live run, 2026-12-17). It now waits BACKSTOP_MARGIN_MINUTES longer
+        # than the pipeline's own timer.
         timeout_seconds = None
         if self.config and self.config.get("processing_mode") == "realtime":
             timeout_minutes = self.config.get("realtime_timeout_minutes")
             if timeout_minutes:
-                timeout_seconds = int(timeout_minutes) * 60
+                backstop_minutes = (int(timeout_minutes)
+                                    + self._pipeline_grace_minutes()
+                                    + BACKSTOP_MARGIN_MINUTES)
+                timeout_seconds = backstop_minutes * 60
                 logging.info(
-                    f"Realtime timeout enforcement enabled: {timeout_minutes} minutes"
+                    f"Realtime timeout {timeout_minutes} minutes; the GUI "
+                    f"stops a run with no task progress for "
+                    f"{backstop_minutes} minutes"
                 )
 
         start_time = time.time()
@@ -1531,7 +1577,8 @@ class BackendManager:
                     # Update process information
                     self.status["processes_running"] = workflow_status.get("processes_running", 0)
                     self.status["processes_complete"] = workflow_status.get("processes_complete", 0)
-                    self.status["files_processed"] = workflow_status.get("files_processed", 0)
+                    self.status["files_processed"] = self._files_processed(
+                        workflow_status.get("files_processed", 0))
                     self.status["current_batch"] = workflow_status.get("current_batch", 0)
 
                     # Update file counts
@@ -1697,9 +1744,8 @@ class BackendManager:
         self.status["pipeline_status"] = "running"
         self.status["start_time"] = datetime.now().isoformat()
         self.status["last_update"] = time.time()
-        self.status.pop("stop_reason", None)
-        self.status.pop("ended_at", None)
-        self.status.pop("unprocessed_input_files", None)
+        for key in self._END_RECORD_KEYS:
+            self.status.pop(key, None)
         self._stop_intent = None
         # A new run starts with a clean error record. The previous run's
         # errors were only ever cleared by an operator Stop, so a run that
@@ -1778,7 +1824,9 @@ class BackendManager:
                 meta["stop_reason"] = self.status["stop_reason"]
             meta["ended_at"] = self.status.get("ended_at") or datetime.now().isoformat(
                 timespec="seconds")
-            meta["files_processed"] = int(self.status.get("files_processed") or 0)
+            processed = self.status.get("files_processed")
+            meta["files_processed"] = (int(processed)
+                                       if isinstance(processed, (int, float)) else None)
             # Tasks lost to error isolation, by label. Neither the manifest
             # nor aggregation_stats.json can see a QC-stage loss (batch ids
             # are assigned after QC), so the trace-derived list recorded

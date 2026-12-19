@@ -11,6 +11,7 @@ Provides six subcommands:
 """
 
 import argparse
+import contextlib
 import os
 import shutil
 import subprocess
@@ -89,10 +90,58 @@ def _ensure_data_dirs(args):
         )
 
 
+def _use_project(args, config):
+    """Resolve the project as the app does for the same ``--config``
+    (``--project`` > ``NANOMETA_PROJECT_DIR`` > the file's own folder when it
+    names it, as an imported home does > ``~/nanometa-projects/<name>``),
+    set it in the environment and in ``config``.
+
+    The taxid mappings and the database index are project files: the
+    preparer's writers and the readiness rows resolve them through the
+    environment, the export through ``config``. Without this a CLI
+    preparation wrote ``<data_dir>/mappings``, which neither the GUI nor the
+    export reads.
+    """
+    from nanometa_live.core.utils.paths import (
+        resolve_project_dir,
+        set_project_dir_env,
+    )
+
+    # The file's path only, as the app passes it: with the loaded
+    # configuration the analysis name (which create_default_config always
+    # writes) would name another project than the GUI's for the same file.
+    project = resolve_project_dir(
+        getattr(args, "project", None), config_path=args.config)
+    set_project_dir_env(project)
+    config["project_dir"] = project
+    return project
+
+
+def _switch_on_watchlists(config, names):
+    """Switch the named watchlists on in the project's watchlist, through
+    the watchlist service (which writes the project's state file), so the
+    preparation and the bundle cover them and the GUI shows them on. A name
+    the project's folders do not hold stops the command before any work."""
+    from nanometa_live.core.watchlist.service import install_watchlist_service
+
+    service = install_watchlist_service(config)
+    for name in [n.strip() for n in names.split(",") if n.strip()]:
+        outcome = service.set_list_enabled(name, True)
+        if not outcome.ok:
+            print(f"{_RED}{outcome.sentence}{_RESET}", file=sys.stderr)
+            sys.exit(1)
+        print(f"{_DIM}Watchlist switched on: {name}{_RESET}")
+
+
 def _deploy(args):
     """Run full preparation pipeline."""
     import yaml
+    from nanometa_live.core.utils.paths import NanometaPaths
     from nanometa_live.core.workflow.mobile_lab_preparer import MobileLabPreparer
+    from nanometa_live.core.workflow.preparation_records import run_succeeded
+    from nanometa_live.core.workflow.preparation_runs import record_writer
+    from nanometa_live.core.workflow.preparation_state import (
+        PreparationBusy, preparation_lock)
 
     config_path = args.config
     if not os.path.exists(config_path):
@@ -106,12 +155,14 @@ def _deploy(args):
     if args.db:
         config["kraken_db"] = args.db
 
-    # Override watchlists if provided
+    project = _use_project(args, config)
+    _refuse_existing_output(args.output, getattr(args, "replace", False))
     if args.watchlists:
-        config["watchlists"] = args.watchlists.split(",")
+        _switch_on_watchlists(config, args.watchlists)
 
     print(f"{_BOLD}Nanometa Live - Offline Deployment Preparation{_RESET}")
     print(f"{_DIM}Config: {config_path}{_RESET}")
+    print(f"{_DIM}Project: {project}{_RESET}")
     if args.db:
         print(f"{_DIM}Kraken2 DB: {args.db}{_RESET}")
     print()
@@ -134,52 +185,62 @@ def _deploy(args):
         progress_callback=progress_callback,
     )
 
-    skip = not args.no_skip
-    result = preparer.prepare(skip_existing=skip)
+    # One preparation at a time per installation (D3): the lock is taken as
+    # "cli" and each stage's record is written as it is produced (a failed
+    # write is logged, as in Dash and /v2), so the GUI shows this run too.
+    paths = NanometaPaths.from_config(config)
+    data_dir = Path(nanometa_home) if nanometa_home else paths.data_dir
+    try:
+        with preparation_lock(data_dir, "cli", "nanometa-prepare deploy"):
+            ran = preparer.run_all(
+                skip_existing=not args.no_skip,
+                on_record=record_writer(config))
+    except PreparationBusy as busy:
+        print(f"{_RED}{busy.sentence}{_RESET}", file=sys.stderr)
+        sys.exit(1)
     print()  # newline after progress
     print()
 
-    # Summary
-    if result.success:
+    success = run_succeeded(ran)
+    _print_records(ran, success)
+
+    if args.output and success:
+        _deploy_export(args, config, nanometa_home)
+    sys.exit(0 if success else 1)
+
+
+def _deploy_export(args, config, nanometa_home):
+    """Export the bundle ``deploy --output`` asked for."""
+    from nanometa_live.core.workflow.bundle_manager import BundleManager
+
+    print(f"\n{_CYAN}Exporting bundle to {args.output}...{_RESET}")
+    export_result = _export_or_exit(
+        BundleManager(), args.output, config, nanometa_home=nanometa_home,
+        replace=getattr(args, "replace", False))
+    _print_export_outcome(export_result)
+
+
+_LEVEL_COLOURS = {"done": _GREEN, "skipped": _DIM, "warnings": _YELLOW,
+                  "cancelled": _YELLOW, "failed": _RED}
+
+
+def _print_records(ran, success):
+    """The run's outcome and each stage's record: its name, level, sentence
+    and details (a failed readiness row with its reason when the reason names
+    no path; the full reason is in the log)."""
+    from nanometa_live.core.workflow.preparation_records import (
+        STAGE_LABELS, PrepStage)
+
+    if success:
         print(f"{_GREEN}{_BOLD}Preparation completed.{_RESET}")
     else:
         print(f"{_RED}{_BOLD}Preparation failed.{_RESET}")
-
-    if result.stages_completed:
-        print(f"  Stages completed: {', '.join(result.stages_completed)}")
-    if result.stages_failed:
-        print(f"  {_RED}Stages failed: {', '.join(result.stages_failed)}{_RESET}")
-    if result.genomes_downloaded:
-        print(f"  Genomes downloaded: {result.genomes_downloaded}")
-    # Total ready = built this run + already present (the genome manager
-    # auto-builds DBs on scan, so blast_dbs_built alone understates readiness).
-    blast_ready = result.blast_dbs_built + result.blast_dbs_present
-    if blast_ready:
-        detail = ""
-        if result.blast_dbs_present:
-            detail = (f" ({result.blast_dbs_built} built now, "
-                      f"{result.blast_dbs_present} already present)")
-        print(f"  BLAST DBs ready: {blast_ready}{detail}")
-    if result.blast_dbs_failed:
-        print(f"  {_YELLOW}BLAST DBs failed: {len(result.blast_dbs_failed)}{_RESET}")
-    if result.warnings:
-        print(f"\n{_YELLOW}Warnings:{_RESET}")
-        for w in result.warnings:
-            print(f"  - {w}")
-    if result.errors:
-        print(f"\n{_RED}Errors:{_RESET}")
-        for e in result.errors:
-            print(f"  - {e}")
-
-    # Export bundle if output path given
-    if args.output and result.success:
-        print(f"\n{_CYAN}Exporting bundle to {args.output}...{_RESET}")
-        from nanometa_live.core.workflow.bundle_manager import BundleManager
-        bm = BundleManager()
-        export_result = bm.export_bundle(args.output, config, nanometa_home)
-        _print_export_outcome(export_result)
-
-    sys.exit(0 if result.success else 1)
+    for record in ran:
+        colour = _LEVEL_COLOURS.get(record.level, "")
+        label = STAGE_LABELS[PrepStage(record.stage)]
+        print(f"  {colour}[{record.level}]{_RESET} {label}: {record.sentence}")
+        for detail in record.details:
+            print(f"      - {detail}")
 
 
 def _check(args):
@@ -200,6 +261,7 @@ def _check(args):
 
     if args.db:
         config["kraken_db"] = args.db
+    _use_project(args, config)
 
     print(f"{_BOLD}Nanometa Live - Readiness Check{_RESET}")
     print()
@@ -241,6 +303,65 @@ def _check(args):
     sys.exit(0 if report.ready else 1)
 
 
+#: An existing bundle file, in the command line's words: it offers the
+#: replace the command line can do (plan 4f, decision 6).
+CLI_BUNDLE_EXISTS = (
+    "A file named {name} already exists in {folder}. "
+    "Choose another name or use --replace to replace it."
+)
+
+
+def _exists_sentence(path) -> str:
+    path = Path(path)
+    return CLI_BUNDLE_EXISTS.format(name=path.name, folder=path.parent)
+
+
+def _refuse_existing_output(output, replace):
+    """End the command with exit code 1 when ``output`` exists and
+    ``--replace`` was not given; ``deploy`` asks before it prepares."""
+    if output and os.path.exists(output) and not replace:
+        print(f"{_RED}{_exists_sentence(os.path.abspath(output))}{_RESET}",
+              file=sys.stderr)
+        sys.exit(1)
+
+
+@contextlib.contextmanager
+def _cli_lock(data_dir, what):
+    """Hold the installation's preparation lock as ``cli`` (plan 4f,
+    decision 3); a busy lock is stated on stderr and ends the command with
+    exit code 1."""
+    from nanometa_live.core.workflow.preparation_state import (
+        PreparationBusy, preparation_lock)
+
+    try:
+        with preparation_lock(Path(data_dir), "cli", what):
+            yield
+    except PreparationBusy as busy:
+        print(f"{_RED}{busy.sentence}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _export_or_exit(bm, output, config, *, nanometa_home=None, replace=False,
+                    **kwargs):
+    """``bm.export_bundle`` under the installation's preparation lock; an
+    existing file at ``output`` (without ``replace``) and a busy lock are
+    stated on stderr and end the command with exit code 1 (the export
+    refuses the file before any work)."""
+    from nanometa_live.core.utils.paths import NanometaPaths
+    from nanometa_live.core.workflow.bundle_import_marker import EXPORT_WHAT
+    from nanometa_live.core.workflow.bundle_manager import BundleExists
+
+    data_dir = (Path(nanometa_home) if nanometa_home
+                else NanometaPaths.from_config(config).data_dir)
+    try:
+        with _cli_lock(data_dir, EXPORT_WHAT):
+            return bm.export_bundle(output, config, nanometa_home=nanometa_home,
+                                    replace=replace, **kwargs)
+    except BundleExists as exists:
+        print(f"{_RED}{_exists_sentence(exists.path)}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
 def _export(args):
     """Export an offline bundle from an already-prepared ~/.nanometa.
 
@@ -261,6 +382,7 @@ def _export(args):
 
     if args.db:
         config["kraken_db"] = args.db
+    project = _use_project(args, config)
 
     pre_warm = bool(args.pre_warm) and not bool(args.no_pre_warm)
     containerization = args.containerization or "conda"
@@ -300,6 +422,7 @@ def _export(args):
 
     print(f"{_BOLD}Nanometa Live - Export Offline Bundle{_RESET}")
     print(f"  Output: {args.output}")
+    print(f"  Project: {project}")
     print(f"  Containerization: {containerization}")
     if containerization == "conda":
         print(f"  Pre-warm conda envs: {'YES' if pre_warm else 'no'}")
@@ -324,7 +447,8 @@ def _export(args):
 
     bm = BundleManager()
     nanometa_home = args.home or None
-    export_result = bm.export_bundle(
+    export_result = _export_or_exit(
+        bm,
         args.output,
         config,
         nanometa_home=nanometa_home,
@@ -332,6 +456,7 @@ def _export(args):
         pipeline_path=pipeline_path,
         containerization=containerization,
         target_platform=target_platform,
+        replace=getattr(args, "replace", False),
     )
     _print_export_outcome(export_result)
     sys.exit(0)
@@ -350,19 +475,33 @@ def _import_bundle(args):
         print(f"{_RED}--db is required for import (local Kraken2 DB path){_RESET}", file=sys.stderr)
         sys.exit(1)
 
+    if getattr(args, "config", None):
+        _refuse_visible_run(args)
+
     print(f"{_BOLD}Nanometa Live - Import Bundle{_RESET}")
     print(f"  Bundle: {bundle_path}")
     print(f"  Kraken2 DB: {args.db}")
     print()
 
+    from nanometa_live.core.utils.paths import get_data_dir_from_env
+    from nanometa_live.core.workflow.bundle_import_marker import IMPORT_WHAT
+
     bm = BundleManager()
-    result = bm.import_bundle(
-        bundle_path, args.db, args.home,
-        force=getattr(args, "force", False),
-    )
+    home = args.home or get_data_dir_from_env()
+    with _cli_lock(home, IMPORT_WHAT):
+        _refuse_during_validation(home)
+        result = bm.import_bundle(
+            bundle_path, args.db, args.home,
+            force=getattr(args, "force", False),
+            holder="cli",
+        )
+        _record_import(result)
 
     if result["success"]:
         print(f"{_GREEN}Bundle imported.{_RESET}")
+        if result.get("config_path"):
+            from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+            print(IMPORT_RESTART_NOTE.format(path=result["config_path"]))
     else:
         print(f"{_RED}Import failed.{_RESET}")
 
@@ -378,6 +517,63 @@ def _import_bundle(args):
         print(f"{_DIM}Files in bundle: {len(checksums)}{_RESET}")
 
     sys.exit(0 if result["success"] else 1)
+
+
+def _refuse_during_validation(home):
+    """End the command with exit code 1 while an on-demand validation runs in
+    the installation ``home`` (its lock names one of any process)."""
+    from nanometa_live.core.workflow.validation_lock import running_validation
+    from nanometa_live.viewmodels.deployment_texts import IMPORT_DURING_ON_DEMAND
+
+    if running_validation(Path(home)) is not None:
+        print(f"{_RED}{IMPORT_DURING_ON_DEMAND}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _refuse_visible_run(args):
+    """End the command with exit code 1 when a pipeline runs in the results
+    folder of ``args.config`` (plan 4f, decision 14, as the command line
+    can see it: the lock record of a live run, ``read_orphan_run``)."""
+    import yaml
+    from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+    from nanometa_live.core.utils.paths import resolve_project_dir
+    from nanometa_live.core.workflow.backend_manager import BackendManager
+    from nanometa_live.viewmodels.deployment_texts import IMPORT_DURING_RUN
+
+    if not os.path.exists(args.config):
+        print(f"{_RED}Config file not found: {args.config}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+    with open(args.config) as f:
+        config = yaml.safe_load(f) or {}
+    config["project_dir"] = resolve_project_dir(
+        getattr(args, "project", None), config_path=args.config)
+    if BackendManager.read_orphan_run(resolve_run_outdir(config)):
+        print(f"{_RED}{IMPORT_DURING_RUN}{_RESET}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _record_import(result):
+    """Write the import records (``build_index``, ``generate_mappings``) in
+    the imported configuration's project when the bundle carried the
+    configured database's mappings (plan 4f, decision 16). A failed write is
+    a warning; the import stands."""
+    from nanometa_live.core.utils.paths import NanometaPaths
+    from nanometa_live.core.workflow.bundle_adoption import (
+        import_records_due, record_imported_index)
+
+    imported = result.get("imported_config")
+    mappings = result.get("mappings_path")
+    if not (result.get("success") and imported and mappings):
+        return
+    try:
+        if import_records_due(result, imported, Path(mappings),
+                              result.get("mappings_kept") or ()):
+            record_imported_index(
+                NanometaPaths.from_config(imported).project_state,
+                result.get("manifest") or {})
+    except OSError as exc:
+        print(f"{_YELLOW}The import records were not written "
+              f"({type(exc).__name__}).{_RESET}", file=sys.stderr)
 
 
 def main():
@@ -402,6 +598,14 @@ def main():
     parser.add_argument(
         "--home", default=None,
         help="Nanometa home directory (default: ~/.nanometa)",
+    )
+    parser.add_argument(
+        "--project", default=None,
+        help=("Project folder for deploy, check and export (default: as the "
+              "app resolves it for the same --config: NANOMETA_PROJECT_DIR, "
+              "the folder of an imported config.yaml, else "
+              "~/nanometa-projects/<config name>). The taxid mappings and "
+              "database index are kept in <project>/.nanometa/mappings."),
     )
     # The version_check CI workflow invokes `nanometa-prepare --version`;
     # without this flag argparse exits 2 on an unrecognised argument.
@@ -439,7 +643,8 @@ def main():
     )
     deploy_p.add_argument(
         "--watchlists", "-w", default=None,
-        help="Comma-separated watchlist names to enable",
+        help="Comma-separated watchlist ids to switch on in the project's "
+             "watchlist (kept in its state file) before the preparation",
     )
     deploy_p.add_argument(
         "--output", "-o", default=None,
@@ -448,6 +653,11 @@ def main():
     deploy_p.add_argument(
         "--no-skip", action="store_true",
         help="Re-run all steps even if already completed",
+    )
+    deploy_p.add_argument(
+        "--replace", action="store_true",
+        help="Replace an existing file at --output (without it an existing "
+             "file is refused before the preparation starts)",
     )
     deploy_p.set_defaults(func=_deploy)
 
@@ -513,6 +723,11 @@ def main():
              "that cannot run on an x86_64 field machine. Ignored in conda "
              "mode.",
     )
+    export_p.add_argument(
+        "--replace", action="store_true",
+        help="Replace an existing file at --output (without it an existing "
+             "file is refused)",
+    )
     export_p.set_defaults(func=_export)
 
     # verify
@@ -551,6 +766,12 @@ def main():
             "that `verify` refers to; without it a failed verification "
             "aborts the import."
         ),
+    )
+    import_p.add_argument(
+        "--config", "-c", default=None,
+        help=("Configuration of this installation. With it the import is "
+              "refused while a pipeline runs in that configuration's "
+              "results folder. Without --config no run is checked."),
     )
     import_p.set_defaults(func=_import_bundle)
 

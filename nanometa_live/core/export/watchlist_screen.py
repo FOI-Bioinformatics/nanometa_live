@@ -34,6 +34,7 @@ standalone load works (see "One database profile, two axes" in CLAUDE.md).
 from __future__ import annotations
 
 import logging
+import weakref
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 import pandas as pd
@@ -116,6 +117,10 @@ class EntryRowResolver:
             getattr(profile, "generates_gtdb_variants", True)
             if profile is not None else True
         )
+        # Whether a raw taxid may be trusted: the database profile's say,
+        # False without one, as in the verdict.
+        self._db_is_ncbi = bool(getattr(profile, "taxids_are_ncbi", False))
+        self._frame_cache: Optional[Any] = None
         self._build_ids(mapping_collection)
         self._build_names(frames)
 
@@ -194,6 +199,59 @@ class EntryRowResolver:
         if df is None or df.empty:
             return df
 
+        state = self._frame_state(df)
+        if state is None:
+            return self._species_rows(df, entry)
+        above, lookup = state
+        position = lookup(entry)
+        found = self._species_rows(df[~above], entry)
+        if position is None:
+            return found
+        own = df[above].iloc[[position]]
+        # A watched family or genus counts its own row; the larger count
+        # wins and on equal reads the row, as in the verdict.
+        read_col = "cumul_reads" if "cumul_reads" in df.columns else "reads"
+        if found.empty or float(own[read_col].iloc[0]) >= float(
+                found[read_col].astype(float).sum()):
+            return own
+        return found
+
+    def _frame_state(self, df: pd.DataFrame) -> Optional[Any]:
+        """(mask of rows above species rank, own-row lookup) for this frame,
+        built once per frame, or None when it has no such row. Held by a weak
+        reference and compared by identity of the live frame, so it neither
+        keeps a frame alive nor answers for another one."""
+        cached = self._frame_cache
+        if cached is not None and cached[0]() is df:
+            return cached[1]
+        state = self._build_frame_state(df)
+        try:
+            self._frame_cache = (weakref.ref(df), state)
+        except TypeError:
+            self._frame_cache = None
+        return state
+
+    def _build_frame_state(self, df: pd.DataFrame) -> Optional[Any]:
+        if "rank" not in df.columns:
+            return None
+        from nanometa_live.core.taxonomy.ranks import is_above_species_rank
+        from nanometa_live.core.watchlist.broad_taxa import own_row_lookup
+        codes = {r for r in df["rank"].unique() if is_above_species_rank(r)}
+        if not codes:
+            return None
+        above = df["rank"].isin(codes)
+        rows = df[above]
+        read_col = "cumul_reads" if "cumul_reads" in rows.columns else "reads"
+        lookup = own_row_lookup(
+            zip(rows["name"].astype(str).tolist(), rows["taxid"].tolist(),
+                rows[read_col].astype(float).tolist(),
+                range(len(rows))),
+            self._db_is_ncbi)
+        return above, lookup
+
+    def _species_rows(self, df: pd.DataFrame, entry: Any) -> pd.DataFrame:
+        if df.empty:
+            return df
         ids = self.ids_for(entry)
         if ids:
             matched = df[df["taxid"].isin(ids)]
@@ -238,3 +296,87 @@ def split_negative_controls(
         ),
         "control_only": bool(controls and not triggering),
     }
+
+
+def order_and_label_by_threat(watched_results: List[Dict[str, Any]]) -> None:
+    """Severity-sort the screen and attach the shared label + meaning.
+
+    From the single threat-level definition. The template previously sorted
+    alphabetically, which ranked "low" above "moderate" (2026-08-17 reaudit).
+    """
+    from nanometa_live.core.config.threat_levels import (
+        threat_level_info,
+        threat_severity,
+    )
+    watched_results.sort(
+        key=lambda w: (threat_severity(w.get("threat_level")),
+                       not w.get("detected"), w.get("name", ""))
+    )
+    for w in watched_results:
+        info = threat_level_info(w.get("threat_level"))
+        w["threat_label"] = info["label"]
+        w["threat_meaning"] = info["meaning"]
+
+
+# --------------------------------------------------------------------------- #
+# Organisms counted from one row are one detection
+# --------------------------------------------------------------------------- #
+
+_HIGH_PRIORITY = ("critical", "high")
+
+
+def counted_rows(matched: pd.DataFrame) -> List[Dict[str, Any]]:
+    """The report rows an entry's reads were counted from: taxid and name."""
+    if matched is None or matched.empty or "taxid" not in matched.columns:
+        return []
+    names = (matched["name"].astype(str).str.strip().tolist()
+             if "name" in matched.columns else [""] * len(matched))
+    return [{"taxid": int(t), "name": n}
+            for t, n in zip(matched["taxid"].tolist(), names)]
+
+
+def _row_key(row: Dict[str, Any]) -> Any:
+    """What a row was counted from; a row without that is its own."""
+    rows = row.get("counted_rows")
+    return tuple(r["taxid"] for r in rows) if rows else ("entry", id(row))
+
+
+def _join(names: List[str]) -> str:
+    return names[0] if len(names) == 1 else (
+        ", ".join(names[:-1]) + " and " + names[-1])
+
+
+def detection_counts(watched_results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The banner's counts, one per database row counted, and the sentences
+    naming the organisms that share one.
+
+    Entries the taxid mapping resolves to one database node are one detection
+    that the database cannot resolve further: the Dashboard shows them as one
+    alert, "X or Y" (``_build_db_taxid_index``). Counted per entry, a database
+    without Shigella nodes made 28 reads of its Escherichia coli row four
+    high-priority organisms in the report (air-gapped rig, 2026-12-18). Each
+    row of such a group gets ``shares_row_with``; the table still lists every
+    entry with its reads.
+    """
+    detected = [r for r in watched_results if r.get("detected")]
+    high = [r for r in detected if r.get("above_threshold") is not False
+            and r.get("threat_level") in _HIGH_PRIORITY]
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    for row in detected:
+        groups.setdefault(_row_key(row), []).append(row)
+    notes = []
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        for row in group:
+            row["shares_row_with"] = [o["name"] for o in group if o is not row]
+        counted = group[0]["counted_rows"]
+        where = _join([r["name"] for r in counted])
+        notes.append(
+            f"{_join([r['name'] for r in group])} are counted from "
+            f"{'one database row' if len(counted) == 1 else 'the same database rows'} ({where}, "
+            f"{group[0].get('reads', 0):,} reads), which does not tell them "
+            f"apart; they are counted as one detection.")
+    return {"detected": len({_row_key(r) for r in detected}),
+            "high_priority": len({_row_key(r) for r in high}),
+            "shared_notes": notes}

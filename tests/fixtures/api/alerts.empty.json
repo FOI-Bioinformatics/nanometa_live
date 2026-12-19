@@ -1,0 +1,14 @@
+{
+  "epoch": 7,
+  "panel": {
+    "cards": [],
+    "critical_count": 0,
+    "error": null,
+    "high_count": 0,
+    "overflow_count": 0,
+    "overflow_names": [],
+    "total": 0,
+    "watched_count": 0
+  },
+  "results_dir": "/results/demo"
+}

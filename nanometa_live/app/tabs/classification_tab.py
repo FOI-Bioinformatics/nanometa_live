@@ -11,66 +11,51 @@ import logging
 from dash import Dash, Input, Output, State, no_update, html, ctx
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
-import plotly.graph_objects as go
 
-from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.app.utils.callback_helpers import (
     validate_config_and_get_main_dir,
 )
-from nanometa_live.app.components.modern_components import EmptyStateMessage
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant,
-    mark_rendered,
+    fp_to_store,
+    interval_tick_is_redundant_store,
 )
-from nanometa_live.app.tabs.kraken2_helpers import (
-    COLORS_TABLEAU,
-    COLOR_SCHEMES,
-    load_kraken2_taxonomy,
-    apply_authoritative_taxonomy,
-)
-from nanometa_live.app.tabs.classification_helpers import (
-    create_placeholder_sankey,
-    create_sankey_data,
-    create_empty_sunburst,
-    create_sunburst_data,
-)
+from nanometa_live.app.tabs.main_tab import _has_output
+from nanometa_live.app.tabs.taxonomy_render import render_taxonomy
+from nanometa_live.app.utils.config_follow import remote_refusal
+from nanometa_live.app.utils.export_dir import export_dir_refusal
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
+from nanometa_live.viewmodels import taxonomy as taxonomy_vm
+from nanometa_live.viewmodels.taxonomy import gather_taxonomy
 
 
-#: Levels the charts can draw, broadest first. "S1" (subspecies / strain)
-#: is offered by the level checklist and the Subspecies Focus preset; the
-#: order the callback filtered against had no "S1", so selecting it did
-#: nothing (live test 2026-11-24).
-CHART_LEVEL_ORDER = ["D", "K", "P", "C", "O", "F", "G", "S", "S1"]
+def _text(value):
+    """A control value as the text the settings normaliser reads; None stays None."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value)
 
 
-def _watched_taxa(kraken_df):
-    """{kraken taxid: 'name (threat level)'} for watched organisms in the report.
+def _raw_settings(view_type, preset, levels, domains, min_reads, max_taxa,
+                  color, height):
+    """The controls' values as the settings' raw text.
 
-    Same matching as the Organisms tab's watched list (taxid, database
-    taxid mapping, name). Used to keep watched organisms on the charts and
-    outline them; an empty dict when nothing is watched or matching fails.
+    Dash draws what its Individual Levels box shows: the preset is passed
+    as chosen only while the box holds exactly its levels; otherwise (a
+    level removed or added under a preset, or an empty box) the box's
+    levels are passed under ``custom``, which an empty box turns into the
+    configured default hierarchy, as before.
     """
-    try:
-        from nanometa_live.app.tabs.main_tab_helpers import filter_detected_species
-        from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
-
-        detected = filter_detected_species(kraken_df, [])
-        if not detected:
-            return {}
-        by_ncbi = {}
-        for entry in get_watchlist_manager().get_active_entries().values():
-            by_ncbi.setdefault(entry.taxid, entry)
-        out = {}
-        for row in detected:
-            entry = by_ncbi.get(row.get("ncbi_taxid")) or by_ncbi.get(row.get("taxid"))
-            level = getattr(getattr(entry, "threat_level", None), "value", None)
-            name = getattr(entry, "name", None) or str(row.get("name", "")).strip()
-            out[int(row["taxid"])] = f"{name} ({level})" if level else name
-        return out
-    except Exception as e:  # noqa: BLE001 - a highlight must never break the chart
-        logging.debug("watched-taxa lookup failed: %s", e)
-        return {}
+    presets = taxonomy_vm.TAXONOMY_PRESETS
+    chosen = [lvl for lvl in (levels or []) if isinstance(lvl, str)]
+    ordered = tuple(lvl for lvl in taxonomy_vm.CHART_LEVEL_ORDER if lvl in chosen)
+    if preset not in presets or ordered != presets[preset]:
+        preset = "custom"
+    return {"view": view_type, "preset": preset, "levels": chosen,
+            "domains": [d for d in (domains or []) if isinstance(d, str)],
+            "min_reads": _text(min_reads), "max_taxa": _text(max_taxa),
+            "color": color, "height": _text(height)}
 
 
 def register_classification_callbacks(app: Dash):
@@ -111,24 +96,10 @@ def register_classification_callbacks(app: Dash):
         real_samples = [s for s in (available_samples or []) if s != "All Samples"]
         n = len(real_samples)
 
-        # The operator's configured floor, which the layout cannot apply
-        # itself (it is built without config). `default_reads_per_level` is
-        # documented as "minimum reads to display at each level" and was read
-        # by nothing at all: the layout hardcoded 10 and so did this callback,
-        # so setting it in config.yaml had no effect anywhere.
-        try:
-            configured = int((config or {}).get("default_reads_per_level") or 10)
-        except (TypeError, ValueError):
-            configured = 10
-        configured = max(1, configured)
-
-        # Recommended floor is independent of which view is selected --
-        # operator can see it in the placeholder even when looking at a
-        # single sample. max() so a configured floor is never lowered by the
-        # heuristic; it is a floor, not a suggestion.
-        floor = max(configured, 5 * n) if n >= 12 else configured
-        placeholder = f"min reads ({floor} recommended at {n} samples)" if n >= 12 \
-            else f"min reads ({configured} default)"
+        # The floor and its hint are decided in the view model
+        # (viewmodels/taxonomy.py), which the API shares.
+        floor, placeholder = taxonomy_vm.min_reads_default(config, n, is_aggregate)
+        configured = taxonomy_vm.min_reads_default(config, 0, False)[0]
 
         # "Untouched" now means the layout default OR the configured value --
         # otherwise seeding the control from config would immediately look
@@ -166,25 +137,19 @@ def register_classification_callbacks(app: Dash):
         Returns:
             List of taxonomy levels corresponding to the preset
         """
-        presets = {
-            'standard': ['P', 'C', 'O', 'F', 'G', 'S'],
-            'overview': ['D', 'K', 'P', 'C'],
-            'species_focus': ['F', 'G', 'S'],
-            'clinical': ['F', 'G', 'S'],
-            'full': ['D', 'K', 'P', 'C', 'O', 'F', 'G', 'S'],
-            # Subspecies below species, for databases that resolve them
-            # (e.g. F. tularensis holarctica vs tularensis -- Type B vs A).
-            'subspecies_focus': ['G', 'S', 'S1'],
-        }
         if preset == 'custom':
             return no_update
-        return presets.get(preset, ['P', 'C', 'O', 'F', 'G', 'S'])
+        presets = taxonomy_vm.TAXONOMY_PRESETS
+        return list(presets.get(preset, presets['standard']))
 
     @app.callback(
         [
             Output("classification-plot", "figure"),
             Output("classification-info-message", "children"),
             Output("classification-plot", "style"),
+            # What this tab last drew, written with the drawing (see
+            # "Known limits of Phase 3c" in CLAUDE.md).
+            Output("classification-rendered-fp", "data"),
         ],
         [
             Input("results-fingerprint", "data"),
@@ -213,6 +178,11 @@ def register_classification_callbacks(app: Dash):
             State("classification-filter-input", "value"),
             State("app-config", "data"),
             State("backend-status", "data"),
+            # Whether the selected sample produced output, judged as the
+            # Organisms tab judges it (main_tab._has_output).
+            State("available-samples", "data"),
+            State("sample-file-mapping", "data"),
+            State("classification-rendered-fp", "data"),
         ],
     )
     def update_classification_plot(
@@ -232,126 +202,44 @@ def register_classification_callbacks(app: Dash):
         filter_value,     # State
         config,
         status,
+        available_samples=None,
+        file_mapping=None,
+        rendered_fp=None,
     ):
-        """
-        Update classification visualization based on view type and filters.
+        """Draw the Taxonomy view of the selected sample with the controls' settings.
 
-        Switches between Sankey and Sunburst based on view_type selection.
-        Supports per-sample and aggregated data views.
+        The settings are applied by ``normalise_taxonomy_settings`` and the
+        view is built by ``gather_taxonomy`` (which the HTTP API serves);
+        ``render_taxonomy`` draws it. No loader is called here.
 
         Returns:
-            Tuple of (figure, info_message_children, graph_style)
+            Tuple of (figure, info_message_children, graph_style,
+            the fingerprint drawn)
         """
 
         if active_tab != "classification-tab":
             raise PreventUpdate
 
-        # Debounce interval-triggered refreshes
-        if interval_tick_is_redundant(ctx, "classification_plot", _fingerprint):
+        # An interval tick with nothing new since this tab last drew.
+        if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
-        mark_rendered("classification_plot", _fingerprint)
 
-        # Style constants for showing/hiding the graph
-        graph_visible = {"width": "100%"}
-        graph_hidden = {"width": "100%", "display": "none"}
-
-        # Empty state for when no data is available
-        empty_state = EmptyStateMessage(
-            title="No Classification Data Yet",
-            message="This view will show how detected organisms are grouped and "
-                    "related once analysis results are available. "
-                    "Check that a sample is selected and the pipeline is running.",
-            icon="bi-diagram-3"
-        )
-
-        # Helper to create a minimal empty figure (used when graph is hidden)
-        def _empty_figure():
-            fig = go.Figure()
-            fig.update_layout(
-                height=50,
-                margin=dict(l=0, r=0, t=0, b=0),
-                xaxis=dict(visible=False),
-                yaxis=dict(visible=False),
-            )
-            return fig
-
-        # Validate config and get output directory using centralized helper
-        main_dir = validate_config_and_get_main_dir(config)
-        if not main_dir or not os.path.isdir(main_dir):
-            return _empty_figure(), empty_state, graph_hidden
-
-        # CRITICAL FIX: Ensure selected_sample is a string, not a list
-        # If it's a list, it means parameters are mismatched - use default
+        # A list or None is not a sample name: read All Samples.
         if isinstance(selected_sample, list) or selected_sample is None:
-            logging.warning(f"selected_sample has wrong type: {type(selected_sample)} = {selected_sample}")
-            logging.debug(f"  filter_value={filter_value}, domains={domains}, tax_levels={tax_levels}")
-            selected_sample = "All Samples"  # Use safe default
-
-        # Set defaults
-        filter_value = filter_value or 10
-        domains = domains or ["Bacteria", "Archaea", "Eukaryota", "Viruses"]
-
-        # Process max_taxa parameter
-        max_taxa = int(max_taxa_value) if max_taxa_value else 10
-        if max_taxa == 0:
-            max_taxa = 9999  # Effectively no limit
-
-        if not tax_levels:
-            tax_levels = config.get("default_hierarchy_letters", ["D", "C", "G", "S"])
-
-        # Keep only valid taxonomy levels, broadest first
-        tax_levels = [level for level in CHART_LEVEL_ORDER if level in tax_levels]
-
-        try:
-            # Load Kraken2 data (per-sample or aggregated)
-            logging.debug(f"Loading Kraken data for sample='{selected_sample}' (type={type(selected_sample)})")
-            kraken_df = load_kraken_data(main_dir, selected_sample)
-
-            if kraken_df.empty:
-                return _empty_figure(), empty_state, graph_hidden
-
-            # Replace indentation-derived parent_taxid with authoritative values
-            # from the Kraken2 database's inspect.txt. Per-sample reports from
-            # PlusPFP can have out-of-order nodes that break the indentation
-            # parser; inspect.txt is always in correct DFS order.
-            kraken_db_path = config.get("kraken_db", "") if config else ""
-            if kraken_db_path:
-                taxonomy = load_kraken2_taxonomy(kraken_db_path)
-                if taxonomy:
-                    kraken_df = apply_authoritative_taxonomy(kraken_df, taxonomy)
-
-            # Colour: "lineage" (default) colours by branch; the named
-            # palettes colour by rank, as before.
-            color_mode = "lineage" if (color_scheme or "lineage") == "lineage" else "rank"
-            color_palette = COLOR_SCHEMES.get(color_scheme or "tableau", COLORS_TABLEAU)
-            # Watched organisms stay on the chart whatever the filters and
-            # are outlined; a select agent at 100 reads vanished under the
-            # auto-scaled floor of 120 reads.
-            protected = _watched_taxa(kraken_df)
-
-            # Generate visualization based on type
-            if view_type == "sunburst":
-                figure = create_sunburst_data(
-                    kraken_df, domains, tax_levels, filter_value, config, color_palette,
-                    max_taxa_per_level=max_taxa, chart_height=chart_height,
-                    color_mode=color_mode, protected_taxa=protected)
-                if figure is None:
-                    return create_empty_sunburst("No data matches the selected filters"), None, graph_visible
-                return figure, None, graph_visible
-            else:  # sankey
-                figure = create_sankey_data(
-                    kraken_df, domains, tax_levels, filter_value, max_taxa, chart_height,
-                    color_palette, color_mode=color_mode, protected_taxa=protected)
-                if figure is None:
-                    return create_placeholder_sankey("No data matches the selected filters"), None, graph_visible
-                return figure, None, graph_visible
-
-        except Exception as e:
-            logging.error(f"Error updating classification plot: {e}")
-            if view_type == "sunburst":
-                return create_empty_sunburst(f"Error: {str(e)}"), None, graph_visible
-            else:
-                return create_placeholder_sankey(f"Error: {str(e)}"), None, graph_visible
+            selected_sample = "All Samples"
+        samples = [s for s in (available_samples or []) if s != "All Samples"]
+        aggregate = selected_sample == "All Samples"
+        settings = taxonomy_vm.normalise_taxonomy_settings(
+            _raw_settings(view_type, preset, tax_levels, domains, filter_value,
+                          max_taxa_value, color_scheme, chart_height),
+            config=config, n_samples=len(samples), aggregate=aggregate)
+        view = gather_taxonomy(
+            config=config, sample=selected_sample,
+            main_dir=validate_config_and_get_main_dir(config) or "",
+            settings=settings, n_samples=len(samples),
+            has_output=_has_output(selected_sample, available_samples,
+                                   file_mapping, config))
+        return (*render_taxonomy(view), fp_to_store(_fingerprint))
 
     # NOTE: toggle_levels_visibility callback removed (Dash 4 cleanup).
     # It always returned {"display": "block"} regardless of input.
@@ -437,6 +325,10 @@ def register_classification_callbacks(app: Dash):
         """Export the classification plot as an HTML file."""
         if not n_clicks or not figure:
             return no_update
+        refused = remote_refusal()
+        if refused:
+            title, sentence, level = refused
+            return {"title": title, "message": sentence, "color": level}
 
         try:
             main_dir = resolve_outdir_for_fingerprint(config)
@@ -446,6 +338,12 @@ def register_classification_callbacks(app: Dash):
                 reports_dir = export_dir
             else:
                 reports_dir = os.path.join(main_dir, "reports")
+
+            # Written only inside the results folder (E2), as the QC export.
+            problem = export_dir_refusal(main_dir, reports_dir)
+            if problem:
+                return {"title": "Export Failed", "message": problem,
+                        "color": "danger"}
 
             os.makedirs(reports_dir, exist_ok=True)
 
@@ -457,8 +355,14 @@ def register_classification_callbacks(app: Dash):
             if not filename.endswith(".html"):
                 filename += ".html"
 
-            # Save the figure
+            # Save the figure. The rule applies to the final path too: the
+            # file name could otherwise leave the results folder ("../x",
+            # an absolute path; final review of plan 4c, S-I2).
             output_path = os.path.join(reports_dir, filename)
+            problem = export_dir_refusal(main_dir, output_path)
+            if problem:
+                return {"title": "Export Failed", "message": problem,
+                        "color": "danger"}
 
             import plotly.io as pio
             pio.write_html(figure, file=output_path, auto_open=False)

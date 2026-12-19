@@ -1,0 +1,34 @@
+{
+  "acknowledgements": "No alerts acknowledged yet",
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [
+      {
+        "below_threshold_samples": [],
+        "negative_control_fraction": null,
+        "negative_control_reads": 0,
+        "negative_control_samples": [],
+        "pathogen": "Burkholderia mallei",
+        "phrase": "Burkholderia mallei (barcode05)",
+        "resolved": true,
+        "samples": [
+          "barcode05"
+        ],
+        "top_reads": 800
+      }
+    ],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": "Triggered by:",
+    "attribution_note": null,
+    "state": "ACTION_REQUIRED",
+    "subtitle": "1 of 5 watched pathogens above alert threshold",
+    "title": "ACTION REQUIRED",
+    "tone": "danger",
+    "total_sample_count": 1,
+    "triggering_pathogens": [
+      "Burkholderia mallei or Burkholderia pseudomallei"
+    ]
+  }
+}

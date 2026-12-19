@@ -1,0 +1,342 @@
+/* The Reports page. Sizes follow the 8 px grid and the three text sizes
+   (12, 14, 18 px); colours are the theme's variables, so one rule serves
+   light and dark. */
+
+.nm-reports {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+}
+
+.nm-rep-card {
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-rep-heading,
+.nm-rep-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-rep-heading-row {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-rep-heading-row .nm-rep-heading {
+  padding: 0;
+}
+
+.nm-rep-card > .nm-rep-heading {
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-rep-qualifier {
+  font-weight: 400;
+  color: var(--nm-text-muted);
+}
+
+.nm-rep-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.nm-rep-subheading {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-rep-note,
+.nm-rep-detail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-rep-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.nm-rep-kpi {
+  padding: 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  text-align: center;
+}
+
+.nm-rep-kpi[data-estimated] {
+  border-style: dashed;
+}
+
+.nm-rep-kpi-value {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-rep-kpi-label {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+/* The read trend. */
+.nm-rep-trend-figure {
+  margin: 0;
+}
+
+.nm-rep-trend-caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.nm-rep-trend-plot {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  grid-template-rows: 180px auto auto;
+  column-gap: 4px;
+}
+
+.nm-rep-axis-label {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-rep-axis-y {
+  grid-row: 1;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  align-self: center;
+}
+
+.nm-rep-axis-x {
+  grid-column: 3;
+  justify-self: center;
+}
+
+/* Tick labels are page text, so they keep their size whatever the chart's width. */
+.nm-rep-ticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-rep-ticks-y {
+  grid-row: 1;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.nm-rep-ticks-x {
+  grid-column: 3;
+}
+
+.nm-rep-trend-chart {
+  width: 100%;
+  height: 180px;
+}
+
+.nm-rep-axis {
+  stroke: var(--nm-border);
+  stroke-width: 1;
+}
+
+.nm-rep-trend-line {
+  fill: none;
+  stroke: var(--nm-tone-info-border);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.nm-rep-trend-point {
+  stroke: var(--nm-tone-info-border);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+
+.nm-rep-toggle {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nm-rep-trend-table {
+  max-height: 320px;
+  margin-top: 8px;
+}
+
+/* Tables. */
+.nm-rep-scroll {
+  overflow: auto;
+}
+
+.nm-rep-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-rep-table caption {
+  text-align: left;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+  padding-bottom: 4px;
+}
+
+.nm-rep-table th,
+.nm-rep-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.nm-rep-table tbody th {
+  font-weight: 400;
+}
+
+.nm-rep-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The Taxon column stays in view when the table scrolls sideways. */
+.nm-rep-sticky {
+  position: sticky;
+  left: 0;
+  background: var(--nm-surface);
+}
+
+/* Lists, badges and notes. */
+.nm-rep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-rep-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.nm-rep-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--nm-text-muted);
+}
+
+.nm-rep-badge-tone {
+  color: inherit;
+}
+
+.nm-rep-state,
+.nm-rep-caution {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-rep-state-message {
+  margin: 4px 0 0;
+}
+
+.nm-rep-caution-title {
+  margin-right: 8px;
+}
+
+.nm-rep-assembly {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-rep-declined-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.nm-rep-bar {
+  height: 8px;
+  margin-bottom: 4px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  overflow: hidden;
+}
+
+.nm-rep-bar-fill {
+  height: 100%;
+}
+
+.nm-rep-report {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-rep-report:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.nm-rep-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.nm-rep-frame {
+  display: block;
+  width: 100%;
+  height: 70vh;
+  border: 0;
+}

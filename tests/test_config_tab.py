@@ -15,7 +15,7 @@ import pytest
 pytestmark = pytest.mark.callback
 from dash import Dash
 
-from dash_test_utils import get_callback_fn as _callback_fn
+from dash_test_utils import get_callback_fn as _callback_fn, hold_config
 from nanometa_live.app.tabs.config_tab import register_config_callbacks
 
 
@@ -129,7 +129,10 @@ class TestModifiedBadgeClearsOnApply:
             by_name = {kw: None for _, kw in CONFIG_FORM_FIELDS}
             by_name.update(overrides)
             values = [by_name[kw] for _, kw in CONFIG_FORM_FIELDS]
-            return fn({"n": 1}, *values, current_config, {"running": False})
+            # Apply is a configuration service operation from this tab's
+            # version (plan 4b); the outputs it adds come last.
+            service = hold_config(current_config)
+            return fn({"n": 1}, *values, {"version": service.version}, None, False)[:6]
         return invoke
 
     def _paths(self, tmp_path):
@@ -192,7 +195,13 @@ class TestApplyDuringARun:
             by_name = {kw: None for _, kw in CONFIG_FORM_FIELDS}
             by_name.update(overrides)
             values = [by_name[kw] for _, kw in CONFIG_FORM_FIELDS]
-            return fn({"n": 1}, *values, current_config, backend_status)
+            # The configuration service pins a running run's folders from
+            # the launched configuration (plan 4b), here the live one.
+            backend = MagicMock()
+            backend.get_status.return_value = backend_status
+            backend.config = dict(current_config) if backend_status.get("running") else None
+            service = hold_config(current_config, backend)
+            return fn({"n": 1}, *values, {"version": service.version}, None, False)[:6]
         return invoke
 
     def _live(self, tmp_path):

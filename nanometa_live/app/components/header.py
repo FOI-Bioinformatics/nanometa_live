@@ -10,12 +10,13 @@ import dash_bootstrap_components as dbc
 import dash_daq as daq
 
 
-def create_header(title="Nanometa Live"):
+def create_header(title="Nanometa Live", *, new_interface_link: bool = False):
     """
     Create the header component for the Nanometa Live application.
 
     Args:
         title: Title to display in the header
+        new_interface_link: Show a link to the /v2 preview interface
 
     Returns:
         A dash component representing the header
@@ -45,6 +46,15 @@ def create_header(title="Nanometa Live"):
                         className="ms-2 align-self-center",
                         style={"display": "none", "fontSize": "0.7rem"}
                     ),
+                    # A plain anchor: /v2 is a different page, served by the
+                    # API server, so this is a full page load, not a Dash
+                    # navigation.
+                    *([html.A(
+                        "New interface (preview)",
+                        href="/v2/",
+                        className="ms-3 small text-muted align-self-center",
+                        id="new-interface-link",
+                    )] if new_interface_link else []),
                 ], className="d-flex align-items-center")
             # Content-sized outer columns: with fixed 4/5/3 widths the
             # controls overflowed a quarter of a 1366 px screen and spilled
@@ -146,8 +156,11 @@ def create_header(title="Nanometa Live"):
                     html.Div(
                         id="readiness-indicator",
                         children=[
+                            # What is true before the first check has
+                            # answered: render_readiness_badge(None). It said
+                            # "Ready" here, whatever the checks then found.
                             dbc.Badge(
-                                [html.I(className="bi bi-check-circle-fill me-1"), "Ready"],
+                                [html.I(className="bi bi-hourglass-split me-1"), "Checking..."],
                                 id="readiness-badge",
                                 color="secondary",
                                 className="me-2 align-self-center",
@@ -196,6 +209,8 @@ def create_header(title="Nanometa Live"):
                         color="primary",
                         size="lg",
                         className="me-2",
+                        # Until update_control_button has read the checks.
+                        disabled=True,
                         title="Begin analysing DNA samples for organisms of interest",
                     ),
                 ], className="d-flex justify-content-end align-items-center")

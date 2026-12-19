@@ -83,8 +83,8 @@ pathogens:
       alert_threshold: 5
       action_required: "Contact biosafety officer. BSL-3 protocols required."
 
-    - taxid: 11266
-      name: "Ebolavirus"
+    - taxid: 3052462
+      name: "Orthoebolavirus zairense"
       common_name: "Ebola virus"
       threat_level: "critical"
       bsl_level: 4
@@ -93,8 +93,8 @@ pathogens:
       alert_threshold: 1
       action_required: "STOP WORK IMMEDIATELY. Contact BSL-4 facility. Do not open containment."
 
-    - taxid: 11269
-      name: "Marburgvirus"
+    - taxid: 3052505
+      name: "Orthomarburgvirus marburgense"
       common_name: "Marburg virus"
       threat_level: "critical"
       bsl_level: 4
@@ -103,8 +103,8 @@ pathogens:
       alert_threshold: 1
       action_required: "STOP WORK IMMEDIATELY. Contact BSL-4 facility."
 
-    - taxid: 12637
-      name: "Lassa mammarenavirus"
+    - taxid: 3052310
+      name: "Mammarenavirus lassaense"
       common_name: "Lassa fever virus"
       threat_level: "critical"
       bsl_level: 4
@@ -113,8 +113,8 @@ pathogens:
       alert_threshold: 1
       action_required: "STOP WORK IMMEDIATELY. Contact BSL-4 facility."
 
-    - taxid: 11292
-      name: "Variola virus"
+    - taxid: 3431487
+      name: "Orthopoxvirus variola"
       common_name: "Smallpox"
       threat_level: "critical"
       bsl_level: 4
@@ -148,7 +148,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 782
+    - taxid: 29459
       name: "Brucella melitensis"
       common_name: "Brucellosis"
       threat_level: "high"
@@ -158,7 +158,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 780
+    - taxid: 235
       name: "Brucella abortus"
       common_name: "Brucellosis"
       threat_level: "high"
@@ -168,7 +168,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 615
+    - taxid: 13373
       name: "Burkholderia mallei"
       common_name: "Glanders"
       threat_level: "high"
@@ -178,7 +178,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 13373
+    - taxid: 28450
       name: "Burkholderia pseudomallei"
       common_name: "Melioidosis"
       threat_level: "high"
@@ -188,7 +188,7 @@ pathogens:
       alert_threshold: 10
       action_required: "Follow laboratory biosafety protocols"
 
-    - taxid: 562
+    - taxid: 83334
       name: "Escherichia coli O157:H7"
       common_name: "STEC"
       threat_level: "high"
@@ -283,7 +283,7 @@ pathogens:
   # Emerging threats, AMR concerns, requires monitoring
   # ============================================================================
   moderate:
-    - taxid: 590
+    - taxid: 28901
       name: "Salmonella enterica"
       common_name: "Salmonellosis"
       threat_level: "moderate"

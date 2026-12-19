@@ -149,5 +149,15 @@ class TestIsFileStable:
         f.write_text("x" * 100)  # mtime is now, age < 1s threshold
         assert _is_file_stable(str(f)) is False
 
+    def test_settled_asks_only_about_the_age(self, tmp_path):
+        from nanometa_live.core.utils.loader_utils import _is_file_settled
+        empty = tmp_path / "empty.txt"
+        empty.write_text("")
+        assert _is_file_settled(str(empty)) is False      # just written
+        _backdate(empty, seconds=5)
+        assert _is_file_settled(str(empty)) is True
+        assert _is_file_stable(str(empty)) is False
+        assert _is_file_settled(str(tmp_path / "missing.txt")) is False
+
     def test_missing_file_is_unstable(self, tmp_path):
         assert _is_file_stable(str(tmp_path / "gone.txt")) is False

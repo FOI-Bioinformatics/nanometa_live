@@ -151,11 +151,19 @@ def resolve_attribution_taxids(detection: Dict[str, Any]) -> List[int]:
     """Candidate taxids to look a detection up by, most specific first.
 
     ``detected_taxid`` is the Kraken2 report taxid the detection actually
-    matched, so it is tried first; ``taxid`` (NCBI) is the fallback for
-    detections produced by the non-mapping ``check_organisms`` path.
+    matched, so it is tried first. ``taxid`` (the entry's NCBI taxid) is
+    the fallback only on a database whose profile says its taxids are
+    NCBI's: elsewhere that number is another organism's report taxid (on a
+    GTDB tree "Gtdbus otherus" at 1392 was named for B. anthracis, with its
+    40 reads). A detection without a report taxid keeps its taxid.
     """
+    from nanometa_live.core.taxonomy import database_profile
+    keys = ("detected_taxid", "taxid")
+    if (detection.get("detected_taxid") is not None
+            and not database_profile.loaded_database_taxids_are_ncbi()):
+        keys = ("detected_taxid",)
     candidates: List[int] = []
-    for key in ("detected_taxid", "taxid"):
+    for key in keys:
         raw = detection.get(key)
         if raw is None:
             continue
@@ -332,6 +340,12 @@ def _attribution_phrase(attribution: PathogenAttribution) -> Optional[str]:
     return None
 
 
+#: The label before the pathogen-to-sample phrases on the verdict banner.
+#: ``format_attribution_text`` writes it with a space before the phrases;
+#: the API sends it as ``VerdictView.attribution_label``.
+ATTRIBUTION_LABEL = "Triggered by:"
+
+
 def format_attribution_text(
     attributions: List[PathogenAttribution],
     max_pathogens: int = 4,
@@ -345,7 +359,7 @@ def format_attribution_text(
         return None
     shown = phrases[:max_pathogens]
     overflow = len(phrases) - len(shown)
-    text = "Triggered by: " + "; ".join(shown)
+    text = f"{ATTRIBUTION_LABEL} " + "; ".join(shown)
     if overflow > 0:
         text += f" (+{overflow} more)"
     return text

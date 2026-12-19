@@ -66,14 +66,14 @@ class TestViewReportModalGuard:
         with patch.object(dash_mod, "ctx", fake):
             # view_clicks carries a persisted click from before, but the trigger
             # value is None (recreate) -> the modal must stay closed.
-            out = fn([1], [], None, None, False, {}, {}, "All Samples")
+            out = fn([1], [], None, {}, "All Samples")
         assert out[0] is no_update
 
     def test_close_button_closes(self, dash_app):
         fn = self._fn(dash_app)
         fake = MagicMock(triggered_id="pathogen-modal-close", triggered=[{"value": 1}])
         with patch.object(dash_mod, "ctx", fake):
-            out = fn([1], [], 1, None, True, {}, {}, "All Samples")
+            out = fn([1], [], 1, {}, "All Samples")
         assert out[0] is False
 
     def test_genuine_click_opens_modal(self, dash_app):
@@ -83,7 +83,7 @@ class TestViewReportModalGuard:
         trig = {"type": "pathogen-view-report", "taxid": 263}
         fake = MagicMock(triggered_id=trig, triggered=[{"value": 1}])
         with patch.object(dash_mod, "ctx", fake):
-            out = fn([1], [], None, None, False, {}, {}, "All Samples")
+            out = fn([1], [], None, {}, "All Samples")
         assert out[0] is True  # is_open
         assert str(out[9])  # a taxid string is rendered
 
@@ -94,9 +94,9 @@ class TestViewReportModalGuard:
         trig = {"type": "pathogen-view-report", "taxid": 263}
         fake = MagicMock(triggered_id=trig, triggered=[{"value": 1}])
         with patch.object(dash_mod, "ctx", fake), \
-             patch("nanometa_live.app.tabs.dashboard_helpers._build_report_payload_inner",
+             patch("nanometa_live.viewmodels.pathogen_report._build_report",
                    side_effect=RuntimeError("boom")):
-            out = fn([1], [], None, None, False, {}, {}, "All Samples")
+            out = fn([1], [], None, {}, "All Samples")
         assert out[0] is True
         assert "could not be built" in str(out[12])  # notes carry the error
 
@@ -110,11 +110,13 @@ class TestVerdictCountdownRefresh:
     def _fn(self, app):
         return get_callback_fn(app, "dashboard-verdict-banner")
 
-    def _call(self, fn, fingerprint, running):
+    def _call(self, fn, fingerprint, running, shown=None):
+        """``shown``: the fingerprint the tab's rendered Store holds."""
         fake = MagicMock(triggered_id="update-interval",
                          triggered=[{"prop_id": "update-interval.n_intervals"}])
         with patch.object(dash_mod, "ctx", fake):
-            return fn(fingerprint, None, 1, {}, {"running": running}, {}, {}, [])
+            return fn(fingerprint, None, 1, None, {}, {"running": running},
+                      [], shown)
 
     def test_running_run_rerenders_on_redundant_interval(self, dash_app):
         fn = self._fn(dash_app)
@@ -122,36 +124,35 @@ class TestVerdictCountdownRefresh:
         assert isinstance(first, (list, tuple))
         # Same fingerprint again on an interval tick: would be debounced, but a
         # running pipeline must still re-render so the countdown advances.
-        second = self._call(fn, "cd_running", running=True)
+        second = self._call(fn, "cd_running", running=True, shown=first[-1])
         assert isinstance(second, (list, tuple))
 
     def test_idle_run_still_debounces_redundant_interval(self, dash_app):
         fn = self._fn(dash_app)
-        self._call(fn, "cd_idle", running=False)
+        shown = self._call(fn, "cd_idle", running=False)[-1]
         with pytest.raises(PreventUpdate):
-            self._call(fn, "cd_idle", running=False)
+            self._call(fn, "cd_idle", running=False, shown=shown)
 
 
 def test_overall_status_cache_none_when_nothing_to_load(dash_app):
     fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
     with ctx_trigger("results-fingerprint"):
         # no config/status and no data -> should_load False -> None
-        assert fn("fp", 0, {}, {}, ["All Samples"]) is None
+        assert fn("fp", 0, None, {}, {}, ["All Samples"], None) == (None, "fp")
 
 
 def test_overall_status_cache_populated(dash_app, populated_dir):
     fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
     with ctx_trigger("results-fingerprint"):
-        result = fn(
-            "fp2", 0,
+        result, _shown = fn(
+            "fp2", 0, None,
             {"results_output_directory": populated_dir},
             {"running": True},
-            ["All Samples"],
+            ["All Samples"], None,
         )
     assert isinstance(result, dict)
-    # cache carries the resolved main_dir + per-sample data for downstream callbacks
+    # cache carries the resolved main_dir for downstream callbacks
     assert result.get("_main_dir") == populated_dir
-    assert "_samples_data" in result
 
 
 class TestStatusCacheCarriesRunStateForAlerts:
@@ -168,9 +169,9 @@ class TestStatusCacheCarriesRunStateForAlerts:
     def _cache(self, dash_app, populated_dir, status):
         fn = get_callback_fn(dash_app, "dashboard-overall-status-cache")
         with ctx_trigger("results-fingerprint"):
-            return fn("fp-alerts", 0,
+            return fn("fp-alerts", 0, None,
                       {"results_output_directory": populated_dir},
-                      status, ["All Samples"])
+                      status, ["All Samples"], None)[0]
 
     def test_cache_translates_the_backend_status_keys(self, dash_app, populated_dir):
         cache = self._cache(dash_app, populated_dir, self.COMPLETED)
@@ -183,45 +184,6 @@ class TestStatusCacheCarriesRunStateForAlerts:
         assert cache["pending_files"] == 0
         assert cache["error_count"] == 2
         assert "active_alerts" not in cache, "dead key, computed by nothing"
-
-    def test_completed_run_yields_the_completion_alert(self, dash_app, populated_dir):
-        from nanometa_live.app.tabs import dashboard_helpers
-        from nanometa_live.app.tabs.dashboard_helpers import _generate_alerts
-        from nanometa_live.core.utils.alert_engine import AlertEngine
-
-        cache = self._cache(dash_app, populated_dir, self.COMPLETED)
-        with patch.object(dashboard_helpers, "get_alert_engine",
-                          return_value=AlertEngine()), \
-             patch.object(dashboard_helpers, "_get_active_watchlist_entries",
-                          return_value=[]):
-            alerts = _generate_alerts(
-                cache, populated_dir,
-                {"results_output_directory": populated_dir},
-                cache["_samples_data"],
-            )
-        completion = [a for a in alerts if a.get("category") == "completion"]
-        assert completion, [a.get("message") for a in alerts]
-        assert "Analysis completed" in completion[0]["message"]
-
-    def test_running_run_yields_no_completion_alert(self, dash_app, populated_dir):
-        from nanometa_live.app.tabs import dashboard_helpers
-        from nanometa_live.app.tabs.dashboard_helpers import _generate_alerts
-        from nanometa_live.core.utils.alert_engine import AlertEngine
-
-        cache = self._cache(dash_app, populated_dir,
-                            {"running": True, "completed": False,
-                             "files_processed": 4, "files_waiting": 0,
-                             "errors": []})
-        with patch.object(dashboard_helpers, "get_alert_engine",
-                          return_value=AlertEngine()), \
-             patch.object(dashboard_helpers, "_get_active_watchlist_entries",
-                          return_value=[]):
-            alerts = _generate_alerts(
-                cache, populated_dir,
-                {"results_output_directory": populated_dir},
-                cache["_samples_data"],
-            )
-        assert not [a for a in alerts if a.get("category") == "completion"]
 
 
 def test_pending_files_are_the_unprocessed_part_of_the_input_folder():
@@ -296,8 +258,9 @@ class TestStatusCacheRecomputesOnRunStateChange:
     """Bug audit 2026-11-08, finding 2: an output-less errored run does not
     change the results fingerprint, so a fingerprint-only redundant-interval
     gate never recomputed the status cache and the dashboard Alerts panel
-    missed the error. A run-state change now bypasses the gate, mirroring the
-    verdict banner's _VERDICT_LAST_RUN_STATE bypass."""
+    missed the error. A run-state change bypasses the gate. It arrives through
+    the run-state Store, which each browser tab writes for itself; a module
+    memo did this until 2026-11-26 and served only one tab."""
 
     FP = "fp-runstate-f2"
 
@@ -306,14 +269,14 @@ class TestStatusCacheRecomputesOnRunStateChange:
 
     def test_error_transition_recomputes_without_a_fingerprint_change(
             self, dash_app, populated_dir):
-        dash_mod._ALERTS_LAST_RUN_STATE.clear()
         fn = self._fn(dash_app)
         cfg = {"results_output_directory": populated_dir}
 
         # Tick 1: running. First render of this fingerprint -> proceeds.
         with ctx_trigger("update-interval"):
-            first = fn(self.FP, 1, cfg, {"running": True, "errors": []},
-                       ["All Samples"])
+            first, shown = fn(self.FP, 1, "ACTIVE", cfg,
+                              {"running": True, "errors": []},
+                              ["All Samples"], None)
         assert isinstance(first, dict)
         assert first["error_count"] == 0
 
@@ -321,16 +284,22 @@ class TestStatusCacheRecomputesOnRunStateChange:
         # still debounces a genuinely redundant refresh.
         with ctx_trigger("update-interval"):
             with pytest.raises(PreventUpdate):
-                fn(self.FP, 2, cfg, {"running": True, "errors": []},
-                   ["All Samples"])
+                fn(self.FP, 2, "ACTIVE", cfg,
+                   {"running": True, "errors": []}, ["All Samples"], shown)
 
         # Tick 3: the run errored with no new output (same fingerprint). The
-        # run-state change (ACTIVE -> ERROR) must bypass the gate so the error
-        # reaches the alert engine.
-        with ctx_trigger("update-interval"):
-            errored = fn(self.FP, 3, cfg,
-                         {"running": False, "completed": False,
-                          "pipeline_status": "error", "errors": ["boom"]},
-                         ["All Samples"])
+        # run-state Store changes (ACTIVE -> ERROR) and fires the callback
+        # together with the tick; the error must reach the alert engine even
+        # though the interval is the trigger listed first.
+        fake = MagicMock(
+            triggered_id="update-interval",
+            triggered_prop_ids={"update-interval.n_intervals": "update-interval",
+                                "run-state.data": "run-state"})
+        with patch.object(dash_mod, "ctx", fake):
+            errored, _shown = fn(self.FP, 3, "ERROR", cfg,
+                                 {"running": False, "completed": False,
+                                  "pipeline_status": "error",
+                                  "errors": ["boom"]},
+                                 ["All Samples"], shown)
         assert isinstance(errored, dict), "error transition must recompute the cache"
         assert errored["error_count"] == 1

@@ -5,6 +5,7 @@ Functions for loading and parsing Kraken2 taxonomic classification reports,
 with support for batch aggregation, cumulative reports, and caching.
 """
 
+import functools
 import glob
 import logging
 import os
@@ -12,8 +13,9 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
 import pandas as pd
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from nanometa_live.core.utils.canonical_loaders import load_canonical_classification
 from nanometa_live.core.utils.sample_detector import (
@@ -21,9 +23,14 @@ from nanometa_live.core.utils.sample_detector import (
     resolve_analysis_directory
 )
 from nanometa_live.core.utils.loader_utils import (
+    FILE_STABILITY_MIN_SIZE_BYTES,
     _cache_lock,
+    _file_mtimes,
     _kraken_cache,
+    _in_worker_process,
+    _is_file_settled,
     _is_file_stable,
+    _was_settled_at,
     _get_cache_key,
     _is_cache_valid,
     _check_mtime_cache,
@@ -32,6 +39,7 @@ from nanometa_live.core.utils.loader_utils import (
     _store_mtime_cache,
     _get_parse_lock,
 )
+from nanometa_live.core.utils.walk_snapshot import glob_dir, subfolders
 
 
 # Expected columns for Kraken2 report format
@@ -61,34 +69,100 @@ KRAKEN2_EXPECTED_COLUMN_COUNT = 6
 _REPORT_FRAME_CACHE_MAX = 512
 _report_frame_cache: "OrderedDict[Tuple[str, int, int], pd.DataFrame]" = OrderedDict()
 _report_frame_cache_lock = threading.Lock()
+# Realpath -> the one key that path has in _report_frame_cache (a rewritten
+# report's older parse is dropped when the new one lands), so replacing it
+# does not scan the whole cache.
+_frame_key_by_path: Dict[str, Tuple[str, int, int]] = {}
 
-# Round-3 byte budget over BOTH frame caches. The count cap alone is
+# Byte budget over BOTH frame caches (round 3). The count cap alone is
 # size-blind: at the 96-barcode envelope with 5,000-row reports the
-# harness measured 3.8 GB of frames resident behind an in-cap entry
-# count. Per-entry sizes are tracked at insert (memory_usage(deep) is
-# O(rows), amortised by the parse that just ran); eviction pops plain
-# LRU entries first and touches the last-good fallbacks -- the honesty
-# layer -- only when the plain side alone cannot fit the budget.
+# harness measured 3.8 GB of frames resident behind an in-cap entry count.
+#
+# A parsed report is normally held twice, by the per-file cache and as the
+# last-good stand-in, and it is ONE object, so it is counted once: each
+# frame's size is tracked by identity with the number of caches holding it.
+# The budget used to count it in both (default 2048 MB of tracked bytes,
+# about 1 GB resident) and evicted per-file entries first although that
+# freed nothing; past half the budget every new report emptied the per-file
+# cache (review of 2026-11-27). The default is that same gigabyte.
 _FRAME_CACHE_BUDGET_BYTES = int(
-    os.environ.get("NANOMETA_FRAME_CACHE_MB", "2048")) * 1024 * 1024
-_frame_sizes: Dict[Tuple[str, int, int], int] = {}
-_last_good_sizes: Dict[str, int] = {}
+    os.environ.get("NANOMETA_FRAME_CACHE_MB", "1024")) * 1024 * 1024
+# id(frame) -> [size in bytes, caches holding it]; entries exist only while
+# a cache holds the frame, so an id cannot be reused under an entry.
+_frame_refs: Dict[int, List[int]] = {}
+_frame_bytes = 0
 
 
 def report_frame_cache_bytes() -> int:
-    """Tracked byte total of both frame caches. Lock-free read of ints."""
-    return sum(_frame_sizes.values()) + sum(_last_good_sizes.values())
+    """Bytes of the distinct frames both caches hold. Lock-free int read."""
+    return _frame_bytes
+
+
+def _hold_frame_locked(df: pd.DataFrame, size: int) -> None:
+    """One more cache holds ``df``."""
+    global _frame_bytes
+    entry = _frame_refs.get(id(df))
+    if entry is None:
+        _frame_refs[id(df)] = [size, 1]
+        _frame_bytes += size
+    else:
+        entry[1] += 1
+
+
+def _release_frame_locked(df: Optional[pd.DataFrame]) -> None:
+    """One cache let go of ``df``; its bytes go when the last one does."""
+    global _frame_bytes
+    entry = _frame_refs.get(id(df)) if df is not None else None
+    if entry is None:
+        return
+    entry[1] -= 1
+    if entry[1] <= 0:
+        del _frame_refs[id(df)]
+        _frame_bytes -= entry[0]
+
+
+def _drop_oldest_frame_locked(with_last_good: bool = False) -> None:
+    """Pop the least recently used parsed frame.
+
+    ``with_last_good`` also drops that report's last-good entry when it is
+    the same frame, which is what frees the memory. The least recently used
+    reports are old batch reports, which are never rewritten and so never
+    need a stand-in; a cumulative report is read on every poll and is the
+    last to go.
+    """
+    old_key, old_df = _report_frame_cache.popitem(last=False)
+    if _frame_key_by_path.get(old_key[0]) == old_key:
+        del _frame_key_by_path[old_key[0]]
+    _release_frame_locked(old_df)
+    if with_last_good and _last_good_frame.get(old_key[0]) is old_df:
+        del _last_good_frame[old_key[0]]
+        _release_frame_locked(old_df)
+
+
+def _ensure_frame_cache_capacity(n_reports: int) -> None:
+    """Let the frame caches hold every report of the load that asks.
+
+    The entry cap used to follow the sample count alone (24 per sample).
+    Batch reports are write-once and a barcode gains one per batch, so past
+    about 24 batches a barcode's reports no longer fitted and every rebuild
+    of a changed barcode parsed its whole history again (100 parses and
+    293 ms for one new batch at 24 samples of 100 batches, 2026-11-27). The
+    cap only grows; memory is bounded by the byte budget above, which is
+    what evicts on a long run.
+    """
+    global _REPORT_FRAME_CACHE_MAX
+    wanted = n_reports + n_reports // 4 + 64
+    if wanted > _REPORT_FRAME_CACHE_MAX:
+        _REPORT_FRAME_CACHE_MAX = wanted
 
 
 def _evict_to_budget_locked() -> None:
-    """Pop LRU entries until the byte budget holds. Caller holds the lock."""
-    total = sum(_frame_sizes.values()) + sum(_last_good_sizes.values())
-    while total > _FRAME_CACHE_BUDGET_BYTES and _report_frame_cache:
-        old_key, _ = _report_frame_cache.popitem(last=False)
-        total -= _frame_sizes.pop(old_key, 0)
-    while total > _FRAME_CACHE_BUDGET_BYTES and len(_last_good_frame) > 1:
-        old_path, _ = _last_good_frame.popitem(last=False)
-        total -= _last_good_sizes.pop(old_path, 0)
+    """Pop LRU frames until the byte budget holds. Caller holds the lock."""
+    while _frame_bytes > _FRAME_CACHE_BUDGET_BYTES and _report_frame_cache:
+        _drop_oldest_frame_locked(with_last_good=True)
+    while _frame_bytes > _FRAME_CACHE_BUDGET_BYTES and len(_last_good_frame) > 1:
+        _old_path, old_df = _last_good_frame.popitem(last=False)
+        _release_frame_locked(old_df)
 
 # Last successful parse per physical report, keyed on realpath alone. Served
 # when the CURRENT file state is transiently unparseable -- nanometanf
@@ -113,6 +187,49 @@ _fallback_served_paths: Set[str] = set()
 _tier_fallback_paths: Set[str] = set()
 
 
+@dataclass(frozen=True)
+class UnreadableReport:
+    """A report a load wanted to use and could not open or parse."""
+    path: str
+    sample: str
+    reason: str
+
+
+# Realpath -> why the most recent parse attempt of that file failed, for a
+# file that existed, had been left alone for the stability window, was
+# unchanged across the attempt, and had no last-good frame to stand in. One
+# entry per FILE and removed by the next attempt on that same file that does
+# not fail this way, so a sibling report of the same sample can neither set
+# nor clear it (a per-sample record did both, review of 2026-11-27).
+_unreadable_paths: Dict[str, str] = {}
+# The reports a load wanted to use and could not read ride on the frame it
+# answers with, under this key of ``DataFrame.attrs`` (see
+# ``unreadable_reports_of``). Only ``load_kraken_data`` writes it, and never
+# on a per-file parse, which every load of that file shares.
+_ISSUES_ATTR = "nanometa_unreadable_reports"
+
+
+class _IssueList(tuple):
+    """The list a frame carries; copying it gives the list itself.
+
+    pandas deep-copies ``attrs`` into every frame derived from one (a slice,
+    a ``copy()``), entry by entry. The entries are immutable, and with many
+    unreadable reports the copies cost more than the work they accompany
+    (96 reports: 45 ms against 10 ms for the dashboard's computations,
+    review of 2026-11-27).
+    """
+    __slots__ = ()
+
+    def __copy__(self):
+        return self
+
+    def __deepcopy__(self, memo):
+        return self
+# Realpath -> time of the last WARNING about it (one per file per interval).
+_unreadable_warned: Dict[str, float] = {}
+_UNREADABLE_WARN_INTERVAL_S = 300.0
+
+
 # Latest-batch path memo (round 3): (main_dir, sample) -> (dir-mtime state,
 # winning path or None). The globs it replaces enumerated every batch file
 # per sample per poll; the winner only changes when a directory does.
@@ -130,13 +247,17 @@ def _safe_mtime_ns(path: str) -> int:
 
 def clear_report_frame_cache() -> None:
     """Drop the per-file parsed-frame cache (test/teardown helper)."""
+    global _frame_bytes
     with _report_frame_cache_lock:
+        _frame_bytes = 0
         _report_frame_cache.clear()
+        _frame_key_by_path.clear()
         _last_good_frame.clear()
         _fallback_served_paths.clear()
         _tier_fallback_paths.clear()
-        _frame_sizes.clear()
-        _last_good_sizes.clear()
+        _frame_refs.clear()
+        _unreadable_paths.clear()
+        _unreadable_warned.clear()
     with _latest_batch_memo_lock:
         _latest_batch_memo.clear()
     from nanometa_live.core.utils.report_accumulation import (
@@ -210,6 +331,25 @@ def _scan_subdirs_for_pattern(
         List of matching file paths
     """
     results: List[str] = []
+    # The freshness walk listed these folders in this epoch: matching against
+    # its listing costs no system call (loader_utils.glob_dir).
+    listed = subfolders(parent_dir)
+    if listed is not None:
+        for entry_path in listed:
+            if subdir:
+                inner = subfolders(entry_path)
+                if inner is None:
+                    scan_path = os.path.join(entry_path, subdir)
+                    if not os.path.isdir(scan_path):
+                        continue
+                elif os.path.join(entry_path, subdir) in inner:
+                    scan_path = os.path.join(entry_path, subdir)
+                else:
+                    continue
+            else:
+                scan_path = entry_path
+            results.extend(glob_dir(scan_path, file_pattern))
+        return results
     try:
         entries = os.listdir(parent_dir)
     except OSError:
@@ -263,6 +403,7 @@ def _parse_kraken2_report(filepath: str, check_stability: bool = True) -> Option
         if cached is not None:
             _report_frame_cache.move_to_end(key)  # LRU bump
             _fallback_served_paths.discard(key[0])
+            _unreadable_paths.pop(key[0], None)
     if cached is not None:
         # A hit proves the CURRENT file state parses, so any stale flag
         # from a transient failure at another mtime clears here. Without
@@ -272,59 +413,174 @@ def _parse_kraken2_report(filepath: str, check_stability: bool = True) -> Option
         _record_staleness(filepath, served_fallback=False)
         return cached
 
-    df = _parse_kraken2_report_uncached(filepath, check_stability)
+    failure: List[str] = []
+    df = _parse_kraken2_report_uncached(filepath, check_stability, failure)
     if df is None:
-        # Transient (unstable/empty/malformed) -- do not cache the miss, but
-        # serve the last successful parse of this physical report so the
-        # sample does not vanish from the aggregate for the poll that landed
-        # inside nanometanf's per-batch rewrite window (see _last_good_frame).
-        with _report_frame_cache_lock:
-            fallback = _last_good_frame.get(key[0])
-            if fallback is not None:
-                # Mark the path so callers know this frame is a stand-in.
-                # A caller that cached it under the file's new fingerprint
-                # served it until the NEXT rewrite and never reached this
-                # function again to clear the staleness flag (round-4
-                # audit, H26/H28, reproduced by snapshot replay).
-                _fallback_served_paths.add(key[0])
-        if fallback is not None:
-            logging.debug(
-                "Report transiently unparseable; serving last good parse: %s",
-                filepath,
-            )
-            # Honesty hook (round 3): a fallback that persists is frozen
-            # data. The registry tracks it per sample so the verdict banner
-            # can say "N samples serving stale data" instead of presenting
-            # last-good numbers as live; it also owns the throttled warning
-            # for the permanently-corrupt case (the disk-full signature).
-            _record_staleness(filepath, served_fallback=True)
-        return fallback
+        return _stand_in_for_failed_parse(filepath, key, failure)
 
     _store_parsed_frame(key, df)
     with _report_frame_cache_lock:
         _fallback_served_paths.discard(key[0])
+        _unreadable_paths.pop(key[0], None)
+        _unreadable_warned.pop(key[0], None)
     _record_staleness(filepath, served_fallback=False)
     return df
+
+
+def _stand_in_for_failed_parse(filepath: str, key: Tuple[str, int, int],
+                               failure: List[str]) -> Optional[pd.DataFrame]:
+    """What ``_parse_kraken2_report`` returns when the parse gave nothing.
+
+    The miss is not cached. The last successful parse of this physical
+    report is served if there is one, so the sample does not vanish from
+    the aggregate for the poll that landed inside nanometanf's per-batch
+    rewrite window (see ``_last_good_frame``). ``key`` is the (realpath,
+    mtime_ns, size) taken before the parse; ``failure`` holds the parser's
+    reason when a stable file would not open or parse.
+    """
+    realpath = key[0]
+    with _report_frame_cache_lock:
+        fallback = _last_good_frame.get(realpath)
+        if fallback is not None:
+            # Mark the path so callers know this frame is a stand-in.
+            # A caller that cached it under the file's new fingerprint
+            # served it until the NEXT rewrite and never reached this
+            # function again to clear the staleness flag (round-4
+            # audit, H26/H28, reproduced by snapshot replay).
+            _fallback_served_paths.add(realpath)
+            _unreadable_paths.pop(realpath, None)
+    if fallback is not None:
+        logging.debug(
+            "Report transiently unparseable; serving last good parse: %s",
+            filepath,
+        )
+        # Honesty hook (round 3): a fallback that persists is frozen
+        # data. The registry tracks it per sample so the verdict banner
+        # can say "N samples serving stale data" instead of presenting
+        # last-good numbers as live; it also owns the throttled warning
+        # for the permanently-corrupt case (the disk-full signature).
+        _record_staleness(filepath, served_fallback=True)
+        return fallback
+    _note_unreadable(filepath, key, failure[0] if failure else None)
+    return None
+
+
+def _note_unreadable(filepath: str, key: Tuple[str, int, int],
+                     reason: Optional[str]) -> None:
+    """Record, or forget, that ``filepath`` could not be read just now.
+
+    Recorded only when the parser gave a reason AND the file is the one the
+    parse started on: a writer that replaces a report in place can be caught
+    between the stability check and the read, and a file whose mtime or size
+    moved during the attempt is mid-write, not unreadable. Returning None
+    alone reads downstream as "this sample has produced nothing"; the entry
+    lets a load say which report it could not use (review of 2026-11-27).
+    """
+    realpath = key[0]
+    unchanged = False
+    if reason:
+        try:
+            st = os.stat(filepath)
+            unchanged = ((st.st_mtime_ns, st.st_size) == key[1:]
+                         and _is_file_settled(filepath))
+        except OSError:
+            unchanged = False
+    warn = False
+    with _report_frame_cache_lock:
+        if not (reason and unchanged):
+            _unreadable_paths.pop(realpath, None)
+            return
+        _unreadable_paths[realpath] = reason
+        now = time.time()
+        if now - _unreadable_warned.get(realpath, 0.0) >= _UNREADABLE_WARN_INTERVAL_S:
+            _unreadable_warned[realpath] = now
+            warn = True
+    if warn:
+        # The app process owns the warning: it loads every report the
+        # verdict counts. A background worker is a fresh process with an
+        # empty throttle, and each one repeated the line.
+        logging.log(
+            logging.DEBUG if _in_worker_process() else logging.WARNING,
+            "Kraken2 report %s %s; its reads are in no count. If this "
+            "persists, check the file, disk space and the pipeline log.",
+            filepath, reason)
+
+
+def _unreadable_reason(filepath: str) -> Optional[str]:
+    """Why the latest parse attempt of ``filepath`` failed, if it did."""
+    with _report_frame_cache_lock:
+        return _unreadable_paths.get(os.path.realpath(filepath))
+
+
+def _collect_issue(filepath: str,
+                   issues: Optional[List[UnreadableReport]]) -> None:
+    """Append ``filepath`` to a load's issues if it could not be read."""
+    if issues is None:
+        return
+    reason = _unreadable_reason(filepath)
+    if reason:
+        issues.append(UnreadableReport(
+            path=filepath, sample=_report_sample_key(filepath), reason=reason))
+
+
+def unreadable_reports_of(
+        frame: Optional[pd.DataFrame]) -> Tuple[UnreadableReport, ...]:
+    """Reports the load that answered with ``frame`` could not read.
+
+    The list belongs to that load's own files: for "All Samples" each
+    sample's chosen tier, for one sample that sample's. An empty tuple means
+    every report the load used was read. It is carried by the frame, so a
+    caller reads the frame and its list in one step; a lookup by cache key
+    after the load could return the list of a later parse (2026-11-27).
+    """
+    if frame is None:
+        return ()
+    return tuple(frame.attrs.get(_ISSUES_ATTR, ()))
+
+
+def _with_issues(frame: pd.DataFrame,
+                 issues: Sequence[UnreadableReport]) -> pd.DataFrame:
+    """``frame`` carrying ``issues``; ``frame`` itself when there are none.
+
+    A new frame object over the same data, never ``frame`` annotated in
+    place: a load that used one file answers with that file's parse, which
+    other loads share.
+    """
+    if not issues:
+        return frame
+    annotated = frame.copy(deep=False)
+    annotated.attrs[_ISSUES_ATTR] = _IssueList(issues)
+    return annotated
 
 
 def _cumulative_readable_now(filepath: str) -> bool:
     """Can this cumulative report yield a frame on the current poll?
 
     True when it is past the stability window, or when a last-good parse of
-    it exists to stand in. False only for a report that has just appeared
-    for the first time, which report discovery answers by keeping the
-    previous tier for one poll.
+    it exists to stand in. False for a report that has just appeared for the
+    first time, which report discovery answers by keeping the previous tier
+    for one poll and which is recorded as pending, so that poll's result is
+    not cached. False as well for a report that has been left alone for the
+    window and is too short to hold a row (cut off by a full disk): the
+    previous tier is used in its place, but that is the answer and not a
+    stand-in, so it is not recorded as pending. Recorded as pending it kept
+    the sample's loads and the aggregate uncached for as long as the file
+    stayed that way.
     """
     real = os.path.realpath(filepath)
     if _is_file_stable(filepath):
         with _report_frame_cache_lock:
             _tier_fallback_paths.discard(real)
         return True
+    settled = _is_file_settled(filepath)
     with _report_frame_cache_lock:
         if real in _last_good_frame:
             _tier_fallback_paths.discard(real)
             return True
-        _tier_fallback_paths.add(real)
+        if settled:
+            _tier_fallback_paths.discard(real)
+        else:
+            _tier_fallback_paths.add(real)
         return False
 
 
@@ -365,22 +621,23 @@ def _store_parsed_frame(key: Tuple[str, int, int], df: pd.DataFrame) -> None:
     """
     size = int(df.memory_usage(deep=True).sum())
     with _report_frame_cache_lock:
-        for stale_key in [k for k in _report_frame_cache
-                          if k[0] == key[0] and k != key]:
-            del _report_frame_cache[stale_key]
-            _frame_sizes.pop(stale_key, None)
+        stale_key = _frame_key_by_path.get(key[0])
+        if stale_key is not None and stale_key != key:
+            _release_frame_locked(_report_frame_cache.pop(stale_key, None))
+        _release_frame_locked(_report_frame_cache.get(key))
+        _frame_key_by_path[key[0]] = key
         _report_frame_cache[key] = df
-        _frame_sizes[key] = size
+        _hold_frame_locked(df, size)
         _report_frame_cache.move_to_end(key)
         while len(_report_frame_cache) > _REPORT_FRAME_CACHE_MAX:
-            old_key, _ = _report_frame_cache.popitem(last=False)
-            _frame_sizes.pop(old_key, None)
+            _drop_oldest_frame_locked()
+        _release_frame_locked(_last_good_frame.get(key[0]))
         _last_good_frame[key[0]] = df
-        _last_good_sizes[key[0]] = size
+        _hold_frame_locked(df, size)
         _last_good_frame.move_to_end(key[0])
         while len(_last_good_frame) > _REPORT_FRAME_CACHE_MAX:
-            old_path, _ = _last_good_frame.popitem(last=False)
-            _last_good_sizes.pop(old_path, None)
+            _old_path, old_df = _last_good_frame.popitem(last=False)
+            _release_frame_locked(old_df)
         _evict_to_budget_locked()
 
 
@@ -413,33 +670,59 @@ def _record_staleness(filepath: str, *, served_fallback: bool) -> None:
                       exc_info=True)
 
 
-def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True) -> Optional[pd.DataFrame]:
+def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True,
+                                   failure: Optional[List[str]] = None,
+                                   ) -> Optional[pd.DataFrame]:
     """
     Parse and validate a Kraken2 report file.
 
     Args:
         filepath: Path to Kraken2 report file
         check_stability: If True, verify file is not being written to (default: True)
+        failure: If given, a one-line reason is appended when a file that
+            exists and has been left alone for the stability window could not
+            be opened or parsed, or is too short to hold a report row.
+            Nothing is appended for a missing or still-changing file: those
+            are expected in real-time mode and are not failures. The
+            caller that passes it owns the (throttled) warning, so the
+            per-attempt messages below are logged at DEBUG for it.
 
     Returns:
         DataFrame with validated columns, or None if parsing fails or file unstable
     """
-    # Guard against files that vanish or are empty (expected in real-time mode)
+    def _failed(reason: str):
+        level = logging.WARNING
+        if failure is not None:
+            failure.append(reason)
+            level = logging.DEBUG
+        logging.log(level, "Kraken2 report %s: %s", filepath, reason)
+        return None
+
+    # Guard against files that vanish (expected in real-time mode)
     try:
         if not os.path.exists(filepath):
             logging.debug("Kreport file no longer exists (may have been rotated): %s", filepath)
             return None
-        if os.path.getsize(filepath) == 0:
-            logging.debug("Skipping empty kreport file: %s", filepath)
-            return None
+        size = os.path.getsize(filepath)
     except OSError:
         logging.debug("Cannot stat kreport file (may have been removed): %s", filepath)
         return None
 
-    # Check file stability before reading (prevents reading partial files in real-time mode)
-    if check_stability and not _is_file_stable(filepath):
+    # A file touched within the stability window may still be written to
+    # (a writer creates it before it fills it): not read, not a failure.
+    if check_stability and not _is_file_settled(filepath):
         logging.debug(f"Skipping unstable file (may still be writing): {filepath}")
         return None
+    if size == 0 and not check_stability:
+        logging.debug("Skipping empty kreport file: %s", filepath)
+        return None
+    # Left alone for the window and still too short to hold one report row:
+    # cut off (a full disk), not mid-write. A real run does not write an
+    # empty report: nanometanf sends a sample without reads to a one-row
+    # placeholder before the classifier. (A stub run does, by ``touch``.)
+    if check_stability and size < FILE_STABILITY_MIN_SIZE_BYTES:
+        return _failed("is empty" if size == 0 else
+                       f"holds only {size} byte{'s' if size != 1 else ''}")
 
     try:
         # Read file without header - Kraken2 reports don't have headers
@@ -451,11 +734,9 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True) 
 
         # Validate column count
         if len(df.columns) != KRAKEN2_EXPECTED_COLUMN_COUNT:
-            logging.warning(
-                f"Kraken2 report {filepath} has {len(df.columns)} columns, "
-                f"expected {KRAKEN2_EXPECTED_COLUMN_COUNT}. Skipping file."
-            )
-            return None
+            return _failed(
+                f"has {len(df.columns)} columns, expected "
+                f"{KRAKEN2_EXPECTED_COLUMN_COUNT}")
 
         # Assign column names
         df.columns = KRAKEN2_EXPECTED_COLUMNS
@@ -531,17 +812,18 @@ def _parse_kraken2_report_uncached(filepath: str, check_stability: bool = True) 
         logging.debug("Kreport file disappeared during parsing (expected in real-time mode): %s", filepath)
         return None
     except OSError as e:
-        logging.warning("OS error reading kreport file %s: %s", filepath, e)
-        return None
+        return _failed(f"cannot be opened ({e.strerror or e})")
     except (pd.errors.ParserError, pd.errors.EmptyDataError, ValueError) as e:
-        logging.warning("Malformed Kraken2 report %s: %s", filepath, e)
-        return None
-    except Exception:
+        return _failed(f"is malformed ({e})")
+    except Exception as e:
         # Unexpected failure in the parsing logic above. Keep a single
         # catch-all so a single corrupt file cannot bring the whole
-        # dashboard down, but log with exception() so the stack trace
-        # reaches the debug log.
+        # dashboard down, and always log the stack trace at ERROR: this
+        # is a defect in the parser or the machine, not a property of the
+        # file that a throttled warning would describe.
         logging.exception("Unexpected error parsing Kraken2 report %s", filepath)
+        if failure is not None:
+            failure.append(f"could not be parsed ({type(e).__name__})")
         return None
 
 
@@ -612,6 +894,33 @@ def _dir_has_entry(path: str, predicate) -> bool:
         return False
 
 
+_BATCH_ID_PATTERN = re.compile(r'(?:(.+?)_batch|batch_)(\d+)\.')
+
+
+@functools.lru_cache(maxsize=1 << 18)
+def _batch_identity(fp: str) -> Optional[Tuple[str, str, bool]]:
+    """(sample, batch number, whether the name carries the sample) of a batch
+    report path, or None for a name that is not a batch report's.
+
+    Patterns: ``{sample}_batch{N}.kraken2.report.txt`` or
+    ``batch_{N}.kraken2.report.txt``; for the second the sample is the folder
+    above ``batch_reports/``, ``reports/`` or ``batches/``. Memoised like
+    ``_report_sample_key``: a pure function of the path text.
+    """
+    match = _BATCH_ID_PATTERN.search(os.path.basename(fp))
+    if not match:
+        return None
+    sample_from_name = match.group(1) or ''
+    if not sample_from_name:
+        parts = fp.replace('\\', '/').split('/')
+        for i, part in enumerate(parts):
+            if part in ('batch_reports', 'reports', 'batches'):
+                if i > 0:
+                    sample_from_name = parts[i - 1]
+                break
+    return sample_from_name, match.group(2), bool(match.group(1))
+
+
 def _deduplicate_batch_files(filepaths: List[str]) -> List[str]:
     """
     Deduplicate batch report files that exist in multiple directories.
@@ -631,33 +940,15 @@ def _deduplicate_batch_files(filepaths: List[str]) -> List[str]:
     if not filepaths:
         return filepaths
 
-    # Extract (sample, batch_num) from each path
-    # Patterns: {sample}_batch{N}.kraken2.report.txt or batch_{N}.kraken2.report.txt
-    batch_id_pattern = re.compile(r'(?:(.+?)_batch|batch_)(\d+)\.')
-
     seen_batches: Dict[Tuple[str, str], str] = {}  # (sample, batch) -> filepath
 
     for fp in filepaths:
-        basename = os.path.basename(fp)
-        match = batch_id_pattern.search(basename)
-        if not match:
+        parsed = _batch_identity(fp)
+        if parsed is None:
             # Not a batch file pattern - keep it
             seen_batches[('_nonbatch_', fp)] = fp
             continue
-
-        sample_from_name = match.group(1) or ''
-        batch_num = match.group(2)
-
-        # Determine sample from directory structure if not in filename
-        # e.g. kraken2/barcode01/batch_reports/batch_0.kraken2.report.txt
-        if not sample_from_name:
-            parts = fp.replace('\\', '/').split('/')
-            for i, part in enumerate(parts):
-                if part in ('batch_reports', 'reports', 'batches'):
-                    if i > 0:
-                        sample_from_name = parts[i - 1]
-                    break
-
+        sample_from_name, batch_num, prefixed = parsed
         batch_key = (sample_from_name, batch_num)
 
         if batch_key not in seen_batches:
@@ -672,10 +963,10 @@ def _deduplicate_batch_files(filepaths: List[str]) -> List[str]:
             # Parenthesised equality on purpose: the bare form chained as
             # `(... in fp) and (fp == 'batch_reports') and ...`, whose middle
             # clause is never true for a real path, so this branch was dead.
-            elif (sample_from_name and match.group(1)
+            elif (sample_from_name and prefixed
                   and (('batch_reports' in fp) == ('batch_reports' in existing))):
-                existing_match = batch_id_pattern.search(os.path.basename(existing))
-                if existing_match and not existing_match.group(1):
+                existing_id = _batch_identity(existing)
+                if existing_id is not None and not existing_id[2]:
                     chosen = fp
             seen_batches[batch_key] = _readable_duplicate(
                 chosen, fp if chosen is existing else existing)
@@ -853,10 +1144,33 @@ def load_kraken_data(main_dir: str, sample: Optional[str] = None) -> pd.DataFram
                     if _is_cache_valid(cache_time):
                         return cached_df
 
-        return _parse_kraken_data_uncached(
-            main_dir, sample, cache_key, kraken_dir, mtime_key,
-            fingerprint_paths, fingerprint,
-        )
+        # What this parse could not read goes onto the frame it answers
+        # with, cached or not (the caches store their copy with it too).
+        issues: List[UnreadableReport] = []
+        return _with_issues(
+            _parse_kraken_data_uncached(
+                main_dir, sample, cache_key, kraken_dir, mtime_key,
+                fingerprint_paths, fingerprint, issues),
+            issues)
+
+
+def cached_kraken_frame(main_dir: str,
+                        sample: Optional[str] = None) -> Optional[pd.DataFrame]:
+    """The frame ``load_kraken_data``'s mtime cache holds for this key, or None.
+
+    Read only and not validated: it names the object the loader stored, not
+    a statement that it is current. For callers that cache data derived from
+    a loader frame against the frame's identity
+    (``organisms_memo.sample_organism_rows``): an answer that is neither this
+    object nor equal to it was not stored (a transient result) and must not
+    be cached. The key is built as ``load_kraken_data`` builds it; if the two
+    ever differ this returns None and such callers only lose their cache
+    (``tests/test_sample_organisms_cache.py`` counts the derivations).
+    """
+    main_dir = resolve_analysis_directory(main_dir)
+    with _cache_lock:
+        entry = _file_mtimes.get(f"kraken:{_get_cache_key(main_dir, sample)}")
+    return entry[2] if entry is not None else None
 
 
 def _accumulate_kraken_df(
@@ -904,8 +1218,14 @@ _BATCH_NUM_RE = re.compile(r'batch[_\-]?(\d+)', re.IGNORECASE)
 _BATCH_SUFFIX_RE = re.compile(r'[._]batch[_\-]?\d+$', re.IGNORECASE)
 
 
+@functools.lru_cache(maxsize=1 << 18)
 def _report_sample_key(fp: str) -> str:
     """Derive the sample name a Kraken2 report file belongs to.
+
+    Memoised: a pure function of the path text, asked for every report of
+    the tree on each aggregate discovery (about 6,000 a hub tick at 96
+    samples of 60 batches). It reads nothing from disk, so an entry cannot
+    go stale.
 
     Strips the report suffixes and any embedded ``_batchN`` marker; for the
     v1.5 nested layout (``<sample>/batch_reports/batch_N...``) the containing
@@ -960,20 +1280,20 @@ def _discover_all_sample_reports(kraken_dir: str) -> List[str]:
     """
     # Gather candidates at every tier: top-level globs plus the v1.5 nested
     # per-sample subdirectories.
-    cumulative = glob.glob(os.path.join(kraken_dir, "*.cumulative.kraken2.report.txt"))
+    cumulative = glob_dir(kraken_dir, "*.cumulative.kraken2.report.txt")
     cumulative.extend(
         _scan_subdirs_for_pattern(kraken_dir, "*.cumulative.kraken2.report.txt")
     )
 
     standard: List[str] = []
-    for f in glob.glob(os.path.join(kraken_dir, "*.kraken2.report.txt")):
+    for f in glob_dir(kraken_dir, "*.kraken2.report.txt"):
         if _is_standard_report(os.path.basename(f)):
             standard.append(f)
     for f in _scan_subdirs_for_pattern(kraken_dir, "*.kraken2.report.txt"):
         if _is_standard_report(os.path.basename(f)):
             standard.append(f)
 
-    candidate_batches = glob.glob(os.path.join(kraken_dir, "*_batch*.kraken2.report.txt"))
+    candidate_batches = glob_dir(kraken_dir, "*_batch*.kraken2.report.txt")
     candidate_batches.extend(
         _scan_subdirs_for_pattern(kraken_dir, "*.kraken2.report.txt", subdir="batch_reports")
     )
@@ -1192,10 +1512,28 @@ def _sample_fingerprint_paths(kraken_dir: str, sample: Optional[str]) -> List[st
         os.path.join(kraken_dir, f"{sample}.kraken2.report.txt"),
     ]
     # Legacy flat batch snapshots sit directly in kraken2/.
-    paths.extend(
-        glob.glob(os.path.join(kraken_dir, f"{sample}_batch*.kraken2.report.txt"))
-    )
+    paths.extend(glob_dir(kraken_dir, f"{glob.escape(sample)}_batch*.kraken2.report.txt"))
     return paths
+
+
+def sample_has_report_file(main_dir: str, sample: str) -> bool:
+    """Whether a Kraken2 report of ``sample`` exists on disk, read or not.
+
+    Looks at the paths ``_sample_fingerprint_paths`` names: the flat
+    reports, the legacy batch snapshots and any ``*.kraken2.report.txt``
+    under ``kraken2/<sample>/``. No file is opened. A caller asks this only
+    after a load answered no rows, to tell a report the load left unread (one
+    inside its stability window) from no report at all.
+    """
+    kraken_dir = os.path.join(main_dir, "kraken2")
+    for path in _sample_fingerprint_paths(kraken_dir, sample):
+        if os.path.isfile(path):
+            return True
+        if os.path.isdir(path) and glob.glob(
+                os.path.join(path, "**", "*.kraken2.report.txt"),
+                recursive=True):
+            return True
+    return False
 
 
 def _aggregate_to_result_df(agg: Dict[int, List], ordered_taxids: List[int]) -> pd.DataFrame:
@@ -1230,8 +1568,13 @@ def _cache_and_return(result_df: pd.DataFrame, cache_key: str, mtime_key: str,
                       kraken_dir: str,
                       fingerprint_paths: Optional[List[str]] = None,
                       fingerprint: Optional[Tuple[float, int, int]] = None,
+                      issues: Sequence[UnreadableReport] = (),
                       ) -> pd.DataFrame:
     """Store result_df in the TTL and mtime caches under the lock, then return it.
+
+    ``issues`` are the reports this parse could not read; the stored copy
+    carries them (``unreadable_reports_of``), so a cache hit answers with
+    the list of the parse that built the frame.
 
     ``fingerprint_paths`` must be the same sample-scoped path list used for the
     matching ``_check_mtime_cache`` lookup, or the entry can never be hit.
@@ -1246,6 +1589,8 @@ def _cache_and_return(result_df: pd.DataFrame, cache_key: str, mtime_key: str,
     # while the TTL and mtime layers share one object (frames served from
     # cache are read-only by loader contract; mutating consumers copy).
     shared = result_df.copy()
+    if issues:
+        shared.attrs[_ISSUES_ATTR] = _IssueList(issues)
     with _cache_lock:
         _kraken_cache[cache_key] = (time.time(), shared)
     _store_mtime_cache(
@@ -1265,8 +1610,12 @@ def _parse_kraken_data_uncached(
     mtime_key: str,
     fingerprint_paths: Optional[List[str]] = None,
     fingerprint: Optional[Tuple[float, int, int]] = None,
+    issues: Optional[List[UnreadableReport]] = None,
 ) -> pd.DataFrame:
     """Parse Kraken2 reports without consulting any cache.
+
+    ``issues``, if given, receives the reports this parse wanted to use and
+    could not open or parse.
 
     Caller must hold the parse lock for ``cache_key`` and have already
     re-checked the mtime and TTL caches. ``fingerprint_paths`` must match the
@@ -1290,6 +1639,7 @@ def _parse_kraken_data_uncached(
             logging.warning(_diagnose_empty_kraken_dir(kraken_dir))
             return pd.DataFrame(columns=KRAKEN2_EXPECTED_COLUMNS)
         kreport_files = _dedup_reports_by_sample_batch(kreport_files)
+        _ensure_frame_cache_capacity(len(kreport_files))
 
         # Accumulate reads/cumul_reads per taxid in a running dict, avoiding
         # pd.concat of all raw reports (O(unique_taxa) memory instead of
@@ -1301,24 +1651,34 @@ def _parse_kraken_data_uncached(
         from nanometa_live.core.utils.report_accumulation import (
             aggregate_with_sample_cache,
         )
+        seg_unreadable: List[Tuple[str, str]] = []
         cached = aggregate_with_sample_cache(
             kraken_dir, kreport_files, _report_sample_key,
             _parse_kraken2_report, _accumulate_kraken_df,
             is_transient=_served_from_fallback,
+            is_unreadable=_unreadable_reason,
+            unreadable=seg_unreadable,
         )
         # A sample held on its older tier because its cumulative report has
         # just appeared makes this union a stand-in for the poll (H6).
         transient_skip = _has_pending_cumulative(kraken_dir)
         if cached is not None:
-            agg, ordered_taxids = cached
+            agg, ordered_taxids, segment_transient = cached
+            transient_skip = transient_skip or segment_transient
+            if issues is not None:
+                issues.extend(
+                    UnreadableReport(path=path, reason=reason,
+                                     sample=_report_sample_key(path))
+                    for path, reason in seg_unreadable)
         else:
             agg = {}
             ordered_taxids = []
             seen_taxids: set = set()
             for kreport_file in kreport_files:
+                asked_at = time.time()
                 df = _parse_kraken2_report(kreport_file)
                 if df is None or df.empty:
-                    if df is None and not _is_file_stable(kreport_file):
+                    if df is None and not _was_settled_at(kreport_file, asked_at):
                         # Inside the file-stability window: transient by
                         # definition (the file only has to age past it,
                         # which changes no mtime and thus no cache key).
@@ -1327,6 +1687,8 @@ def _parse_kraken_data_uncached(
                         # missing from the aggregate forever (live find,
                         # 2026-08-26: barcode04 absent from the verdict).
                         transient_skip = True
+                    elif df is None:
+                        _collect_issue(kreport_file, issues)
                     continue
                 if _served_from_fallback(kreport_file):
                     # Stand-in frame (see the per-sample branch): use it for
@@ -1340,7 +1702,7 @@ def _parse_kraken_data_uncached(
         if transient_skip:
             return result_df
         return _cache_and_return(result_df, cache_key, mtime_key, kraken_dir,
-                                 fingerprint_paths, fingerprint)
+                                 fingerprint_paths, fingerprint, issues or ())
 
     # Specific sample - may have multiple batch files to combine.
     sample_files = _discover_sample_reports(kraken_dir, sample)
@@ -1366,17 +1728,21 @@ def _parse_kraken_data_uncached(
     # result when file_count == 1, an O(rows) pass wasted on every single-file
     # load (cProfile, 2026-06-05).
     parsed_frames: List[pd.DataFrame] = []
+    _ensure_frame_cache_capacity(len(sample_files))
     # A tier fallback for a just-appeared cumulative report is a stand-in for
     # this poll only (round-4 audit, H6).
     transient_skip = _has_pending_cumulative(kraken_dir, sample)
     for sample_file in sample_files:
+        asked_at = time.time()
         df = _parse_kraken2_report(sample_file)
         if df is None or df.empty:
-            if df is None and not _is_file_stable(sample_file):
+            if df is None and not _was_settled_at(sample_file, asked_at):
                 # Same rule as the aggregate branch above: a stability-gate
                 # skip changes no mtime when it heals, so the reduced
                 # result must not enter the mtime-keyed caches.
                 transient_skip = True
+            elif df is None:
+                _collect_issue(sample_file, issues)
             continue
         if _served_from_fallback(sample_file):
             # A last-good stand-in is as transient as a skip: cached under
@@ -1390,7 +1756,8 @@ def _parse_kraken_data_uncached(
     if len(parsed_frames) == 1 and not transient_skip:
         # Single file: return its DataFrame directly (no aggregation needed).
         return _cache_and_return(parsed_frames[0], cache_key, mtime_key,
-                                 kraken_dir, fingerprint_paths, fingerprint)
+                                 kraken_dir, fingerprint_paths, fingerprint,
+                                 issues or ())
     if len(parsed_frames) == 1:
         return parsed_frames[0]
 
@@ -1403,7 +1770,7 @@ def _parse_kraken_data_uncached(
     if transient_skip:
         return result_df
     return _cache_and_return(result_df, cache_key, mtime_key, kraken_dir,
-                             fingerprint_paths, fingerprint)
+                             fingerprint_paths, fingerprint, issues or ())
 
 
 def load_kraken_latest_batch(main_dir: str, sample_name: str) -> pd.DataFrame:
@@ -1557,15 +1924,28 @@ def latest_batch_equals_cumulative(main_dir: str, sample_name: str) -> bool:
             return False
 
     # Any per-batch report means a distinct latest-batch horizon exists.
-    if glob.glob(os.path.join(kraken_dir, f"{sample_name}_batch*.kraken2.report.txt")):
-        return False
-    batch_dir = os.path.join(kraken_dir, sample_name, "batch_reports")
-    if os.path.isdir(batch_dir) and glob.glob(
-        os.path.join(batch_dir, "*.kraken2.report.txt")
-    ):
-        return False
+    return not _has_batch_report_in(kraken_dir, sample_name)
 
-    return True
+
+def has_batch_report(main_dir: str, sample_name: str) -> bool:
+    """True when a per-batch report of the sample is on disk.
+
+    A flat ``kraken2/<sample>_batchN`` snapshot or a file under
+    ``kraken2/<sample>/batch_reports/``: the candidates
+    ``load_kraken_latest_batch`` chooses from. Glob and stat only; no file
+    is opened, so an unreadable report counts as present.
+    """
+    return _has_batch_report_in(
+        os.path.join(resolve_analysis_directory(main_dir), "kraken2"),
+        sample_name)
+
+
+def _has_batch_report_in(kraken_dir: str, sample_name: str) -> bool:
+    if glob.glob(os.path.join(kraken_dir, f"{sample_name}_batch*.kraken2.report.txt")):
+        return True
+    batch_dir = os.path.join(kraken_dir, sample_name, "batch_reports")
+    return os.path.isdir(batch_dir) and bool(glob.glob(
+        os.path.join(batch_dir, "*.kraken2.report.txt")))
 
 
 def describe_kraken_scan_locations(main_dir: str) -> Dict[str, object]:

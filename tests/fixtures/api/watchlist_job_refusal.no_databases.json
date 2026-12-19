@@ -1,0 +1,5 @@
+{
+  "code": "no_databases",
+  "detail": "Tick NCBI and/or GTDB in the Databases section before verifying.",
+  "title": "No databases selected"
+}

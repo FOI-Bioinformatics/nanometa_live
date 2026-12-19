@@ -1,0 +1,14 @@
+{
+  "action_items": [],
+  "blockers": [],
+  "kind": "bundle_export",
+  "needs_confirmation": [],
+  "notes": [],
+  "path": null,
+  "refusal": "Docker is installed but its daemon is not responding, so no image can be pulled. Start Docker (Desktop/engine) and retry.",
+  "restart_note": null,
+  "size_text": null,
+  "stage_links": [],
+  "state": "done",
+  "warnings": []
+}

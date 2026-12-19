@@ -1,0 +1,63 @@
+{
+  "computed_at": 1790000000.0,
+  "count": 3,
+  "epoch": 7,
+  "groups": [
+    {
+      "heading": "Pathogen Alerts",
+      "hidden_count": 0,
+      "hidden_text": null,
+      "kind": "pathogen",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Francisella tularensis detected (900 reads) in barcode01",
+          "resolved": false,
+          "subject": "Francisella tularensis"
+        }
+      ]
+    },
+    {
+      "heading": "Quality Alerts",
+      "hidden_count": 0,
+      "hidden_text": null,
+      "kind": "quality",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "quality",
+          "level": "warning",
+          "message": "Overall quality is estimated at 50.0% (from the seqkit Q20 share or the NanoPlot mean quality, adjusted for read length (N50) and the unclassified share; target: >55%)",
+          "resolved": false,
+          "subject": null
+        }
+      ]
+    },
+    {
+      "heading": "System Alerts",
+      "hidden_count": 0,
+      "hidden_text": null,
+      "kind": "system",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-info-circle-fill",
+          "kind": "system",
+          "level": "info",
+          "message": "High number of pending files: 220 files waiting",
+          "resolved": false,
+          "subject": null
+        }
+      ]
+    }
+  ],
+  "level": "critical",
+  "results_dir": "/results/demo"
+}

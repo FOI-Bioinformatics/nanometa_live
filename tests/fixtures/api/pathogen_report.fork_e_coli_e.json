@@ -1,0 +1,61 @@
+{
+  "acknowledgement": null,
+  "alert_reads": null,
+  "alert_reads_text": null,
+  "entry": {
+    "db_taxid": 4000558,
+    "taxid": 562
+  },
+  "epoch": 7,
+  "opened_from": "watched",
+  "report": {
+    "abundance": null,
+    "abundance_text": "N/A",
+    "across_samples_text": null,
+    "action": "Follow laboratory biosafety protocols",
+    "action_level": "warning",
+    "annotation": "",
+    "bsl": "BSL Unknown",
+    "category": "Custom",
+    "common_name": "No common name",
+    "detected_in_text": null,
+    "entry_key": 4000558,
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Escherichia coli_E",
+    "ncbi_taxid": 562,
+    "notes": [
+      "No additional notes available."
+    ],
+    "read_support": "none",
+    "read_support_label": "N/A",
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "reads": null,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=562"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "result": null,
+    "samples": [],
+    "samples_total_reads": 0,
+    "shown_taxid": 562,
+    "state": "pathogen",
+    "taxid": null,
+    "taxid_validation_label": "Not looked up",
+    "threat_label": "HIGH RISK THREAT LEVEL",
+    "threat_level": "high",
+    "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+    "tone": "neutral",
+    "validation": []
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

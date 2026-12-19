@@ -39,15 +39,19 @@ Author: Nanometa Live Development Team
 
 import json
 import logging
+import os
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Set, Tuple
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 import pandas as pd
 
+from nanometa_live.core.utils import validation_levels
 from nanometa_live.core.utils.loader_utils import StabilitySkips
+from nanometa_live.core.utils.validation_levels import (  # noqa: F401
+    MIN_READS_FOR_CONFIRMED)  # re-exported beside MIN_BREADTH_FOR_CONFIRMED
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +91,76 @@ def reset_validation_parsers() -> None:
         _parser_singletons.clear()
 
 
+def _stat_digest(folders: List[Path], files: List[Path]) -> tuple:
+    """``(newest mtime, entries, sum of mtime_ns, sum of sizes, sum of name
+    hashes)`` over ``files``, each of ``folders`` and every entry directly in
+    them; one ``stat`` per path, following symbolic links. A path that cannot
+    be stat'ed is left out, except a folder entry (a dangling link), which is
+    still counted by name. The sums are order-independent, so the digest
+    needs no sort. ``hash`` of a string varies between processes, which is
+    harmless for a cache that lives in one."""
+    latest = 0.0
+    count = mtimes = sizes = names = 0
+    mask = (1 << 64) - 1
+
+    def add(name: str, st) -> None:
+        nonlocal latest, count, mtimes, sizes, names
+        count += 1
+        names = (names + hash(name)) & mask
+        if st is None:
+            return
+        if st.st_mtime > latest:
+            latest = st.st_mtime
+        mtimes += st.st_mtime_ns
+        sizes += st.st_size
+
+    for path in files:
+        try:
+            add(str(path), os.stat(path))
+        except OSError:
+            continue
+    for folder in folders:
+        try:
+            add(str(folder), os.stat(folder))
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    try:
+                        est = entry.stat()
+                    except OSError:
+                        est = None
+                    add(entry.path, est)
+        except OSError:
+            continue
+    return (latest, count, mtimes, sizes, names)
+
+
+def _blast_subsample(entry: Dict[str, Any], method: Any
+                     ) -> Tuple[Optional[int], Optional[int]]:
+    """(reads checked, reads given) of an aggregate entry whose BLAST check
+    was of a random subsample, else (None, None)."""
+    if method == "minimap2" or not entry.get("blast_subsampled"):
+        return None, None
+    try:
+        checked = int(entry.get("blast_reads_checked") or 0)
+        available = int(entry.get("blast_reads_available") or 0)
+    except (TypeError, ValueError):
+        return None, None
+    if checked <= 0 or available <= checked:
+        return None, None
+    return checked, available
+
+
+def _carried_mapq(entry: Dict[str, Any], method: Any) -> Optional[float]:
+    """The mean MAPQ a result's source carried. None for a coverage-class
+    (minimap2 or both) result whose source carried none: its mapping
+    quality was not measured, and 0.0 would read as a measured MAPQ of 0.
+    Other results keep the 0.0 default."""
+    value = entry.get('avg_mapq')
+    if value is None and method in ('minimap2', 'both'):
+        return None
+    return float(value or 0.0)
+
+
 class ValidationStatus(Enum):
     """Validation status categories for pathogen confirmation."""
     CONFIRMED = "confirmed"      # >= 80% reads validated with high identity
@@ -96,12 +170,6 @@ class ValidationStatus(Enum):
     NO_DATA = "no_data"          # No validation data available
     FAILED = "failed"            # Validation process failed
 
-
-#: Confirmed validation needs at least this many validated reads, whatever
-#: the percentages say. Mirrors the dashboard's low-read-floor doctrine:
-#: a detection resting on a handful of reads is reported, but not as a
-#: confirmation.
-MIN_READS_FOR_CONFIRMED = 10
 
 #: Minimum fraction of the reference genome a minimap2 result must cover to
 #: be CONFIRMED. Only applied when the breadth is known (a PAF was read) and
@@ -128,7 +196,8 @@ class ValidationResult:
         alignment_length_mean: Mean alignment length
         coverage_breadth: Mean fraction of query reads aligned (from BLAST qcovs)
         coverage_depth_mean: Mean coverage depth across reference
-        avg_mapq: Mean mapping quality (minimap2 only)
+        avg_mapq: Mean mapping quality (minimap2 only); None for a
+            coverage-class result whose source carried none (not measured)
         validation_method: Method used (blast, minimap2)
         reference_accession: Reference genome accession
         status: Validation status category
@@ -146,7 +215,7 @@ class ValidationResult:
     alignment_length_mean: float = 0.0
     coverage_breadth: float = 0.0
     coverage_depth_mean: float = 0.0
-    avg_mapq: float = 0.0
+    avg_mapq: Optional[float] = 0.0
     validation_method: str = "blast"
     reference_accession: str = ""
     reference_length: int = 0
@@ -160,6 +229,11 @@ class ValidationResult:
     #: Amplicon-like coverage: a small share of the genome, deeply covered.
     #: Such a result must not be downgraded for thin breadth.
     coverage_concentrated: bool = False
+    #: The reads a BLAST check was given when it checked a random subsample
+    #: of them (nanometanf's ``blast_max_reads``); ``total_reads`` and
+    #: ``validated_reads`` are then of the subsample. None when every read
+    #: was checked.
+    reads_available: Optional[int] = None
     errors: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -205,8 +279,11 @@ class ValidationResult:
         # pipeline modules is per-READ query coverage (span/qlen, qcovs), not
         # the fraction of the genome covered. Thin support downgrades to
         # PARTIAL -- still evidence, never NO_DATA (2026-08-18 audit).
-        if self.percent_validated >= 80 and self.percent_identity_mean >= 90:
-            if self.validated_reads < MIN_READS_FOR_CONFIRMED:
+        if (self.percent_validated >= validation_levels.VALIDATED_RATE
+                and self.percent_identity_mean
+                >= validation_levels.MIN_IDENTITY_FOR_CONFIRMED):
+            if (self.validated_reads
+                    < validation_levels.MIN_READS_FOR_CONFIRMED):
                 return ValidationStatus.PARTIAL
             # A genome-centric verdict must consider the genome. Measured on
             # the Bioshield run: a real detection covered 98% of the
@@ -219,7 +296,7 @@ class ValidationResult:
                     and not self.coverage_concentrated):
                 return ValidationStatus.PARTIAL
             return ValidationStatus.CONFIRMED
-        if self.percent_validated >= 50:
+        if self.percent_validated >= validation_levels.PARTIAL_RATE:
             return ValidationStatus.PARTIAL
         if self.percent_validated > 0:
             return ValidationStatus.LOW_CONFIDENCE
@@ -240,6 +317,14 @@ class ValidationResult:
         if self.status == ValidationStatus.UNCERTAIN:
             return "low"
         return self.status.value
+
+
+def _result_key(result: ValidationResult) -> Tuple[str, int, str]:
+    """(sample, taxid, method class). The GUI blast sub-tab treats every
+    non-minimap2 method as blast, so blast/both/missing are one class."""
+    method = getattr(result, "validation_method", "blast")
+    return (result.sample_id, result.taxid,
+            "minimap2" if method == "minimap2" else "blast")
 
 
 class ValidationParser:
@@ -281,19 +366,19 @@ class ValidationParser:
         else:
             logger.debug(f"No validation directory found in {self.results_dir}")
 
-        # Per-instance results cache, invalidated on validation-dir mtime
-        # change. Closes P1-T06 from
-        # docs/audit-2026-04-28-throughput-gui.md, where
+        # Per-instance results cache, invalidated when the fingerprint of
+        # the files it reads changes (_validation_dir_fingerprint). Closes
+        # P1-T06 from docs/audit-2026-04-28-throughput-gui.md, where
         # validation_tab.load_validation_data() called has_validation_data
         # + get_validation_results + get_validation_summary inside one
         # tick -- three independent walks of the validation dir at
         # 24-barcode scale (100-200 file opens per tick). With the
         # cache, the second and third call now reuse the parsed list
         # if the directory's mtime is unchanged.
-        self._results_cache_mtime: Optional[float] = None
+        self._results_cache_mtime: Optional[tuple] = None
         self._results_cache: Optional[List["ValidationResult"]] = None
         self._fingerprint_epoch: Optional[int] = None
-        self._fingerprint_value: Optional[float] = None
+        self._fingerprint_value: Optional[tuple] = None
 
     #: Candidate layouts, most specific first.
     _VALIDATION_DIR_CANDIDATES = (
@@ -353,7 +438,7 @@ class ValidationParser:
                 dirs.append(direct)
         return dirs
 
-    def _cached_fingerprint(self) -> Optional[float]:
+    def _cached_fingerprint(self) -> Optional[tuple]:
         """The dir fingerprint, skipping the walk within one freshness epoch.
 
         The fingerprint walk stats every per-pair file (~3 per pair; ~37k
@@ -380,63 +465,56 @@ class ValidationParser:
         self._fingerprint_value = value
         return value
 
-    def _validation_dir_fingerprint(self) -> Optional[float]:
-        """Latest mtime under ``validation_dir``; ``None`` when missing."""
+    def _validation_dir_fingerprint(self) -> Optional[tuple]:
+        """A digest of the files ``get_validation_results`` reads; ``None``
+        when ``validation_dir`` is missing.
+
+        The folders scanned, each flat (one file per (sample, taxid)):
+        ``validation_dir``, ``validation/blast`` and ``validation/minimap2``,
+        plus the aggregate ``validation/validation_results.json`` one level
+        above a method folder. Each folder and each entry in it is stat'ed
+        once (following a symbolic link, as Nextflow publishes by link) and
+        the digest is
+        ``(newest mtime, entries, sum of mtime_ns, sum of sizes, sum of name
+        hashes)``.
+
+        The newest mtime alone was the fingerprint until Task 9b of plan 3f.
+        A file added or removed with an mtime older than that maximum (a copy
+        or move that keeps the mtime; nanometanf tasks finishing out of order,
+        published by symbolic link, so ``stat`` reads the work file) left it
+        unchanged, and the cache served the previous list until another file
+        changed: a new result stayed invisible in both interfaces. The count
+        and the name sum see an addition, a removal or a rename whatever the
+        mtimes and whether or not a folder's own mtime records the change
+        (folder timestamps of 1 s or 2 s on some filesystems); the mtime and
+        size sums see an in-place rewrite, also one that sets an older mtime.
+        All five come from the stat calls the maximum already needed, so no
+        system call is added; ``os.scandir`` in place of ``Path.iterdir`` and
+        each folder scanned once (``validation_dir`` is usually
+        ``validation/blast``, which was scanned twice) make it cheaper than
+        the maximum it replaces. The newest mtime stays first, so an in-place
+        rewrite with a newer mtime still orders after the previous value.
+        ``on_demand_validation`` is no part of it: a validation made on demand
+        publishes into ``validation/`` like the run itself, and nothing here
+        reads that folder. Per-batch files (``validation/<tool>/batch/``) are
+        not read through this cache; the ``batch`` folder's own stat is
+        included as an entry of its method folder, as before.
+        """
         if not self.validation_dir or not self.validation_dir.exists():
             return None
-        try:
-            latest = self.validation_dir.stat().st_mtime
-            for p in self.validation_dir.iterdir():
-                try:
-                    m = p.stat().st_mtime
-                    if m > latest:
-                        latest = m
-                except OSError:
-                    continue
-            # The authoritative aggregate JSON is written one level up at
-            # validation/validation_results.json (the loader prefers it), but
-            # validation_dir often resolves to validation/blast or
-            # validation/minimap2. Without folding the aggregate's mtime in, a
-            # realtime rewrite of validation_results.json never advances this
-            # fingerprint and the cache serves stale results.
-            for agg in (
-                self.validation_dir.parent / "validation_results.json",
-                self.results_dir / "validation" / "validation_results.json",
-            ):
-                try:
-                    if agg.exists():
-                        m = agg.stat().st_mtime
-                        if m > latest:
-                            latest = m
-                except OSError:
-                    continue
-            # Fold in the per-pair method files as well. In realtime mode the
-            # cumulative aggregator rewrites validation/{blast,minimap2}
-            # files IN PLACE every batch: the file mtime advances but no
-            # directory mtime does, so a fingerprint over directory entries
-            # alone goes stale -- and since nanometanf defers the aggregate
-            # JSON to end of session by default, these files are the only
-            # mid-run freshness signal. Both dirs are flat and small (one
-            # file per (sample, taxid)), so this stays cheap.
-            for method_dir in (
-                self.results_dir / "validation" / "blast",
-                self.results_dir / "validation" / "minimap2",
-            ):
-                if not method_dir.is_dir():
-                    continue
-                try:
-                    for p in method_dir.iterdir():
-                        try:
-                            m = p.stat().st_mtime
-                            if m > latest:
-                                latest = m
-                        except OSError:
-                            continue
-                except OSError:
-                    continue
-            return latest
-        except OSError:
-            return None
+        validation = self.results_dir / "validation"
+        folders: List[Path] = []
+        for folder in (self.validation_dir, validation / "blast",
+                       validation / "minimap2"):
+            if folder not in folders:
+                folders.append(folder)
+        files: List[Path] = []
+        for agg in (self.validation_dir.parent / "validation_results.json",
+                    validation / "validation_results.json"):
+            if agg not in files and agg.parent not in folders:
+                files.append(agg)
+
+        return _stat_digest(folders, files)
 
     def has_validation_data(self) -> bool:
         """Check if any validation data exists."""
@@ -467,12 +545,6 @@ class ValidationParser:
                     if list(method_dir.glob(pattern)):
                         return True
 
-        # Also check the on_demand_validation/ directory
-        on_demand_dir = self.results_dir / "on_demand_validation"
-        if on_demand_dir.is_dir():
-            if list(on_demand_dir.glob("*.json")):
-                return True
-
         return False
 
     def parse_validation_json(self, filepath: Path) -> Optional[ValidationResult]:
@@ -502,7 +574,7 @@ class ValidationParser:
                 alignment_length_mean=float(data.get('alignment_length_mean', 0.0)),
                 coverage_breadth=float(data.get('coverage_breadth', 0.0)),
                 coverage_depth_mean=float(data.get('coverage_depth_mean', 0.0)),
-                avg_mapq=float(data.get('avg_mapq', 0.0)),
+                avg_mapq=_carried_mapq(data, data.get('validation_method', 'blast')),
                 validation_method=data.get('validation_method', 'blast'),
                 reference_accession=data.get('reference_accession', ''),
                 timestamp=data.get('timestamp', ''),
@@ -702,19 +774,24 @@ class ValidationParser:
                     kraken_reads = entry.get('kraken_reads', 0) or 0
                     hit_rate = entry.get('hit_rate', 0.0) or 0.0
                     validated = entry.get('blast_hits', entry.get('mapped_reads', 0)) or 0
+                    # A BLAST check of a random subsample (nanometanf 1.12.1,
+                    # blast_max_reads): its hits are of the reads it checked,
+                    # which are then the denominator, not every read.
+                    checked, available = _blast_subsample(entry, method)
 
                     result = ValidationResult(
                         sample_id=sample_id,
                         taxid=tid,
                         species=entry.get('species', ''),
-                        total_reads=int(kraken_reads),
+                        total_reads=int(checked or kraken_reads),
                         validated_reads=int(validated),
+                        reads_available=available,
                         percent_validated=min(
                             100.0, hit_rate * 100 if hit_rate <= 1.0 else hit_rate
                         ),
                         percent_identity_mean=float(entry.get('avg_identity', 0.0) or 0.0),
                         coverage_breadth=float(entry.get('avg_coverage', 0.0) or 0.0),
-                        avg_mapq=float(entry.get('avg_mapq', 0.0) or 0.0),
+                        avg_mapq=_carried_mapq(entry, method),
                         # ref_name / ref_length are emitted by nanometanf but were
                         # previously dropped here; surface the reference identity
                         # and genome size in the GUI.
@@ -744,7 +821,7 @@ class ValidationParser:
                                 entry.get('minimap2_coverage',
                                           entry.get('avg_coverage', 0.0)) or 0.0
                             ),
-                            avg_mapq=float(entry.get('avg_mapq', 0.0) or 0.0),
+                            avg_mapq=_carried_mapq(entry, 'minimap2'),
                             reference_accession=entry.get('ref_name', '') or '',
                             reference_length=int(entry.get('ref_length', 0) or 0),
                             validation_method='minimap2',
@@ -858,6 +935,8 @@ class ValidationParser:
         aggregate_candidates.append(self.results_dir / 'validation' / 'validation_results.json')
 
         seen_paths = set()
+        newer: Set[Tuple[str, int, str]] = set()
+        outdated: Dict[Tuple[str, int, str], ValidationResult] = {}
         for aggregate_path in aggregate_candidates:
             resolved = str(aggregate_path.resolve()) if aggregate_path.exists() else None
             if not aggregate_path.exists() or resolved in seen_paths:
@@ -867,6 +946,11 @@ class ValidationParser:
                 aggregate_path, sample=sample, taxid=taxid
             )
             if aggregate_results:
+                newer = self._newer_than_aggregate(aggregate_path)
+                outdated = {_result_key(r): r for r in aggregate_results
+                            if _result_key(r) in newer}
+                aggregate_results = [r for r in aggregate_results
+                                     if _result_key(r) not in newer]
                 # The aggregate JSON omits identity range + alignment length;
                 # enrich BLAST results from their blast.tsv when available.
                 self._enrich_blast_identity_range(aggregate_results, skips)
@@ -875,7 +959,9 @@ class ValidationParser:
                 break
 
         # The aggregate JSON is authoritative for the (sample, taxid, method)
-        # tuples it lists, but it can legitimately OMIT BLAST: nanometanf's
+        # tuples it lists, except those whose own file is newer (``outdated``,
+        # core/parsers/pair_files.py).
+        # It can legitimately OMIT BLAST: nanometanf's
         # aggregator keys entries by stats-file glob, so a (sample, taxid) whose
         # blast stats did not reach the aggregator work dir -- or whose blast key
         # was dropped by a realtime cumulative join -- appears as a minimap2-only
@@ -886,18 +972,10 @@ class ValidationParser:
         # this, a minimap2-only aggregate hid on-disk BLAST entirely -- Coverage
         # sub-tab populated, BLAST sub-tab empty (regression in
         # tests/test_blast_validation_parser.py::TestAggregateWinsHidesBlast).
-        def _method_class(method):
-            # The GUI blast sub-tab treats every non-minimap2 method as blast,
-            # so collapse blast/both/missing into one class for dedup.
-            return "minimap2" if method == "minimap2" else "blast"
-
-        seen_keys = {
-            (r.sample_id, r.taxid, _method_class(getattr(r, "validation_method", "blast")))
-            for r in results
-        }
+        seen_keys = {_result_key(r) for r in results}
 
         # Per-(sample, taxid) individual JSON summaries
-        json_files = list(self.validation_dir.glob('*_validation.json'))
+        json_files = sorted(self.validation_dir.glob('*_validation.json'))
         for json_file in json_files:
             result = self.parse_validation_json(json_file)
             if result:
@@ -906,88 +984,19 @@ class ValidationParser:
                     continue
                 if taxid and result.taxid != taxid:
                     continue
-                key = (result.sample_id, result.taxid,
-                       _method_class(result.validation_method))
+                key = _result_key(result)
                 if key in seen_keys:
                     continue
                 results.append(result)
                 seen_keys.add(key)
 
-        # Per-(sample, taxid) BLAST tabular files (nanometanf *.blast.tsv).
-        # Backfill the Kraken2 denominator from a sibling result for the same
-        # pair (typically the aggregate's minimap2 entry, whose total_reads is
-        # kraken_reads). A blast.tsv alone carries no total, and parsing it
-        # with total_reads=0 leaves the supporting fraction unquantified --
-        # the same pattern as the species-name backfill below.
-        total_reads_by_pair: Dict[Tuple[str, int], int] = {}
-        for r in results:
-            if r.total_reads > 0:
-                total_reads_by_pair.setdefault((r.sample_id, r.taxid), r.total_reads)
-
-        # Per-pair BLAST stats sidecars carry the read count the hits were
-        # measured against; the TSV cannot. Without them a realtime run (no
-        # aggregate yet) gave every BLAST result total_reads=0 and a status of
-        # UNCERTAIN -- "Low Confidence" for perfectly clean evidence.
-        from nanometa_live.core.parsers.blast_stats import (
-            apply_blast_stats, collect_blast_stats,
-        )
+        # Per-(sample, taxid) BLAST tabular files (nanometanf *.blast.tsv), in
         # validation_dir plus nanometanf's validation/blast/ when distinct
         # (finding 7): the publish location is always scanned.
-        blast_dirs = self._blast_tsv_dirs()
-        blast_stats_by_pair: Dict[Tuple[str, int], dict] = {}
-        for blast_dir in blast_dirs:
-            blast_stats_by_pair.update(collect_blast_stats(blast_dir))
-
-        for blast_file in (f for d in blast_dirs for f in d.glob('*.blast.tsv')):
-            # Try to extract sample and taxid from filename
-            # Expected format: sample_taxid.blast.tsv
-            stem = blast_file.stem.replace('_blast', '').replace('.blast', '')
-            parts = stem.rsplit('_', 1)
-
-            if len(parts) >= 2:
-                file_sample = parts[0]
-                taxid_part = parts[1]
-                # nanometanf names files with a 'taxid' prefix, e.g.
-                # barcode01_taxid562.blast.tsv -> taxid_part = "taxid562"
-                if taxid_part.startswith('taxid'):
-                    taxid_part = taxid_part[5:]
-                try:
-                    file_taxid = int(taxid_part)
-                except ValueError:
-                    continue
-
-                # Apply filters
-                if sample and file_sample != sample:
-                    continue
-                if taxid and file_taxid != taxid:
-                    continue
-
-                # Skip only when a BLAST-method result already exists for this
-                # pair (from the aggregate or a JSON summary). A minimap2 entry
-                # for the same pair must NOT block the blast.tsv -- that coarse
-                # (sample, taxid) dedup was the hide-on-disk-BLAST bug.
-                key = (file_sample, file_taxid, "blast")
-                if key in seen_keys:
-                    continue
-
-                # A file still being written undercounts qseqids, so
-                # validated_reads drops and a CONFIRMED organism transiently
-                # flips to UNCERTAIN. Skip it this poll -- the pair appears
-                # one tick later instead, which is invisible (round 3).
-                if not skips.is_stable(str(blast_file)):
-                    continue
-
-                # Parse tabular file
-                result = self.parse_blast_tabular(
-                    blast_file, file_sample, file_taxid,
-                    total_reads=total_reads_by_pair.get(
-                        (file_sample, file_taxid), 0
-                    ),
-                )
-                apply_blast_stats(
-                    result, blast_stats_by_pair.get((file_sample, file_taxid)))
-                results.append(result)
-                seen_keys.add(key)
+        from nanometa_live.core.parsers.blast_stats import collect_blast_results
+        results.extend(collect_blast_results(
+            self._blast_tsv_dirs(), results, seen_keys, newer, skips,
+            self.parse_blast_tabular))
 
         # Surface per-(sample, taxid) minimap2 coverage from individual stats
         # files (core/parsers/minimap2_stats.py): keeps the Coverage tab live
@@ -995,59 +1004,7 @@ class ValidationParser:
         from nanometa_live.core.parsers.minimap2_stats import collect_minimap2_results
         results.extend(collect_minimap2_results(
             self.results_dir, self.validation_dir, sample, taxid, results))
-
-        # On-demand results supersede the pipeline result for the same
-        # (sample, taxid, method) in place (see CLAUDE.md); other methods kept.
-        on_demand_dir = self.results_dir / "on_demand_validation"
-        if on_demand_dir.is_dir():
-            def _supersede(od_r):
-                # Key on the method CLASS, not the raw string: a pipeline
-                # entry stored as "both" and an on-demand re-check defaulting
-                # to "blast" are the same method to every consumer, but the
-                # raw-string key never matched, so the stale result sat
-                # beside the fresh one instead of being replaced.
-                od_method = getattr(od_r, "validation_method", "blast")
-                key = (od_r.sample_id, od_r.taxid, _method_class(od_method))
-                replaced = False
-                for i, r in enumerate(results):
-                    if (r.sample_id, r.taxid,
-                            _method_class(getattr(r, "validation_method", "blast"))) == key:
-                        results[i] = od_r
-                        replaced = True
-                        break
-                if not replaced:
-                    results.append(od_r)
-                # An on-demand run recorded as "both" IS the coverage result
-                # too, so the pipeline's separate minimap2 entry for the same
-                # pair is superseded evidence. Leaving it produced two cards
-                # for one organism -- conflicting numbers under the same
-                # pattern-matching DOM id (2026-08-18 audit).
-                if od_method == "both":
-                    results[:] = [
-                        r for r in results
-                        if r is od_r
-                        or (r.sample_id, r.taxid) != (od_r.sample_id, od_r.taxid)
-                        or getattr(r, "validation_method", "") != "minimap2"
-                    ]
-
-            # Aggregate JSON produced by on-demand runs
-            od_aggregate = on_demand_dir / "validation_results.json"
-            if od_aggregate.exists():
-                for od_r in self.parse_nanometanf_aggregate_json(
-                    od_aggregate, sample=sample, taxid=taxid
-                ):
-                    _supersede(od_r)
-
-            # Individual JSON files in on_demand_validation/
-            for json_file in on_demand_dir.glob("*_validation.json"):
-                od_r = self.parse_validation_json(json_file)
-                if od_r is None:
-                    continue
-                if sample and od_r.sample_id != sample:
-                    continue
-                if taxid and od_r.taxid != taxid:
-                    continue
-                _supersede(od_r)
+        self._complete_outdated(results, outdated)
 
         # Backfill species names. A blast.tsv parsed from disk carries only a
         # taxid (parse_blast_tabular has no species column), so a BLAST result
@@ -1077,6 +1034,40 @@ class ValidationParser:
             self._results_cache = list(results)
             self._results_cache_mtime = fingerprint
         return results
+
+    def _newer_than_aggregate(self, aggregate: Path
+                              ) -> Set[Tuple[str, int, str]]:
+        """The keys of the pairs whose own result file is newer than the
+        ``aggregate`` file (``newer_than_aggregate``)."""
+        from nanometa_live.core.parsers.minimap2_stats import minimap2_stats_dirs
+        from nanometa_live.core.parsers.pair_files import (
+            newer_than_aggregate, pair_files)
+        folders = {"blast": self._blast_tsv_dirs(),
+                   "minimap2": minimap2_stats_dirs(
+                       self.results_dir, self.validation_dir)}
+        return {(*pair, method) for method in folders
+                for folder in folders[method]
+                for pair in newer_than_aggregate(
+                    pair_files(folder, method), aggregate)}
+
+    def _complete_outdated(
+        self, results: List[ValidationResult],
+        outdated: Dict[Tuple[str, int, str], ValidationResult],
+    ) -> None:
+        """For each pair the aggregate holds an ``outdated`` result of: name
+        the organism on the newer one, which its own file may not, and
+        nothing else, as every figure and the date are of another check.
+        Where the newer file could not be read this time (it is rewritten for
+        every batch) the result last read stays, else the aggregate's."""
+        if not outdated:
+            return
+        found = {_result_key(r): r for r in results}
+        last = {_result_key(r): r for r in self._results_cache or ()}
+        for key, old in outdated.items():
+            if key in found:
+                found[key].species = found[key].species or old.species
+            else:
+                results.append(last.get(key, old))
 
     def _attach_genome_breadth(self, results) -> None:
         """Fill genome_breadth on coverage results from their PAF, and
@@ -1207,6 +1198,22 @@ _PER_READ_COLS_12 = [
 _PER_READ_COLS_15 = _PER_READ_COLS_12 + ['qlen', 'slen', 'qcovs']
 
 
+def blast_tsv_path(main_dir, sample_id: str, taxid) -> Path:
+    """The per-pair BLAST TSV of (``sample_id``, ``taxid``) under ``main_dir``.
+
+    Accepts both the canonical nanometanf naming
+    (``validation/blast/<sample>_taxid<tid>.blast.tsv``) and the no-prefix
+    legacy form (``<sample>_<tid>.blast.tsv``); the poll-path parser already
+    strips an optional 'taxid' prefix. Prefers the canonical name, and returns
+    it (not the legacy one) when neither exists, so a "not found" message
+    references the expected path.
+    """
+    blast_dir = Path(main_dir) / "validation" / "blast"
+    canonical = blast_dir / f"{sample_id}_taxid{taxid}.blast.tsv"
+    legacy = blast_dir / f"{sample_id}_{taxid}.blast.tsv"
+    return canonical if (canonical.exists() or not legacy.exists()) else legacy
+
+
 def parse_blast_per_read(
     filepath: Path,
     sample_id: str,
@@ -1255,7 +1262,7 @@ def parse_blast_per_read(
         df.columns = base[:ncols] + [f"col_{i}" for i in range(len(base), ncols)]
 
         # One row per read: keep the highest-bitscore hit per qseqid.
-        df = df.sort_values('bitscore', ascending=False).drop_duplicates('qseqid')
+        df = df.sort_values('bitscore', ascending=False, kind='stable').drop_duplicates('qseqid')
         total_reads = int(len(df))
         if 'qcovs' not in df.columns:
             df['qcovs'] = 0.0
@@ -1270,7 +1277,7 @@ def parse_blast_per_read(
         grp = df.groupby('sseqid')
         top = (
             grp.agg(reads=('qseqid', 'size'), mean_pident=('pident', 'mean'))
-            .sort_values('reads', ascending=False)
+            .sort_values('reads', ascending=False, kind='stable')
             .reset_index()
         )
         top_subjects = [

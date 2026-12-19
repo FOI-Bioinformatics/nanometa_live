@@ -164,8 +164,10 @@ def _run_visualization_mode(args) -> None:
     # full-mode entry point in nanometa_live.py does the same thing.
     set_data_dir_env(data_dir)
 
-    # Defaults to ~/nanometa-projects/<name>, never the working directory --
-    # see resolve_project_dir for why writing into a checkout is a problem.
+    # --project > environment > the --config file's project_dir when it is
+    # the file's own folder (an imported bundle's home) >
+    # ~/nanometa-projects/<name>, never the working directory -- see
+    # resolve_project_dir for why writing into a checkout is a problem.
     project_dir = resolve_project_dir(
         getattr(args, "project", None),
         config_path=getattr(args, "config", None),
@@ -178,14 +180,146 @@ def _run_visualization_mode(args) -> None:
     backend_manager = BackendManager(data_dir)
 
     # Create app
-    app = create_app(config, data_dir, backend_manager)
+    serve = resolve_server(args.debug, backend_manager)
+    app = create_app(config, data_dir, backend_manager,
+                     new_interface_link=new_interface_link_for(serve))
 
     # Start server
-    _run_server(app, host=args.host, port=args.port, debug=args.debug)
+    _run_server(app, host=args.host, port=args.port, debug=args.debug,
+                backend_manager=backend_manager, config=config, serve=serve,
+                source_name=boot_source_name(getattr(args, "config", None)))
 
 
-def _run_server(app, *, host: str, port: int, debug: bool) -> None:
-    """Run the Dash server, turning port-in-use into an actionable message.
+def boot_source_name(config_path) -> "str | None":
+    """The name the Configuration page gives a configuration read with
+    ``--config``: the file's name; None without one (the defaults)."""
+    if not config_path:
+        return None
+    return os.path.basename(str(config_path).rstrip(os.sep)) or None
+
+
+def _port_is_free(host: str, port: int) -> None:
+    """Bind and close a socket on (host, port); raise OSError if it is taken.
+
+    uvicorn reports a busy port by logging and exiting, so the check is made
+    before it starts, and the OSError reaches the same handler that turns
+    EADDRINUSE into the port-in-use message on the Werkzeug path.
+    """
+    import socket
+
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        # uvicorn and Werkzeug both set SO_REUSEADDR, so a port held only by
+        # TIME_WAIT connections of a previous instance is not reported busy.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+
+
+def resolve_server(debug: bool, backend_manager):
+    """The ``serve`` function of the API server, or None for Werkzeug.
+
+    The one place that decides which server runs, including the fallback
+    when the API stack cannot be imported (one warning). The header link is
+    derived from the result, so Dash never links to a /v2 it does not serve.
+    """
+    import logging
+    import sys
+
+    # server_choice imports nothing heavy, so the Werkzeug fallback works
+    # even when the API stack (fastapi, uvicorn, a2wsgi) cannot be imported.
+    from nanometa_live.api.server_choice import use_legacy_server
+
+    if backend_manager is None or use_legacy_server(debug):
+        return None
+    # Only this import is guarded: an ImportError raised later, from
+    # inside serve(), is not taken for a missing package.
+    try:
+        from nanometa_live.api.server import serve
+    except ImportError as e:
+        # An environment updated by `git pull` without being recreated
+        # lacks fastapi/uvicorn/a2wsgi; the analysis must still start.
+        missing = e.name or str(e)
+        fallback = (
+            f"could not import '{missing}', so the API under /api/v1 and "
+            f"the event stream are not served; the dashboard runs on the "
+            f"Werkzeug server and status follows the polling interval. "
+            f"To restore them, install the packages listed in "
+            f"requirements.txt or recreate the environment from "
+            f"nanometa_live_env.yml."
+        )
+        logging.warning(fallback)
+        print(f"WARNING: {fallback}", file=sys.stderr)
+        return None
+    return serve
+
+
+def new_interface_link_for(serve, dist=None) -> bool:
+    """The header links to /v2 only when the server that serves it runs."""
+    from nanometa_live.web import frontend_built
+
+    return serve is not None and frontend_built(dist)
+
+
+_RESOLVE = object()
+
+
+def _install_werkzeug_config_service(config, backend_manager, source_name) -> None:
+    """The configuration service of a process served by Werkzeug.
+
+    The Dash callbacks write and read the configuration only through the
+    service (plan 4b), so the Werkzeug server, which runs no API, makes one
+    too, from the boot configuration and the name of the file ``--config``
+    read. Without the hub, a change submits the configuration to the
+    readiness service directly, as the API server's hook does.
+
+    The watchlist service is installed beside it from the raw boot
+    configuration (``watchlist`` block included), as on the API server;
+    with no hub to wake, its ``on_change`` only submits the configuration
+    to the readiness service (plan 4d, ruling F).
+    """
+    from nanometa_live.api.config_service import install_config_service
+    from nanometa_live.core.watchlist.service import install_watchlist_service
+    from nanometa_live.viewmodels.readiness import (
+        get_readiness_service, watchlist_change_hook)
+
+    service = install_config_service(config, backend=backend_manager,
+                                     source_name=source_name)
+    readiness = get_readiness_service()
+    install_watchlist_service(
+        config or {}, on_change=watchlist_change_hook(readiness, service))
+    service.on_change = lambda: readiness.submit(service.effective_config())
+
+
+def _run_werkzeug(app, **options) -> None:
+    """Serve the Dash app with Werkzeug, and when it stops, cancel a running
+    on-demand validation, as the API server's shutdown does."""
+    from nanometa_live.app.utils.config_follow import config_service
+    from nanometa_live.app.utils.validation_worker import (
+        ending_validation, sigterm_as_exit)
+    from nanometa_live.core.utils.paths import NanometaPaths
+
+    def data_dir():
+        return NanometaPaths.from_config(config_service().config()).data_dir
+
+    try:
+        with sigterm_as_exit():
+            app.run(threaded=True, **options)
+    finally:
+        with ending_validation(app, data_dir):
+            pass
+
+
+def _run_server(app, *, host: str, port: int, debug: bool,
+                backend_manager=None, config=None,
+                serve=_RESOLVE, source_name=None) -> None:
+    """Run the server, turning port-in-use into an actionable message.
+
+    By default uvicorn serves the API under /api/v1 and the Dash app
+    (``nanometa_live.api.server.serve``). The Werkzeug server, which serves
+    the Dash app alone, is used with ``--debug``, with
+    ``NANOMETA_SERVER=werkzeug``, when no backend manager is given, or, with
+    a warning, when the API stack cannot be imported. ``serve`` is the
+    result of ``resolve_server``; when omitted it is resolved here.
 
     A second GUI instance on the same port used to die with a raw OSError
     traceback (round 3); errno EADDRINUSE now names the port and the fix.
@@ -196,13 +330,32 @@ def _run_server(app, *, host: str, port: int, debug: bool) -> None:
     import sys
 
     from nanometa_live.app.utils.network_posture import exposure_warning
+    from nanometa_live.app.utils.same_origin import set_bind_host
 
     warning = exposure_warning(host)
     if warning:
         logging.warning(warning)
         print(f"WARNING: {warning}", file=sys.stderr)
+    if serve is _RESOLVE:
+        serve = resolve_server(debug, backend_manager)
+    # The Dash same-origin check accepts the --host name beside the
+    # loopback names, on either server (same_origin.py). A stand-in app
+    # without a Flask server (tests) has no check to inform.
+    server = getattr(app, "server", None)
+    if server is not None:
+        set_bind_host(server, host)
     try:
-        app.run(host=host, port=port, debug=debug, threaded=True)
+        if serve is None:
+            logging.info(
+                "Serving the Dash app with Werkzeug; the API under /api/v1 "
+                "is not served in this mode.")
+            _install_werkzeug_config_service(config, backend_manager, source_name)
+            _run_werkzeug(app, host=host, port=port, debug=debug)
+        else:
+            _port_is_free(host, port)
+            serve(app, host=host, port=port,
+                  backend_manager=backend_manager, config=config,
+                  source_name=source_name)
     except OSError as e:
         if e.errno != errno.EADDRINUSE:
             raise

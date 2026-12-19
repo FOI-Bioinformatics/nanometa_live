@@ -1,0 +1,18 @@
+{
+  "action_items": [],
+  "blockers": [
+    "2 files differ from the checksums the bundle recorded."
+  ],
+  "kind": "bundle_verify",
+  "needs_confirmation": [],
+  "notes": [],
+  "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
+  "refusal": null,
+  "restart_note": null,
+  "size_text": null,
+  "stage_links": [],
+  "state": "done",
+  "warnings": [
+    "Nextflow is older on this machine."
+  ]
+}

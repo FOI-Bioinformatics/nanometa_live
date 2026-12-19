@@ -10,9 +10,9 @@ import pytest
 from dash.development.base_component import Component
 
 from nanometa_live.app.tabs.reports_helpers import (
-    ESTIMATE_NOTE,
     build_realtime_performance_panel,
 )
+from nanometa_live.viewmodels.reports import ESTIMATE_NOTE
 
 pytestmark = pytest.mark.unit
 

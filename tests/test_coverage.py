@@ -164,7 +164,7 @@ class TestSummary:
             (3, "Missing sp", None, None, MappingConfidence.UNMAPPED),
         ), _index((100, "Detectable sp", "S"), (200, "Genus", "G")))
         assert cov.total == 3
-        assert "1/3 detectable at species level" in cov.summary()
+        assert "1/3 detectable" in cov.summary()
         assert "1 genus-only" in cov.summary()
         assert "1 absent from database" in cov.summary()
 
@@ -172,7 +172,7 @@ class TestSummary:
         cov = analyse_coverage(_collection(
             (1, "Organism one", 100, "Organism one", MappingConfidence.EXACT),
         ), _index((100, "Organism one", "S")))
-        assert cov.summary() == "1/1 detectable at species level"
+        assert cov.summary() == "1/1 detectable"
         assert cov.warnings() == []
 
     def test_empty_watchlist_is_not_an_error(self):

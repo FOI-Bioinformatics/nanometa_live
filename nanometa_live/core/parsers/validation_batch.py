@@ -41,7 +41,7 @@ def collect_batch_results(
     # minimap2 per-batch stats: self-describing JSON, parsed like the cumulative ones.
     mm2 = _batch_dir(results_dir, "minimap2")
     if mm2.is_dir():
-        for stats_file in mm2.glob(f"*{suffix}.minimap2_stats.json"):
+        for stats_file in sorted(mm2.glob(f"*{suffix}.minimap2_stats.json")):
             r = parse_minimap2_stats_json(stats_file)
             if r is None:
                 continue
@@ -60,7 +60,7 @@ def collect_batch_results(
     )
     blast = _batch_dir(results_dir, "blast")
     if blast.is_dir():
-        for tsv in blast.glob(f"*{suffix}.blast.tsv"):
+        for tsv in sorted(blast.glob(f"*{suffix}.blast.tsv")):
             name = tsv.name[: -len(".blast.tsv")]
             if not name.endswith(suffix):
                 continue

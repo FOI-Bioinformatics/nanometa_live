@@ -146,7 +146,10 @@ class TestSampleFileMappingCache:
             (kraken / f"barcode{i:02d}.kraken2.report.txt").write_text("x")
 
         import glob as glob_module
-        from nanometa_live.core.utils import sample_detector
+        from nanometa_live.core.utils import racy_stamps, sample_detector
+        # A poll's folders are older than the racy window; a mapping stored
+        # within it is read again (core/utils/racy_stamps).
+        time.sleep(racy_stamps.RACY_WINDOW_NS / 1e9 + 0.02)
         sample_detector.get_sample_file_mapping(str(tmp_path))  # warm
 
         calls = {"n": 0}
@@ -198,53 +201,6 @@ class TestSlimFileMappingStore:
         dataless = _dataless_samples(
             ["All Samples", "barcode01", "barcode02"], slim, None)
         assert dataless == {"barcode02"}
-
-
-class TestOnDemandReloadGate:
-    def _fn(self):
-        from tests.dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.tabs.main_tab import register_main_callbacks
-        app = make_callback_app(register_main_callbacks)
-        return get_callback_fn(app, "on-demand-validation-results")
-
-    def test_unchanged_dir_prevents_update_without_parsing(self, tmp_path):
-        import json as json_module
-        od = tmp_path / "on_demand_validation"
-        od.mkdir()
-        (od / "666_validation.json").write_text('{"taxid": 666}')
-        from dash.exceptions import PreventUpdate
-        from nanometa_live.app.tabs import main_tab
-        main_tab._od_results_fp.clear()
-        fn = self._fn()
-        config = {"results_dir_override": str(tmp_path)}
-        results, _notif = fn(1, config, None)
-        assert "666" in results
-
-        calls = {"n": 0}
-        orig = json_module.load
-
-        def counting(fh, **kw):
-            calls["n"] += 1
-            return orig(fh, **kw)
-
-        with patch.object(main_tab.json, "load", counting):
-            with pytest.raises(PreventUpdate):
-                fn(2, config, results)
-        assert calls["n"] == 0
-
-    def test_new_result_file_reloads(self, tmp_path):
-        od = tmp_path / "on_demand_validation"
-        od.mkdir()
-        (od / "666_validation.json").write_text('{"taxid": 666}')
-        from nanometa_live.app.tabs import main_tab
-        main_tab._od_results_fp.clear()
-        fn = self._fn()
-        config = {"results_dir_override": str(tmp_path)}
-        results, _ = fn(1, config, None)
-        time.sleep(0.01)
-        (od / "777_validation.json").write_text('{"taxid": 777}')
-        results2, _ = fn(2, config, results)
-        assert set(results2) == {"666", "777"}
 
 
 class TestFastpCardPayloadsCache:

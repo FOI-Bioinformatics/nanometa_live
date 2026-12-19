@@ -8,6 +8,8 @@ barcode has more chunks to come.
 """
 
 import json
+import os
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,6 +18,7 @@ import pytest
 from dash import Dash
 
 from nanometa_live.app.utils.batch_progress import batch_progress, read_chunk_plan
+from nanometa_live.core.utils import racy_stamps
 
 pytestmark = pytest.mark.unit
 
@@ -130,7 +133,7 @@ class TestSelectorNamesProgress:
         app = make_callback_app(lambda a: register_samples(a, MagicMock()))
         fn = get_callback_fn(app, "sample-selector", input_contains="available-samples")
 
-        options, _value = fn(
+        options, _value, _signature = fn(
             ["All Samples", "barcode01", "barcode02"],
             {},
             "All Samples",
@@ -163,7 +166,7 @@ class TestSelectorNamesProgress:
         freshness: dict = {}
         current_value = "All Samples"
 
-        options, _value = fn(samples, freshness, current_value, mapping, config)
+        options, _value, _signature = fn(samples, freshness, current_value, mapping, config)
         assert "preliminary 2 of 4" in str(options)
 
         # A third batch lands for barcode01 (now 3 of 4 chunks); nothing else
@@ -174,7 +177,8 @@ class TestSelectorNamesProgress:
         (d / "barcode01_batch2.kraken2.report.txt").write_text(
             "100.00\t1\t1\tU\t0\tunclassified\n")
 
-        options2, _value2 = fn(samples, freshness, current_value, mapping, config)
+        options2, _value2, _signature2 = fn(
+            samples, freshness, current_value, mapping, config, _signature)
         assert "preliminary 3 of 4" in str(options2)
 
 
@@ -273,24 +277,21 @@ class TestVerdictSubtitleNamesProgress:
         ])
 
         with patch(
-            "nanometa_live.app.tabs.dashboard_tab.load_kraken_data",
+            "nanometa_live.viewmodels.verdict.load_kraken_data",
             return_value=kraken_df,
         ), patch(
-            "nanometa_live.app.tabs.dashboard_tab._species_df_to_organisms",
+            "nanometa_live.viewmodels.verdict._species_df_to_organisms",
             return_value=[],
         ), patch(
-            "nanometa_live.app.tabs.dashboard_tab._get_active_watchlist_entries",
+            "nanometa_live.viewmodels.verdict._get_active_watchlist_entries",
             return_value=[{"taxid": 1392, "name": "Bacillus anthracis"}],
         ), patch(
-            "nanometa_live.app.tabs.dashboard_tab._check_pathogens_both",
+            "nanometa_live.viewmodels.verdict._check_pathogens_both",
             return_value=([], []),
-        ), patch(
-            "nanometa_live.app.tabs.dashboard_tab.interval_tick_is_redundant",
-            return_value=False,
         ):
             outputs = callback_fn(
-                "fp1", None, 0,
-                config, status, {"status": "ok"}, {"results": []},
+                "fp1", None, 0, None,
+                config, status,
                 ["All Samples", "barcode01", "barcode02"],
             )
 
@@ -314,6 +315,9 @@ class TestProgressMemo:
 
         bp.clear_batch_progress_memo()
         root = _progress_tree(tmp_path)
+        # A poll's folders are older than the racy window; a memo stored
+        # within it is read again (core/utils/racy_stamps).
+        time.sleep(racy_stamps.RACY_WINDOW_NS / 1e9 + 0.02)
         first = bp.batch_progress(root)
         assert first.summary_line() == "Barcodes: 1 complete, 1 in progress of 2"
 
@@ -332,6 +336,23 @@ class TestProgressMemo:
         d = Path(root) / "kraken2" / "barcode01" / "batch_reports"
         (d / "batch_2.kraken2.report.txt").write_text(
             "100.00\t1\t1\tU\t0\tunclassified\n")
+        assert bp.batch_progress(root).done["barcode01"] == 3
+
+    def test_a_report_added_in_the_same_clock_tick_is_seen(self, tmp_path):
+        """On Linux a report added in the same clock tick as the read leaves
+        the folder's mtime unchanged (2026-12-15, arm64 container). The
+        memo stored within the racy window of that mtime is read again; the
+        tick is reproduced here by putting the folder's mtime back."""
+        from nanometa_live.app.utils import batch_progress as bp
+
+        bp.clear_batch_progress_memo()
+        root = _progress_tree(tmp_path)
+        d = Path(root) / "kraken2" / "barcode01" / "batch_reports"
+        before = os.stat(d)
+        assert bp.batch_progress(root).done["barcode01"] == 2
+        (d / "batch_2.kraken2.report.txt").write_text(
+            "100.00\t1\t1\tU\t0\tunclassified\n")
+        os.utime(d, ns=(before.st_atime_ns, before.st_mtime_ns))
         assert bp.batch_progress(root).done["barcode01"] == 3
 
     def test_run_boundary_reset_clears_it(self, tmp_path):
@@ -433,7 +454,7 @@ class TestRunTerminalState:
         _run_json(root, "stopped")
         app = make_callback_app(lambda a: register_samples(a, MagicMock()))
         fn = get_callback_fn(app, "sample-selector", input_contains="available-samples")
-        options, _ = fn(["All Samples", "barcode01"], {}, "All Samples",
+        options, _, _signature = fn(["All Samples", "barcode01"], {}, "All Samples",
                         {"barcode01": {"kraken2": ["x"]}},
                         {"results_output_directory": root})
         rendered = str(options)

@@ -45,23 +45,28 @@ def populated_dir(tmp_path_factory):
 def test_available_samples_empty_config(samples_app):
     fn = get_callback_fn(samples_app, "available-samples")
     with ctx_with("results-fingerprint"):
-        samples, mapping = fn("fp", 0, {}, [], {})
+        samples, mapping, shown = fn("fp", 0, {}, [], {}, None)
+    assert shown == "fp"
     assert samples == ["All Samples"]
     assert mapping == {}
 
 
-def test_available_samples_unchanged_prevents_update(samples_app):
+def test_available_samples_unchanged_writes_only_the_scan(samples_app):
+    from dash import no_update
+
     fn = get_callback_fn(samples_app, "available-samples")
     with ctx_with("results-fingerprint"):
-        with pytest.raises(PreventUpdate):
-            # prev already equals what an empty config produces -> no re-render
-            fn("fp", 0, {}, ["All Samples"], {})
+        # prev already equals what an empty config produces -> no re-render;
+        # the tab records the fingerprint it scanned.
+        assert fn("fp", 0, {}, ["All Samples"], {}, None) == (
+            no_update, no_update, "fp")
 
 
 def test_available_samples_detects_populated(samples_app, populated_dir):
     fn = get_callback_fn(samples_app, "available-samples")
     with ctx_with("results-fingerprint"):
-        samples, mapping = fn("fp2", 0, {"results_output_directory": populated_dir}, [], {})
+        samples, mapping, _shown = fn(
+            "fp2", 0, {"results_output_directory": populated_dir}, [], {}, None)
     assert samples[0] == "All Samples"
     assert len(samples) >= 2  # aggregate + >=1 detected sample
 
@@ -72,7 +77,7 @@ def test_available_samples_detects_populated(samples_app, populated_dir):
 
 def test_selector_options_built_from_samples(samples_app):
     fn = get_callback_fn(samples_app, "sample-selector")
-    options, value = fn(["All Samples", "barcode01"], {}, None, {"barcode01": {"kraken2": ["x"]}})
+    options, value, _signature = fn(["All Samples", "barcode01"], {}, None, {"barcode01": {"kraken2": ["x"]}})
     assert len(options) == 2
     assert options[0]["value"] == "All Samples"
     assert value is no_update
@@ -80,7 +85,7 @@ def test_selector_options_built_from_samples(samples_app):
 
 def test_selector_resets_when_selection_gone(samples_app):
     fn = get_callback_fn(samples_app, "sample-selector")
-    options, value = fn(["All Samples", "barcode02"], {}, "barcode01",
+    options, value, _signature = fn(["All Samples", "barcode02"], {}, "barcode01",
                           {"barcode02": {"kraken2": ["x"]}})  # barcode01 gone
     assert value == "All Samples"
 

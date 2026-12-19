@@ -1,0 +1,12 @@
+{
+  "database": null,
+  "delete_all": null,
+  "delete_refused": null,
+  "genomes": null,
+  "message": "The preparation state could not be read (OSError).",
+  "offline": false,
+  "running": null,
+  "stages": [],
+  "state": "error",
+  "tools": []
+}

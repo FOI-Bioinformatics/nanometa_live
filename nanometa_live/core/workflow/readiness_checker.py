@@ -23,12 +23,19 @@ Tool location logic:
 import logging
 import os
 import platform as _platform
+import re as _re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+# What Nextflow's launcher prints when it finds no Java (``nextflow
+# -version`` exits 1), and macOS's java stub when no runtime is installed.
+_NO_JAVA_RE = _re.compile(
+    r"Nextflow needs a Java virtual machine|Unable to locate a Java Runtime"
+    r"|Cannot find Java", _re.IGNORECASE)
 
 logger = logging.getLogger(__name__)
 
@@ -266,6 +273,11 @@ class ReadinessChecker:
 
         report = ReadinessReport()
 
+        # === Installation (critical, listed only when it fails) ===
+        bundle_import = self._check_bundle_import(home)
+        if bundle_import is not None:
+            report.checks.append(bundle_import)
+
         # === Data checks (critical) ===
         report.checks.append(self._check_kraken_db(config))
         report.checks.append(self._check_kraken_db_location(config))
@@ -346,6 +358,26 @@ class ReadinessChecker:
             report.checks.append(self._check_pipeline_version(config))
 
         return report
+
+    # -- Installation --
+
+    def _check_bundle_import(self, home: Path) -> Optional[CheckResult]:
+        """An import that stopped partway (plan 4f, decision 15): its marker
+        is present and no import holds the preparation lock. The
+        installation then holds part of a bundle and part of what was there
+        before. Not listed when no import was interrupted."""
+        from nanometa_live.core.workflow.bundle_import_marker import (
+            interrupted_import,
+            interrupted_sentence,
+        )
+
+        marker = interrupted_import(home)
+        if marker is None:
+            return None
+        return CheckResult(
+            "Bundle Import", False, Severity.CRITICAL,
+            interrupted_sentence(marker),
+        )
 
     # -- Data checks --
 
@@ -911,9 +943,22 @@ class ReadinessChecker:
             f"filter ({floor} bp)",
         )
 
+    @staticmethod
+    def _run_folder(config: Dict[str, Any]) -> str:
+        """The folder the next Start writes to (``resolve_run_outdir``).
+
+        ``results_output_directory`` is written only at Start, so before a
+        first Start the two checks below read "No output directory
+        configured" with a results folder override set, and the low-disk
+        floor was never checked (96-barcode live run, 2026-12-16).
+        """
+        from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+
+        return resolve_run_outdir(config) or config.get("main_dir", "") or ""
+
     def _check_output_directory(self, config: Dict[str, Any]) -> CheckResult:
-        """Check that the configured output directory exists or can be created."""
-        main_dir = config.get("results_output_directory") or config.get("main_dir", "")
+        """Check that the run's output directory exists or can be created."""
+        main_dir = self._run_folder(config)
         if not main_dir:
             return CheckResult(
                 "Output Directory", False, Severity.WARNING,
@@ -930,7 +975,8 @@ class ReadinessChecker:
                 "Output Directory", False, Severity.WARNING,
                 f"Output directory not writable: {p}",
             )
-        # Check if the parent exists (directory can be created)
+        # The parent must exist: the launch validates the parameters
+        # (validate_nanometanf_params) before it creates the folder.
         parent = p.parent
         if parent.exists() and os.access(str(parent), os.W_OK):
             return CheckResult(
@@ -943,8 +989,8 @@ class ReadinessChecker:
         )
 
     def _check_disk_space(self, config: Dict[str, Any]) -> CheckResult:
-        """Check available disk space in the output directory."""
-        main_dir = config.get("results_output_directory") or config.get("main_dir", "")
+        """Check available disk space in the run's output directory."""
+        main_dir = self._run_folder(config)
         if not main_dir:
             return CheckResult(
                 "Disk Space", False, Severity.WARNING,
@@ -1064,14 +1110,17 @@ class ReadinessChecker:
             return None
 
     def _check_watchlist_names_resolve(self, config: Dict[str, Any]) -> CheckResult:
-        """Every watchlist the configuration names must exist somewhere.
+        """Every watchlist switched on in the live watchlist must exist
+        somewhere (``unresolved_watchlist_ids``; since plan 4d the
+        configuration holds no watchlist).
 
         A config that enables ``builtin: [bioshield_agents]`` under a project
         directory that holds no such file loaded zero entries and said
         nothing; the only trace was "No watchlist enabled", as if the operator
-        had chosen none (round-4 audit, H24, observed live). A named list
-        that cannot be found contradicts the configuration's stated intent
-        and blocks the launch until the file is placed or the name fixed.
+        had chosen none (round-4 audit, H24, observed live). A switched-on
+        list that cannot be found contradicts the operator's stated intent
+        and blocks the launch until the file is placed or the list switched
+        off.
         """
         from nanometa_live.core.watchlist.watchlist_manager import unresolved_watchlist_ids
         try:
@@ -1082,13 +1131,13 @@ class ReadinessChecker:
         if not missing:
             return CheckResult(
                 "Watchlist Files", True, Severity.CRITICAL,
-                "Every watchlist named in the configuration was found",
+                "Every switched-on watchlist was found",
             )
         names = ", ".join(sorted(missing))
         searched = next(iter(missing.values()), [])
         return CheckResult(
             "Watchlist Files", False, Severity.CRITICAL,
-            f"Watchlist(s) named in the configuration were not found: {names}",
+            f"Switched-on watchlist(s) were not found: {names}",
             details="Searched: " + "; ".join(searched) if searched else None,
         )
 
@@ -1242,17 +1291,17 @@ class ReadinessChecker:
     def _check_nextflow_version(self) -> Optional[CheckResult]:
         """Check Nextflow against the real toolchain floor.
 
-        nanometanf's manifest floors at ``_NEXTFLOW_MIN_VERSION`` (26.04.0,
+        nanometanf's manifest floors at ``_NEXTFLOW_MIN_VERSION`` (26.10.8,
         also recorded in every bundle's ``min_versions``). The check used to
         accept anything >= 23.0, so a field machine on 24.x got a green
         checklist and failed at Start Analysis (2026-08-27 audit, GUI
-        finding 7).
+        finding 7). The patch number counts: the floor is a patch release.
         """
         from nanometa_live.core.workflow.bundle_manager import (
             _NEXTFLOW_MIN_VERSION,
         )
 
-        floor = tuple(int(p) for p in _NEXTFLOW_MIN_VERSION.split(".")[:2])
+        floor = tuple(int(p) for p in _NEXTFLOW_MIN_VERSION.split(".")[:3])
         floor_str = _NEXTFLOW_MIN_VERSION
         try:
             result = subprocess.run(
@@ -1263,12 +1312,12 @@ class ReadinessChecker:
             # Nextflow version output typically contains a line like
             # "nextflow version 26.04.6.6018"
             import re
-            match = re.search(r"version\s+(\d+)\.(\d+)", output)
+            match = re.search(r"version\s+(\d+)\.(\d+)(?:\.(\d+))?", output)
             if match:
-                major = int(match.group(1))
-                minor = int(match.group(2))
-                version_str = f"{major}.{minor}"
-                if (major, minor) >= floor:
+                found = (int(match.group(1)), int(match.group(2)),
+                         int(match.group(3) or 0))
+                version_str = ".".join(map(str, found))
+                if found >= floor:
                     return CheckResult(
                         "Nextflow Version", True, Severity.INFO,
                         f"Nextflow {version_str} (>= {floor_str})",
@@ -1278,6 +1327,21 @@ class ReadinessChecker:
                     f"Nextflow {version_str} found but nanometanf requires "
                     f">= {floor_str}; the run will refuse to start. Update "
                     "the nf-core conda environment.",
+                )
+            if _NO_JAVA_RE.search(output):
+                # Nextflow is on PATH but its launcher finds no Java, so
+                # every Start fails. This read "Could not parse Nextflow
+                # version" as a warning, and readiness said ready (app
+                # launched without the conda environment's JAVA_HOME,
+                # 96-barcode live run, 2026-12-16).
+                return CheckResult(
+                    "Nextflow Version", False, Severity.CRITICAL,
+                    "Nextflow cannot find Java, so the run would not start",
+                    details=(
+                        "Start the application from the conda environment "
+                        "that holds Nextflow (it sets JAVA_HOME), or set "
+                        "JAVA_HOME to a Java 17 or later installation."
+                    ),
                 )
             return CheckResult(
                 "Nextflow Version", False, Severity.WARNING,

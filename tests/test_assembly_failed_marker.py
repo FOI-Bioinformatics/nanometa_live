@@ -13,7 +13,7 @@ import json
 import pytest
 
 from nanometa_live.app.tabs.reports_helpers import build_assembly_panel
-from nanometa_live.app.tabs.reports_tab import _assembly_failed_tasks
+from nanometa_live.viewmodels.assembly import assembly_failed_tasks
 
 pytestmark = pytest.mark.unit
 
@@ -40,7 +40,7 @@ def _marker(results, stage, sample):
 def test_a_flye_marker_names_the_sample(tmp_path):
     _marker(tmp_path, "FLYE", "barcode04")
     _marker(tmp_path, "CHOPPER", "barcode06")
-    assert _assembly_failed_tasks(str(tmp_path)) == ["barcode04"]
+    assert assembly_failed_tasks(str(tmp_path)) == ["barcode04"]
 
 
 def test_failure_outranks_not_enabled(tmp_path):

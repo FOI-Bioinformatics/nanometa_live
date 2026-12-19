@@ -1,0 +1,72 @@
+{
+  "acknowledgement": {
+    "button": "Acknowledge",
+    "can": true,
+    "text": null
+  },
+  "alert_reads": 100,
+  "alert_reads_text": "The alert counts 100 reads in all samples.",
+  "entry": {
+    "db_taxid": 4000549,
+    "taxid": 562
+  },
+  "epoch": 7,
+  "opened_from": "alert",
+  "report": {
+    "abundance": 9.0,
+    "abundance_text": "9.0%",
+    "across_samples_text": "100 reads in 1 sample",
+    "action": "Follow laboratory biosafety protocols",
+    "action_level": "warning",
+    "annotation": "",
+    "bsl": "BSL Unknown",
+    "category": "Custom",
+    "common_name": "No common name",
+    "detected_in_text": "barcode01 (100 reads)",
+    "entry_key": null,
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Escherichia coli",
+    "ncbi_taxid": 562,
+    "notes": [
+      "No additional notes available."
+    ],
+    "read_support": "high",
+    "read_support_label": "High",
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "reads": 100,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=562"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "result": null,
+    "samples": [
+      {
+        "display_name": "barcode01",
+        "name": "barcode01",
+        "negative_control": false,
+        "reads": 100
+      }
+    ],
+    "samples_total_reads": 100,
+    "shown_taxid": 562,
+    "state": "pathogen",
+    "taxid": 4000549,
+    "taxid_validation_label": "Not looked up",
+    "threat_label": "HIGH RISK THREAT LEVEL",
+    "threat_level": "high",
+    "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+    "tone": "alarm",
+    "validation": []
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

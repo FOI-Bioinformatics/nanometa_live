@@ -1,0 +1,774 @@
+{
+  "epoch": 7,
+  "samples": [
+    {
+      "display_name": "barcode01",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode01",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode02",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode02",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode03",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode03",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode04",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode04",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode05",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode05",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode06",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode06",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode07",
+      "has_output": false,
+      "last_data_at": 1789999910.0,
+      "name": "barcode07",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode08",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode08",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode09",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode09",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode10",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode10",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode11",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode11",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode12",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode12",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode13",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode13",
+      "negative_control": false,
+      "unreadable_reports": 2
+    },
+    {
+      "display_name": "barcode14",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode14",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode15",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode15",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode16",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode16",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode17",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode17",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode18",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode18",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode19",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode19",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode20",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode20",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode21",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode21",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode22",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode22",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode23",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode23",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode24",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode24",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode25",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode25",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode26",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode26",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode27",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode27",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode28",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode28",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode29",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode29",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode30",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode30",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode31",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode31",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode32",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode32",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode33",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode33",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode34",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode34",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode35",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode35",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode36",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode36",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode37",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode37",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode38",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode38",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode39",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode39",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode40",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode40",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode41",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode41",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode42",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode42",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode43",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode43",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode44",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode44",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode45",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode45",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode46",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode46",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode47",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode47",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode48",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode48",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode49",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode49",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode50",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode50",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode51",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode51",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode52",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode52",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode53",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode53",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode54",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode54",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode55",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode55",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode56",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode56",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode57",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode57",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode58",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode58",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode59",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode59",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode60",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode60",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode61",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode61",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode62",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode62",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode63",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode63",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode64",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode64",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode65",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode65",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode66",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode66",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode67",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode67",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode68",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode68",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode69",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode69",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode70",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode70",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode71",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode71",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode72",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode72",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode73",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode73",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode74",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode74",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode75",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode75",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode76",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode76",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode77",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode77",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode78",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode78",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode79",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode79",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode80",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode80",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode81",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode81",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode82",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode82",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode83",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode83",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode84",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode84",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode85",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode85",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode86",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode86",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode87",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode87",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode88",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode88",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode89",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode89",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode90",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode90",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode91",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode91",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode92",
+      "has_output": true,
+      "last_data_at": 1789999910.0,
+      "name": "barcode92",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode93",
+      "has_output": true,
+      "last_data_at": 1789999400.0,
+      "name": "barcode93",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode94",
+      "has_output": true,
+      "last_data_at": 1789992700.0,
+      "name": "barcode94",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode95",
+      "has_output": true,
+      "last_data_at": null,
+      "name": "barcode95",
+      "negative_control": false,
+      "unreadable_reports": 0
+    },
+    {
+      "display_name": "barcode96",
+      "has_output": true,
+      "last_data_at": 1789999995.0,
+      "name": "barcode96",
+      "negative_control": true,
+      "unreadable_reports": 0
+    }
+  ],
+  "server_time": 1790000000.0
+}

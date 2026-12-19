@@ -1,0 +1,113 @@
+/* The Deployment page: what runs on the installation and the Export
+   section. Sizes follow the shell (8 px grid; 12, 14, 18 px text); colours
+   are theme tokens, so one rule serves both schemes. Red and green are not
+   used: a written bundle is plain, a bundle with warnings a caution. */
+
+.nm-dep {
+  max-width: 1200px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-dep-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nm-dep-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-dep-heading {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.nm-dep-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-dep-line,
+.nm-dep-note {
+  margin: 0;
+  font-size: 14px;
+}
+
+.nm-dep-note {
+  padding: 8px 12px;
+  border: 1px solid var(--nm-tone-info-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-tone-info-bg);
+  color: var(--nm-tone-info-fg);
+}
+
+.nm-dep-path-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.nm-dep-path-input {
+  flex: 1 1 auto;
+}
+
+.nm-dep-path {
+  font-family: var(--mantine-font-family-monospace);
+  overflow-wrap: anywhere;
+}
+
+.nm-dep-engines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.nm-dep-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.nm-dep-icon {
+  flex: none;
+  vertical-align: -2px;
+}
+
+.nm-dep-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-dep-box-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-dep-job,
+.nm-dep-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

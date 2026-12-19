@@ -1,0 +1,9 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "table": {
+    "message": "Start an analysis to view per-sample quality.",
+    "rows": [],
+    "state": "no_results"
+  }
+}

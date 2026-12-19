@@ -15,14 +15,13 @@ from collections import OrderedDict
 
 import pandas as pd
 from dataclasses import dataclass
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Mapping, Tuple, Optional, Sequence
 from datetime import datetime
 import logging
 
 from dash import html
 import dash_bootstrap_components as dbc
 
-from nanometa_live.core.utils.sample_labels import display_sample_name
 from nanometa_live.core.utils.classification_loaders import load_kraken_data
 from nanometa_live.core.utils.qc_loaders import (
     get_qc_stats,
@@ -30,9 +29,15 @@ from nanometa_live.core.utils.qc_loaders import (
     load_seqkit_stats,
     summarize_seqkit_rows,
 )
-from nanometa_live.core.utils.alert_engine import get_alert_engine
-from nanometa_live.core.taxonomy.ranks import species_rank_mask, count_organisms_found
+from nanometa_live.core.utils.alert_engine import (
+    PASS_RATE_FROM_GRADE, PASS_RATE_FROM_QUALITY_SCORE, get_alert_engine,
+)
+from nanometa_live.core.taxonomy.ranks import (
+    count_organisms_found, is_above_species_rank, species_rank_mask,
+)
+from nanometa_live.core.taxonomy.database_profile import mapping_collection_signature
 from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
+    ATTRIBUTION_LABEL,
     PER_SAMPLE_DISCOVERY_FLOOR,
     PathogenAttribution,
     build_pathogen_attribution,
@@ -42,13 +47,18 @@ from nanometa_live.core.utils.attribution import (  # noqa: F401  (re-exported)
     samples_for_detection,
 )
 from nanometa_live.core.utils.pathogen_database import check_for_dangerous_pathogens
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
+from nanometa_live.core.workflow.acknowledgements import AckLog
+from nanometa_live.app.utils.organisms_memo import (
+    retain_sample_organisms,
+    sample_organism_rows,
+)
 from nanometa_live.app.utils.callback_helpers import (
     safe_load_kraken_data,
     get_classification_stats,
     format_bp,
 )
-from nanometa_live.app.layouts.dashboard_layout import create_alerts_list
 from nanometa_live.app.components.modern_components import (
     LastUpdatedBadge,
 )
@@ -56,6 +66,13 @@ from nanometa_live.app.components.pathogen_alert import (
     CriticalPathogenAlert,
     HighRiskPathogenAlert,
     WatchedSpeciesAlert,
+)
+from nanometa_live.viewmodels.acknowledgements import (
+    AckState, ack_state, hit_of)
+from nanometa_live.viewmodels.alerts import (
+    AlertCard,
+    AlertPanel,
+    build_alert_panel,
 )
 
 logger = logging.getLogger(__name__)
@@ -139,26 +156,22 @@ def _attribution_children(
         overflow = max(0, len(triggering_samples) - len(shown))
         names = ", ".join(shown)
         if overflow > 0:
-            flat = f"Triggered by: {names} (+{overflow} more"
+            flat = f"{ATTRIBUTION_LABEL} {names} (+{overflow} more"
             if total_sample_count:
                 flat += f" of {total_sample_count} samples"
             flat += ")"
         else:
             n_total = total_sample_count or len(triggering_samples)
             flat = (
-                f"Triggered by: {names} ({len(triggering_samples)} of "
+                f"{ATTRIBUTION_LABEL} {names} ({len(triggering_samples)} of "
                 f"{n_total} samples)"
             )
         children.append(_line(flat))
 
     if attribution_failed:
-        children.append(
-            _line(
-                "Sample attribution unavailable — see the Organisms tab for "
-                "per-sample counts.",
-                {"fontStyle": "italic"},
-            )
-        )
+        # Imported here: viewmodels.verdict imports this module.
+        from nanometa_live.viewmodels.verdict import ATTRIBUTION_FAILED_NOTE
+        children.append(_line(ATTRIBUTION_FAILED_NOTE, {"fontStyle": "italic"}))
 
     # A sample that could not be read is a hole in the screen, not a negative
     # result for that barcode. Realtime rewrites each sample's report every
@@ -423,391 +436,6 @@ def _meta_row(label: str, value: Any, badge: Optional[str] = None) -> html.Div:
         [html.Span(f"{label}: ", className="text-muted"), val],
         className="mb-1",
     )
-
-
-def build_detection_meta(
-    detected_at: Optional[str] = None,
-    taxonomy_validated: bool = False,
-    validation_date: Optional[str] = None,
-    lineage: Optional[List[str]] = None,
-    gtdb_taxonomy: Optional[str] = None,
-    on_watchlist: bool = True,
-    sample_breakdown: Optional[List[Dict[str, Any]]] = None,
-) -> Any:
-    """Compact detection-metadata block for the report modal.
-
-    Covers the report's information gaps: a reported-at timestamp, the
-    taxonomy-ID validation status (deliberately labelled "Taxonomy ID" so it
-    is not confused with the confirmatory BLAST/minimap2 results on the
-    Validation tab), and the organism lineage when known. Returns "" when
-    there is nothing to show.
-    """
-    items: List[Any] = []
-    if detected_at:
-        items.append(_meta_row("Reported", detected_at))
-    # Public-taxonomy name lookup. Neutral wording and a neutral badge: a
-    # green "Validated" next to a detection reads as corroboration of the
-    # detection, which this is not -- it records only that the organism's
-    # NAME was found in NCBI/GTDB. Detection evidence is the read counts and
-    # the Validation tab's BLAST/minimap2 results (2026-08-19 audit).
-    if taxonomy_validated:
-        txt = "Name found in NCBI/GTDB"
-        if validation_date:
-            txt += f" ({str(validation_date)[:10]})"
-        items.append(_meta_row("Name check", txt, badge="secondary"))
-    elif on_watchlist:
-        items.append(_meta_row("Name check", "Not looked up", badge="secondary"))
-    # Per-sample breakdown. The card that opens this modal is computed over
-    # All Samples while the modal's read count follows the selected sample, so
-    # without this the two can disagree with no explanation.
-    if sample_breakdown:
-        shown = sample_breakdown[:5]
-        parts = [
-            f"{display_sample_name(s['sample'])} ({int(s.get('reads', 0)):,} reads)"
-            for s in shown
-        ]
-        overflow = len(sample_breakdown) - len(shown)
-        if overflow > 0:
-            parts.append(f"+{overflow} more")
-        total = sum(int(s.get("reads", 0)) for s in sample_breakdown)
-        items.append(_meta_row("Detected in", ", ".join(parts)))
-        items.append(
-            _meta_row(
-                "Across samples",
-                f"{total:,} reads in {len(sample_breakdown)} sample"
-                f"{'s' if len(sample_breakdown) != 1 else ''}",
-            )
-        )
-    if lineage:
-        items.append(_meta_row("Lineage", " > ".join(lineage)))
-    elif gtdb_taxonomy:
-        items.append(_meta_row("GTDB lineage", gtdb_taxonomy))
-    if not items:
-        return ""
-    return html.Div(items, className="small")
-
-
-def _report_error_payload(taxid: Any, err: Exception) -> List[Any]:
-    """Modal payload shown when the report body could not be assembled.
-
-    The View Report modal must still open on a genuine click; a silent
-    callback exception would leave the operator looking at an unchanged page,
-    indistinguishable from a hung app. This returns an open modal that names
-    the organism and states the failure instead of raising.
-    """
-    return [
-        True,                                   # is_open
-        f"TaxID {taxid}",                       # name
-        "",                                     # common_name
-        "",                                     # annotation
-        "Unknown",                              # category
-        "Unknown",                              # bsl
-        "N/A",                                  # reads
-        "N/A",                                  # abundance
-        "Unknown",                              # confidence
-        str(taxid),                             # taxid
-        "Review classification results manually.",  # action
-        "secondary",                            # alert color
-        f"The full pathogen report could not be built: {err}",  # notes
-        "",                                     # references
-        html.Div([
-            html.I(className="bi bi-exclamation-triangle me-2"),
-            "Report unavailable",
-        ], className="alert alert-warning text-center py-2"),    # threat banner
-        "",                                     # detection meta
-        {"taxid": taxid},                       # store data
-    ]
-
-
-def build_report_payload(taxid: Any, config: Dict[str, Any],
-                         selected_sample: Optional[str]) -> List[Any]:
-    """Assemble the 17 outputs for the pathogen View Report modal.
-
-    Pure data/component assembly extracted from the ``handle_view_report``
-    callback so the build path is unit-testable and wrapped in a single
-    ``try/except``: a genuine click always opens the modal with either the
-    full report or a legible error body, never a silent 500.
-    """
-    try:
-        return _build_report_payload_inner(taxid, config, selected_sample)
-    except Exception as err:  # noqa: BLE001 - last-resort UI guard
-        logger.exception("build_report_payload failed for taxid %s", taxid)
-        return _report_error_payload(taxid, err)
-
-
-def _resolve_report_dir(config: Optional[Dict[str, Any]]) -> str:
-    """Results directory for the report modal's lookups.
-
-    Same override-aware resolution as the validation tab (ae63b3a): reading
-    ``results_output_directory`` alone dead-ends on any config that has not
-    been through Start yet.
-    """
-    if not config:
-        return ""
-    from nanometa_live.app.utils.outdir_resolution import (
-        resolve_outdir_for_fingerprint,
-    )
-    return resolve_outdir_for_fingerprint(config) or ""
-
-
-def _report_taxid_candidates(taxid: Any, wl_entry: Any) -> List[int]:
-    """Every taxid the clicked organism may appear under in the Kraken2 report.
-
-    The View Report button carries the WATCHLIST entry taxid (NCBI, or a
-    pseudo-taxid for a name-only entry), while the report's ``taxid`` column
-    holds the DATABASE taxid -- the two coincide only on an NCBI database.
-    Looking up by the clicked taxid alone rendered the modal all-N/A on every
-    GTDB/flextaxd field build (2026-08-19 bug report). Candidates, in order:
-    the clicked taxid, the entry's ``db_taxid`` from the database scan, and
-    the mapping collection's translation.
-    """
-    candidates: List[int] = []
-
-    def _add(value: Any) -> None:
-        try:
-            iv = int(value)
-        except (TypeError, ValueError):
-            return
-        if iv > 0 and iv not in candidates:
-            candidates.append(iv)
-
-    _add(taxid)
-    _add(getattr(wl_entry, "db_taxid", None))
-    try:
-        from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
-        collection = get_mapping_collection()
-        if collection is not None:
-            mapping = collection.mappings.get(int(taxid))
-            if mapping is not None:
-                _add(getattr(mapping, "db_taxid", None))
-    except Exception as e:  # noqa: BLE001 - candidates are best-effort
-        logger.debug("Mapping-collection candidate for taxid %s: %s", taxid, e)
-    return candidates
-
-
-def _lookup_organism_reads(taxids: Any, config: Dict[str, Any],
-                           selected_sample: Optional[str]) -> Dict[str, Any]:
-    """Read count / abundance / name / rank from Kraken2 data.
-
-    ``taxids`` is a candidate list (see :func:`_report_taxid_candidates`);
-    the first candidate present in the report wins. A single taxid is
-    accepted for convenience.
-    """
-    out = {"reads": "N/A", "reads_int": None, "abundance": "N/A",
-           "name": None, "rank": None}
-    if not isinstance(taxids, (list, tuple)):
-        taxids = [taxids] if taxids else []
-    try:
-        main_dir = _resolve_report_dir(config)
-        if main_dir:
-            kraken_df = load_kraken_data(main_dir, selected_sample)
-            if not kraken_df.empty:
-                for taxid in taxids:
-                    match = kraken_df[kraken_df["taxid"] == int(taxid)]
-                    if match.empty:
-                        continue
-                    row = match.iloc[0]
-                    # Cumulative (clade) reads, as on the cards: a species
-                    # whose reads all sit in its subspecies has 0 direct
-                    # reads and the modal said "0 sequences detected".
-                    out["reads_int"] = int(row.get('cumul_reads', row.get('reads', 0)) or 0)
-                    out["reads"] = f"{out['reads_int']:,}"
-                    out["abundance"] = f"{row.get('%', 0):.1f}%"
-                    out["name"] = str(row.get("name", "")).strip()
-                    out["rank"] = str(row.get("rank", ""))
-                    break
-    except Exception as e:
-        logger.debug("Kraken2 lookup for taxids %s: %s", taxids, e)
-    return out
-
-
-def _lookup_sample_breakdown(taxids: Any,
-                             config: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Per-sample read counts, highest first, by candidate taxid.
-
-    The pathogen card is computed over All Samples while the modal's headline
-    read count follows the selected sample; the breakdown makes the difference
-    legible instead of leaving the operator with two numbers that disagree.
-    Returns [] on any failure -- this is supplementary detail, never a reason
-    for the modal not to open.
-    """
-    if not isinstance(taxids, (list, tuple)):
-        taxids = [taxids] if taxids else []
-    try:
-        main_dir = _resolve_report_dir(config)
-        if not main_dir or not taxids:
-            return []
-        from nanometa_live.core.utils.sample_detector import get_available_samples
-        samples = [s for s in get_available_samples(main_dir) if s != "All Samples"]
-        if not samples:
-            return []
-        from nanometa_live.app.utils.organisms_memo import (
-            get_per_sample_organisms_cached,
-        )
-        taxid_to_samples = get_per_sample_organisms_cached(
-            main_dir, samples, config)
-        # The modal is where an operator drills into a detection, so it gets
-        # the same second look as the banner and the cards: a taxon spread
-        # below the discovery floor still has to name its barcodes here.
-        taxid_to_samples = augment_attribution_for_unresolved(
-            main_dir, samples,
-            [{"detected_taxid": t} for t in taxids],
-            taxid_to_samples, config,
-        )
-        for taxid in taxids:
-            found = taxid_to_samples.get(int(taxid), [])
-            if found:
-                return found
-        return []
-    except Exception as e:
-        logger.debug("Per-sample breakdown for taxids %s: %s", taxids, e)
-        return []
-
-
-def _resolve_report_pathogen(taxid: Any):
-    """Resolve ``taxid`` to a pathogen record, NCBI taxid, and watchlist entry.
-
-    Returns ``(pathogen, ncbi_taxid, wl_entry)``; ``pathogen`` may be a built-in
-    record, a watchlist-derived pseudo-record, or None.
-    """
-    from nanometa_live.core.utils.pathogen_database import get_pathogen_by_taxid
-    from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
-
-    pathogen = get_pathogen_by_taxid(taxid) if taxid else None
-    ncbi_taxid = taxid
-
-    if not pathogen and taxid:
-        mapping_collection = get_mapping_collection()
-        if mapping_collection:
-            for mapped_ncbi_taxid, mapping in mapping_collection.mappings.items():
-                if mapping.db_taxid == taxid:
-                    ncbi_taxid = mapped_ncbi_taxid
-                    pathogen = get_pathogen_by_taxid(ncbi_taxid)
-                    if pathogen:
-                        break
-
-    wl_entry = None
-    try:
-        active_entries = get_watchlist_manager().get_active_entries()
-        wl_entry = active_entries.get(ncbi_taxid) or active_entries.get(taxid)
-        if wl_entry is None and isinstance(taxid, int):
-            for e in active_entries.values():
-                if getattr(e, "db_taxid", None) == taxid:
-                    wl_entry = e
-                    break
-    except Exception as e:
-        logger.debug("Watchlist enrichment lookup failed: %s", e)
-
-    if not pathogen and wl_entry is not None:
-        from types import SimpleNamespace
-        pathogen = SimpleNamespace(
-            name=wl_entry.name,
-            common_name=wl_entry.common_name or "",
-            threat_level=wl_entry.threat_level,
-            bsl=wl_entry.bsl_level,
-            category=wl_entry.category or "Watchlist",
-            notes=wl_entry.notes or "",
-            action_required=wl_entry.action_required or "Follow laboratory protocols",
-            organism_type=wl_entry.organism_type,
-            annotation=wl_entry.annotation or "",
-        )
-    return pathogen, ncbi_taxid, wl_entry
-
-
-def _unwatched_payload(taxid, ncbi_taxid, reads, detected_at,
-                       sample_breakdown=None) -> List[Any]:
-    """Modal payload for an organism that is not on any active watchlist."""
-    display_name = reads["name"] or f"TaxID: {taxid}"
-    return [
-        True, display_name, "Not in pathogen watchlist", "",
-        reads["rank"] or "Unknown", "Unknown", reads["reads"], reads["abundance"],
-        compute_detection_confidence(reads["reads_int"]), str(taxid),
-        "Follow standard laboratory biosafety protocols", "secondary",
-        "This organism is not in any active watchlist. Review classification results for context.",
-        build_reference_links(ncbi_taxid=ncbi_taxid),
-        html.Div([
-            html.I(className="bi bi-info-circle me-2"), "Not on watchlist",
-        ], className="alert alert-secondary text-center py-2"),
-        build_detection_meta(detected_at=detected_at, on_watchlist=False,
-                             sample_breakdown=sample_breakdown),
-        {"taxid": taxid, "ncbi_taxid": ncbi_taxid},
-    ]
-
-
-def _pathogen_payload(pathogen, taxid, ncbi_taxid, wl_entry, reads, detected_at,
-                      sample_breakdown=None) -> List[Any]:
-    """Modal payload for a watchlist/known pathogen, with threat styling."""
-    threat_level = pathogen.threat_level
-    if hasattr(threat_level, 'value'):
-        threat_level = threat_level.value
-    # Shared threat-level definition; the banner label uses the alias and
-    # carries the plain-language meaning as hover text so the modal explains
-    # what the level implies (2026-08-17 reaudit).
-    from nanometa_live.core.config.threat_levels import threat_level_info
-    info = threat_level_info(threat_level)
-    icon_el = html.I(className=f"bi {info['icon']} me-2", style={"fontSize": "20px"})
-    threat_banner = html.Div([
-        icon_el,
-        html.Strong(
-            f"{info['alias']} THREAT LEVEL",
-            style={"fontSize": "16px"},
-            title=info["meaning"],
-        ),
-        html.Div(info["meaning"], className="small fw-normal mt-1"),
-    ], className=f"alert alert-{info['bootstrap']} text-center py-2 mb-0",
-       style={"borderLeft": f"5px solid {info['hex']}"})
-
-    bsl_val = pathogen.bsl
-    if hasattr(bsl_val, 'value'):
-        bsl_val = bsl_val.value
-    bsl_text = f"BSL-{bsl_val}" if bsl_val else "BSL Unknown"
-
-    references = build_reference_links(
-        ncbi_taxid=ncbi_taxid,
-        ncbi_link=getattr(wl_entry, "ncbi_link", None),
-        gtdb_link=getattr(wl_entry, "gtdb_link", None),
-    )
-    detection_meta = build_detection_meta(
-        detected_at=detected_at,
-        taxonomy_validated=bool(getattr(wl_entry, "validated", False)),
-        validation_date=getattr(wl_entry, "validation_date", None),
-        lineage=getattr(wl_entry, "lineage", None),
-        gtdb_taxonomy=getattr(wl_entry, "gtdb_taxonomy", None),
-        on_watchlist=wl_entry is not None,
-        sample_breakdown=sample_breakdown,
-    )
-    annotation = (getattr(wl_entry, "annotation", "")
-                  or getattr(pathogen, "annotation", "") or "")
-    return [
-        True, pathogen.name, pathogen.common_name or "No common name",
-        annotation,
-        pathogen.category or "Uncategorized", bsl_text, reads["reads"],
-        reads["abundance"], compute_detection_confidence(reads["reads_int"]),
-        str(ncbi_taxid), pathogen.action_required, info["bootstrap"],
-        pathogen.notes or "No additional notes available.", references,
-        threat_banner, detection_meta,
-        {"taxid": taxid, "name": pathogen.name, "threat_level": threat_level},
-    ]
-
-
-def _build_report_payload_inner(taxid: Any, config: Dict[str, Any],
-                                selected_sample: Optional[str]) -> List[Any]:
-    """Inner builder for :func:`build_report_payload` (may raise).
-
-    The watchlist entry is resolved BEFORE the Kraken2 lookups so its
-    ``db_taxid`` can join the candidate list -- the clicked taxid alone
-    matches nothing on a GTDB/flextaxd database (all-N/A modal, 2026-08-19).
-    """
-    pathogen, ncbi_taxid, wl_entry = _resolve_report_pathogen(taxid)
-    candidates = _report_taxid_candidates(taxid, wl_entry)
-    reads = _lookup_organism_reads(candidates, config, selected_sample)
-    breakdown = _lookup_sample_breakdown(candidates, config)
-    detected_at = datetime.now().strftime("%Y-%m-%d %H:%M")
-    if not pathogen:
-        return _unwatched_payload(taxid, ncbi_taxid, reads, detected_at,
-                                  breakdown)
-    return _pathogen_payload(pathogen, taxid, ncbi_taxid, wl_entry, reads,
-                             detected_at, breakdown)
 
 
 # ----------------------------------------------------------------------------
@@ -1090,10 +718,13 @@ def _subthreshold_descriptor(
     )
 
 
-def _starting_verdict(pipeline_error, detail, has_data) -> VerdictDescriptor:
-    """The overall_status == "starting" branch of select_verdict (pure)."""
+def _starting_verdict(pipeline_error, detail) -> VerdictDescriptor:
+    """The overall_status == "starting" branch of select_verdict (pure).
+
+    Reached only with no data in hand (see ``_starting_applies``).
+    """
     if pipeline_error:
-        return _pipeline_error_descriptor(detail, has_partial_data=has_data)
+        return _pipeline_error_descriptor(detail, has_partial_data=False)
     return _screening_descriptor()
 
 
@@ -1115,6 +746,8 @@ def _data_verdict(
     input_layout_mismatch=None,
     batch_progress_clause=None,
     disk_low=None,
+    unreadable_reports=0,
+    stopped_after_classification=False,
 ) -> VerdictDescriptor:
     """The data-available branch of select_verdict (extracted, still pure).
 
@@ -1126,7 +759,8 @@ def _data_verdict(
                   stop_reason=stop_reason, failed_tasks=failed_tasks,
                   input_layout_mismatch=input_layout_mismatch,
                   batch_progress_clause=batch_progress_clause,
-                  disk_low=disk_low)
+                  disk_low=disk_low, unreadable_reports=unreadable_reports,
+                  stopped_after_classification=stopped_after_classification)
     if dangerous:
         return _with_failure_clauses(
             _detection_descriptor(
@@ -1178,13 +812,41 @@ def _data_verdict(
 
 def _run_health(stale_samples, run_stopped, stop_reason, failed_tasks,
                 input_layout_mismatch, batch_progress_clause=None,
-                disk_low=None):
+                disk_low=None, unreadable_reports=0,
+                stopped_after_classification=False):
     """The run-health inputs a data-state verdict carries into its subtitle."""
     return dict(stale_samples=stale_samples, run_stopped=run_stopped,
                 stop_reason=stop_reason, failed_tasks=failed_tasks,
                 input_layout_mismatch=input_layout_mismatch,
                 batch_progress_clause=batch_progress_clause,
-                disk_low=disk_low)
+                disk_low=disk_low, unreadable_reports=unreadable_reports,
+                stopped_after_classification=stopped_after_classification)
+
+
+def _starting_applies(overall_status_starting: bool, results_dir_lost: bool,
+                      main_dir_available: bool, load_failed: bool,
+                      has_data: bool) -> bool:
+    """Whether the transitional starting state may be shown (select_verdict).
+
+    "Starting" means the run is active and a read of the results gave zero
+    reads. The flag comes from a status cache that may be one render behind;
+    data read for this verdict outranks it and goes to the data branch, where
+    a detection wins and a pipeline error is noted beside it. Two other
+    conditions read as zero reads and must not be shown as SCREENING, so each
+    falls through to the no-data tail instead:
+
+    - a results directory that existed and is gone. With the starting branch
+      checked first, a run whose results folder disappeared kept reading
+      SCREENING (found 2026-11-26); the tail reports the lost directory
+      before anything else. A directory that was never created is not lost
+      (``results_dir_lost`` is False for it), so the first seconds of a run
+      in a new folder still read SCREENING.
+    - a read that failed. The tail reports RESULTS UNREADABLE, after a lost
+      directory and a pipeline error (found by the review of 2026-11-26).
+    """
+    if not overall_status_starting or load_failed or has_data:
+        return False
+    return not (results_dir_lost and not main_dir_available)
 
 
 def select_verdict(
@@ -1213,11 +875,14 @@ def select_verdict(
     disk_low: Optional[str] = None,
     load_failed: bool = False,
     load_error: Optional[str] = None,
+    unreadable_reports: int = 0,
+    stopped_after_classification: bool = False,
 ) -> VerdictDescriptor:
     """Pure decision: pick the verdict banner state from the analysis inputs.
 
     Precedence: no config -> SCREENING/STANDBY; starting -> SCREENING (a
-    dead pipeline outranks it); data present -> ``_data_verdict`` (a hit
+    dead pipeline outranks it, and so does a results directory that existed
+    and is gone); data present -> ``_data_verdict`` (a hit
     always wins, ``pipeline_error`` outranks every non-hit state); no data
     -> ``_no_data_verdict`` (RESULTS UNAVAILABLE, PIPELINE ERROR, RESULTS
     UNREADABLE, SCREENING while running, else STANDBY). The run-health
@@ -1227,15 +892,15 @@ def select_verdict(
     if not has_config:
         return _screening_descriptor() if pipeline_running else _standby_descriptor()
 
-    if overall_status_starting:
+    has_data = bool(main_dir_available and kraken_has_data)
+    if _starting_applies(overall_status_starting, results_dir_lost,
+                         main_dir_available, load_failed, has_data):
         # A dead pipeline outranks the transitional starting state
         # (live drill 2026-08-24: a crash during startup rendered
         # eternal SCREENING).
-        return _starting_verdict(
-            pipeline_error, pipeline_error_detail,
-            bool(main_dir_available and kraken_has_data))
+        return _starting_verdict(pipeline_error, pipeline_error_detail)
 
-    if main_dir_available and kraken_has_data:
+    if has_data:
         return _data_verdict(
             dangerous=dangerous, subthreshold=subthreshold,
             n_watched=n_watched,
@@ -1246,7 +911,8 @@ def select_verdict(
             pipeline_error_detail=pipeline_error_detail,
             **_run_health(stale_samples, run_stopped, stop_reason,
                           failed_tasks, input_layout_mismatch,
-                          batch_progress_clause, disk_low),
+                          batch_progress_clause, disk_low, unreadable_reports,
+                          stopped_after_classification),
         )
 
     return _no_data_verdict(
@@ -1301,26 +967,6 @@ def _fingerprint_marks_dir_seen(fingerprint: Any) -> bool:
     if isinstance(fingerprint, dict):
         return bool(fingerprint.get("dir_seen", True))
     return True
-
-
-def _get_idle_alerts() -> Tuple:
-    """Return idle state for the alerts callback (D3d, 3 outputs)."""
-    empty_alerts = html.Div([
-        html.I(className="bi bi-check-circle text-success", style={"fontSize": "48px"}),
-        html.H5("No Active Alerts", className="mt-3 mb-2"),
-        html.P("System is operating normally", className="text-muted mb-0")
-    ], className="text-center py-4")
-    return (empty_alerts, "0", "secondary")
-
-
-def _get_error_alerts(error_msg: str) -> Tuple:
-    """Return error state for the alerts callback (D3d, 3 outputs)."""
-    error_alert = [{
-        "message": f"Error loading dashboard data: {error_msg}",
-        "severity": "danger",
-        "timestamp": "Just now"
-    }]
-    return (create_alerts_list(error_alert), "1", "danger")
 
 
 def _calculate_overall_status(
@@ -1643,6 +1289,161 @@ def _format_time_elapsed(start_time: Optional[str],
         return "00:00:00"
 
 
+#: The sample table's Status and Sample Quality words, by key. The grade is
+#: derived from the unclassified share of the sample's reads (below 30 %
+#: Good, below 50 % Fair, else Poor) and is not a read-quality measure.
+SAMPLE_STATUS_LABELS = {
+    "processing": "Processing", "no_reads": "No reads",
+    "complete": "Complete", "needs_review": "Needs Review",
+    "issue": "Issue Detected", "error": "Error",
+}
+SAMPLE_GRADE_LABELS = {
+    "pending": "Pending", "no_reads": "No reads", "good": "Good",
+    "fair": "Fair", "poor": "Poor", "error": "Error",
+}
+
+
+@dataclass(frozen=True)
+class SampleMeasures:
+    """What the sample table measured for one sample, before formatting.
+
+    ``measured`` is true when the Kraken2 load answered with rows; ``reads``
+    and ``organisms`` are 0 otherwise. ``class_rate`` is None when the
+    sample is not measured or its report holds no reads. ``total_bases``,
+    ``mean_q`` and ``n50`` are 0 when no QC figure was found.
+    """
+    measured: bool
+    reads: int
+    organisms: int
+    status: str
+    grade: str
+    class_rate: Optional[float]
+    total_bases: int
+    mean_q: float
+    n50: int
+
+
+def _grade_by_unclassified(rate: float) -> Tuple[str, str]:
+    """(status, grade) of a sample with reads, from its classified share."""
+    unclassified_pct = 100.0 - rate
+    if unclassified_pct < 30:
+        return "complete", "good"
+    if unclassified_pct < 50:
+        return "needs_review", "fair"
+    return "issue", "poor"
+
+
+def _sample_qc_figures(main_dir: str, sample: str) -> Tuple[int, float, int]:
+    """(total bases, mean Q, N50) of one sample: seqkit, else NanoPlot."""
+    total_bases, mean_q, n50 = 0, 0.0, 0
+    # Try seqkit stats FIRST (per-sample data from chopper QC)
+    seqkit_df = load_seqkit_stats(main_dir, sample)
+    if not seqkit_df.empty:
+        # seqkit provides per-sample stats: sum_len, N50, AvgQual
+        total_bases = int(seqkit_df['sum_len'].sum()) if 'sum_len' in seqkit_df.columns else 0
+        # None (unknown) for a sum of batches; rendered as "--".
+        n50 = summarize_seqkit_rows(seqkit_df)["n50"] or 0
+        mean_q = float(seqkit_df['AvgQual'].iloc[0]) if 'AvgQual' in seqkit_df.columns and len(seqkit_df) > 0 else 0.0
+        logger.debug(f"Sample {sample}: Using seqkit stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
+    else:
+        # Fall back to NanoPlot stats (may be per-sample or aggregated)
+        nanoplot_stats = load_nanoplot_stats(main_dir, sample) if sample else {}
+        if nanoplot_stats and nanoplot_stats.get("number_of_reads", 0) > 0:
+            total_bases = nanoplot_stats.get("total_bases", 0)
+            mean_q = nanoplot_stats.get("mean_read_quality", 0.0)
+            n50 = nanoplot_stats.get("read_length_n50") or 0
+            logger.debug(f"Sample {sample}: Using NanoPlot stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
+    return total_bases, mean_q, n50
+
+
+def sample_measures(main_dir: str, sample: str) -> SampleMeasures:
+    """The sample table's measures of one sample. Raises when a load does;
+    the caller shows the sample's Error row."""
+    kraken_df = load_kraken_data(main_dir, sample)
+    reads, organisms = 0, 0
+    status, grade = "processing", "pending"
+    class_rate: Optional[float] = None
+    if not kraken_df.empty:
+        # Same definition as the Dashboard tile: root + unclassified
+        # cumulative reads (never kraken_df["reads"].sum()).
+        classified_reads, unclassified_reads, rate = get_classification_stats(kraken_df)
+        reads = classified_reads + unclassified_reads
+        organisms = count_organisms_found(kraken_df)
+        if reads == 0:
+            # A report with no reads (nanometanf's placeholder for a
+            # sample that produced nothing) is not a result: it must
+            # not be graded, least of all as the best grade.
+            status, grade = "no_reads", "no_reads"
+        else:
+            class_rate = rate
+            status, grade = _grade_by_unclassified(rate)
+    total_bases, mean_q, n50 = _sample_qc_figures(main_dir, sample)
+    return SampleMeasures(
+        measured=not kraken_df.empty, reads=reads, organisms=organisms,
+        status=status, grade=grade, class_rate=class_rate,
+        total_bases=total_bases, mean_q=mean_q, n50=n50)
+
+
+def format_sample_bases(total_bases: int) -> str:
+    """The table's Data Size text; "--" when no bases were counted."""
+    if total_bases >= 1_000_000_000:
+        return f"{total_bases / 1_000_000_000:.1f} Gb"
+    if total_bases >= 1_000_000:
+        return f"{total_bases / 1_000_000:.1f} Mb"
+    if total_bases >= 1_000:
+        return f"{total_bases / 1_000:.1f} kb"
+    if total_bases > 0:
+        return f"{total_bases} bp"
+    return "--"
+
+
+def format_sample_n50(n50: int) -> str:
+    """The table's Read Length (N50) text; "--" when unknown."""
+    if n50 >= 1_000:
+        return f"{n50 / 1_000:.1f}k"
+    if n50 > 0:
+        return str(n50)
+    return "--"
+
+
+def format_match_rate(class_rate: Optional[float]) -> str:
+    """The table's Match Rate text. A measured 0.0% is shown as such; "--"
+    means not measured."""
+    return f"{class_rate:.1f}%" if class_rate is not None else "--"
+
+
+def _sample_row(sample: str, m: SampleMeasures) -> Dict[str, Any]:
+    """The row dict the Dash grid shows (all values formatted)."""
+    return {
+        "sample": sample,
+        "status": SAMPLE_STATUS_LABELS[m.status],
+        "quality": SAMPLE_GRADE_LABELS[m.grade],
+        "organisms": m.organisms,
+        "reads": f"{m.reads:,}",
+        "bases": format_sample_bases(m.total_bases),
+        "mean_q": f"{m.mean_q:.1f}" if m.mean_q > 0 else "--",
+        "n50": format_sample_n50(m.n50),
+        "class_rate": format_match_rate(m.class_rate),
+        "pass_rate": "100.0%",
+    }
+
+
+def _error_sample_row(sample: str) -> Dict[str, Any]:
+    """The row of a sample whose measures could not be read."""
+    return {
+        "sample": sample,
+        "status": SAMPLE_STATUS_LABELS["error"],
+        "quality": SAMPLE_GRADE_LABELS["error"],
+        "organisms": 0,
+        "reads": "0",
+        "bases": "--",
+        "mean_q": "--",
+        "n50": "--",
+        "class_rate": "--",
+        "pass_rate": "--",
+    }
+
+
 def _collect_samples_data(main_dir: str, available_samples: List[str]) -> List[Dict[str, Any]]:
     """
     Collect detailed sample data from analysis results.
@@ -1656,120 +1457,13 @@ def _collect_samples_data(main_dir: str, available_samples: List[str]) -> List[D
     """
     # Filter out "All Samples"
     real_samples = [s for s in available_samples if s != "All Samples"]
-
-    if not real_samples:
-        return []
-
     samples_data = []
     for sample in real_samples:
         try:
-            # Load sample-specific Kraken data
-            kraken_df = load_kraken_data(main_dir, sample)
-
-            # Initialize default values
-            reads = 0
-            organisms = 0
-            quality = "Pending"
-            status = "Processing"
-            total_bases = 0
-            mean_q = 0.0
-            n50 = 0
-            class_rate: Optional[float] = None
-            pass_rate = 100.0
-
-            if not kraken_df.empty:
-                # Same definition as the Dashboard tile: root + unclassified
-                # cumulative reads (never kraken_df["reads"].sum()).
-                classified_reads, unclassified_reads, rate = get_classification_stats(kraken_df)
-                reads = classified_reads + unclassified_reads
-                organisms = count_organisms_found(kraken_df)
-
-                if reads == 0:
-                    # A report with no reads (nanometanf's placeholder for a
-                    # sample that produced nothing) is not a result: it must
-                    # not be graded, least of all as the best grade.
-                    quality = "No reads"
-                    status = "No reads"
-                else:
-                    class_rate = rate
-                    unclassified_pct = 100.0 - rate
-                    if unclassified_pct < 30:
-                        quality = "Good"
-                        status = "Complete"
-                    elif unclassified_pct < 50:
-                        quality = "Fair"
-                        status = "Needs Review"
-                    else:
-                        quality = "Poor"
-                        status = "Issue Detected"
-
-            # Try seqkit stats FIRST (per-sample data from chopper QC)
-            seqkit_df = load_seqkit_stats(main_dir, sample)
-            if not seqkit_df.empty:
-                # seqkit provides per-sample stats: sum_len, N50, AvgQual
-                total_bases = int(seqkit_df['sum_len'].sum()) if 'sum_len' in seqkit_df.columns else 0
-                # None (unknown) for a sum of batches; rendered as "--".
-                n50 = summarize_seqkit_rows(seqkit_df)["n50"] or 0
-                mean_q = float(seqkit_df['AvgQual'].iloc[0]) if 'AvgQual' in seqkit_df.columns and len(seqkit_df) > 0 else 0.0
-                logger.debug(f"Sample {sample}: Using seqkit stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
-            else:
-                # Fall back to NanoPlot stats (may be per-sample or aggregated)
-                nanoplot_stats = load_nanoplot_stats(main_dir, sample) if sample else {}
-                if nanoplot_stats and nanoplot_stats.get("number_of_reads", 0) > 0:
-                    total_bases = nanoplot_stats.get("total_bases", 0)
-                    mean_q = nanoplot_stats.get("mean_read_quality", 0.0)
-                    n50 = nanoplot_stats.get("read_length_n50") or 0
-                    logger.debug(f"Sample {sample}: Using NanoPlot stats - bases={total_bases}, n50={n50}, mean_q={mean_q}")
-
-            # Format bases for display
-            if total_bases >= 1_000_000_000:
-                bases_str = f"{total_bases / 1_000_000_000:.1f} Gb"
-            elif total_bases >= 1_000_000:
-                bases_str = f"{total_bases / 1_000_000:.1f} Mb"
-            elif total_bases >= 1_000:
-                bases_str = f"{total_bases / 1_000:.1f} kb"
-            elif total_bases > 0:
-                bases_str = f"{total_bases} bp"
-            else:
-                bases_str = "--"
-
-            # Format N50 for display
-            if n50 >= 1_000:
-                n50_str = f"{n50 / 1_000:.1f}k"
-            elif n50 > 0:
-                n50_str = str(n50)
-            else:
-                n50_str = "--"
-
-            samples_data.append({
-                "sample": sample,
-                "status": status,
-                "quality": quality,
-                "organisms": organisms,
-                "reads": f"{reads:,}",
-                "bases": bases_str,
-                "mean_q": f"{mean_q:.1f}" if mean_q > 0 else "--",
-                "n50": n50_str,
-                # A measured 0.0% is shown as such; "--" means not measured.
-                "class_rate": f"{class_rate:.1f}%" if class_rate is not None else "--",
-                "pass_rate": f"{pass_rate:.1f}%",
-            })
-
+            samples_data.append(_sample_row(sample, sample_measures(main_dir, sample)))
         except Exception as e:
             logger.error(f"Error processing sample {sample}: {e}")
-            samples_data.append({
-                "sample": sample,
-                "status": "Error",
-                "quality": "Error",
-                "organisms": 0,
-                "reads": "0",
-                "bases": "--",
-                "mean_q": "--",
-                "n50": "--",
-                "class_rate": "--",
-                "pass_rate": "--",
-            })
-
+            samples_data.append(_error_sample_row(sample))
     return samples_data
 
 
@@ -1782,6 +1476,12 @@ def _generate_alerts(
 ) -> List[Dict[str, Any]]:
     """
     Generate alerts using the AlertEngine.
+
+    Each sample is passed with its table grade mapped to a pass rate
+    (Excellent 95, Good 80, Fair 65, Poor 40, unknown 100); the engine's
+    per-sample quality alert fires only below 40, so it never fires from
+    this mapping (a rule carried over unchanged; the open quality question
+    is the project owner's).
 
     Args:
         overall_status: Overall system status
@@ -1816,7 +1516,8 @@ def _generate_alerts(
         reads_str = sample.get("reads", "0")
         reads = int(reads_str.replace(",", "")) if isinstance(reads_str, str) else reads_str
 
-        # Estimate pass rate from quality label (e.g. "Good", "Fair")
+        # Estimate pass rate from quality label (e.g. "Good", "Fair"); the
+        # engine words the figure as an estimate from PASS_RATE_FROM_GRADE.
         quality = sample.get("quality", "--")
         if "Excellent" in quality:
             pass_rate = 95
@@ -1833,6 +1534,7 @@ def _generate_alerts(
             "name": sample.get("sample", "Unknown"),
             "reads": reads,
             "pass_rate": pass_rate,
+            "pass_rate_source": PASS_RATE_FROM_GRADE,
             "status": sample.get("status", "unknown")
         })
 
@@ -1862,6 +1564,7 @@ def _generate_alerts(
     qc_stats = {
         "total_reads": overall_status.get("total_reads", 0),
         "pass_rate": _estimate_pass_rate_from_quality(overall_status.get("quality_score")),
+        "pass_rate_source": PASS_RATE_FROM_QUALITY_SCORE,
         "classified_rate": actual_classified_rate
     }
 
@@ -1874,8 +1577,8 @@ def _generate_alerts(
         kraken_df = load_kraken_data(main_dir, "All Samples")
         if not kraken_df.empty:
             # Filter to species level with meaningful read counts (vectorized)
-            species_df = _species_discovery_df(kraken_df)
-            detected_organisms = _species_df_to_organisms(species_df)
+            from nanometa_live.app.tabs.screened_rows import screened_organisms
+            detected_organisms = screened_organisms(kraken_df)
     except Exception as e:
         logger.error(f"Error loading organisms for pathogen check: {e}")
 
@@ -1933,240 +1636,108 @@ def _estimate_classified_rate(organisms: int) -> float:
     return min(100, 30 + (organisms * 0.5))
 
 
-def _get_alerts_badge_color(alerts_data: List[Dict[str, Any]]) -> str:
-    """Determine badge color based on highest alert severity."""
-    if not alerts_data:
-        return "secondary"
+def _alert_card_component(card: AlertCard,
+                          acknowledgement: Optional[AckState] = None):
+    """The Dash card for one ``AlertCard``, with what it states of its
+    acknowledgement (``ack_state``)."""
+    samples = [
+        {"sample": s.sample, "reads": s.reads, "abundance": s.abundance,
+         "is_negative_control": s.is_negative_control}
+        for s in card.samples
+    ]
+    common = dict(
+        pathogen_name=card.name,
+        read_count=card.reads,
+        abundance_pct=card.abundance_pct,
+        taxid=card.taxid,
+        samples=samples,
+        validation=card.validation,
+        attribution_taxid=card.attribution_taxid,
+        # The number its View Report carries: the card's own key, unique
+        # across the panel (AlertCard.report_key).
+        report_key=card.report_key,
+        # What it states about the report row counted (AlertCard.counted_note).
+        counted_note=card.counted_note,
+    )
+    if card.tier == "critical":
+        return CriticalPathogenAlert(
+            common_name=card.common_name, confidence=card.confidence,
+            recommendation=card.recommendation,
+            acknowledgement=acknowledgement, identity=card.identity, **common)
+    if card.tier == "high":
+        # The card states read support; without the card's own value it fell
+        # back to the "HIGH" default whatever the reads.
+        return HighRiskPathogenAlert(
+            common_name=card.common_name, confidence=card.confidence,
+            recommendation=card.recommendation,
+            acknowledgement=acknowledgement, identity=card.identity, **common)
+    return WatchedSpeciesAlert(**common)
 
-    severities = [alert.get("severity", "info") for alert in alerts_data]
 
-    if "critical" in severities or "danger" in severities:
-        return "danger"
-    elif "warning" in severities:
-        return "warning"
-    elif "info" in severities:
-        return "info"
-    else:
-        return "success"
+def _overflow_row(panel: AlertPanel) -> dbc.Alert:
+    """State the hidden count explicitly: caps hide cards, never state."""
+    from nanometa_live.viewmodels.alerts import overflow_sentence
+    return dbc.Alert(
+        overflow_sentence(panel.overflow_count, panel.overflow_names),
+        color="warning", className="py-2 mb-2",
+    )
 
 
-def _create_pathogen_alert_panel(
-    detected_organisms: List[Dict[str, Any]],
-    watched_species: Optional[List[Dict[str, Any]]] = None,
-    config: Optional[Dict[str, Any]] = None,
-    taxid_to_samples: Optional[Dict[int, List[Dict[str, Any]]]] = None,
-    main_dir: Optional[str] = None,
-) -> Tuple[html.Div, Dict[str, str]]:
-    """
-    Create pathogen alert panel based on detected dangerous organisms.
+def render_alert_panel(panel: AlertPanel, log: AckLog
+                       ) -> Tuple[html.Div, Dict[str, str]]:
+    """Render an ``AlertPanel`` as the Dash alert panel, each ACTION REQUIRED
+    card with its acknowledgement in ``log`` (the run's, ``read_log``).
 
-    Args:
-        detected_organisms: List of organisms from Kraken2 classification
-        watched_species: Optional user-configured watchlist (legacy, kept for compatibility)
-        config: Application configuration dict (used for taxid mapping)
-        taxid_to_samples: Per-taxid sample attribution dict built by
-            _load_per_sample_organisms (keyed by Kraken2 db taxid)
-        main_dir: Pipeline results directory; used to load
-            ``validation_results.json`` so each pathogen-alert card can
-            render a "Validated 95%" / "Partial" / "Not validated" /
-            "Pending" badge. Falls through to no badge when main_dir
-            is empty or no validation entry exists for the
-            (sample, taxid) pair (the case for runs where validation
-            has not been enabled).
+    Critical and high-risk cards first, in the order they arrived, then the
+    overflow row when the cap hid hits, then the "Watched Species (N)"
+    group. The summary heading appears above more than one hit. A panel
+    without cards is hidden, with or without an ``error`` (the verdict
+    banner still states the run); a panel with cards and an ``error`` (the
+    per-sample attribution failed, so the cards carry no samples) states
+    the error above them in the caution colour, as React does.
 
     Returns:
         Tuple of (alert_panel_component, container_style)
     """
-    if not detected_organisms:
+    if not panel.cards:
         return html.Div(), {"display": "none"}
 
-    taxid_to_samples = taxid_to_samples or {}
-    # Load validation lookup once per call. Cheap (single JSON read +
-    # in-memory dict build) and avoids re-parsing inside the per-detection
-    # loop below. Returns {} when validation has not run.
-    validation_lookup = _load_validation_lookup(main_dir or "")
+    now = datetime.now().astimezone()
+    alert_components = [
+        _alert_card_component(
+            c, ack_state(hit_of(panel, c.identity), log, now=now))
+        for c in panel.cards if c.tier != "watched"]
+    watch_components = [_alert_card_component(c) for c in panel.cards
+                        if c.tier == "watched"]
+    if panel.overflow_count:
+        alert_components.append(_overflow_row(panel))
 
-    try:
-        # Check for dangerous pathogens using proper taxid mapping
-        # This handles GTDB databases where Kraken2 taxids differ from NCBI taxids
-        dangerous_detections = _check_pathogens_with_mapping(detected_organisms, config)
+    header = None
+    if panel.total > 1:
+        header = html.Div([
+            html.H4([
+                html.I(className="bi bi-exclamation-triangle-fill me-2"),
+                f"{panel.total} WATCHED ORGANISMS DETECTED"
+            ], className="text-danger mb-0 fw-bold")
+        ], className="mb-3")
 
-        if not dangerous_detections:
-            return html.Div(), {"display": "none"}
+    if watch_components:
+        alert_components.append(
+            html.Div([
+                html.H6([
+                    html.I(className="bi bi-eye me-2"),
+                    f"Watched Species ({panel.watched_count})"
+                ], className="text-muted mb-2 mt-3")
+            ])
+        )
+        alert_components.extend(watch_components)
 
-        # Build alert components
-        alert_components = []
-        watch_components = []
-        critical_count = 0
-        high_count = 0
-        watch_count = 0
-
-        # Display cap: every hit is still counted (tier counts + the
-        # overflow row state the total), but only the first
-        # ALERT_PANEL_CARD_CAP cards are built. Detections arrive
-        # threat-sorted, so the cap can never hide the worst hits, and the
-        # verdict banner remains the uncapped alarm surface. Uncapped, 129
-        # hits x per-sample popovers were 17.8k-55k components per tick
-        # (round-2 audit, 2026-08-22).
-        overflow_detections = dangerous_detections[ALERT_PANEL_CARD_CAP:]
-        # One lazy popover per resolved attribution key: two entries can
-        # legitimately share a database node (GTDB folds B. mallei into
-        # pseudomallei), and duplicate dict ids tear Dash's bookkeeping --
-        # the second card falls back to the eager popover.
-        used_attribution_keys: set = set()
-
-        for detection in dangerous_detections:
-            threat_level = detection.get("threat_level", "moderate")
-            pathogen_name = detection.get("name", "Unknown organism")
-            common_name = detection.get("common_name", "")
-            reads = detection.get("reads", 0)
-            abundance = detection.get("abundance", 0.0)
-            action = detection.get("action_required", "Follow biosafety protocols")
-            taxid = detection.get("taxid")
-
-            # Resolve per-sample attribution: prefer the Kraken2 db taxid used
-            # during detection, fall back to the NCBI taxid stored on the
-            # watchlist entry. Shared with the verdict banner so the two
-            # cannot drift.
-            detection_samples = samples_for_detection(detection, taxid_to_samples)
-
-            # Cross-sample validation summary for this watchlist hit. Returns
-            # None when no sample in the detection has a validation entry --
-            # the alert components treat None as "validation not run" and
-            # render "Pending" only when validation_lookup is non-empty (i.e.
-            # validation has run for OTHER taxids), suppressing the badge
-            # entirely otherwise.
-            validation = _summarise_validation_for_taxid(
-                detection_samples, taxid, validation_lookup
-            )
-            if validation is None and validation_lookup:
-                # Validation has run elsewhere but produced no result for
-                # this (sample, taxid). Surface as "Pending" so the operator
-                # sees the gap rather than a silent omission.
-                validation = {
-                    "status": "pending",
-                    "identity": 0.0,
-                    "method": "",
-                    "n_validated": 0,
-                    "n_samples": len(detection_samples),
-                }
-
-            # The resolved attribution key: the same lookup order
-            # samples_for_detection uses, so the on-open popover reads the
-            # exact list this card's chips summarise.
-            attribution_taxid = None
-            if detection_samples:
-                detected = detection.get("detected_taxid")
-                key = (detected if detected is not None
-                       and detected in (taxid_to_samples or {}) else taxid)
-                try:
-                    key = int(key)
-                except (TypeError, ValueError):
-                    key = None
-                if key is not None and key not in used_attribution_keys:
-                    used_attribution_keys.add(key)
-                    attribution_taxid = key
-
-            card_capped = (critical_count + high_count + watch_count
-                           >= ALERT_PANEL_CARD_CAP)
-
-            if threat_level == "critical":
-                critical_count += 1
-                if not card_capped:
-                    alert_components.append(
-                        CriticalPathogenAlert(
-                            pathogen_name=pathogen_name,
-                            common_name=common_name,
-                            read_count=reads,
-                            abundance_pct=abundance,
-                            confidence=_card_confidence(reads),
-                            taxid=taxid,
-                            recommendation=action,
-                            samples=detection_samples,
-                            validation=validation,
-                            attribution_taxid=attribution_taxid,
-                        )
-                    )
-            elif threat_level in ["high", "high_risk"]:
-                high_count += 1
-                if not card_capped:
-                    alert_components.append(
-                        HighRiskPathogenAlert(
-                            pathogen_name=pathogen_name,
-                            common_name=common_name,
-                            read_count=reads,
-                            abundance_pct=abundance,
-                            taxid=taxid,
-                            recommendation=action,
-                            samples=detection_samples,
-                            validation=validation,
-                            attribution_taxid=attribution_taxid,
-                        )
-                    )
-            else:
-                # Moderate / watched species
-                watch_count += 1
-                if not card_capped:
-                    watch_components.append(
-                        WatchedSpeciesAlert(
-                            pathogen_name=pathogen_name,
-                            read_count=reads,
-                            abundance_pct=abundance,
-                            taxid=taxid,
-                            samples=detection_samples,
-                            validation=validation,
-                            attribution_taxid=attribution_taxid,
-                        )
-                    )
-
-        if not alert_components and not watch_components:
-            return html.Div(), {"display": "none"}
-
-        # State the hidden count explicitly -- caps hide cards, never state.
-        if overflow_detections:
-            names = ", ".join(
-                d.get("name", "?") for d in overflow_detections[:3])
-            alert_components.append(dbc.Alert(
-                f"...and {len(overflow_detections)} more watched organisms "
-                f"above threshold ({names}, ...). The exported report "
-                f"lists every detection.",
-                color="warning", className="py-2 mb-2",
-            ))
-
-        # Create summary header if multiple threats
-        total_count = critical_count + high_count + watch_count
-        header = None
-        if total_count > 1:
-            header = html.Div([
-                html.H4([
-                    html.I(className="bi bi-exclamation-triangle-fill me-2"),
-                    f"{total_count} WATCHED ORGANISMS DETECTED"
-                ], className="text-danger mb-0 fw-bold")
-            ], className="mb-3")
-
-        # Add watched species section with header if present
-        if watch_components:
-            alert_components.append(
-                html.Div([
-                    html.H6([
-                        html.I(className="bi bi-eye me-2"),
-                        f"Watched Species ({watch_count})"
-                    ], className="text-muted mb-2 mt-3")
-                ])
-            )
-            alert_components.extend(watch_components)
-
-        # Combine into panel
-        panel = html.Div([
-            header,
-            *alert_components
-        ] if header else alert_components)
-
-        return panel, {"display": "block"}
-
-    except Exception as e:
-        logger.error(f"Error creating pathogen alert panel: {e}")
-        return html.Div(), {"display": "none"}
+    if panel.error:
+        alert_components.insert(0, dbc.Alert(
+            panel.error, color="warning", className="py-2 mb-2"))
+    content = html.Div([header, *alert_components] if header
+                       else alert_components)
+    return content, {"display": "block"}
 
 
 def _species_discovery_df(
@@ -2324,7 +1895,12 @@ def resolve_below_floor_samples(
             kraken_df = load_kraken_data(main_dir, sample)
             if kraken_df.empty:
                 continue
-            species_df = kraken_df[species_rank_mask(kraken_df)]
+            # Species rows, and the wanted taxid where it is a row above
+            # species rank (a watched family or genus counts its own row).
+            keep = species_rank_mask(kraken_df) | (
+                kraken_df["rank"].map(is_above_species_rank)
+                & kraken_df["taxid"].isin(wanted))
+            species_df = kraken_df[keep]
             if species_df.empty:
                 continue
             for org in _species_df_to_organisms(species_df):
@@ -2451,32 +2027,41 @@ def _load_per_sample_organisms(
         taxid_to_samples[taxid].sort(key=lambda x: x["reads"], reverse=True)
 
     _record_unmeasured(main_dir, real_samples, unreadable)
+    retain_sample_organisms(main_dir, real_samples)
     return taxid_to_samples
+
+
+def _organisms_above_floor(kraken_df: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Organism dicts for the species rows of one frame above the floor."""
+    # Gate on the same column the organisms are reported with, or the
+    # floor and the displayed count disagree: a real negative control
+    # had 4 direct reads against 6 cumulative and was dropped by a
+    # floor of 5, so its contamination never reached the display.
+    species_df = _species_discovery_df(kraken_df)
+    if species_df.empty:
+        return []
+    return _species_df_to_organisms(species_df)
 
 
 def _sample_organisms_above_floor(
     main_dir: str, sample: str
-) -> Optional[List[Dict[str, Any]]]:
-    """Species rows for one sample above the discovery floor.
+) -> Optional[Sequence[Mapping[str, Any]]]:
+    """Species rows for one sample above the discovery floor (read-only).
 
     Returns ``None`` when the sample could NOT be measured -- no report on
     disk yet, a report mid-rewrite when this poll landed, or a load error --
-    and an empty list when it was measured and carries nothing above the
+    and an empty sequence when it was measured and carries nothing above the
     floor. Collapsing those two into one value is what made an unscreened
-    barcode look like a clean one (audit 2026-09-01).
+    barcode look like a clean one (audit 2026-09-01). ``None`` is never
+    cached; the rows of a measured sample are reused while the loader
+    answers with the frame they came from (``sample_organism_rows``).
     """
     try:
         kraken_df = load_kraken_data(main_dir, sample)
         if kraken_df.empty:
             return None
-        # Gate on the same column the organisms are reported with, or the
-        # floor and the displayed count disagree: a real negative control
-        # had 4 direct reads against 6 cumulative and was dropped by a
-        # floor of 5, so its contamination never reached the display.
-        species_df = _species_discovery_df(kraken_df)
-        if species_df.empty:
-            return []
-        return _species_df_to_organisms(species_df)
+        return sample_organism_rows(
+            main_dir, sample, kraken_df, _organisms_above_floor)
     except Exception as exc:
         logger.debug(f"Per-sample organism load failed for {sample}: {exc}")
         return None
@@ -2511,10 +2096,9 @@ def _get_active_watchlist_entries(config: Dict[str, Any]) -> List[Dict[str, Any]
     # Get active entries from WatchlistManager
     try:
         manager = get_watchlist_manager()
-        # Load watchlist manager if not already loaded
-        if not manager._loaded and config:
-            manager.load_config(config)
-            logger.debug(f"Dashboard: Loaded WatchlistManager with {len(manager.get_active_entries())} active entries")
+        # The live watchlist (the service's; in a process without one, the
+        # project's state file).
+        ensure_manager_loaded(config)
         if manager._loaded:
             for entry in manager.get_active_entries().values():
                 active_entries.append({
@@ -2581,14 +2165,17 @@ def _pathogen_check_memo_key(
     mapping_collection,
 ) -> tuple:
     organisms_digest = hash(tuple(
-        (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"))
+        (o.get("taxid"), o.get("name"), o.get("reads"), o.get("abundance"),
+         o.get("above_species"))
         for o in detected_organisms
     ))
-    mapping_sig = (
-        (id(mapping_collection), len(mapping_collection.mappings))
-        if mapping_collection else None
-    )
-    return (organisms_digest, manager.watchlist_signature(), mapping_sig)
+    mapping_sig = mapping_collection_signature(mapping_collection)
+    # The profile's two flags decide the matching; an override applied in
+    # place keeps the collection's identity and size.
+    profile_sig = (manager._database_taxids_are_ncbi(),
+                   manager._database_generates_gtdb_variants())
+    return (organisms_digest, manager.watchlist_signature(), mapping_sig,
+            profile_sig)
 
 
 def _check_pathogens_both(
@@ -2607,8 +2194,7 @@ def _check_pathogens_both(
 
     try:
         manager = get_watchlist_manager()
-        if not manager._loaded and config:
-            manager.load_config(config)
+        ensure_manager_loaded(config)
 
         from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
         mapping_collection = get_mapping_collection()
@@ -2777,37 +2363,27 @@ _VALIDATION_RANK = {
 
 def _summarise_validation_for_taxid(
     samples: List[Dict[str, Any]],
-    taxid: Optional[int],
+    taxids: Sequence[int],
     lookup: Dict[Tuple[str, int], Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    """Summarise validation status across a list of samples for one taxid.
+    """Summarise validation status across a list of samples for one organism.
 
     Args:
         samples: Per-sample attribution list (dicts with at least ``sample``).
-        taxid: NCBI / Kraken2 db taxid for the watchlist hit.
+        taxids: The taxids the organism's results can stand under, in order
+            (``viewmodels.alerts.validation_taxids``). The first one with a
+            result in any of the samples is taken, for all of them.
         lookup: Output of ``_load_validation_lookup``.
 
     Returns:
         ``{"status", "identity", "method", "n_validated", "n_samples"}`` or
         ``None`` when no sample in this detection has a validation entry.
     """
-    if not lookup or taxid is None or not samples:
-        return None
-    try:
-        taxid_int = int(taxid)
-    except (TypeError, ValueError):
-        return None
-
-    rows = []
-    for s in samples:
-        sample_id = s.get("sample") if isinstance(s, dict) else None
-        if not sample_id:
-            continue
-        entry = lookup.get((sample_id, taxid_int))
-        if entry is not None:
-            rows.append(entry)
-
-    if not rows:
+    names = [s.get("sample") for s in samples or () if isinstance(s, dict)]
+    rows = next((found for found in (
+        [lookup[(name, taxid)] for name in names if (name, taxid) in lookup]
+        for taxid in taxids) if found), None)
+    if rows is None:
         return None
 
     best = max(rows, key=lambda e: _VALIDATION_RANK.get(e.get("status", "no_data"), 0))

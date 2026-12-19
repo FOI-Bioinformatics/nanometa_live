@@ -1,6 +1,6 @@
 """Readiness checks for offline deployments (2026-08-27 audit, findings 7/9).
 
-- The Nextflow floor is 26.04.0 (nanometanf's manifest and the bundle's
+- The Nextflow floor is 26.10.8 (nanometanf's manifest and the bundle's
   ``min_versions``), not the 23.0 the checklist used to accept -- a field
   machine on 24.x got a green check and failed at Start Analysis.
 - Offline mode gains two checks the checklist never made: the Nextflow
@@ -40,10 +40,19 @@ class TestNextflowFloor:
     def test_24x_fails_the_floor(self):
         result = self._check("nextflow version 24.10.0.5889")
         assert result.passed is False
-        assert "26.04" in result.message
+        assert "26.10.8" in result.message
 
-    def test_26_04_passes(self):
+    def test_the_release_before_the_floor_fails(self):
         result = self._check("nextflow version 26.04.6.6018")
+        assert result.passed is False
+
+    def test_an_earlier_patch_of_the_floors_release_fails(self):
+        # The floor is a patch release: 26.10.3 is below 26.10.8.
+        result = self._check("nextflow version 26.10.3.6100")
+        assert result.passed is False
+
+    def test_the_floor_passes(self):
+        result = self._check("      version 26.10.8 build 12100")
         assert result.passed is True
 
     def test_27_passes(self):
@@ -136,3 +145,41 @@ class TestChecksAreWired:
         names = [c.name for c in report.checks]
         assert any("plugin" in n.lower() for n in names)
         assert any("conda cache" in n.lower() for n in names)
+
+
+class TestNextflowWithoutJava:
+    """Nextflow on PATH with no Java cannot start a run (96-barcode live run,
+    2026-12-16): readiness read ready over "Could not parse Nextflow
+    version". The text is what Nextflow's launcher prints on macOS."""
+
+    NO_JAVA = (
+        "The operation couldn't be completed. Unable to locate a Java Runtime.\n"
+        "Please visit http://www.java.com for information on installing Java.\n"
+        "NOTE: Nextflow needs a Java virtual machine to run. To this end:\n"
+        " - make sure a `java` command can be found; or\n"
+    )
+
+    def _check(self, stdout, stderr="", returncode=1):
+        proc = MagicMock(stdout=stdout, stderr=stderr, returncode=returncode)
+        with patch(
+            "nanometa_live.core.workflow.readiness_checker.subprocess.run",
+            return_value=proc,
+        ):
+            return ReadinessChecker()._check_nextflow_version()
+
+    def test_a_missing_java_is_critical(self):
+        result = self._check(self.NO_JAVA)
+        assert result.passed is False
+        assert result.severity == Severity.CRITICAL
+        assert "Java" in result.message
+        assert "JAVA_HOME" in result.details
+
+    def test_the_message_on_stderr_is_read_too(self):
+        result = self._check("", stderr=self.NO_JAVA)
+        assert result.severity == Severity.CRITICAL
+
+    def test_other_unreadable_output_stays_a_warning(self):
+        result = self._check("something else entirely", returncode=0)
+        assert result.passed is False
+        assert result.severity == Severity.WARNING
+        assert result.message == "Could not parse Nextflow version from output"

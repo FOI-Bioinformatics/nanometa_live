@@ -3,7 +3,6 @@ Layout for the Preparation tab.
 
 Provides UI for:
 - Readiness checking
-- Kraken2 database download (moved from Configuration tab)
 - Taxid mapping / DB rescan (moved from Watchlist tab)
 - Genome downloads and BLAST DB building (moved from Watchlist tab)
 - Preparation execution
@@ -11,7 +10,6 @@ Provides UI for:
 """
 
 import platform
-import shutil
 from pathlib import Path
 from typing import Tuple
 
@@ -19,41 +17,34 @@ import dash_bootstrap_components as dbc
 from dash import html, dcc
 
 from nanometa_live.app.components.modern_components import WorkflowStepper, ActionRow
+from nanometa_live.core.workflow.preparation_records import STAGE_LABELS
+from nanometa_live.viewmodels.deployment_texts import TARGET_PLATFORMS
 
 
 def _detect_engine_availability() -> Tuple[bool, bool, bool]:
-    """Return ``(conda_ok, docker_ok, apptainer_ok)`` for the build host.
-
-    Conda is always available because nanometa_live itself runs in a
-    conda env. Docker and Apptainer are detected by their CLI presence
-    on PATH; the radio for an unavailable engine is rendered disabled.
-    """
-    conda_ok = True
-    docker_ok = shutil.which("docker") is not None
-    apptainer_ok = (
-        shutil.which("apptainer") is not None
-        or shutil.which("singularity") is not None
-    )
-    return conda_ok, docker_ok, apptainer_ok
+    """Return ``(conda_ok, docker_ok, apptainer_ok)`` for the build host
+    (``viewmodels.deployment.engine_availability``, which the ``/v2``
+    page's view reads too); the radio for an unavailable engine is
+    rendered disabled."""
+    from nanometa_live.viewmodels.deployment import engine_availability
+    return engine_availability()
 
 
 def _build_platform_banner() -> dbc.Alert:
     """Banner that adapts to the selected containerization engine.
 
-    The body text is updated client-side via the
-    ``platform-banner-body`` callback in preparation_tab.py; the
-    initial render shows the conda mode message because conda is the
-    default radio selection.
+    The body text is updated by the ``platform-banner-body`` callback in
+    preparation_tab.py; the initial render shows the conda sentence because
+    conda is the default radio selection. The sentence is
+    ``deployment_texts.platform_note``'s, shared with the ``/v2`` page.
     """
-    system = platform.system()
-    machine = platform.machine()
+    from nanometa_live.viewmodels.deployment_texts import platform_note
+    lead, rest = platform_note("conda", platform.system(), platform.machine())
     return dbc.Alert(
         [
             html.I(className="bi bi-info-circle me-2"),
             html.Span(id="platform-banner-body", children=[
-                html.Strong(f"Build platform: {system} {machine}. "),
-                "Pre-warmed conda environments only run on a field machine "
-                "with the same OS and CPU architecture.",
+                html.Strong(lead), rest,
             ]),
         ],
         color="info",
@@ -69,34 +60,17 @@ def _build_containerization_radio() -> dbc.RadioItems:
     ``docs/plan-2026-04-28-throughput-fixes.md``. Docker and
     Apptainer options are radio-disabled when their CLI is not on the
     build host's PATH; the platform banner above the radio adapts
-    its text based on the selected engine.
+    its text based on the selected engine. The labels are
+    ``deployment_texts.engine_label``'s, shared with the ``/v2`` page.
     """
-    _, docker_ok, apptainer_ok = _detect_engine_availability()
-
-    options = [
-        {
-            "label": " Conda environments  (this OS+arch only; ~5 GB bundle)",
-            "value": "conda",
-        },
-        {
-            "label": (
-                " Docker images  (cross-platform; ~2 GB bundle)"
-                if docker_ok
-                else " Docker images  (Docker not detected on build host)"
-            ),
-            "value": "docker",
-            "disabled": not docker_ok,
-        },
-        {
-            "label": (
-                " Apptainer/Singularity  (Linux field hosts only; ~1.5 GB bundle)"
-                if apptainer_ok
-                else " Apptainer/Singularity  (apptainer not detected on build host)"
-            ),
-            "value": "singularity",
-            "disabled": not apptainer_ok,
-        },
-    ]
+    from nanometa_live.viewmodels.deployment_texts import ENGINES, engine_label
+    options = []
+    for engine, available in zip(ENGINES, _detect_engine_availability()):
+        option = {"label": " " + engine_label(engine, available),
+                  "value": engine}
+        if engine != "conda":
+            option["disabled"] = not available
+        options.append(option)
 
     return dbc.RadioItems(
         id="bundle-containerization-radio",
@@ -128,23 +102,6 @@ def _cancelable_action_row(main_button: dbc.Button, cancel_id: str):
         dbc.Button("Cancel", id=cancel_id, color="secondary", outline=True,
                    className="ms-2"),
     ])
-
-
-def build_wizard_stores():
-    """Wizard-step stores driving the offline-deployment wizard (Deployment tab)."""
-    return [
-        dcc.Store(id="wizard-step-state", data={
-            "current_step": 0,
-            "steps": {
-                "0": "pending", "1": "pending", "2": "pending", "3": "pending",
-                "4": "pending", "5": "pending", "6": "pending", "7": "pending",
-            },
-        }),
-        # Relays wizard-step-state updates from MATCH callbacks to the plain
-        # wizard-step-state store (MATCH and plain IDs cannot be mixed in a
-        # single callback's outputs).
-        dcc.Store(id="wizard-step-state-relay", data=None),
-    ]
 
 
 def build_genome_import_store():
@@ -209,12 +166,15 @@ def build_run_preparation_card():
             ], className="mb-0"),
         ]),
         dbc.CardBody([
-            html.P(
-                "Run all preparation steps automatically: verify the database, "
-                "check organism mappings, download reference genomes, and build "
-                "search indexes.",
-                className="text-muted"
-            ),
+            # F13: the card names every stage it runs, by its name. The list
+            # is replaced by each stage's last record from the records file
+            # (preparation_follow.render_last_records, Task 11b).
+            html.P("Run all eight preparation stages in order:",
+                   className="text-muted mb-1"),
+            html.Div(
+                html.Ol([html.Li(label) for label in STAGE_LABELS.values()],
+                        className="text-muted small mb-3"),
+                id="prep-last-records"),
             # Prerequisite hint, shown only when the species database is not yet
             # present. Run Preparation's first stage (verify DB) is critical and
             # aborts the whole run without it, so surface the one prerequisite on
@@ -257,8 +217,7 @@ def build_run_preparation_card():
 def build_advanced_stages_accordion():
     """Collapsed 'Advanced: Individual Stages' accordion (manual re-runs).
 
-    Has a stable id + item_id so the Run Preparation prerequisite hint can open
-    it and scroll to the database-download card.
+    Has a stable id + item_id so a readiness row's Fix link can open it.
     """
     return dbc.Accordion([
         dbc.AccordionItem([
@@ -268,8 +227,6 @@ def build_advanced_stages_accordion():
                 "Run Preparation flow above covers all of them.",
                 className="text-muted small mb-3",
             ),
-            # Kraken2 Database Download
-            html.Div(_create_kraken_db_download_card(), id="kraken2-db-card"),
             # Taxid Mapping / Rescan DB
             html.Div(_create_rescan_db_card(), id="taxid-mapping-card"),
             # Genome Downloads
@@ -336,7 +293,8 @@ def build_export_bundle_card():
                     value="mobile_lab_bundle.tar.gz",
                     type="text",
                 ),
-            ], className="mb-3"),
+            ], className="mb-2"),
+            _build_replace_checkbox(),
             # Containerization engine + adaptive platform banner. Conda mode
             # keeps the legacy pre-warm checkbox visible so operators can opt
             # out for very large bundles or cross-platform builds.
@@ -372,6 +330,17 @@ def build_export_bundle_card():
                         type="default"),
         ]),
     ])
+
+
+def _build_replace_checkbox():
+    """An existing bundle is refused unless this is ticked (plan 4f,
+    decision 6): the export used to overwrite it without asking."""
+    return dbc.Checkbox(
+        id="bundle-export-replace",
+        label="Replace the existing file",
+        value=False,
+        className="mb-3 small",
+    )
 
 
 def _build_prewarm_toggle():
@@ -415,13 +384,9 @@ def _build_target_platform_select():
             ),
             dbc.Select(
                 id="bundle-target-platform",
-                options=[
-                    {"label": "linux/amd64 (Intel/AMD -- most field "
-                              "machines)", "value": "linux/amd64"},
-                    {"label": "linux/arm64 (Jetson, Ampere, Raspberry-class)",
-                     "value": "linux/arm64"},
-                ],
-                value="linux/amd64",
+                options=[{"label": label, "value": value}
+                         for value, label in TARGET_PLATFORMS],
+                value=TARGET_PLATFORMS[0][0],
                 size="sm",
                 className="mb-2",
             ),
@@ -559,6 +524,9 @@ def build_import_bundle_card():
             # a main-process callback renders it + activates offline mode (the
             # worker cannot re-init the live singletons).
             dcc.Store(id="import-bundle-result-store"),
+            # Written by the main-process gate request_bundle_import for a
+            # page on this machine; the import worker starts from it.
+            dcc.Store(id="import-bundle-request"),
             dcc.Loading(html.Div(id="import-result", className="mt-2"),
                         type="default"),
             # Result area for the "Regenerate mappings for this database"
@@ -574,10 +542,8 @@ def build_import_bundle_card():
 
 
 def build_offline_deployment_content():
-    """Offline-deployment content (wizard + export/import), surfaced directly."""
+    """Offline-deployment content (export/import), surfaced directly."""
     return html.Div([
-        # Deploy Offline Wizard
-        _create_deploy_wizard_card(),
         # Export / Import side by side
         dbc.Row([
             dbc.Col(build_export_bundle_card(), md=6),
@@ -589,48 +555,6 @@ def build_offline_deployment_content():
 # =============================================================================
 # SECTION CARDS
 # =============================================================================
-
-def _create_kraken_db_download_card() -> dbc.Card:
-    """Create the Kraken2 database download card (moved from Configuration tab)."""
-    return dbc.Card([
-        dbc.CardHeader([
-            html.I(className="bi bi-database-down me-2"),
-            html.H5("Download Species Identification Database", className="mb-0 d-inline"),
-        ]),
-        dbc.CardBody([
-            html.P(
-                "Download a pre-built species database. This is the reference library "
-                "used to identify organisms in your samples. The file path will be "
-                "set automatically after download completes.",
-                className="text-muted small mb-3"
-            ),
-            dbc.Row([
-                dbc.Col([
-                    dbc.Label("Select Database", html_for="external-kraken-input"),
-                    dbc.Select(
-                        id="external-kraken-input",
-                        options=[
-                            {"label": "-- Select to download --", "value": ""},
-                        ],
-                        value=""
-                    ),
-                    dbc.FormText("Select a pre-built database to download"),
-                ], md=8),
-                dbc.Col([
-                    dbc.Label(" ", className="d-block"),
-                    dbc.Button(
-                        [html.I(className="bi bi-download me-1"), "Download"],
-                        id="download-kraken-db-btn",
-                        color="primary",
-                        disabled=True,
-                        className="w-100",
-                    ),
-                ], md=4),
-            ]),
-            html.Div(id="kraken-download-status", className="mt-2"),
-        ]),
-    ], className="mb-4")
-
 
 def _create_rescan_db_card() -> dbc.Card:
     """Create the Rescan DB / Taxid Mapping card (moved from Watchlist tab)."""
@@ -997,6 +921,24 @@ def _create_import_genomes_card() -> dbc.Card:
             # here and a main-process finalize renders it + reloads the
             # genome-manager singleton so the live app sees the new genomes.
             dcc.Store(id="genome-import-result-store"),
+            # Request Stores of this tab's changing jobs. Each is written by a
+            # main-process gate (app/utils/remote_gate.py) only for a page on
+            # this machine, and its worker starts from it (C14 as extended on
+            # 2026-12-03).
+            *[dcc.Store(id=store_id) for store_id in (
+                "prep-request", "export-bundle-request", "export-force-request",
+                "regenerate-mappings-request", "genome-import-dir-request",
+                "genome-import-archive-request", "genome-import-mapped-request",
+                "taxmap-rescan-request", "genome-download-all-request",
+                "genome-download-single-request", "blast-build-request",
+                "test-genome-download-request",
+                "bundle-export-browse-request", "import-bundle-browse-request",
+                "import-kraken-db-browse-request",
+                # The cancel Stores of the preparation actions: a Cancel
+                # reaches its worker only through these (F11).
+                "prep-cancel-request", "taxmap-rescan-cancel-request",
+                "genome-download-cancel-request",
+                "blast-build-cancel-request")],
             # Import result area
             html.Div(id="genome-import-result", className="mt-3"),
 
@@ -1210,167 +1152,3 @@ def _create_remove_all_confirm_modal() -> dbc.Modal:
             ),
         ]),
     ], id="genome-remove-all-modal", centered=True, is_open=False)
-
-
-# =============================================================================
-# DEPLOY OFFLINE WIZARD
-# =============================================================================
-
-_WIZARD_STEPS = [
-    {
-        "index": 0,
-        "icon": "bi-list-check",
-        "title": "Select Watchlists",
-        "desc": "Choose which organism watchlists to include in the field deployment.",
-    },
-    {
-        "index": 1,
-        "icon": "bi-database-check",
-        "title": "Verify Species Database",
-        "desc": "Confirm the species identification database is valid and accessible.",
-    },
-    {
-        "index": 2,
-        "icon": "bi-diagram-3",
-        "title": "Build Organism Index",
-        "desc": "Build the organism lookup index so watchlist species can be matched.",
-    },
-    {
-        "index": 3,
-        "icon": "bi-cloud-download",
-        "title": "Download Reference Genomes",
-        "desc": "Download reference genomes for confirmation testing of detected organisms.",
-    },
-    {
-        "index": 4,
-        "icon": "bi-database-fill-gear",
-        "title": "Build Search Indexes",
-        "desc": "Build search indexes from reference genomes for confirmation testing.",
-    },
-    {
-        "index": 5,
-        "icon": "bi-archive",
-        "title": "Cache Organism Names",
-        "desc": "Save organism name lookup data so names resolve without internet access.",
-    },
-    {
-        "index": 6,
-        "icon": "bi-clipboard2-check",
-        "title": "Readiness Check",
-        "desc": "Verify that everything is in place for offline operation.",
-    },
-    {
-        "index": 7,
-        "icon": "bi-box-seam",
-        "title": "Export Bundle",
-        "desc": "Package all prepared data into a portable archive for field deployment.",
-    },
-]
-
-
-def _wizard_step_item(step):
-    """Create a single wizard step accordion item."""
-    idx = step["index"]
-    return dbc.AccordionItem(
-        [
-            html.P(step["desc"], className="text-muted small mb-3"),
-            # Step-specific content placeholder
-            html.Div(id=f"wizard-step-{idx}-content"),
-            # Run button and status
-            dbc.Row([
-                dbc.Col([
-                    dbc.Button(
-                        [html.I(className=f"bi bi-play-circle me-2"), "Run"],
-                        id={"type": "wizard-step-run", "index": idx},
-                        color="primary",
-                        size="sm",
-                        n_clicks=0,
-                    ),
-                ], width="auto"),
-                dbc.Col([
-                    html.Div(
-                        id={"type": "wizard-step-status", "index": idx},
-                        className="d-flex align-items-center",
-                    ),
-                ]),
-            ], align="center", className="mt-2"),
-            # Progress area
-            html.Div(
-                id={"type": "wizard-step-progress", "index": idx},
-                className="mt-2",
-            ),
-        ],
-        title=html.Span([
-            html.I(className=f"bi {step['icon']} me-2"),
-            f"Step {idx + 1}: {step['title']}",
-        ]),
-        item_id=f"wizard-step-{idx}",
-    )
-
-
-def _create_deploy_wizard_card() -> dbc.Card:
-    """Create the Deploy Offline wizard card with stepper UI."""
-    return dbc.Card([
-        dbc.CardHeader([
-            html.Div([
-                html.I(className="bi bi-rocket-takeoff me-2",
-                       style={"fontSize": "1.1rem"}),
-                html.H5("Deploy Offline", className="mb-0 d-inline"),
-            ], className="d-inline-flex align-items-center"),
-        ]),
-        dbc.CardBody([
-            html.P(
-                "Step-by-step wizard to prepare a complete offline deployment. "
-                "Each step can be run individually or use 'Run All' to execute "
-                "the full pipeline sequentially.",
-                className="text-muted small mb-3",
-            ),
-            # Overall progress
-            html.Div([
-                html.Div([
-                    html.Small("Overall progress", className="text-muted"),
-                    html.Span(
-                        id="wizard-overall-label",
-                        children="0/8 steps",
-                        className="text-muted small float-end",
-                    ),
-                ]),
-                dbc.Progress(
-                    id="wizard-overall-progress",
-                    value=0,
-                    className="mb-3",
-                    style={"height": "8px"},
-                ),
-            ]),
-            # Run All / Cancel controls
-            dbc.Row([
-                dbc.Col([
-                    dbc.Button(
-                        [html.I(className="bi bi-fast-forward me-2"), "Run All Steps"],
-                        id="wizard-run-all-btn",
-                        color="success",
-                        size="sm",
-                        className="me-2",
-                        n_clicks=0,
-                    ),
-                    dbc.Button(
-                        [html.I(className="bi bi-x-circle me-2"), "Cancel"],
-                        id="wizard-cancel-btn",
-                        color="outline-danger",
-                        size="sm",
-                        style={"display": "none"},
-                        n_clicks=0,
-                    ),
-                ]),
-            ], className="mb-3"),
-            # Result area for Run All
-            html.Div(id="wizard-run-all-result", className="mb-3"),
-            # Step accordion
-            dbc.Accordion(
-                [_wizard_step_item(step) for step in _WIZARD_STEPS],
-                id="wizard-steps-accordion",
-                start_collapsed=True,
-                always_open=True,
-            ),
-        ]),
-    ], className="mb-4")

@@ -1,0 +1,18 @@
+{
+  "acknowledgements": null,
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": null,
+    "attribution_note": null,
+    "state": "INSUFFICIENT_READS",
+    "subtitle": "Only 4 reads analysed - too few for a reliable negative across 5 watched organisms; the highest alert threshold is 100, which this depth cannot reach",
+    "title": "INSUFFICIENT READS",
+    "tone": "caution",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

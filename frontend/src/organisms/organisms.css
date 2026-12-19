@@ -1,0 +1,548 @@
+/* The Organisms page's components. Sizes follow the 8 px grid and the three
+   text sizes (12, 14, 18 px); nothing animates. */
+
+.nm-org-summary,
+.nm-org-watched {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-org-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-org-heading-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-org-count-badge {
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-org-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.nm-org-tile {
+  display: flex;
+  /* The term comes first in the document, the figure first on screen. */
+  flex-direction: column-reverse;
+  gap: 4px;
+}
+
+.nm-org-tile dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-tile dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-org-notes {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 14px;
+  font-style: italic;
+}
+
+.nm-org-subheading {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-org-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-org-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border: 1px solid var(--nm-border);
+  border-left: 6px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.nm-org-card[data-undetected] {
+  opacity: 0.75;
+}
+
+.nm-org-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-org-card-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nm-org-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.nm-org-annotation {
+  margin: 0;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.nm-org-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--nm-border);
+  overflow: hidden;
+}
+
+.nm-org-bar-fill {
+  height: 100%;
+  background: var(--nm-text-muted);
+}
+
+.nm-org-bar-fill[data-watched] {
+  background: var(--nm-tone-danger-border);
+}
+
+.nm-org-line {
+  margin: 0;
+}
+
+.nm-org-support {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.nm-org-validation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.nm-org-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  font-weight: 600;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  cursor: pointer;
+}
+
+.nm-org-page,
+.nm-org-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.nm-org-results {
+  position: relative;
+}
+
+.nm-org-results .nm-org-heading-row {
+  flex-wrap: wrap;
+}
+
+.nm-org-top,
+.nm-org-filters,
+.nm-org-table-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-org-muted {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-org-info {
+  display: inline-flex;
+  color: var(--nm-text-muted);
+  cursor: help;
+}
+
+.nm-org-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-org-unknown {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* The export menu is a disclosure; its list opens below the button. */
+.nm-org-export {
+  position: relative;
+  margin-left: auto;
+}
+
+.nm-org-export-list {
+  position: absolute;
+  right: 0;
+  z-index: 10;
+  min-width: 224px;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 14px;
+}
+
+.nm-org-export-list a,
+.nm-org-export-list span {
+  display: block;
+  padding: 8px 16px;
+  color: var(--nm-text);
+  text-decoration: none;
+}
+
+.nm-org-export-list a:hover,
+.nm-org-export-list a:focus-visible {
+  background: var(--nm-border);
+}
+
+.nm-org-export-list span[aria-disabled] {
+  color: var(--nm-text-muted);
+  cursor: not-allowed;
+}
+
+/* Freshness row: one entry per sample. */
+.nm-org-freshness {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nm-org-fresh-sample {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.nm-org-fresh-name {
+  font-weight: 500;
+}
+
+.nm-org-badge[data-band] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Filters. */
+.nm-org-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.nm-org-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+
+.nm-org-field legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.nm-org-field label {
+  font-weight: 600;
+}
+
+.nm-org-ranks label {
+  font-weight: 400;
+  margin-right: 8px;
+}
+
+.nm-org-ranks {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nm-org-ranks legend {
+  float: left;
+  margin-right: 8px;
+}
+
+.nm-org-field input[type='number'] {
+  width: 128px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-field small {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+/* Table. */
+.nm-org-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-org-table th,
+.nm-org-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.nm-org-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-org-table [data-numeric] .nm-org-sort {
+  margin-left: auto;
+}
+
+.nm-org-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nm-org-pager {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+}
+
+.nm-org-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nm-org-export-list .nm-org-export-off {
+  display: block;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--nm-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: not-allowed;
+}
+
+.nm-org-results {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* A card's Details control. */
+.nm-org-report {
+  margin-top: 8px;
+}
+
+/* The help card and the operator guide. */
+.nm-org-help {
+  padding: 12px 16px;
+  border: 1px solid var(--nm-tone-neutral-border);
+  border-radius: var(--mantine-radius-default);
+  background: var(--nm-tone-neutral-bg);
+  color: var(--nm-tone-neutral-fg);
+}
+
+.nm-org-help-lead {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.nm-org-help ul {
+  margin: 0 0 12px;
+}
+
+.nm-org-guide h3 {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+}
+
+.nm-org-guide h3:first-child {
+  margin-top: 0;
+}
+
+.nm-org-guide-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* The on-demand validation's dialog. */
+.nm-org-validate {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-org-validate p {
+  margin: 0;
+}
+
+.nm-org-validate-name {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.nm-org-validate .nm-org-validate-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--nm-text-muted);
+  font-size: 14px;
+}
+
+.nm-org-validate-methods {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Mantine's own colour for it is too faint at this size. */
+.nm-org-validate-method {
+  color: var(--nm-text-muted);
+  font-size: 12px;
+}
+
+.nm-org-validate-notices > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-org-validate-notices > div:not(:empty) + div:not(:empty) {
+  margin-top: 8px;
+}
+
+.nm-org-validate .nm-org-validate-leaves {
+  color: var(--nm-text-muted);
+  font-size: 14px;
+}
+
+/* A card's star. Its mark is drawn here, so the button is one element; the
+   text after the slash keeps it out of what is read aloud. No colour: red
+   and green have a meaning on this page. */
+.nm-org-star::before {
+  content: "\2606"; /* for a browser without the alternative text */
+  content: "\2606" / "";
+  margin-right: 4px;
+}
+
+.nm-org-star[data-star="filled"]::before {
+  content: "\2605";
+  content: "\2605" / "";
+}
+
+.nm-org-star[aria-pressed="true"] {
+  background: var(--nm-tone-neutral-bg);
+  font-weight: 600;
+}
+
+/* In the colour of its notice, which is legible in either scheme. */
+.nm-org-validate-link {
+  color: inherit;
+}
+
+.nm-org-validate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

@@ -1,7 +1,7 @@
 # Known untested surface
 
 Written 2026-07-29, at the close of a three-round pre-release bug hunt.
-Last updated 2026-08-14, after the August campaign.
+Last updated 2026-12-10, after plan 4g of the React migration.
 
 This document exists because the absence of a statement reads as coverage. The
 test suite is large (3426 tests) and the campaigns that produced this document
@@ -195,24 +195,61 @@ the realtime cumulative/per-batch validation drill-down were not exercised on
 real data. The unit tests for those paths pass, but unit tests passed throughout
 the period when validation produced nothing at all.
 
+### On-demand validation against the real pipeline
+
+Plan 4g (2026-12-10) rewrote the on-demand validation. Its engine, its locks,
+its Cancel and both dialogs are covered by unit tests and by browser tests
+(`tests/e2e/test_v2_on_demand.py`) in which `nextflow` is a fake that publishes
+files in nanometanf's layout. Not shown by them:
+
+- that a real `--validation_only` run of nanometanf finds the classified reads
+  of a finished GUI run and publishes the files the engine then reads. The
+  contract was read in nanometanf's source (v1.12.0). It was run in `-stub`
+  mode only (2026-12-10): the launch was accepted, and a second organism left
+  the first one's checks in the cache;
+- how a real pipeline ends on Cancel. A real Nextflow running a one-process
+  `sleep` workflow ended 0.45 s after it; nanometanf with containers was not
+  tried;
+- a genome fetched by name from NCBI or GTDB over the network. The answers'
+  format was taken from recorded shapes;
+- a grafted (flextaxd) database from disk: the tests build reports with grafted
+  numbers;
+- the locks on a network volume.
+
+To find out: one GUI run of a small real data set with confirmation testing on,
+then Validate on a watched and on an unwatched organism, with one Cancel.
+
+### Acknowledgements in use
+
+The record, both interfaces and the report are covered by unit and browser
+tests. No operator has used it in an exercise, and no second computer was used:
+the tests set the address of a page from another computer.
+
 ### The preparation tab, beyond its verdicts -- partially closed
 
 872 statements at 35% coverage, the largest untested user-facing surface. Round
 3 audited every place it states an outcome and fixed the four defects listed
 above; those paths are now covered and mutation-checked.
 
-What remains untested is the work itself rather than the reporting: a bundle
-export and import driven from the UI, a genome download that actually reaches
-NCBI, a BLAST database built from a real genome. The unit tests stub the
+What remains untested is the work itself rather than the reporting: a genome
+download that actually reaches NCBI, a BLAST database built from a real
+genome. Since plan 4f (2026-12-10) a bundle export, verify and import are
+driven from the `/v2` Deployment page in a browser
+(`tests/e2e/test_v2_deployment.py`), with fake Nextflow and Kraken2 and a
+bundle of about 22 kB; a real container pull or conda pre-warm, a real
+Kraken2 database and the air-gapped rig were not used. The unit tests stub the
 genome manager, so they prove the tab reports its results honestly, not that
 the results are right.
 
 ### GUI behaviour beyond rendering
 
 The live-server test opens all nine tabs and asserts no callback fails. It does
-not drive multi-step flows: the preparation wizard, bundle export/import from
-the UI, watchlist upload/download round-trip, the output-collision modal, or the
-Resume/Discard session banner. Export Results is covered by unit tests against
+not drive multi-step flows in Dash: watchlist upload/download round-trip, the output-collision modal, or the
+Resume/Discard session banner. (The preparation wizard was removed in plan
+4f. Bundle export, verify and import are driven in a browser on `/v2` by
+`tests/e2e/test_v2_deployment.py`; in Dash only the export under the
+preparation lock is, in
+`::test_v2_and_dash_refuse_each_other_while_one_exports`.) Export Results is covered by unit tests against
 its generator, not by clicking the button.
 
 ### Pipeline failure paths -- partially closed

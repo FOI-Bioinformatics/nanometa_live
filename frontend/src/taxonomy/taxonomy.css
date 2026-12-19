@@ -1,0 +1,324 @@
+/* The Taxonomy page. Sizes follow the 8 px grid and the three text sizes
+   (12, 14, 18 px); colours are the theme's variables, so one rule serves
+   light and dark. Red appears only where the API sends it: a watched
+   organism's node and its legend swatch. */
+
+.nm-tax-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1120px;
+}
+
+.nm-tax-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-tax-header p {
+  margin: 4px 0 0;
+}
+
+.nm-tax-muted {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-tax-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.nm-tax-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.nm-tax-field {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nm-tax-label {
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-tax-select,
+.nm-tax-input {
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+
+.nm-tax-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nm-tax-apply {
+  display: flex;
+  gap: 8px;
+}
+
+.nm-tax-problem {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-tone-caution-fg);
+}
+
+.nm-tax-fieldset {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.nm-tax-views {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  align-self: flex-end;
+}
+
+.nm-tax-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.nm-tax-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-tax-levels {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-tax-applied-levels {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14px;
+}
+
+.nm-tax-disclosure {
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-tax-disclosure-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-tax-disclosure-heading button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nm-tax-disclosure-body {
+  padding: 8px 16px 16px;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-tax-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--nm-border);
+}
+
+/* The chart's parts under its heading, spaced as the section spaces them. */
+.nm-tax-chart-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nm-tax-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-tax-chart-head h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.nm-tax-updating {
+  padding: 0 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-tax-caption,
+.nm-tax-empty {
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-tax-empty {
+  padding: 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  text-align: center;
+}
+
+.nm-tax-notice,
+.nm-tax-notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-tax-notes ul {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.nm-tax-figure {
+  width: 100%;
+}
+
+.nm-tax-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.nm-tax-legend-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.nm-tax-legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-tax-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nm-tax-legend-watched {
+  font-weight: 600;
+}
+
+.nm-tax-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.nm-tax-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 14px;
+}
+
+.nm-tax-help > div {
+  flex: 1 1 280px;
+}
+
+.nm-tax-help h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-tax-help ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.nm-tax-unknown {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Export: the chart as one HTML file, at the end of the controls as in Dash. */
+.nm-tax-export {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.nm-tax-export a,
+.nm-tax-export-off {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.nm-tax-export-off {
+  background: none;
+  color: var(--nm-text-muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: not-allowed;
+}

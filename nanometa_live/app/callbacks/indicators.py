@@ -1,12 +1,13 @@
 """Live indicator, stale-data warning, last-update tracking and toast renderer."""
 
 import hashlib
+import itertools
 import json
 import os
 import logging
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Tuple
 
 import dash
 from dash import ALL, Dash, Input, Output, State, callback, dcc, html, no_update
@@ -18,10 +19,6 @@ from nanometa_live.core.utils.sample_detector import get_available_samples, get_
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.utils.debounce import (
-    should_skip_update, get_trigger_type,
-    interval_render_is_redundant, mark_rendered,
-)
 from nanometa_live.app.app import background_callback_manager
 
 # Maximum number of notification / toast nodes kept in the DOM. Older
@@ -33,13 +30,17 @@ _MAX_NOTIFICATIONS = 10
 # loop (e.g. genome/taxid preparation iterating watchlist entries) can write
 # the same "Validated x/x" message to the store many times in a burst; without
 # this the operator gets a wall of duplicate pop-ups. Distinct messages are
-# unaffected. Process-local; the GUI runs the toast renderer in the main process.
+# unaffected. Decided from the tab's own container (each node carries its
+# signature and creation time): a process-wide "last toast" dropped the same
+# announcement in every other tab for 5 s (Correction R4, plan 4a Task 9).
 _TOAST_DEDUP_WINDOW_S = 5.0
-_toast_dedup: Dict[str, Any] = {"sig": None, "ts": 0.0}
+_TOAST_SIGNATURE = "data-toast-signature"
+_TOAST_SHOWN_AT = "data-toast-shown-at"
+_toast_ids = itertools.count()
 
 # The legacy notification-trigger channel labels severity with a Bootstrap
 # "color"; the toast channel uses "type". This maps the former onto the
-# latter so both feed the single unified toast renderer.
+# latter so both channels' renderers draw into the one toast container.
 _COLOR_TO_TOAST_TYPE = {
     "success": "success",
     "danger": "danger",
@@ -48,6 +49,11 @@ _COLOR_TO_TOAST_TYPE = {
     "primary": "info",
     "secondary": "info",
 }
+
+# Toast types some writers use that the container draws as another type:
+# "error" (emit_analyze_error_toast, a crashed run) is drawn as "danger",
+# which has the icon and the CSS (final fix wave of plan 4a, S-M1).
+_TOAST_TYPE_DRAWN_AS = {"error": "danger"}
 
 # Icon class per toast severity.
 _TOAST_ICON_MAP = {
@@ -58,23 +64,26 @@ _TOAST_ICON_MAP = {
 }
 
 
-def _toast_is_duplicate(sig) -> bool:
-    """True if *sig* repeats a recent toast within the dedup window.
+def _toast_signature(toast_type: str, title: str, message: str) -> str:
+    return json.dumps([toast_type, title, message])
 
-    Updates the dedup state's timestamp on a match so a sustained burst keeps
-    coalescing; records the new signature otherwise.
-    """
-    now = time.time()
-    if (sig == _toast_dedup["sig"]
-            and (now - _toast_dedup["ts"]) < _TOAST_DEDUP_WINDOW_S):
-        _toast_dedup["ts"] = now
-        return True
-    _toast_dedup["sig"] = sig
-    _toast_dedup["ts"] = now
+
+def _toast_is_duplicate(signature: str, shown, now_ms: int) -> bool:
+    """True if the tab's container holds a toast with *signature* shown less
+    than the dedup window ago."""
+    window_ms = _TOAST_DEDUP_WINDOW_S * 1000
+    for node in shown or []:
+        props = node.get("props", {}) if isinstance(node, dict) else {}
+        shown_at = props.get(_TOAST_SHOWN_AT)
+        if (props.get(_TOAST_SIGNATURE) == signature
+                and isinstance(shown_at, (int, float))
+                and now_ms - shown_at < window_ms):
+            return True
     return False
 
 
-def _build_toast_node(toast_type: str, title: str, message: str):
+def _build_toast_node(toast_type: str, title: str, message: str,
+                      shown_at_ms: int):
     """Build a single floating-notification DOM node."""
     from dash import html
 
@@ -98,8 +107,46 @@ def _build_toast_node(toast_type: str, title: str, message: str):
                 **{"data-dismiss": "toast", "aria-label": "Dismiss notification"}
             )
         ],
-        id=f"toast-{int(time.time()*1000)}"
+        # Unique although two toasts are often built in one millisecond.
+        id=f"toast-{int(time.time()*1000)}-{next(_toast_ids)}",
+        **{_TOAST_SIGNATURE: _toast_signature(toast_type, title, message),
+           _TOAST_SHOWN_AT: shown_at_ms},
     )
+
+
+def _append_toast(payload, current_toasts):
+    """A Patch appending the toast for *payload* to the tab's container, or
+    no_update. Both channels feed this one container, so there is one
+    notification UI rather than two."""
+    if not payload or not isinstance(payload, dict):
+        return no_update
+    try:
+        # toast-message uses "type"; notification-trigger uses "color".
+        toast_type = payload.get("type") or _COLOR_TO_TOAST_TYPE.get(
+            payload.get("color", "info"), "info"
+        )
+        toast_type = _TOAST_TYPE_DRAWN_AS.get(toast_type, toast_type)
+        title = payload.get("title", "Notification")
+        message = payload.get("message", "")
+
+        # Coalesce a burst of identical toasts (e.g. a per-entry prep loop
+        # writing the same "Validated x/x" message repeatedly) into one.
+        signature = _toast_signature(toast_type, title, message)
+        now_ms = int(time.time() * 1000)
+        if _toast_is_duplicate(signature, current_toasts, now_ms):
+            return no_update
+        node = _build_toast_node(toast_type, title, message, shown_at_ms=now_ms)
+    except Exception as e:
+        log_callback_error("display_toast", e)
+        return no_update
+
+    # Auto-remove after 4 seconds (handled by CSS animation). Cap the list so
+    # repeated toasts over a long session do not grow the DOM without bound.
+    patch = dash.Patch()
+    patch.append(node)
+    for _ in range(len(current_toasts or []) + 1 - _MAX_NOTIFICATIONS):
+        del patch[0]
+    return patch
 
 
 def register_indicators(app, backend_manager):
@@ -235,58 +282,42 @@ def register_indicators(app, backend_manager):
     # Toast Notification Callback
     # ========================================================================
 
+    # One renderer per channel, each answering with a Patch that appends.
+    # A run that ends fires both channels on one status update
+    # (``surface_backend_transition`` on notification-trigger,
+    # ``auto_navigate_on_completion`` on toast-message). With one renderer
+    # taking both as Inputs, dash-renderer sent a request for the first,
+    # then on the second a newer request for the SAME callback, and dropped
+    # the in-flight one's answer (it keeps the newest execution of a
+    # callback): "was stopped before it finished" or the stop's own outcome
+    # was lost, whichever was requested first (plan 4a Task 9, measured in
+    # the browser). Two callbacks are two identities and are not dropped for
+    # each other; the Patch is applied to the container as it is when the
+    # answer arrives, so neither answer replaces the other's toast. Two
+    # writes on ONE channel within one request's round trip still keep only
+    # the newer.
+
     @app.callback(
         Output("toast-container", "children"),
-        [
-            Input("toast-message", "data"),
-            Input("notification-trigger", "data"),
-        ],
+        Input("toast-message", "data"),
         State("toast-container", "children"),
     )
-    def display_toast(toast_data, notification_data, current_toasts):
-        """
-        Unified floating-notification renderer.
+    def display_toast(toast_data, current_toasts):
+        """Render a toast-message payload: {"type", "title", "message"}."""
+        return _append_toast(toast_data, current_toasts)
 
-        Both notification channels feed this single container so there is one
-        notification UI rather than two:
-          - toast-message:        {"type", "title", "message"}
-          - notification-trigger: {"title", "message", "color"[, "navigate_to"]}
-        The legacy "color" field is normalized to a toast "type". (The
-        navigate_to field on notification-trigger is consumed separately by
-        switch_to_results_tab; it is ignored here.)
-        """
-        # Pick the payload from whichever store actually fired.
-        payload = toast_data if dash.ctx.triggered_id == "toast-message" else notification_data
-
-        if not payload or not isinstance(payload, dict):
-            return current_toasts or []
-
-        if current_toasts is None:
-            current_toasts = []
-
-        try:
-            # toast-message uses "type"; notification-trigger uses "color".
-            toast_type = payload.get("type") or _COLOR_TO_TOAST_TYPE.get(
-                payload.get("color", "info"), "info"
-            )
-            title = payload.get("title", "Notification")
-            message = payload.get("message", "")
-
-            # Coalesce a burst of identical toasts (e.g. a per-entry prep loop
-            # writing the same "Validated x/x" message repeatedly) into one.
-            if _toast_is_duplicate((toast_type, title, message)):
-                return current_toasts or []
-
-            new_toast = _build_toast_node(toast_type, title, message)
-
-            # Auto-remove after 4 seconds (handled by CSS animation).
-            # Cap the list so repeated toasts over a long session do not
-            # grow the DOM without bound.
-            return (current_toasts + [new_toast])[-_MAX_NOTIFICATIONS:]
-
-        except Exception as e:
-            log_callback_error("display_toast", e)
-            return current_toasts or []
+    @app.callback(
+        Output("toast-container", "children", allow_duplicate=True),
+        Input("notification-trigger", "data"),
+        State("toast-container", "children"),
+        prevent_initial_call=True,
+    )
+    def display_notification(notification_data, current_toasts):
+        """Render a notification-trigger payload:
+        {"title", "message", "color"[, "navigate_to"]}. The legacy "color"
+        field is normalized to a toast "type"; navigate_to is consumed
+        separately by switch_to_results_tab."""
+        return _append_toast(notification_data, current_toasts)
 
     # ========================================================================
     # Theme Toggle Callback (Client-side for immediate response)

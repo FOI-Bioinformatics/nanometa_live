@@ -1,157 +1,168 @@
-"""Pure helpers for the Consensus sub-tab.
+"""Dash rendering of the Validation page's Consensus sub-tab.
 
-Kept free of Dash callback wiring (mirrors the ``*_tab.py`` ->
-``*_helpers.py`` split used across the dashboard) so the selector building and
-the stats rendering are unit-testable without a running app.
+``load_consensus_data`` stores the consensus view of the selection
+(``viewmodels/validation_consensus.gather_consensus``) with ``consensus_store``:
+each row once under ``results``, the view's other fields under ``view`` and
+the results folder the FASTA download opens from. The other callbacks rebuild
+the view (``consensus_from_store``) and draw it: the empty state with its
+cause (V17), the selector, the statistics badges with their levels (V19) and
+the FASTA download through the sandboxed opener (V21). Every state and
+sentence is the view's; the badges keep Dash's colours.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+import dataclasses
+import logging
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from dash import html
 import dash_bootstrap_components as dbc
 
+from nanometa_live.app.components.modern_components import EmptyStateMessage
+from nanometa_live.viewmodels.validation import Diagnosis
+from nanometa_live.viewmodels.validation_consensus import (
+    LEVEL_CAUTION,
+    NO_CONSENSUS_TITLE,
+    NO_FASTA_NOTE,
+    ConsensusRow,
+    ConsensusView,
+    fasta_for,
+)
+from nanometa_live.viewmodels.validation_texts import ReadGroup
 
-def build_consensus_selector_options(
-    results: Optional[List[Dict[str, Any]]],
-    current_value: Optional[str],
-    species_by_taxid: Optional[Dict[Any, str]] = None,
-) -> Tuple[List[Dict[str, Any]], Optional[str]]:
-    """Group consensus results into per-sample sections for the dropdown.
+logger = logging.getLogger(__name__)
 
-    Mirrors ``_build_coverage_selector_options``: per-sample disabled header
-    rows with a ``__header__:`` sentinel, keyed ``f"{sample_id}_{taxid}"``.
-    Preserves the current selection when it is still valid.
-    """
-    if not results:
-        return [], None
-
-    name_map = species_by_taxid or {}
-    per_sample: Dict[str, List[Dict[str, Any]]] = {}
-    sample_order: List[str] = []
-    seen = set()
-    for r in results:
-        sample_id = r.get("sample_id", "")
-        taxid = r.get("taxid", "")
-        key = f"{sample_id}_{taxid}"
-        if key in seen:
-            continue
-        seen.add(key)
-        species = (
-            r.get("species")
-            or name_map.get(taxid)
-            or name_map.get(str(taxid))
-        )
-        label = f"{species} (taxid {taxid})" if species else f"taxid {taxid}"
-        if not r.get("has_sequence", r.get("consensus_length", 0) > 0):
-            label += " - no consensus"
-        entry = {"label": label, "value": key}
-        if sample_id not in per_sample:
-            per_sample[sample_id] = []
-            sample_order.append(sample_id)
-        per_sample[sample_id].append(entry)
-
-    options: List[Dict[str, Any]] = []
-    for sample_id in sample_order:
-        options.append({
-            "label": f"-- {sample_id} ({len(per_sample[sample_id])} species) --",
-            "value": f"__header__:{sample_id}",
-            "disabled": True,
-        })
-        options.extend(per_sample[sample_id])
-
-    valid_values = {o["value"] for o in options if not o.get("disabled")}
-    if current_value and current_value in valid_values:
-        return options, current_value
-    # Prefer a species that actually produced a consensus for the default
-    # selection, so the panel does not open on a "no consensus" warning.
-    with_seq = {
-        f"{r.get('sample_id', '')}_{r.get('taxid', '')}"
-        for r in results
-        if r.get("has_sequence", r.get("consensus_length", 0) > 0)
-    }
-    default_value = next(
-        (o["value"] for o in options
-         if not o.get("disabled") and o["value"] in with_seq),
-        None,
-    )
-    if default_value is None:
-        default_value = next(
-            (o["value"] for o in options if not o.get("disabled")),
-            None,
-        )
-    return options, default_value
+_HIDDEN = {"display": "none"}
+_VISIBLE = {"display": "block"}
 
 
-def find_consensus_result(
-    results: Optional[List[Dict[str, Any]]],
-    selected_key: Optional[str],
-) -> Optional[Dict[str, Any]]:
-    """Return the consensus result dict whose ``sample_id_taxid`` matches."""
-    if not results or not selected_key:
+def _plain(value: Any) -> Any:
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _plain(getattr(value, f.name)) for f in dataclasses.fields(value)}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def consensus_store(view: ConsensusView, results_dir: Optional[str],
+                    selected_sample: Any) -> Dict[str, Any]:
+    """The Store's payload of ``view``: its rows once, under ``results``, the
+    view's other fields under ``view``, and the results folder the FASTA
+    download opens from (``fasta_for`` confines it to validation/consensus/)."""
+    plain = _plain(view)
+    rows = plain.pop("rows")
+    return {"results": rows, "view": plain, "results_dir": results_dir,
+            "selected_sample": selected_sample}
+
+
+def _row(d: Mapping[str, Any]) -> ConsensusRow:
+    return ConsensusRow(**{**d, "badges": tuple(tuple(b) for b in d["badges"])})
+
+
+def consensus_from_store(data: Any) -> Optional[ConsensusView]:
+    """The consensus view a Store payload of ``consensus_store`` holds; None
+    for any other payload."""
+    if not isinstance(data, Mapping) or not isinstance(data.get("view"), Mapping):
         return None
-    for r in results:
-        if f"{r.get('sample_id', '')}_{r.get('taxid', '')}" == selected_key:
-            return r
-    return None
+    v = dict(data["view"])
+    try:
+        return ConsensusView(**{
+            **v,
+            "diagnosis": None if v["diagnosis"] is None else Diagnosis(**v["diagnosis"]),
+            "rows": tuple(_row(r) for r in data.get("results") or ()),
+            "groups": tuple(ReadGroup(**g) for g in v["groups"]),
+        })
+    except (KeyError, TypeError, ValueError) as exc:
+        logger.debug("consensus store holds no view: %s", exc)
+        return None
 
 
-def _badge(label: str, value: str, color: str = "secondary") -> Any:
-    return dbc.Col(
-        dbc.Card(
-            dbc.CardBody([
-                html.Div(value, className="h5 mb-0"),
-                html.Small(label, className="text-muted"),
-            ], className="py-2 text-center"),
-            className="border",
-        ),
-        md="auto",
-    )
+def _find(view: Optional[ConsensusView], key: Optional[str]) -> Optional[ConsensusRow]:
+    if view is None or not key:
+        return None
+    return next((r for r in view.rows if r.key == key), None)
 
 
-def consensus_stats_badges(result: Optional[Dict[str, Any]]) -> Any:
-    """Render the depth-window stats for the selected consensus.
+def consensus_empty_state(data: Any):
+    """(empty-state style, controls style, empty-state children) of the
+    stored view: its rows, else why there are none (V17: the diagnosis, or
+    the sentence of a run without consensus generation)."""
+    view = consensus_from_store(data)
+    if view is not None and view.rows:
+        return _HIDDEN, _VISIBLE, []
+    if view is None:
+        title, message = NO_CONSENSUS_TITLE, "Waiting for validation data..."
+    else:
+        title, message = view.consensus_title, view.consensus_message
+    return _VISIBLE, _HIDDEN, EmptyStateMessage(title=title, message=message,
+                                                icon="bi-card-text")
 
-    Returns an empty string when nothing is selected, an informational card
-    when the organism produced no consensus, or a row of stat badges otherwise.
-    """
-    if not result:
+
+def consensus_selector(data: Any, current: Optional[str]):
+    """(options, value) of the consensus selector: the view's sample sections
+    and rows; the value is the current one while it is offered, else the
+    view's default (the first row with a sequence)."""
+    view = consensus_from_store(data)
+    if view is None or not view.rows:
+        return [], None
+    options: List[Dict[str, Any]] = []
+    for group in view.groups:
+        options.append({"label": group.header, "value": f"__header__:{group.sample}",
+                        "disabled": True})
+        options.extend({"label": r.label, "value": r.key}
+                       for r in view.rows if r.sample_id == group.sample)
+    values = {o["value"] for o in options if not o.get("disabled")}
+    return options, (current if current in values else view.default_key)
+
+
+def _badge(label: str, text: str, level: str) -> Any:
+    caution = level == LEVEL_CAUTION
+    return dbc.Col(dbc.Card(dbc.CardBody([
+        html.Div(text, className="h5 mb-0" + (" text-warning" if caution else "")),
+        html.Small(label, className="text-muted"),
+    ], className="py-2 text-center"), className="border-warning" if caution else "border"),
+        md="auto")
+
+
+def consensus_stats(selected_key: Optional[str], data: Any) -> Any:
+    """The statistics of the selected row: Dash's warning for a result
+    without a consensus, else its badges (V19: a caution is drawn in Dash's
+    warning colour and stated by its sentence), its caption, and the note of
+    a sequence whose FASTA is not on disk."""
+    row = _find(consensus_from_store(data), selected_key)
+    if row is None:
         return ""
+    if row.warning is not None:
+        return dbc.Alert([html.I(className="bi bi-info-circle me-2"), row.warning],
+                         color="warning", className="mb-0")
+    children = [dbc.Row([_badge(*b) for b in row.badges], className="g-2 mb-2")]
+    if row.caution_text:
+        children.append(dbc.Alert(
+            [html.I(className="bi bi-exclamation-triangle-fill me-2"), row.caution_text],
+            color="warning", className="mb-2 py-2", style={"fontSize": "13px"}))
+    children.append(html.Small(row.caption, className="text-muted"))
+    if row.fasta_note:
+        children.append(html.Div(html.Small(row.fasta_note, className="text-muted")))
+    return html.Div(children)
 
-    span = int(result.get("span", 0) or 0)
-    if span <= 0:
-        return dbc.Alert(
-            [
-                html.I(className="bi bi-info-circle me-2"),
-                "No consensus could be built for this organism - the read depth "
-                "did not reach the threshold over any region.",
-            ],
-            color="warning",
-            className="mb-0",
-        )
 
-    cons_len = int(result.get("consensus_length", 0) or 0)
-    n_count = int(result.get("n_count", 0) or 0)
-    n_pct = (n_count / cons_len * 100) if cons_len else 0.0
-    mean_depth = float(result.get("mean_depth", 0.0) or 0.0)
-    cov_start = int(result.get("covered_start", 0) or 0)
-    cov_end = int(result.get("covered_end", 0) or 0)
-    mapped = int(result.get("mapped_reads", 0) or 0)
-    ref_name = result.get("ref_name", "") or "reference"
-
-    return html.Div([
-        dbc.Row([
-            _badge("Consensus length", f"{cons_len:,} bp"),
-            _badge("Covered region", f"{cov_start:,}-{cov_end:,}"),
-            _badge("Mean depth", f"{mean_depth:.0f}x"),
-            _badge("Masked (N)", f"{n_pct:.1f}%",
-                   color="warning" if n_pct > 10 else "secondary"),
-            _badge("Mapped reads", f"{mapped:,}"),
-        ], className="g-2 mb-2"),
-        html.Small(
-            f"Aligned to {ref_name}. The consensus is trimmed to the covered "
-            "span; interior positions below the depth threshold are masked N.",
-            className="text-muted",
-        ),
-    ])
+def consensus_download(selected_key: Optional[str], data: Any
+                       ) -> Tuple[Optional[dict], Optional[dict]]:
+    """(download, toast) of the selected row's FASTA, read only through the
+    sandboxed opener (V21); Dash's toasts otherwise."""
+    row = _find(consensus_from_store(data), selected_key)
+    if row is None:
+        return None, {"title": "Nothing to Download",
+                      "message": "Select a species with a consensus sequence first.",
+                      "color": "warning"}
+    opened = fasta_for(data.get("results_dir"), row) if row.fasta_available else None
+    if opened is None:
+        return None, {"title": "No Consensus", "message": row.fasta_note or NO_FASTA_NOTE,
+                      "color": "warning"}
+    try:
+        content = b"".join(opened.chunks()).decode("utf-8", errors="replace")
+    finally:
+        opened.close()
+    return dict(content=content, filename=f"{row.sample_id}_taxid{row.taxid}_consensus.fasta",
+                type="text/plain"), None

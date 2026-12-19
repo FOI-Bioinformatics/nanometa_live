@@ -13,7 +13,7 @@ import pandas as pd
 import os
 import time
 from pathlib import Path
-from typing import Dict, List, Any
+from typing import Any, Dict, List, Optional
 
 # ---------------------------------------------------------------------------
 # Home-directory sandbox (set at IMPORT time, before any test module import
@@ -55,6 +55,43 @@ def pytest_configure(config):
     )
 
 
+def _e2e_decision():
+    """(action, reason) from tests/e2e_gate.py for this environment."""
+    from tests.e2e_gate import e2e_gate
+    importable = False
+    built = False
+    if os.environ.get("NANOMETA_E2E") == "1":
+        try:
+            import playwright.sync_api  # noqa: F401
+            importable = True
+        except ImportError:
+            pass
+        from nanometa_live.web import frontend_built
+        built = frontend_built()
+    return e2e_gate(os.environ.get("NANOMETA_E2E"),
+                    playwright_importable=importable, built=built)
+
+
+def pytest_collection_modifyitems(config, items):
+    """Decide the fate of tests marked ``e2e`` (see tests/e2e_gate.py).
+
+    Without NANOMETA_E2E=1 they skip; with it, a missing playwright or build
+    fails the session instead of skipping every test. Nothing is imported
+    when no collected test carries the marker.
+    """
+    e2e = [item for item in items if item.get_closest_marker("e2e")]
+    if not e2e:
+        return
+    action, reason = _e2e_decision()
+    if action == "run":
+        return
+    if action == "fail":
+        raise pytest.UsageError(reason)
+    skip = pytest.mark.skip(reason=reason)
+    for item in e2e:
+        item.add_marker(skip)
+
+
 def _backdate_mtime(path, seconds=5):
     """Set a file's mtime to *seconds* ago so it passes the stability check."""
     old_time = time.time() - seconds
@@ -66,6 +103,28 @@ def _backdate_all_files(directory: Path, seconds: int = 5) -> None:
     for root, _dirs, files in os.walk(str(directory)):
         for fname in files:
             _backdate_mtime(os.path.join(root, fname), seconds)
+
+
+def _backdate_fresh_files(directory: Path, seconds: int = 5) -> None:
+    """Backdate only the files younger than *seconds*.
+
+    For the dataset tree that every xdist worker shares. Each worker enters
+    the session fixture on its own; backdating every file to that worker's
+    ``now - seconds`` moved the newest mtime, and so the results
+    fingerprint, under tests running in the other workers (a hub test saw
+    ``results.changed`` between two ticks). A file already older than
+    *seconds* is left alone, so only a freshly generated tree is touched,
+    once.
+    """
+    cutoff = time.time() - seconds
+    for root, _dirs, files in os.walk(str(directory)):
+        for fname in files:
+            path = os.path.join(root, fname)
+            try:
+                if os.stat(path).st_mtime > cutoff:
+                    os.utime(path, (cutoff, cutoff))
+            except FileNotFoundError:
+                pass
 
 
 # Test dataset paths
@@ -113,8 +172,9 @@ def test_datasets() -> Dict[str, Path]:
             if still_missing:
                 pytest.skip(f"Failed to generate test datasets: {still_missing}")
 
-        # Backdate all generated files so they pass the file stability check
-        _backdate_all_files(TEST_DATA_DIR)
+        # Backdate freshly generated files so they pass the file stability
+        # check, without moving the mtimes other workers' tests are reading.
+        _backdate_fresh_files(TEST_DATA_DIR)
 
     return DATASETS
 
@@ -482,29 +542,104 @@ def validate_sunburst_data(data: Dict) -> List[str]:
     return errors
 
 
+def _forget_loaded_taxonomy() -> None:
+    """Drop the process's taxid mappings, and with them the database profile
+    read from them, the database index, and the objects that hold either.
+
+    ``tests/test_coverage.py`` (and others) left a collection loaded, and a
+    later test that names no database then read that one's
+    ``taxids_are_ncbi`` and index.
+    """
+    from nanometa_live.core.taxonomy import (
+        database_indexer, live_mappings, taxid_mapping)
+    taxid_mapping.set_mapping_collection(None)
+    taxid_mapping.set_database_index(None)
+    taxid_mapping._mapper = None
+    database_indexer._builder = None
+    live_mappings.forget_loaded_mappings()
+
+
 @pytest.fixture(autouse=True)
 def _reset_app_global_state():
     """Reset process-global mutable state between tests.
 
-    app/utils/config_manager keeps a module-level version counter and last-update
-    timestamp, and app/utils/debounce keeps a shared LRU dict. These persist
-    across tests within an xdist worker; resetting them here makes order-dependent
-    failures impossible and keeps the version counter meaningful per test. Imports
-    are lazy so this fixture stays free for the non-dash unit tests too.
+    The configuration service registered for the process
+    (``api/config_service.set_config_service``) and the watchlist service
+    (``core/watchlist/service.reset_watchlist_service``) persist across
+    tests within an xdist worker; resetting
+    them here makes order-dependent failures impossible, and a test that
+    needs the service registers its own. Imports are lazy so this fixture
+    stays free for the non-dash unit tests too. The taxonomy of the loaded
+    database is reset with them (``_forget_loaded_taxonomy``).
     """
     yield
+    _forget_loaded_taxonomy()
     try:
-        import nanometa_live.app.utils.config_manager as _cm
-        _cm._config_version = 0
-        _cm._last_update_time = 0.0
+        from nanometa_live.api.config_service import set_config_service
+        set_config_service(None)
     except Exception:
         pass
     try:
-        from nanometa_live.app.utils import debounce as _db
-        if hasattr(_db, "reset_debounce"):
-            _db.reset_debounce()
+        from nanometa_live.core.watchlist.service import reset_watchlist_service
+        reset_watchlist_service()
     except Exception:
         pass
+    # A watchlist state file a test left in the sandbox would be read by the
+    # next test's watchlist loads (``ensure_manager_loaded``) in place of
+    # the configuration it hands in: remove it, its copies and its lock.
+    for folder in (os.path.join(_HOME_SANDBOX, "data"),
+                   os.path.join(_HOME_SANDBOX, "project", ".nanometa")):
+        for stale in Path(folder).glob("watchlist_state*"):
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+
+
+@pytest.fixture(autouse=True)
+def _restore_loader_cache_capacity():
+    """Put the loader cache capacities back after each test.
+
+    ``set_cache_capacity`` only ever raises the caps (sample detection calls it
+    with the detected sample count), so a test that detects a 96-sample tree
+    left ``CACHE_MAX_ENTRIES`` at 438 for every later test in the worker, and
+    ``tests/test_cache_capacity_scaling.py`` then read 438 where it expected
+    its own floor.
+    """
+    from nanometa_live.core.utils import classification_loaders as cl
+    from nanometa_live.core.utils import loader_utils as lu
+    lu_cap = lu.CACHE_MAX_ENTRIES
+    cl_cap = cl._REPORT_FRAME_CACHE_MAX
+    yield
+    lu.CACHE_MAX_ENTRIES = lu_cap
+    cl._REPORT_FRAME_CACHE_MAX = cl_cap
+
+
+class _NoProbeChecker:
+    """A readiness checker that runs no probe and reports no check."""
+
+    def check_readiness(self, config, watchlist_entries=None,
+                        reload_genomes=False):
+        from nanometa_live.core.workflow.readiness_checker import ReadinessReport
+        return ReadinessReport()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_readiness_service(monkeypatch):
+    """Give each test its own process readiness service.
+
+    ``get_readiness_service()`` returns one service per process, and the
+    Dash gate and the server lifespan start its probe thread. Shared across
+    tests it would carry one test's result into the next, and its thread
+    would run the real ``ReadinessChecker`` (docker, nextflow and network
+    probes) in the background of unrelated tests. Each test gets a fresh
+    service whose checker runs nothing; a test that needs another checker
+    constructs its own ``ReadinessService``.
+    """
+    from nanometa_live.viewmodels import readiness
+    monkeypatch.setattr(readiness, "_service", readiness.ReadinessService(
+        checker_factory=_NoProbeChecker))
+    yield
 
 
 # Export validation functions
