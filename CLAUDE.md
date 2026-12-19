@@ -2598,6 +2598,24 @@ apptainer refuses (0d51a49a), and the wheel lacked the report template, so
 every report failed on a pip install (690f5784). Evidence:
 `/Volumes/Notetaking/rig-2026-12-18/FINDINGS.md`.
 
+**The two nanometanf fixes were shown on the rig the next day (2026-12-19).**
+A bundle built from nanometanf `267ba74` (4,103.2 MB, 26 images) carries the
+BLAST image pulled from its `oras://` URL itself, with no fallback recorded,
+and the air-gapped run served it from the bundle under that name: 84 of 84
+tasks, 0 pulls. With `validation_method: both` over the same reads, minimap2
+and BLAST now agree within about one percentage point (*S. aureus* 92.05
+against 91.69, *Salmonella* 91.65 against 90.97, *Shigella* 90.82 against
+91.09), where minimap2 had read 99.4 to 99.7% the day before; the PAF carries
+a CIGAR and `de:f`, and the module's 88.64% for *Listeria* equals the figure
+measured by hand from the same reads. *Listeria*, minimap2-confirmed at 99.4%
+before, is not confirmed now, because 88.6% is below the 90% threshold: this
+is the expected consequence for lower-accuracy reads. The verdict and its four
+alerts are unchanged. A fresh build container carried no Nextflow plugins
+until `nextflow plugin install nf-schema@3.0.0` was run there, which the
+export warning, the import warning and the doctor's row (reading the imported
+installation, `40fcbdbe`) all stated. Evidence:
+`/Volumes/Notetaking/rig-2026-12-19/FINDINGS.md`.
+
 **Still not proven:** native amd64 hardware (this was emulation), setuid or
 unprivileged apptainer (the containers ran `--privileged` as root), a real
 field kernel, a Kraken2 database of field size (the 566 MB virus-zymo
