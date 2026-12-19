@@ -1080,6 +1080,29 @@ with the frame's row order (batch-tier accumulation vs cumulative report).
 Every alert now carries `db_taxid`; regression in
 `tests/test_taxid_coordination.py`.
 
+**The entry's own row wins, whatever the reads (2026-12-19; owner question 2
+of plan 4g).** "The dominant node" is the row with the most reads, and a
+species row contains its subspecies, so a watched subspecies was named at its
+species' count: with *F. tularensis* subsp. *holarctica* watched and 350 of
+its reads among 600 of the species in each of two samples, the alert read
+1,200 reads where its Organisms card read 700, and an acknowledgement recorded
+the alert's number. The distinction is the reason for watching a subspecies
+(holarctica is Type B, the LVS lineage; tularensis is Type A). Every alert
+carries `own_row`, the entry's own report row by
+`broad_taxa.row_is_the_entrys_own` (the stricter `entry_owns_row` plus the
+entry's own `db_taxid`; a row above species rank keeps the stricter rule,
+because a species absent from a database can be mapped to its genus node), and
+the dedup keeps that row over any row that contains it, naming the dropped row
+in `within_name` and `within_reads`. The ALARM decision is unchanged: any
+matched row above the entry's threshold still raises it, so an own row below
+the threshold still alarms at the containing row, which the card then names.
+`alerts.counted_note` words both cases for Dash and `/v2`
+("within Francisella tularensis: 1,200 reads", "counted at Francisella
+tularensis"); `AlertCardView.counted_note` carries it. The strict xfail that
+recorded the defect
+(`tests/test_organisms_watched_matches_verdict.py::test_a_subspecies_entry_is_matched_by_its_own_row_only`)
+is now a plain test; fence `tests/test_watched_subspecies_own_row.py`.
+
 **Scale invariants, round 2 (2026-08-24 audit; do not regress).** Round 2
 added the barcode axis (24-96 samples) with two acceptance criteria: the
 interface never freezes, and the operator always sees progress. The guards:
@@ -1325,6 +1348,21 @@ Includes GTDB suffix variants (`_A`...`_Z`) and prefers species-level matches.
 Genome download by kingdom: Bacteria/Archaea use GTDB representative genomes
 (`isGtdbSpeciesRep`); other kingdoms use NCBI RefSeq. Downloads via NCBI Datasets CLI,
 output to `~/.nanometa/genomes/{taxid}.fasta`.
+
+**A GTDB answer is used only when it names the species asked for (2026-12-19;
+owner question 3 of plan 4g).** `fetch_gtdb_accession` took the search's first
+representative whatever it was called, so an answer for another species was
+stored as the watched organism's and confirmation testing aligned against it
+(found by reading the code; no case observed with the live service). The
+on-demand lookup compared the species since plan 4g; `same_species` now
+defaults to True, so the preparation's own search and `download_genomes_batch`
+compare it too, GTDB's letter suffixes disregarded (`rows_of_species`,
+`core/taxonomy/species_names.py`). A name GTDB spells differently now reads
+"could not be fetched" instead of being taken unchecked. GTDB holds no
+subspecies, so a subspecies entry is not given the species' representative;
+its own number is asked of NCBI, which is the closer reference
+(`tests/test_on_demand_genome_lookup.py::test_the_preparations_search_compares_the_species`,
+`::test_a_subspecies_is_not_given_the_species_representative`).
 
 ### API circuit breaker and taxonomy auto-selection
 
@@ -6862,9 +6900,16 @@ star; note `docs/audit/react-validation-acknowledge-phase4g-2026-12-10.md`):
 - An unwatched organism's genome under `<genomes>/on_demand/` is in no
   Preparation count, stays after Delete All and travels in a bundle. GTDB's
   answers were tested against recorded shapes, not live.
-- A species starred on a database whose taxids are not NCBI's is recorded by
-  its database node; a grafted node of a database whose taxids are NCBI's is
-  recorded as if its number were an NCBI taxid (owner question 4 of the note).
+- (Closed 2026-12-19, owner question 4 of the note.) A grafted node of a
+  database whose taxids are NCBI's was recorded as if its number were an NCBI
+  taxid, and the preparation then asked NCBI about it: those numbers are
+  mostly unassigned there today, and an assigned one is another organism's. A
+  starred row is now recorded by its database number on every database
+  (`organism_watch._add`, `db_taxid`), because the number is a node of the
+  loaded database and nothing more. The entry therefore carries no NCBI taxid,
+  its genome is looked up by name, and its own node also keeps it from being
+  merged into an entry that carries the same number
+  (`tests/test_api_organisms_watch.py::test_a_starred_row_is_recorded_by_its_database_number`).
 - A star press can move another row of the same report to the entry it
   switched on (4 pairs found, all needing two names of one organism in one
   report: shipped lists, *Salmonella enterica* and `Salmonella enterica_B`).

@@ -359,6 +359,21 @@ before it ends a present alert (R32).
    one alert per entry have to be read again, and a subspecies whose own reads are
    below its threshold would no longer alarm through its species, which is a decision
    and not only a correction.
+
+   **Answered on 2026-12-19: fixed.** Every alert carries `own_row` (the entry's own
+   report row by `broad_taxa.row_is_the_entrys_own`: the stricter `entry_owns_row`
+   plus the entry's own `db_taxid`), and `_dedupe_alerts_by_entry` keeps that row
+   over any row that contains it, whatever the reads. The alarm decision was
+   deliberately NOT changed: any matched row above the entry's threshold still
+   raises it, so a subspecies whose own reads are below its threshold still alarms at
+   its species' row, and the card then names the row it counted
+   (`alerts.counted_note`: "within Francisella tularensis: 1,200 reads", "counted at
+   Francisella tularensis"; `AlertCardView.counted_note`, shown by Dash and `/v2`).
+   The strict xfail that recorded the defect
+   (`test_organisms_watched_matches_verdict.py::test_a_subspecies_entry_is_matched_by_its_own_row_only`)
+   is a plain test now; fence `tests/test_watched_subspecies_own_row.py`. An entry can
+   still stand under both headings where its own row is sub-threshold and the
+   containing row alarms, as it could before.
 3. **The preparation takes the first row GTDB returns for a name without comparing
    it** (`GenomeDownloadManager.fetch_gtdb_accession`; pinned as it is by
    `tests/test_on_demand_genome_lookup.py::test_the_preparations_search_takes_the_first_row_as_before`).
@@ -368,6 +383,14 @@ before it ends a present alert (R32).
    compare the species. Proposed: the same comparison in the preparation. Cost: small,
    half a day with tests; a name that GTDB spells differently would then read "could
    not be fetched" instead of being taken unchecked.
+
+   **Answered on 2026-12-19: fixed.** `same_species` defaults to True in
+   `fetch_gtdb_accession` and `download_genomes_batch`, so the preparation's own
+   search compares the species as the on-demand lookup does. GTDB holds no
+   subspecies, so a subspecies entry is not given the species' representative: its
+   own number is asked of NCBI, which is the closer reference
+   (`test_on_demand_genome_lookup.py::test_the_preparations_search_compares_the_species`,
+   `::test_a_subspecies_is_not_given_the_species_representative`).
 4. **A species starred on a hybrid (flextaxd) database is recorded with its grafted
    number as its NCBI taxid**, because the database's taxids are, as a whole, NCBI's
    and nothing marks the grafted ones. The preparation then asks NCBI for that number.
@@ -377,6 +400,14 @@ before it ends a present alert (R32).
    keep the start of the grafted block in the database profile. Cost: small for the
    first (half a day), but the entry then has no NCBI taxid and its genome is looked up
    by name.
+
+   **Answered on 2026-12-19: fixed, the first way.** `organism_watch._add` records a
+   starred row by its `db_taxid` on every database, because the number is a node of
+   the loaded database and nothing more. The entry carries no NCBI taxid, its genome
+   is looked up by name, and its own node keeps it from being merged into an entry
+   that carries the same number; on a plain NCBI database a starred species therefore
+   has no NCBI link in its report either
+   (`test_api_organisms_watch.py::test_a_starred_row_is_recorded_by_its_database_number`).
 
 ## What Phase 5 and Phase 6 take over
 
