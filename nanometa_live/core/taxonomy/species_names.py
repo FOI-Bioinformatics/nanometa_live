@@ -35,6 +35,26 @@ def same_species(one: Any, other: Any) -> bool:
     return bool(plain_name(one)) and plain_name(one) == plain_name(other)
 
 
+def contains_taxon(broader: Any, narrower: Any) -> bool:
+    """Whether ``broader`` names a taxon that contains ``narrower``, by name.
+
+    A report row's cumulative reads contain its descendants', so one entry's
+    alert has to know which of two matched rows is inside the other
+    (``_dedupe_alerts_by_entry``). Kraken2 writes a descendant's name with its
+    ancestor's at the front ("Francisella tularensis" and "Francisella
+    tularensis subsp. holarctica"), and GTDB's letter suffixes are
+    disregarded, so "Escherichia coli" and "Escherichia coli_E" are one name
+    here. Two unrelated rows are not in this relation, which is why the rule
+    is by name and not by "the row with more reads": a taxid mapping can
+    point an entry at a node of another name entirely, and that node is not
+    an ancestor of a row carrying the entry's name.
+    """
+    one, other = plain_name(broader), plain_name(narrower)
+    if not one or not other:
+        return False
+    return one == other or other.startswith(one + " ")
+
+
 def gtdb_species(row: Dict[str, Any]) -> str:
     """The species of a GTDB search row ("...; s__Bacillus_A anthracis")."""
     for part in str(row.get("gtdbTaxonomy") or "").split(";"):

@@ -71,6 +71,20 @@ describe('AlertCard', () => {
     expect(card()).not.toHaveTextContent('read support')
   })
 
+  it('states the row the reads were counted at, as Python worded it', async () => {
+    // Owner question 2 of plan 4g: a watched subspecies is counted at its
+    // own row and its species' larger count is stated beside it.
+    await renderCard({ ...mixed[0], counted_note: 'within Francisella tularensis: 1,200 reads' })
+    const metrics = card().querySelector('.nm-card-metrics') as HTMLElement
+    expect(within(metrics).getByText('within Francisella tularensis: 1,200 reads')).toBeInTheDocument()
+  })
+
+  it('states nothing about the row when Python sent no note', async () => {
+    await renderCard({ ...mixed[0], counted_note: null })
+    expect(card()).not.toHaveTextContent('counted at')
+    expect(card()).not.toHaveTextContent('within')
+  })
+
   it('shows "or <name>" for ambiguous_with', async () => {
     await renderCard(mixed[1])
     expect(within(card()).getByRole('heading', { level: 4 }).textContent).toBe('Burkholderia mallei or Burkholderia pseudomallei')

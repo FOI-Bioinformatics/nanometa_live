@@ -83,6 +83,14 @@ class AlertCard:
     #: panel and independent of the cards' order. None, and no control,
     #: when another card lists both.
     report_key: Optional[int] = None
+    #: What the card states beside its reads when the row counted is not the
+    #: whole of what contains it: "within Francisella tularensis: 1,200
+    #: reads" for a watched subspecies whose species row holds more, or
+    #: "counted at Francisella tularensis" where the entry's own row is
+    #: below its threshold and the containing row raised the alert (owner
+    #: question 2 of plan 4g). None when the row counted is the entry's own
+    #: and nothing contains it.
+    counted_note: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -393,6 +401,32 @@ def card_by_report_key(panel: "AlertPanel", key: Any) -> Optional[AlertCard]:
     return next((c for c in panel.cards if c.report_key == key), None)
 
 
+#: Beside a card's reads: the row that contains the one counted.
+WITHIN_ROW = "within {name}: {reads:,} reads"
+#: Beside a card's reads: the row counted is not the entry's own.
+COUNTED_AT = "counted at {name}"
+
+
+def counted_note(detection: Mapping[str, Any]) -> Optional[str]:
+    """What the card states beside its reads about the row counted.
+
+    One entry keeps one report row, its own where it has one (owner question
+    2 of plan 4g). Two cases are worth stating: a containing row holds more
+    reads than the row counted, and the row counted is not the entry's own at
+    all, which happens where the entry's own row is below its threshold while
+    the containing row raised the alert. Decided here, for both interfaces.
+    """
+    within = str(detection.get("within_name") or "").strip()
+    if within:
+        return WITHIN_ROW.format(name=within,
+                                 reads=int(detection.get("within_reads") or 0))
+    counted = str(detection.get("detected_name") or "").strip()
+    name = str(detection.get("name") or "").strip()
+    if counted and name and counted != name:
+        return COUNTED_AT.format(name=counted)
+    return None
+
+
 def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
           attribution_taxid: Optional[int],
           validation: Optional[Dict[str, Any]]) -> AlertCard:
@@ -424,6 +458,7 @@ def _card(detection: Mapping[str, Any], rows: List[Dict[str, Any]],
         ambiguous_with=tuple(
             str(a) for a in (detection.get("ambiguous_with") or ()) if a),
         identity=_hit_identity(detection),
+        counted_note=counted_note(detection),
     )
 
 

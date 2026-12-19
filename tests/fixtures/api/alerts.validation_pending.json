@@ -15,6 +15,7 @@
         "confidence": "HIGH",
         "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
         "confidence_label": "High read support",
+        "counted_note": null,
         "entry": {
           "db_taxid": null,
           "taxid": 100001

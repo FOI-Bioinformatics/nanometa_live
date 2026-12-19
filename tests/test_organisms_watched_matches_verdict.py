@@ -245,16 +245,16 @@ def test_below_the_discovery_floor_only_the_watched_list_lists_it(world):
         del TREES["three_reads"]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Finding of plan 3b Task 5, fix round 1: the verdict's name matcher "
-    "(TaxonomyMatcher genus+species tier, score 0.85) assigns the species "
-    "row 'Francisella tularensis' to the subspecies entry 'Francisella "
-    "tularensis holarctica', so check_organisms_split reports holarctica "
-    "with the species' 90 reads where its own row holds 45. Recorded for "
-    "the project owner; the matcher is unchanged."))
 def test_a_subspecies_entry_is_matched_by_its_own_row_only(world):
-    """A subspecies entry is matched by its own row, never by its
-    species' row (the species' reads contain every subspecies')."""
+    """A subspecies entry is counted at its own row, never at its species'
+    row (the species' reads contain every subspecies').
+
+    Found in plan 3b Task 5, recorded as a strict xfail for the project
+    owner and answered on 2026-12-19 (owner question 2 of plan 4g): the name
+    matcher still assigns the species row to the subspecies entry, and the
+    alerts now keep the entry's own row whatever the reads, so holarctica is
+    reported with its own 45 and not with the species' 90.
+    """
     from tests.organism_trees import build_watchlist_manager
     manager = build_watchlist_manager([
         {"taxid": 119856, "name": "Francisella tularensis holarctica",

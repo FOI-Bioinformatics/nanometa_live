@@ -1,4 +1,4 @@
-"""A watched family or genus counts its own report row.
+"""An entry's own report row: a watched family or genus counts its own.
 
 A Kraken2 report row above species rank (``above_species`` in the organism
 dicts the verdict screens) is a detection of the one watchlist entry it is:
@@ -67,6 +67,26 @@ def entry_owns_row(entry: Any, row_name: Any, row_taxid: Any,
     taxid = _field(entry, "taxid")
     return bool(db_is_ncbi and row_taxid and is_real_ncbi_taxid(row_taxid)
                 and taxid == row_taxid)
+
+
+def row_is_the_entrys_own(entry: Any, row_name: Any, row_taxid: Any,
+                          db_is_ncbi: bool) -> bool:
+    """Whether a report row of any rank is this entry's own row.
+
+    Used for the alerts, where one entry keeps one row (owner question 2 of
+    plan 4g, answered 2026-12-19): a species row contains its subspecies, so
+    without this rule a watched subspecies was named at its species' count.
+
+    Wider than ``entry_owns_row`` by the entry's own database node: a row at
+    that node IS the entry, which is the pair ``_identity_key`` stores it
+    under. The rule for a row ABOVE species rank stays the stricter one,
+    because a species absent from a database can be mapped to its genus node
+    and that node is then not the entry.
+    """
+    if entry_owns_row(entry, row_name, row_taxid, db_is_ncbi):
+        return True
+    node = _field(entry, "db_taxid")
+    return bool(node and row_taxid and int(node) == int(row_taxid))
 
 
 def own_row_lookup(rows: Iterable[Tuple[Any, Any, Any, Any]],

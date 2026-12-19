@@ -2218,7 +2218,10 @@ export interface components {
          *     lower case), null where ``confidence`` is null. ``entry`` names the
          *     card's watchlist entry to ``POST /alerts/acknowledge`` (with ``reads``);
          *     ``acknowledgement`` is what the card states of one, null on a card below
-         *     ACTION REQUIRED, which offers none.
+         *     ACTION REQUIRED, which offers none. ``counted_note`` is what the card
+         *     states beside its reads about the report row counted, null when that row
+         *     is the entry's own and nothing contains it (``counted_note``,
+         *     owner question 2 of plan 4g).
          */
         AlertCardView: {
             /** Abundance Pct */
@@ -2236,6 +2239,8 @@ export interface components {
             confidence_detail: string | null;
             /** Confidence Label */
             confidence_label: string | null;
+            /** Counted Note */
+            counted_note: string | null;
             entry: components["schemas"]["EntryRef"] | null;
             /** Name */
             name: string;

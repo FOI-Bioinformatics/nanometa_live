@@ -153,6 +153,7 @@ def _validation_badge(
 def CriticalPathogenAlert(
     pathogen_name: str,
     common_name: Optional[str] = None,
+    counted_note: Optional[str] = None,
     read_count: int = 0,
     abundance_pct: float = 0.0,
     confidence: str = "HIGH",
@@ -225,6 +226,8 @@ def CriticalPathogenAlert(
             text_color="dark",
             className="me-2"
         ),
+    ] + ([dbc.Badge(counted_note, color="light", text_color="dark",
+                    className="me-2")] if counted_note else []) + [
         html.Span(dbc.Badge(
             read_support_label(confidence),
             color="success" if confidence == "HIGH" else "warning",
@@ -363,6 +366,7 @@ def CriticalPathogenAlert(
 def HighRiskPathogenAlert(
     pathogen_name: str,
     common_name: Optional[str] = None,
+    counted_note: Optional[str] = None,
     read_count: int = 0,
     abundance_pct: float = 0.0,
     confidence: str = "HIGH",
@@ -430,7 +434,8 @@ def HighRiskPathogenAlert(
                     f"{abundance_pct:.2f}% of sample | ",
                     html.Span(read_support_label(confidence).lower(),
                               title=READ_SUPPORT_TOOLTIP),
-                ], className="text-muted"),
+                ] + ([f" | {counted_note}"] if counted_note else []),
+                    className="text-muted"),
                 # Per-sample attribution row (always visible for high-risk tier)
                 *([attr_row] if attr_row else []),
                 *ack_text(acknowledgement, identity),
@@ -465,6 +470,7 @@ def HighRiskPathogenAlert(
 
 def WatchedSpeciesAlert(
     pathogen_name: str,
+    counted_note: Optional[str] = None,
     read_count: int = 0,
     abundance_pct: float = 0.0,
     taxid: Optional[int] = None,
@@ -509,6 +515,8 @@ def WatchedSpeciesAlert(
             ),
             html.Span(pathogen_name, style={"fontStyle": "italic"}),
             html.Span(f" - {read_count:,} matches", className="text-muted ms-2"),
+            *([html.Span(f" ({counted_note})", className="text-muted ms-1")]
+              if counted_note else []),
             _validation_badge(validation),
         ], className="flex-grow-1"),
     ] + _details_control(report_key)

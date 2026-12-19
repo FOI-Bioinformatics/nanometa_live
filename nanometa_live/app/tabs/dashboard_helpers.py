@@ -1656,6 +1656,8 @@ def _alert_card_component(card: AlertCard,
         # The number its View Report carries: the card's own key, unique
         # across the panel (AlertCard.report_key).
         report_key=card.report_key,
+        # What it states about the report row counted (AlertCard.counted_note).
+        counted_note=card.counted_note,
     )
     if card.tier == "critical":
         return CriticalPathogenAlert(

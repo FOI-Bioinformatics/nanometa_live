@@ -63,6 +63,11 @@ export function AlertCard({ card, resultsDir, headingLevel = 4 }: { card: Card; 
         {card.confidence_label !== null ? (
           <span title={card.confidence_detail ?? undefined}>{card.confidence_label}</span>
         ) : null}
+        {/* Which report row the reads were counted at, decided in Python
+            (owner question 2 of plan 4g): one entry keeps one row, its own
+            where it has one, so a watched subspecies is counted at its own
+            row and its species' larger count is stated here. */}
+        {card.counted_note !== null ? <span>{card.counted_note}</span> : null}
       </p>
       {card.recommendation !== null ? (
         <p className="nm-card-recommendation">

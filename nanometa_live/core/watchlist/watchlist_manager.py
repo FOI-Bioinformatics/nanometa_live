@@ -622,6 +622,30 @@ def _collect_api_failures() -> Dict[str, Any]:
     return {}
 
 
+def _contains(outer: Dict[str, Any], inner: Dict[str, Any]) -> bool:
+    """Whether ``outer``'s row contains ``inner``'s: the species row of a
+    watched subspecies, whose cumulative count already holds it. Equal reads
+    count (every read of the species is the subspecies'), so the entry is
+    counted at its own row and attributed by that row's taxid."""
+    from nanometa_live.core.taxonomy.species_names import contains_taxon
+    return (outer.get("reads", 0) >= inner.get("reads", 0)
+            and contains_taxon(outer.get("detected_name"),
+                               inner.get("detected_name")))
+
+
+def _within(own: Dict[str, Any], containing: Dict[str, Any]) -> Dict[str, Any]:
+    """``own`` with the row that contains it named, when that row holds more
+    reads. The entry is counted at its own row and the containing row's
+    larger count is stated beside it (owner question 2 of plan 4g); equal
+    counts say nothing worth stating."""
+    if containing.get("reads", 0) <= own.get("reads", 0):
+        return own
+    return {**own,
+            "within_name": (containing.get("detected_name")
+                            or containing.get("name")),
+            "within_reads": containing.get("reads", 0)}
+
+
 class WatchlistManager:
     """
     Unified manager for species watchlists.
@@ -1424,6 +1448,14 @@ class WatchlistManager:
         round-4 audit, and which variant survived flipped with the frame's
         row order. Alerts without a ``db_taxid`` (legacy callers) still key
         on the taxid alone.
+
+        The entry's OWN row wins whatever the reads (``own_row``, owner
+        question 2 of plan 4g, answered 2026-12-19): with a subspecies
+        watched, "the most reads" is always its species, so the alert named
+        the subspecies and counted the species -- 1,200 reads beside an
+        Organisms card reading 700, and an acknowledgement recorded the
+        alert's number. The dropped containing row is kept as ``within_name``
+        and ``within_reads``, so the larger count is stated and not lost.
         """
         best: Dict[Any, Dict[str, Any]] = {}
         order: List[Any] = []
@@ -1432,8 +1464,14 @@ class WatchlistManager:
             if key not in best:
                 best[key] = alert
                 order.append(key)
-            elif (alert.get("reads", 0) > best[key].get("reads", 0)
-                  or broad_taxa.wins_tie(alert, best[key])):
+                continue
+            kept = best[key]
+            if alert.get("own_row") and _contains(kept, alert):
+                best[key] = _within(alert, kept)
+            elif kept.get("own_row") and _contains(alert, kept):
+                best[key] = _within(kept, alert)
+            elif (alert.get("reads", 0) > kept.get("reads", 0)
+                  or broad_taxa.wins_tie(alert, kept)):
                 best[key] = alert
         return [best[k] for k in order]
 
@@ -1594,7 +1632,8 @@ class WatchlistManager:
             if entry and best_score >= 0.7:
                 (above if reads >= entry.alert_threshold else below).append(
                     self._alert_dict(entry, organism, taxid, best_score,
-                                     db_to_ncbi, active_entries))
+                                     db_to_ncbi, active_entries,
+                                     db_is_ncbi=db_is_ncbi))
 
         return self._finalise_pair(above, below)
 
@@ -1607,6 +1646,7 @@ class WatchlistManager:
         db_to_ncbi: Dict[int, List[int]],
         active_entries: Dict[int, WatchlistEntry],
         match_method: Optional[str] = None,
+        db_is_ncbi: bool = False,
     ) -> Dict[str, Any]:
         """Build one alert from a matched entry and its detected organism.
 
@@ -1646,6 +1686,12 @@ class WatchlistManager:
         }
         if match_method is not None:
             alert["match_method"] = match_method
+        # Which row one entry keeps: its own row, whatever the reads of a row
+        # that contains it (owner question 2 of plan 4g).
+        alert["own_row"] = (match_method == broad_taxa.OWN_ROW
+                            or broad_taxa.row_is_the_entrys_own(
+                                entry, alert["detected_name"], detected_taxid,
+                                db_is_ncbi))
         return alert
 
     def add_custom_entry(self, entry_data: Dict[str, Any]) -> WatchlistEntry:
@@ -2545,7 +2591,7 @@ class WatchlistManager:
                 (above if reads >= entry.alert_threshold else below).append(
                     self._alert_dict(entry, organism, detected_taxid,
                                      best_score, db_to_ncbi, active_entries,
-                                     match_method=match_method))
+                                     match_method, db_is_ncbi))
 
         return self._finalise_pair(above, below)
 

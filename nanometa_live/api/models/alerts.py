@@ -84,7 +84,10 @@ class AlertCardView(BaseModel):
     lower case), null where ``confidence`` is null. ``entry`` names the
     card's watchlist entry to ``POST /alerts/acknowledge`` (with ``reads``);
     ``acknowledgement`` is what the card states of one, null on a card below
-    ACTION REQUIRED, which offers none.
+    ACTION REQUIRED, which offers none. ``counted_note`` is what the card
+    states beside its reads about the report row counted, null when that row
+    is the entry's own and nothing contains it (``counted_note``,
+    owner question 2 of plan 4g).
     """
     tier: Tier
     name: str
@@ -104,6 +107,7 @@ class AlertCardView(BaseModel):
     report_key: Optional[int]
     entry: Optional[EntryRef]
     acknowledgement: Optional[AckStateView]
+    counted_note: Optional[str]
 
     @classmethod
     def from_card(cls, c: AlertCard, acknowledgement: Optional[AckStateView]
@@ -126,6 +130,7 @@ class AlertCardView(BaseModel):
             report_key=c.report_key,
             entry=EntryRef.from_identity(c.identity),
             acknowledgement=acknowledgement,
+            counted_note=c.counted_note,
         )
 
 
