@@ -144,8 +144,11 @@ def test_the_star_of_a_watched_card_toggles_its_entry(world, monkeypatch,
 @pytest.mark.parametrize("profile", ["gtdb", "ncbi"])
 def test_the_star_of_an_unwatched_row_adds_an_entry(world, unwatched_tree,
                                                     monkeypatch, profile):
-    """The added entry names the row by its database taxid, and by its
-    NCBI taxid only on an NCBI database."""
+    """The added entry names the row by its database taxid, on every
+    database (owner question 4 of plan 4g, answered 2026-12-19: the number
+    is a node of the loaded database, and a hybrid build's grafted nodes
+    carry numbers that are not NCBI's although its taxids are NCBI's as a
+    whole)."""
     from nanometa_live.app.tabs.organisms_render import (
         _organism_card_data, card_cols)
     from nanometa_live.core.watchlist import watchlist_manager as wm
@@ -157,12 +160,9 @@ def test_the_star_of_an_unwatched_row_adds_an_entry(world, unwatched_tree,
     [added] = [e for e in manager._entries.values()
                if e.name == "Testus commensalis"]
     from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
-    if profile == "ncbi":
-        assert (added.taxid, added.db_taxid) == (1234567, None)
-    else:
-        # No NCBI taxid is known: the manager keys it in the pseudo band.
-        assert added.db_taxid == 1234567
-        assert not is_real_ncbi_taxid(added.taxid)
+    # No NCBI taxid is recorded: the manager keys it in the pseudo band.
+    assert added.db_taxid == 1234567
+    assert not is_real_ncbi_taxid(added.taxid)
 
 
 @pytest.mark.parametrize("profile", ["gtdb", "none"])

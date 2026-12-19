@@ -669,8 +669,11 @@ def test_toggle_watch_species_goes_through_the_service(project, main_app):
             patch.object(main_tab, "load_kraken_data", side_effect=OSError), \
             patch.object(service, "add_custom", wraps=service.add_custom) as add:
         store, _toast, _state, _ask = _star(main_tab, fn, trigger, "on")
-    assert add.call_args.args[0]["taxid"] == 999991
-    assert any(e["taxid"] == 999991 for e in store)
+    # Recorded by its database number, on every database (owner question 4
+    # of plan 4g, answered 2026-12-19).
+    assert add.call_args.args[0]["db_taxid"] == 999991
+    assert "taxid" not in add.call_args.args[0]
+    assert any(e.get("db_taxid") == 999991 for e in store)
 
     # A refusal is a toast.
     trigger = {"type": "toggle-watch", "taxid": 263}
@@ -693,7 +696,8 @@ def test_two_clicks_on_a_star_ask_for_the_same_state(project, main_app):
             _star(main_tab, fn, trigger, "off", clicks)
     assert not _entry(TULARENSIS).enabled
 
-    custom = stable_entry_id(999991, None, "Species (taxid: 999991)")
+    # Recorded by its database number (plan 4g question 4, 2026-12-19).
+    custom = stable_entry_id(None, 999991, "Species (taxid: 999991)")
     trigger = {"type": "toggle-watch", "taxid": 999991}
     with _ncbi(main_tab), \
             patch.object(main_tab, "load_kraken_data", side_effect=OSError):

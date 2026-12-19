@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from nanometa_live.api.config_service import set_config_service
+from nanometa_live.core.taxonomy.pseudo_taxid import is_real_ncbi_taxid
 from nanometa_live.core.watchlist.service import get_watchlist_service
 from nanometa_live.viewmodels import on_demand as words
 from tests.test_api_on_demand import (  # noqa: F401 -- rig and its factory
@@ -98,12 +99,26 @@ def test_the_star_adds_a_custom_species_once(rig, profile, name):
     assert (record["name"], record["threat_level"], record["alert_threshold"]
             ) == (COLI, "moderate", 10)
     entry = _entries()[COLI]
-    if name == "ncbi":
-        assert (entry.taxid, entry.db_taxid) == (562, None)
-    else:
-        assert entry.db_taxid == 562
+    assert entry.db_taxid == 562
     [card] = rig.cards(562)
     assert card["name"] == COLI and card["entry_id"]
+
+
+def test_a_starred_row_is_recorded_by_its_database_number(rig, profile):
+    """Owner question 4 of plan 4g, answered 2026-12-19. A row's number is a
+    node of the loaded database. On a hybrid (flextaxd) build the taxids are
+    NCBI's as a whole while the grafted nodes' are not, and nothing marks
+    them, so recording such a number as an NCBI taxid made the preparation
+    ask NCBI about it: today those numbers are mostly unassigned, and once
+    one is assigned it is another organism's. The row is now recorded by its
+    database number on every database, and its genome is looked up by name."""
+    profile("ncbi")
+    _changed(_star(rig, 562, True))
+    entry = _entries()[COLI]
+    assert entry.db_taxid == 562
+    [record] = get_watchlist_service().state().custom
+    assert record.get("db_taxid") == 562
+    assert not record.get("taxid") and not record.get("taxid_ncbi")
 
 
 def test_the_name_is_the_one_of_the_samples_report(rig, profile):
@@ -500,7 +515,8 @@ def test_an_entry_with_a_node_of_its_own_is_not_the_row_of_its_ncbi_taxid(
     _changed(_star(rig, 562, True))
     assert not _entries()["Escherichia coli_E"].enabled
     added = _entries()[COLI]
-    assert (added.taxid, added.db_taxid, added.enabled) == (562, 562, True)
+    assert (added.db_taxid, added.enabled) == (562, True)
+    assert not is_real_ncbi_taxid(added.taxid)   # the row's node, not NCBI's
     _changed(_star(rig, 562, False))
     assert not _entries()[COLI].enabled
 

@@ -279,18 +279,21 @@ def _switch_on(service, pair: Held, its_card: bool,
 
 def _add(service, taxid: int, name: str, related: Sequence[Held],
          counting: Optional[Dict[str, Any]]) -> WatchlistOutcome:
-    """Add the row as a custom species, recorded by its NCBI taxid on a
-    database whose taxids are NCBI's and by its database taxid elsewhere,
-    with the alarm of the entries it is related to."""
+    """Add the row as a custom species, recorded by its database taxid --
+    the number is a node of the loaded database and nothing more -- with the
+    alarm of the entries it is related to.
+
+    It is not recorded as an NCBI taxid, not even on a database whose taxids
+    are NCBI's: a hybrid (flextaxd) build is such a database as a whole while
+    its grafted nodes carry numbers of their own, and nothing marks them. The
+    preparation then asked NCBI about a grafted number, which is unassigned
+    there today and would be another organism's once assigned (owner question
+    4 of plan 4g, answered 2026-12-19). The entry therefore has no NCBI taxid
+    and its genome is looked up by name; a node of its own also keeps it from
+    being merged into an entry that carries the same number.
+    """
     alarm, taken_from = _alarm_of(related, counting)
-    ncbi = database_profile.loaded_database_taxids_are_ncbi()
-    species = {"name": name, **alarm, "enabled": True,
-               "taxid" if ncbi else "db_taxid": taxid}
-    if any(entry.taxid == taxid
-           for entry in service.manager.get_all_entries().values()):
-        # An entry with this NCBI taxid and another node: without a node of
-        # its own the species would be merged into that entry.
-        species["db_taxid"] = taxid
+    species = {"name": name, **alarm, "enabled": True, "db_taxid": taxid}
     outcome = service.add_custom(species)
     if outcome.ok and taken_from is not None:
         return replace(outcome, sentence=ADDED_WITH_LEVEL.format(
