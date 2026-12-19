@@ -784,7 +784,7 @@ class GenomeDownloadManager:
     def fetch_gtdb_accession(
         self,
         species_name: str,
-        same_species: bool = False,
+        same_species: bool = True,
     ) -> Optional[Tuple[str, Dict[str, Any]]]:
         """
         Get GTDB representative genome accession for a species.
@@ -792,14 +792,16 @@ class GenomeDownloadManager:
         Args:
             species_name: Species name (e.g., "Escherichia coli")
             same_species: Use only a row whose species is ``species_name``,
-                GTDB's letter suffixes disregarded; by default the search's
-                first representative is taken whatever it is called.
+                GTDB's letter suffixes disregarded. False takes the first
+                representative whatever it is called, which no caller does
+                (plan 4g question 3, answered 2026-12-19: confirmation
+                testing would align against another species).
 
         Returns:
             Tuple of (accession, metadata_dict) or None if not found
         """
         if self.offline_mode:
-            logger.debug(f"Offline mode: skipping GTDB lookup for '{species_name}'")
+            logger.debug("Offline: no GTDB lookup for '%s'", species_name)
             return None
         if self._circuit_is_open("gtdb"):
             return None
@@ -808,13 +810,8 @@ class GenomeDownloadManager:
             search_term = f"s__{species_name.replace(' ', '_')}"
 
             url = f"{GTDB_API_BASE}/search/gtdb"
-            params = {
-                "search": search_term,
-                "page": 1,
-                "itemsPerPage": 10,
-                "searchField": "gtdb_tax",
-                "gtdbSpeciesRepOnly": True
-            }
+            params = {"search": search_term, "page": 1, "itemsPerPage": 10,
+                      "searchField": "gtdb_tax", "gtdbSpeciesRepOnly": True}
 
             response = requests.get(
                 url,
@@ -1980,7 +1977,7 @@ class GenomeDownloadManager:
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         kingdom_hint: Optional[str] = None,
         cancelled: Callable[[], bool] = lambda: False,
-        same_species: bool = False,
+        same_species: bool = True,
     ) -> Dict[int, Optional[Path]]:
         """
         Download genomes for multiple watchlist entries concurrently.
@@ -1999,7 +1996,10 @@ class GenomeDownloadManager:
             cancelled: Asked before each fetch starts. Once it returns True
                 no new fetch starts; fetches already in progress finish.
             same_species: Take a GTDB genome only when its species is the
-                entry's (see fetch_gtdb_accession).
+                entry's (see fetch_gtdb_accession). A subspecies entry is
+                therefore not given the species' representative; its own
+                number is asked of NCBI instead, which is the closer
+                reference.
 
         Returns:
             Dict mapping taxid to Path (success) or None (failure). A genome

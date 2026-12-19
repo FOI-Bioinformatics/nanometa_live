@@ -153,16 +153,31 @@ def test_a_watched_entrys_gtdb_row_is_compared_too(rig, stored):
     assert stored == {4007169: "GCF_2.1"}
 
 
-def test_the_preparations_search_takes_the_first_row_as_before(rig, stored):
+def test_the_preparations_search_compares_the_species(rig, stored):
+    """The preparation's own search refuses another species too (owner
+    question 3 of plan 4g, answered 2026-12-19). It used to take the first
+    row GTDB returned, so a genome of another species was stored as the
+    watched organism's and confirmation testing aligned against it."""
     rig.web.gtdb = [("GCF_1.1", "Francisella novicida")]
     manager = GenomeDownloadManager(cache_dir=str(rig.data), scan=False)
-    accession, _row = manager.fetch_gtdb_accession("Francisella tularensis")
-    assert accession == "GCF_1.1"
-    assert manager.fetch_gtdb_accession("Francisella tularensis",
-                                        same_species=True) is None
+    assert manager.fetch_gtdb_accession("Francisella tularensis") is None
     manager.download_genomes_batch([{"db_taxid": 4007169,
                                      "name": "Francisella tularensis"}])
-    assert stored == {4007169: "GCF_1.1"}
+    assert stored == {}
+    rig.web.gtdb = [("GCF_2.1", "Francisella tularensis")]
+    manager.download_genomes_batch([{"db_taxid": 4007169,
+                                     "name": "Francisella tularensis"}])
+    assert stored == {4007169: "GCF_2.1"}
+
+
+def test_a_subspecies_is_not_given_the_species_representative(rig, stored):
+    """GTDB holds no subspecies, so the comparison refuses the species' row;
+    the fetch then asks NCBI for the subspecies' own number, which is the
+    closer reference."""
+    rig.web.gtdb = [("GCF_3.1", "Francisella tularensis")]
+    manager = GenomeDownloadManager(cache_dir=str(rig.data), scan=False)
+    assert manager.fetch_gtdb_accession(
+        "Francisella tularensis subsp. holarctica") is None
 
 
 def test_ncbi_is_asked_without_gtdbs_letters(rig, stored):
