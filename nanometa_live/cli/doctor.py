@@ -106,6 +106,8 @@ def _doctor_check_toolchain(report):
         _get_nextflow_version,
         _parse_semver,
     )
+    from nanometa_live.core.workflow.nextflow_launcher import (
+        NO_RUNTIME, NO_RUNTIME_REMEDY)
 
     py = sys.version_info
     report(
@@ -137,7 +139,9 @@ def _doctor_check_toolchain(report):
     else:
         local_t = _parse_semver(nf_version)
         floor_t = _parse_semver(_NEXTFLOW_MIN_VERSION)
-        if local_t is None:
+        if nf_version == NO_RUNTIME:
+            report("Nextflow", False, NO_RUNTIME, NO_RUNTIME_REMEDY)
+        elif local_t is None:
             # Unreadable output is a failure, not a pass. It usually means
             # Nextflow could not start at all -- most often no Java Runtime.
             report(

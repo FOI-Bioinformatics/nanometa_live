@@ -39,6 +39,36 @@ _NO_JAVA_RE = _re.compile(
 
 logger = logging.getLogger(__name__)
 
+
+def _nextflow_cannot_start(output: str) -> Optional["CheckResult"]:
+    """The CRITICAL row for a Nextflow that is on PATH and cannot start.
+
+    No Java: this read "Could not parse Nextflow version" as a warning, and
+    readiness said ready (app launched without the conda environment's
+    JAVA_HOME, 96-barcode live run, 2026-12-16). No runtime jar for this
+    account: the same, on the air-gapped rig run as an ordinary user
+    (2026-12-21). Either way every Start fails. None for other output.
+    """
+    from nanometa_live.core.workflow.nextflow_launcher import (
+        NO_RUNTIME_REMEDY, NO_RUNTIME_SENTENCE, runtime_missing)
+    if _NO_JAVA_RE.search(output):
+        return CheckResult(
+            "Nextflow Version", False, Severity.CRITICAL,
+            "Nextflow cannot find Java, so the run would not start",
+            details=(
+                "Start the application from the conda environment "
+                "that holds Nextflow (it sets JAVA_HOME), or set "
+                "JAVA_HOME to a Java 17 or later installation."
+            ),
+        )
+    if runtime_missing(output):
+        return CheckResult(
+            "Nextflow Version", False, Severity.CRITICAL,
+            f"{NO_RUNTIME_SENTENCE}, so the run would not start",
+            details=NO_RUNTIME_REMEDY,
+        )
+    return None
+
 # Mount-point prefixes where removable and network volumes appear, per OS.
 # Used by _database_on_removable_volume; deliberately a prefix table rather
 # than filesystem-type sniffing -- statvfs cannot name the fstype portably,
@@ -1328,21 +1358,9 @@ class ReadinessChecker:
                     f">= {floor_str}; the run will refuse to start. Update "
                     "the nf-core conda environment.",
                 )
-            if _NO_JAVA_RE.search(output):
-                # Nextflow is on PATH but its launcher finds no Java, so
-                # every Start fails. This read "Could not parse Nextflow
-                # version" as a warning, and readiness said ready (app
-                # launched without the conda environment's JAVA_HOME,
-                # 96-barcode live run, 2026-12-16).
-                return CheckResult(
-                    "Nextflow Version", False, Severity.CRITICAL,
-                    "Nextflow cannot find Java, so the run would not start",
-                    details=(
-                        "Start the application from the conda environment "
-                        "that holds Nextflow (it sets JAVA_HOME), or set "
-                        "JAVA_HOME to a Java 17 or later installation."
-                    ),
-                )
+            cannot_start = _nextflow_cannot_start(output)
+            if cannot_start is not None:
+                return cannot_start
             return CheckResult(
                 "Nextflow Version", False, Severity.WARNING,
                 "Could not parse Nextflow version from output",

@@ -32,6 +32,8 @@ from nanometa_live.core.workflow.bundle_children import (
     run_child,
 )
 from nanometa_live.core.utils.paths import CALLBACK_CACHE_RE
+from nanometa_live.core.workflow.nextflow_launcher import (
+    NO_RUNTIME, NO_RUNTIME_REMEDY, NO_RUNTIME_SENTENCE)
 from nanometa_live.core.workflow.bundle_import_marker import (
     clear_marker,
     write_marker,
@@ -1642,7 +1644,10 @@ class BundleManager:
             local_nf = _get_nextflow_version()
             floor_t = _parse_semver(nf_floor)
             local_t = _parse_semver(local_nf)
-            if local_nf in ("not found", "error", "unknown") or local_t is None:
+            if local_nf == NO_RUNTIME:
+                report["warnings"].append(
+                    f"{NO_RUNTIME_SENTENCE}. {NO_RUNTIME_REMEDY}")
+            elif local_nf in ("not found", "error", "unknown") or local_t is None:
                 report["warnings"].append(
                     f"Could not determine the field machine's Nextflow version "
                     f"({local_nf}); the bundled pipeline requires Nextflow "
@@ -4038,6 +4043,7 @@ def _parse_semver(version_str: str):
     )
 
 
+
 def _get_nextflow_version() -> str:
     """Return the Nextflow version string in 'X.Y.Z build N' form.
 
@@ -4065,6 +4071,10 @@ def _get_nextflow_version() -> str:
         match = re.search(r"version\s+(\S+)\s+build\s+(\d+)", output)
         if match:
             return f"{match.group(1)} build {match.group(2)}"
+        from nanometa_live.core.workflow.nextflow_launcher import (
+            runtime_missing)
+        if runtime_missing(output):
+            return NO_RUNTIME
         # Fallback: only a line that genuinely looks like a version. Prose
         # (a Java error, "command not found") must not be passed off as one.
         for line in output.split("\n"):
@@ -4142,8 +4152,11 @@ def _check_version_compatibility(
     for tool, bundle_ver in bundle_versions.items():
         local_ver = local_versions.get(tool, "not found")
 
-        # Skip tools that are not found or had errors
-        if bundle_ver in ("not found", "unknown", "error"):
+        # Skip tools that are not found or had errors. A Nextflow without
+        # its runtime is stated by the minimum-version check.
+        if bundle_ver in ("not found", "unknown", "error", NO_RUNTIME):
+            continue
+        if local_ver == NO_RUNTIME:
             continue
         if local_ver in ("not found", "unknown", "error"):
             if tool in _BUILD_ONLY_TOOLS:
