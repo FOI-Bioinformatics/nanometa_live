@@ -2616,10 +2616,31 @@ export warning, the import warning and the doctor's row (reading the imported
 installation, `40fcbdbe`) all stated. Evidence:
 `/Volumes/Notetaking/rig-2026-12-19/FINDINGS.md`.
 
-**Still not proven:** native amd64 hardware (this was emulation), setuid or
-unprivileged apptainer (the containers ran `--privileged` as root), a real
-field kernel, a Kraken2 database of field size (the 566 MB virus-zymo
-database was used), real-time mode, docker and conda bundles. Apptainer
+**Real time and an ordinary user on the rig (2026-12-21).** The same bundle,
+database and reads. Real time: the reads arrived as 12 files, two every 20 s;
+the first verdict came 41 s after the first file, the run ended on the
+pipeline's own inactivity timer (`final_status: completed`, 414 of 414
+tasks, 0 pulls), and the verdict, the four alerts and every row of
+`validation_results.json` equal the batch run's. An ordinary user (uid 1001,
+no capabilities, non-setuid apptainer in user namespaces) ran verify, import
+and a batch run: 84 of 84 tasks, 0 pulls, results equal to the root run.
+That needed `enable overlay = no` in `apptainer.conf`: under this emulation
+an image mounted through squashfuse with a kernel overlay above it fails at
+exec ("invalid argument"), and `APPTAINER_UNDERLAY` does not reach a task,
+because Nextflow starts the container under `env -`. One defect found and
+fixed: Nextflow whose get.nextflow.io launcher has no runtime jar for the
+account (installed by root) printed "Downloading nextflow dependencies" and
+no version, and the import, the doctor and readiness said only "unknown" or
+"Could not parse"; `core/workflow/nextflow_launcher.py` now names the cause
+and the remedy for all three, and readiness is CRITICAL
+(`tests/test_nextflow_without_runtime.py`). The bundle does not carry the
+runtime jar. Evidence: `/Volumes/Notetaking/rig-2026-12-21/FINDINGS.md`.
+
+**Still not proven:** native amd64 hardware (this was emulation), setuid
+apptainer, apptainer's default overlay path for an ordinary user (see
+above), a real field kernel, a Kraken2 database of field size (the 566 MB
+virus-zymo database was used), real-time mode at many barcodes or for hours,
+docker and conda bundles. Apptainer
 cannot use a folder on a Docker Desktop bind mount as `APPTAINER_TMPDIR`
 for a `docker://` conversion ("failed to find mount point"); SIF files on
 the bind mount pull and run.
