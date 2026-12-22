@@ -131,6 +131,22 @@ class TestScenarioRunnerCommands:
         params_path = cmd[cmd.index("-params-file") + 1]
         return _json.loads(Path(params_path).read_text())
 
+    @pytest.mark.parametrize("name", ["batch_default", "realtime"])
+    def test_every_scenario_carries_the_hosts_memory_ceiling(
+        self, tmp_path, name
+    ):
+        """A stub task does no work, but the local executor still refuses a
+        request above the machine's memory. The Kraken2 tasks ask for
+        kraken2_memory_gb (12 GB by default), so on an 8.7 GB build machine
+        every scenario failed before an environment was built (air-gapped
+        rig, 2026-12-22). The scenario sends the main launch's ceiling."""
+        with patch(
+            "nanometa_live.core.config.parameter_mapping._host_memory_bytes",
+            return_value=9 * 1024 ** 3,
+        ):
+            params = self._params(self._run(tmp_path, _scenario(name)))
+        assert params["max_memory"] == "7.GB"
+
     def test_batch_scenario_gets_stub_kraken_db_and_samplesheet(self, tmp_path):
         cmd = self._run(tmp_path, _scenario("batch_default"))
         params = self._params(cmd)
@@ -177,3 +193,65 @@ class TestScenarioRunnerCommands:
             names = tar.getnames()
         for required in KRAKEN_REQUIRED_FILES:
             assert any(n.endswith(required) for n in names)
+
+
+class TestAFailedScenarioStatesItsCause:
+    """A failed scenario's warning read "Check '.nextflow.log' file for
+    details; ERROR ~ Pipeline failed", and that log sits in the export's
+    staging folder, which is removed afterwards. On the rig of 2026-12-22
+    the cause was only in the log: "Task requirement exceeds available
+    memory -- req: 12 GB; avail: 8.7 GB"."""
+
+    LOG = (
+        "Dec-22 17:48:14.470 [Task submitter] DEBUG nextflow.Session - x\n"
+        "  error [nextflow.exception.ProcessUnrecoverableException]: Task "
+        "requirement exceeds available memory -- req: 12 GB; avail: 8.7 GB\n"
+        "  error [java.lang.InterruptedException]: java.lang.Interrupted\n"
+    )
+
+    def test_the_warning_carries_the_logs_first_error(self, tmp_path):
+        pipeline = tmp_path / "pipeline"
+        pipeline.mkdir()
+        (pipeline / "main.nf").write_text("workflow {}\n")
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        scenario = _scenario("batch_default")
+
+        def fake_run(cmd, **kwargs):
+            Path(kwargs["cwd"], ".nextflow.log").write_text(self.LOG)
+            return subprocess.CompletedProcess(
+                cmd, 1, stdout="ERROR ~ Pipeline failed.\n"
+                " -- Check '.nextflow.log' file for details\n", stderr="")
+
+        with patch(
+            "nanometa_live.core.workflow.bundle_manager.run_child",
+            side_effect=fake_run,
+        ):
+            ok, msg = BundleManager._run_pre_warm_scenario(
+                scenario=scenario, pipeline_dir=pipeline, staging=staging,
+                env={})
+        assert not ok
+        assert msg.startswith(
+            "Task requirement exceeds available memory -- req: 12 GB; "
+            "avail: 8.7 GB"), msg
+        assert "InterruptedException" not in msg
+
+    def test_without_a_log_the_output_tail_is_kept(self, tmp_path):
+        pipeline = tmp_path / "pipeline"
+        pipeline.mkdir()
+        (pipeline / "main.nf").write_text("workflow {}\n")
+        staging = tmp_path / "staging"
+        staging.mkdir()
+
+        def fake_run(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 2, stdout="",
+                                               stderr="boom\n")
+
+        with patch(
+            "nanometa_live.core.workflow.bundle_manager.run_child",
+            side_effect=fake_run,
+        ):
+            ok, msg = BundleManager._run_pre_warm_scenario(
+                scenario=_scenario("batch_default"), pipeline_dir=pipeline,
+                staging=staging, env={})
+        assert not ok and msg == "boom"

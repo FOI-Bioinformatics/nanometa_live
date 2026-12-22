@@ -430,6 +430,30 @@ _PIPELINE_IGNORE_PATTERNS = (
 _LOCAL_STUB_DB_ARCHIVE = "@local_stub_db_archive"
 
 
+_NEXTFLOW_ERROR_RE = re.compile(r"^\s*error \[[^\]]+\]: (.+)$")
+
+
+def _nextflow_log_cause(log_path: Path) -> Optional[str]:
+    """The first ``error [<type>]: <message>`` line of a Nextflow log.
+
+    A failed pre-warm scenario's own output reads only "Check
+    '.nextflow.log' file for details", and that log sits in the export's
+    staging folder, which is removed afterwards; on the rig of 2026-12-22
+    the cause ("Task requirement exceeds available memory -- req: 12 GB;
+    avail: 8.7 GB") was only in the log. None when the log is absent or
+    holds no such line.
+    """
+    try:
+        with open(log_path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                match = _NEXTFLOW_ERROR_RE.match(line)
+                if match:
+                    return match.group(1).strip()[:300]
+    except OSError:
+        return None
+    return None
+
+
 def _prepare_scenario_inputs(
     scenario_dir: Path, scenario_params: Dict[str, Any]
 ) -> Tuple[Dict[str, Any], List[str]]:
@@ -3419,6 +3443,16 @@ class BundleManager:
         scenario_params, _ = _prepare_scenario_inputs(
             scenario_dir, dict(scenario.get("params", {}))
         )
+        # A stub task does no work, but the local executor still refuses a
+        # request above the machine's memory: the Kraken2 tasks ask for
+        # kraken2_memory_gb (12 GB by default), and on an 8.7 GB build
+        # machine every scenario failed before an environment was built
+        # (air-gapped rig, 2026-12-22). The main launch sends this ceiling.
+        from nanometa_live.core.config.parameter_mapping import (
+            resource_ceiling_params,
+        )
+        for key, value in resource_ceiling_params({}).items():
+            scenario_params.setdefault(key, value)
 
         # Params travel as a typed JSON file: under the strict parser
         # (Nextflow 26.04+) CLI ``--flag value`` params arrive as strings
@@ -3451,7 +3485,9 @@ class BundleManager:
 
         if result.returncode != 0:
             tail = (result.stderr or result.stdout or "").splitlines()[-5:]
-            return False, "; ".join(tail) or f"exit {result.returncode}"
+            detail = "; ".join(tail) or f"exit {result.returncode}"
+            cause = _nextflow_log_cause(scenario_dir / ".nextflow.log")
+            return False, f"{cause} ({detail})" if cause else detail
         return True, "ok"
 
     def _collect_tool_versions(self) -> Dict[str, str]:
