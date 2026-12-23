@@ -2654,12 +2654,24 @@ took 5 h 7 min with the field home on a macOS folder shared into Docker
 (virtiofs; about 6 min of CPU), which measures the rig's storage, not a
 field laptop's disk. Evidence: `/Volumes/Notetaking/rig-2026-12-22/FINDINGS.md`.
 
+**A docker bundle on the rig (2026-12-23).** Built with the Mac's Docker
+daemon (`--target-platform linux/amd64`: 25 images, 3,896 MB, no warning);
+the field machine ran a Docker daemon of its own with no network. verify,
+import (`docker load` of 25 images, 8 min) and doctor passed, and the run
+completed 84 of 84 tasks with no pull attempt and results equal to the
+singularity and conda runs. No product defect. A Docker daemon nested in a
+container needs the cgroup v2 step of the docker:dind entrypoint, run as the
+container's first process; without it every task failed with "cannot enter
+cgroupv2 /sys/fs/cgroup/docker". Evidence:
+`/Volumes/Notetaking/rig-2026-12-23/FINDINGS.md`.
+
 **Still not proven:** native amd64 hardware (this was emulation), setuid
 apptainer, apptainer's default overlay path for an ordinary user (see
 above), a real field kernel, a field machine of another distribution or
 glibc than the conda bundle's build machine, a conda import on a local
 disk, a Kraken2 database of field size (the 566 MB virus-zymo database was
-used), real-time mode at many barcodes or for hours, docker bundles. Apptainer
+used), real-time mode at many barcodes or for hours, a docker bundle on
+Docker Desktop (macOS or Windows) or on an arm64 field machine. Apptainer
 cannot use a folder on a Docker Desktop bind mount as `APPTAINER_TMPDIR`
 for a `docker://` conversion ("failed to find mount point"); SIF files on
 the bind mount pull and run.
