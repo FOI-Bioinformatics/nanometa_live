@@ -2636,11 +2636,30 @@ and the remedy for all three, and readiness is CRITICAL
 (`tests/test_nextflow_without_runtime.py`). The bundle does not carry the
 runtime jar. Evidence: `/Volumes/Notetaking/rig-2026-12-21/FINDINGS.md`.
 
+**A conda bundle on the rig (2026-12-22/23).** Build and field machine from
+one image with Miniforge (build and field must share OS and architecture);
+the field home at another path than the build prefix. The first export
+built no environment: every pre-warm scenario failed because the `-stub`
+Kraken2 tasks still ask for `kraken2_memory_gb` (12 GB) and the 8.7 GB build
+machine's local executor refused it, and each warning said only "Check
+'.nextflow.log'", a log in the staging folder the export removes. Each
+scenario now sends the main launch's host ceiling (`resource_ceiling_params`)
+and a failed one leads with its log's first `error [...]` line (`87325775`;
+`tests/test_prewarm_scenarios.py`). Then: a 3,747 MB bundle of 246,295
+files with 29 environments, verify and import without a warning, doctor all
+PASS, and an air-gapped run of 84 of 84 tasks that created or solved no
+environment, used 17 relocated environments under the field home's
+`conda_cache`, and gave results equal to the singularity runs. The import
+took 5 h 7 min with the field home on a macOS folder shared into Docker
+(virtiofs; about 6 min of CPU), which measures the rig's storage, not a
+field laptop's disk. Evidence: `/Volumes/Notetaking/rig-2026-12-22/FINDINGS.md`.
+
 **Still not proven:** native amd64 hardware (this was emulation), setuid
 apptainer, apptainer's default overlay path for an ordinary user (see
-above), a real field kernel, a Kraken2 database of field size (the 566 MB
-virus-zymo database was used), real-time mode at many barcodes or for hours,
-docker and conda bundles. Apptainer
+above), a real field kernel, a field machine of another distribution or
+glibc than the conda bundle's build machine, a conda import on a local
+disk, a Kraken2 database of field size (the 566 MB virus-zymo database was
+used), real-time mode at many barcodes or for hours, docker bundles. Apptainer
 cannot use a folder on a Docker Desktop bind mount as `APPTAINER_TMPDIR`
 for a `docker://` conversion ("failed to find mount point"); SIF files on
 the bind mount pull and run.
