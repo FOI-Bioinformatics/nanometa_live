@@ -631,6 +631,7 @@ class BackendManager(BackendTransitions):
         ("chopper_maxlength", "Maximum read length"),
         ("chopper_quality", "Minimum read quality"),
         ("filtlong_min_length", "Filtlong minimum length"),
+        ("blast_validation", "Confirmation testing"),
         *CONFIRMATION_SETTING_KEYS,
         ("validation_method", "Validation method"),
     )

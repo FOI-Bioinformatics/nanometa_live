@@ -169,7 +169,7 @@ class StateHub:
         # (readiness then reads as not checked).
         self._readiness_service = readiness
         self._clock = clock
-        # Dates the data (data_changed_at); ``clock`` paces the ticks.
+        # Dates the throughput samples; ``clock`` paces the ticks.
         self._wall_clock = wall_clock
 
         # Serialises tick(); snapshot() and subscribe() never wait on it
@@ -379,7 +379,7 @@ class StateHub:
             dir_exists = new_exists
             if (new_dir, new_fp) != (results_dir, fingerprint):
                 epoch += 1
-                changed_at = self._wall_clock()
+                changed_at = walk_snapshot.newest(new_dir)
                 pending.append(("results.changed",
                                 {"epoch": epoch, "results_dir": new_dir}))
             results_dir, fingerprint = new_dir, new_fp

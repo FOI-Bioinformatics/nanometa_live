@@ -159,6 +159,38 @@ def test_pending_is_asked_of_the_results_not_of_the_page(tmp_path):
     assert "ACTION REQUIRED" in said and PENDING not in said
 
 
+def _critical_banner(tmp_path):
+    return _run_verdict_banner(
+        tmp_path, available_samples=["barcode01"],
+        taxid_to_samples={1392: [_sample("barcode01", 1000)]},
+        detections=[{"name": "Bacillus anthracis", "taxid": 1392,
+                     "detected_taxid": 1392, "reads": 1000,
+                     "threat_level": "critical", "alert_threshold": 10}])
+
+
+def test_a_run_without_confirmation_testing_is_not_pending(tmp_path):
+    """"Pending" announced a result that would never come."""
+    results = tmp_path / "results"
+    results.mkdir(exist_ok=True)
+    (results / ".nanometa.run.json").write_text(json.dumps(
+        {"analysis_settings": {"blast_validation": False}}))
+    said = _critical_banner(tmp_path)
+    assert "ACTION REQUIRED" in said and PENDING not in said
+    assert "confirmation testing is off" in said
+
+
+def test_what_the_run_recorded_outranks_the_present_setting(tmp_path):
+    from nanometa_live.core.workflow.confirmation_settings import (
+        confirmation_off)
+    record = tmp_path / ".nanometa.run.json"
+    assert confirmation_off(str(tmp_path), {"blast_validation": False})
+    assert not confirmation_off(str(tmp_path), {})
+    record.write_text(json.dumps({"analysis_settings": {"blast_validation": True}}))
+    assert not confirmation_off(str(tmp_path), {"blast_validation": False})
+    record.write_text(json.dumps({"analysis_settings": {"qc_tool": "chopper"}}))
+    assert confirmation_off(str(tmp_path), {"blast_validation": False})
+
+
 # -- Wiring regression ---------------------------------------------------
 
 

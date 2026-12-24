@@ -811,8 +811,8 @@ without a value), `label`, `mean_q` and `mean_q_text`. `waiting` is the
 waiting banner's sentence while a run is active, before its first batch
 and within 600 s of its start, else null; `waiting_until` is the server
 time at which it stops applying, so a client drops it then without a
-request. `data_changed_at` is when the server first observed the results'
-last change (seconds since the epoch; no file is read for it).
+request. `data_changed_at` is when the newest result file was written
+(seconds since the epoch; null without a file).
 
 `/dashboard/samples` is the sample table: one row per sample of the hub's
 list (`rows`), each with `status` (`processing`, `no_reads`, `complete`,
@@ -966,8 +966,8 @@ no report of the sample is on disk). The other fields:
   each `heading`, `count`, `count_text`, `note`, `subtitle`),
   `filter_delta_text` (the share removed, stated against the filter's own
   kept count), `classification_rate` (a banded value, below) and
-  `data_changed_at` (when the server first observed the results' last
-  change; null when unknown, never the time of the request). The raw slot
+  `data_changed_at` (when the newest result file was written; null
+  without one, never the time of the request). The raw slot
   is fastp's or chopper's pre-filter count, never the batch statistics'
   estimate; the first subtitle names the filter whose count is shown, else
   the configured QC tool.

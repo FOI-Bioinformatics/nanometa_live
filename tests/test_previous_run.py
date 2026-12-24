@@ -45,7 +45,7 @@ def test_header_names_the_run(tmp_path):
     prev = previous_run_status(str(_results(tmp_path, **COMPLETED)))
     color, text, details = previous_run_header(prev)
     assert color == "blue" and text == "LAST RUN"
-    assert "Completed at 12:12" in details
+    assert "Completed on 2026-10-05 at 12:12" in details
     assert "ran 3 h 12 min" in details
     assert "Start Analysis begins a new one" in details
 
@@ -55,7 +55,7 @@ def test_stopped_and_error_runs(tmp_path):
         tmp_path, final_status="stopped", stop_reason="operator",
         written_at="2026-10-05T09:00:00", ended_at="2026-10-05T09:30:00")))
     color, _text, details = previous_run_header(stopped)
-    assert color == "orange" and "Stopped (operator) at 09:30" in details
+    assert color == "orange" and "Stopped (operator) on 2026-10-05 at 09:30" in details
 
 
 def test_error_run(tmp_path):
@@ -63,7 +63,7 @@ def test_error_run(tmp_path):
         tmp_path, final_status="error", written_at="2026-10-05T09:00:00",
         ended_at="2026-10-05T09:05:00")))
     color, _text, details = previous_run_header(err)
-    assert color == "red" and "Ended with an error at 09:05" in details
+    assert color == "red" and "Ended with an error on 2026-10-05 at 09:05" in details
 
 
 def test_no_metadata_is_none(tmp_path):
@@ -107,7 +107,7 @@ def _config(d):
 def test_status_header_shows_last_run_when_idle(tmp_path):
     d = _results(tmp_path, **COMPLETED)
     color, text, details = _status_fn()({"running": False}, _config(d))
-    assert text == "LAST RUN" and "Completed at 12:12" in details
+    assert text == "LAST RUN" and "Completed on 2026-10-05 at 12:12" in details
 
 
 def test_running_status_is_never_a_previous_run(tmp_path):
@@ -148,7 +148,7 @@ def test_visualization_mode_names_the_run(tmp_path):
     config = {**_config(d), "visualization_only": True}
     _color, text, details = _status_fn()({"running": False}, config)
     assert text == "VIEWING"
-    assert "Completed at 12:12" in details
+    assert "Completed on 2026-10-05 at 12:12" in details
 
 
 def test_visualization_mode_without_metadata_is_unchanged(tmp_path):

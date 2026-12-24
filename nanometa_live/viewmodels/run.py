@@ -307,7 +307,11 @@ def header_status(status: Optional[Mapping[str, Any]],
         details = [f"Run stopped ({reason})"]
         ended_at = status.get("ended_at")
         if ended_at:
-            details.append(f"at {str(ended_at)[11:19] or ended_at}")
+            # With its date: the header of an application left open keeps
+            # stating a run that ended days ago.
+            day, clock = str(ended_at)[:10], str(ended_at)[11:19]
+            details.append(f"on {day} at {clock}" if clock
+                           else f"at {ended_at}")
         processed = status.get("files_processed")
         if processed is not None:
             details.append(f"{processed} files processed")

@@ -86,8 +86,8 @@ class QcStageSlotView(BaseModel):
 
 class QcStageStripView(BaseModel):
     """Raw, quality-filtered and classified reads. ``data_changed_at`` is
-    when this server last saw the results change (epoch seconds), not the
-    age of the data; null without a time."""
+    when the newest result file was written (epoch seconds); null without
+    one."""
     raw: QcStageSlotView
     filtered: QcStageSlotView
     classified: QcStageSlotView

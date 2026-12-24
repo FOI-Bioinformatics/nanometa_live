@@ -14,7 +14,7 @@
   "epoch": 7,
   "header": {
     "color": "orange",
-    "details": "Run stopped (operator), at 09:30:12, 14 files processed",
+    "details": "Run stopped (operator), on 2026-11-27 at 09:30:12, 14 files processed",
     "text": "Stopped"
   },
   "offline": false,

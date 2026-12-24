@@ -17,6 +17,7 @@ import dash_bootstrap_components as dbc
 from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.utils.sample_detector import get_available_samples, get_sample_file_mapping
 from nanometa_live.core.utils.loader_utils import check_data_freshness
+from nanometa_live.core.utils.time_text import moment
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.app import background_callback_manager
@@ -166,15 +167,14 @@ def register_indicators(app, backend_manager):
         """
         Update the live indicator in the header.
 
-        The displayed timestamp reflects the last time the results
-        fingerprint advanced (i.e. real data arrived), not the wall
-        clock of the polling tick. When the configured outdir exists
+        The displayed timestamp is when the newest result file was
+        written, not the wall clock of the polling tick. When the configured outdir exists
         but no data has arrived yet, render "no data yet" instead of
         a misleading current-time stamp.
         """
         fp_ts = (fingerprint or {}).get("ts") if isinstance(fingerprint, dict) else None
         if fp_ts:
-            data_time = time.strftime("%H:%M:%S", time.localtime(fp_ts))
+            data_time = moment(fp_ts)
         else:
             data_time = None
 

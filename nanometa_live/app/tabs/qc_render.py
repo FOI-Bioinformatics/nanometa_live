@@ -7,7 +7,6 @@ functions here only lay those decisions out as Dash components, in the
 colours the Dash tab gives each level: green, amber, red and grey (the React
 page shows a level by its word and icon instead).
 """
-import time
 from typing import Any, Dict, List, Optional
 
 import dash_bootstrap_components as dbc
@@ -18,6 +17,7 @@ from nanometa_live.app.components.organism_components import (
     BaseQualityCard,
     ReadStatisticsCard,
 )
+from nanometa_live.core.utils.time_text import moment
 from nanometa_live.viewmodels.qc import (
     TONE_ACTION,
     TONE_GOOD,
@@ -85,11 +85,11 @@ def _arrow(text: str, level: Optional[str]) -> html.Div:
 
 
 def time_line(data_changed_at: Optional[float]) -> Optional[str]:
-    """"Last updated HH:MM:SS" of the time the results last changed, in
-    local time; None without one."""
+    """"Last updated HH:MM:SS" of the time the results last changed, with
+    the date unless it is today's (``moment``); None without one."""
     if data_changed_at is None:
         return None
-    return f"{LAST_UPDATED} {time.strftime('%H:%M:%S', time.localtime(data_changed_at))}"
+    return f"{LAST_UPDATED} {moment(data_changed_at)}"
 
 
 def render_stage_strip(stage: Optional[StageStrip]) -> html.Div:

@@ -1636,7 +1636,7 @@
         "type": "object"
       },
       "DashboardViewModel": {
-        "description": "The Dashboard's tiles of one sample or of all samples together. The\ntwo counts are null in every state but \"ok\" (not measured, never zero).\n``quality``, ``waiting`` (the waiting banner's sentence, with\n``waiting_until``, when it stops applying) and ``data_changed_at`` (when this server last saw the results change, not\nthe age of the data) describe the results folder.",
+        "description": "The Dashboard's tiles of one sample or of all samples together. The\ntwo counts are null in every state but \"ok\" (not measured, never zero).\n``quality``, ``waiting`` (the waiting banner's sentence, with\n``waiting_until``, when it stops applying) and ``data_changed_at`` (when the newest\nresult file was written) describe the results folder.",
         "properties": {
           "data_changed_at": {
             "anyOf": [
@@ -5430,7 +5430,7 @@
         "type": "object"
       },
       "QcStageStripView": {
-        "description": "Raw, quality-filtered and classified reads. ``data_changed_at`` is\nwhen this server last saw the results change (epoch seconds), not the\nage of the data; null without a time.",
+        "description": "Raw, quality-filtered and classified reads. ``data_changed_at`` is\nwhen the newest result file was written (epoch seconds); null without\none.",
         "properties": {
           "classification_rate": {
             "$ref": "#/components/schemas/QcBandedView"

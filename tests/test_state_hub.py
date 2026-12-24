@@ -1205,9 +1205,10 @@ class TestConfigChanged:
 
 
 class TestDataChangedAt:
-    """The hub records the wall time at which the freshness epoch last
-    moved (``HubSnapshot.data_changed_at``): set in the tick that observes
-    the change, never on a quiet tick, with no file access of its own."""
+    """``HubSnapshot.data_changed_at`` is when the newest result file was
+    written, taken from the tick's own walk when the epoch moves. It was the
+    time the hub first saw the change, so an old folder opened now read
+    "Updated" now (operator review of 2026-12-24)."""
 
     def _hub(self, tmp_path):
         from nanometa_live.api.hub import StateHub
@@ -1224,19 +1225,23 @@ class TestDataChangedAt:
         hub, results = self._hub(tmp_path)
         hub.tick()
         first = hub.snapshot()
-        assert first.epoch == 1 and first.data_changed_at is not None
+        assert first.epoch == 1
+        newest = max(p.stat().st_mtime for p in results.rglob("*")
+                     if p.is_file())
+        assert first.data_changed_at == pytest.approx(newest)
         for _ in range(3):
             assert hub.tick() == []
             snap = hub.snapshot()
             assert (snap.epoch, snap.data_changed_at) == (
                 1, first.data_changed_at)
         report = results / "kraken2" / "barcode01.kraken2.report.txt"
-        later = time.time() - 10
+        later = newest + 5
+        assert later < time.time()
         os.utime(report, (later, later))
         hub.tick()
         moved = hub.snapshot()
         assert moved.epoch == 2
-        assert moved.data_changed_at > first.data_changed_at
+        assert moved.data_changed_at == pytest.approx(later)
         assert hub.tick() == []
         assert hub.snapshot().data_changed_at == moved.data_changed_at
 
@@ -1254,14 +1259,13 @@ class TestDataChangedAt:
         load.assert_not_called()
         assert hub.snapshot().data_changed_at == before
 
-    def test_the_default_wall_clock_is_epoch_seconds(self, tmp_path):
+    def test_a_folder_without_results_has_no_time(self, tmp_path):
         from nanometa_live.api.hub import StateHub
         from nanometa_live.api.config_service import ConfigService
         backend = Backend()
         hub = StateHub(backend, ConfigService({"main_dir": str(tmp_path)}, backend=backend))
-        start = time.time()
         hub.tick()
-        assert start <= hub.snapshot().data_changed_at <= time.time()
+        assert hub.snapshot().data_changed_at is None
 
 
 def test_quiet_tick_cost_unchanged_with_throughput(test_datasets):

@@ -30,6 +30,7 @@ from __future__ import annotations
 import fnmatch
 import glob
 import os
+import time
 from typing import Dict, List, Optional, Set, Tuple
 
 
@@ -37,7 +38,7 @@ class WalkSnapshot:
     """One walk of the watched folders of one results folder."""
 
     __slots__ = ("epoch", "roots", "dirs", "files", "names", "children",
-                 "_subtree", "asked", "settling")
+                 "_subtree", "asked", "settling", "newest")
 
     def __init__(self) -> None:
         self.epoch = -1
@@ -45,6 +46,9 @@ class WalkSnapshot:
         # newest file of a watched folder was inside the stability window.
         self.asked: Optional[str] = None
         self.settling = False
+        # Newest mtime of the files the walk looked at, a saturated folder's
+        # included; 0.0 without any.
+        self.newest = 0.0
         self.roots: Set[str] = set()
         # folder -> [newest mtime, summed size, file count] of its own files
         self.dirs: Dict[str, List[float]] = {}
@@ -165,6 +169,8 @@ def scan(directory: str, cap: int,
             record.names[root] = names
             record.children[root] = children
         stack.extend(reversed(subdirs))
+    if record is not None:
+        record.newest = max(record.newest, latest)
     return latest, files_seen
 
 
@@ -228,6 +234,17 @@ def settling(asked_dir: str) -> bool:
     walk was of another folder (another caller walked since)."""
     snap = _snapshot
     return bool(snap is not None and snap.asked == asked_dir and snap.settling)
+
+
+def newest(asked_dir: str) -> Optional[float]:
+    """When the newest result file of ``asked_dir`` was written, as the last
+    walk saw it (never in the future); None without a file, or when the last
+    walk was of another folder. What dates the data on screen: the time this
+    process first saw a change made an old folder read as just updated."""
+    snap = _snapshot
+    if snap is None or snap.asked != asked_dir or not snap.newest:
+        return None
+    return min(snap.newest, time.time())
 
 
 def current() -> Optional[WalkSnapshot]:

@@ -100,7 +100,7 @@ def format_duration(seconds: Optional[int]) -> str:
 
 def _clock(iso: Optional[str]) -> Optional[str]:
     try:
-        return datetime.fromisoformat(iso).strftime("%H:%M") if iso else None
+        return datetime.fromisoformat(iso).strftime("on %Y-%m-%d at %H:%M") if iso else None
     except (TypeError, ValueError):
         return None
 
@@ -116,7 +116,7 @@ def _ran_for(seconds: Optional[int]) -> str:
 def previous_run_header(prev: PreviousRun) -> Tuple[str, str, str]:
     """(colour, text, details) for the header's status line."""
     at = _clock(prev.ended_at)
-    when = f" at {at}" if at else ""
+    when = f" {at}" if at else ""
     if prev.run_state == "completed":
         color, outcome = "blue", f"Completed{when}"
     elif prev.run_state == "stopped":

@@ -12,6 +12,8 @@ from datetime import datetime
 from dash import html
 import dash_bootstrap_components as dbc
 
+from nanometa_live.core.utils.time_text import moment
+
 
 def ActionRow(buttons, align: str = "end", gap: int = 2, className: str = "") -> html.Div:
     """A horizontal row of action buttons with consistent alignment and spacing.
@@ -817,7 +819,7 @@ def LastUpdatedBadge(
 
     try:
         dt = datetime.fromisoformat(timestamp)
-        time_str = dt.strftime("%H:%M:%S")
+        time_str = moment(dt.timestamp())
     except (ValueError, TypeError):
         time_str = str(timestamp)
 

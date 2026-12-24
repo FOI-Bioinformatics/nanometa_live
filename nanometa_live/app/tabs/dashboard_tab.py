@@ -890,10 +890,9 @@ def register_dashboard_callbacks(app: Dash):
         Input("results-fingerprint", "data"),
         [
             State("app-config", "data"),
-            State("dashboard-last-updated", "data")
         ]
     )
-    def update_data_freshness(fingerprint, config, last_updated):
+    def update_data_freshness(fingerprint, config):
         """
         Update data freshness timestamp and badge.
 
@@ -909,22 +908,16 @@ def register_dashboard_callbacks(app: Dash):
             # existing badge instead of stamping a wall-clock time.
             raise PreventUpdate
 
-        now = datetime.now().isoformat()
-        update_interval = config.get("update_interval_seconds", 10)
-        stale_threshold = update_interval * 2
-
-        # Check staleness against previous timestamp
-        stale = False
-        if last_updated:
-            try:
-                last_dt = datetime.fromisoformat(last_updated)
-                age_seconds = (datetime.now() - last_dt).total_seconds()
-                if age_seconds > stale_threshold:
-                    stale = True
-            except (ValueError, TypeError):
-                pass
-
-        return now, LastUpdatedBadge(timestamp=now, stale=stale)
+        # When the newest result file was written, not when this tab first
+        # saw it: an old folder opened now is old data.
+        at = fingerprint.get("ts") if isinstance(fingerprint, dict) else None
+        if not at:
+            return None, LastUpdatedBadge(timestamp=None)
+        written = datetime.fromtimestamp(at)
+        stale_after = config.get("update_interval_seconds", 10) * 2
+        stale = (datetime.now() - written).total_seconds() > stale_after
+        return written.isoformat(), LastUpdatedBadge(
+            timestamp=written.isoformat(), stale=stale)
 
     # ---- Export Results callbacks ----
     @app.callback(

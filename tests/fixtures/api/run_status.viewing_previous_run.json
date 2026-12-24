@@ -14,7 +14,7 @@
   "epoch": 7,
   "header": {
     "color": "blue",
-    "details": "Completed at 09:12 (ran 1 h 12 min). Results shown are from that run; Start Analysis begins a new one.",
+    "details": "Completed on 2026-11-27 at 09:12 (ran 1 h 12 min). Results shown are from that run; Start Analysis begins a new one.",
     "text": "LAST RUN"
   },
   "offline": false,

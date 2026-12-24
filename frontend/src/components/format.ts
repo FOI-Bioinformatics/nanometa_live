@@ -13,6 +13,17 @@ export function clock(at: number): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
+/**
+ * A moment on the page: the time, with its date unless it is today's ("today"
+ * by `now`). As moment() in nanometa_live/core/utils/time_text.py: a time
+ * alone let last week's results read as this morning's.
+ */
+export function moment(at: number, now: number): string {
+  const d = new Date(at)
+  if (d.toDateString() === new Date(now).toDateString()) return clock(at)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock(at)}`
+}
+
 /** The word that leads every stale mark. */
 export const STALE_WORD = 'Not current'
 

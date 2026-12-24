@@ -4420,8 +4420,8 @@ The API changes only by addition within v1.
   `::test_the_table_memo_is_reset_by_both_paths`). The key holds each
   sample's whole record, so a newly declared negative control rebuilds it.
   `data_changed_at` (the freshness badge) is handed in by the caller: the
-  hub records when its epoch last moved and Dash passes its fingerprint
-  Store's time; walking the watched folders per request cost 61.6 ms at 96
+  hub takes it from its own walk and Dash passes its fingerprint Store's
+  time; walking the watched folders per request cost 61.6 ms at 96
   samples of 60 batches (`::test_the_view_walks_no_watched_folder`).
 - **The throughput buffer lives on the server and is advanced in the hub's
   run step from values the tick already holds** (the backend status and the
@@ -6031,6 +6031,24 @@ The API changes only by addition within v1.
 - **The Organisms payload has a budget of 140,000 bytes** at 129 watched
   organisms (`PAYLOAD_BUDGET_BYTES` in `tests/test_api_organisms.py`), which
   holds each row's validation and its two flags.
+- **A date is stated unless it is today's, and the data's time is its files'**
+  (2026-12-24; both interfaces). `data_changed_at` and the `ts` of Dash's
+  `results-fingerprint` are when the newest result file was written, from the
+  walk that found the change (`walk_snapshot.newest`; None without a file).
+  They were the time the process first saw the change, so a folder of last
+  week read "Updated" just now. A time of another day carries its date
+  (`time_text.moment`, `moment()` in `components/format.ts`); the header's
+  "Stopped" and "LAST RUN" always do, because an open page is not redrawn at
+  midnight (`tests/test_state_hub.py::TestDataChangedAt`,
+  `tests/test_time_text.py`).
+- **"Pending confirmatory validation" is said only of a run that asked for
+  it.** Started without confirmation testing it reads "confirmation testing is
+  off" (`confirmation_settings.confirmation_off`: what the run recorded, else
+  the configuration;
+  `tests/test_verdict_banner_callback.py::test_a_run_without_confirmation_testing_is_not_pending`).
+- **Above 12 samples the Organisms page counts the samples by data age** and
+  shows the pills on a button (`FRESHNESS_PILLS`): 96 pills pushed the results
+  off the screen. `/v2` only.
 - **Each sample's alerts are the alert panel's** (2026-12-24; `/v2` only).
   `AlertPanel.by_sample` holds every hit, those behind the card cap included,
   by the samples that carry it; `viewmodels/sample_alerts.py` words the sample

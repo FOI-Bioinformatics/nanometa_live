@@ -16,6 +16,7 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.core.workflow.backend_manager import BackendManager
 from nanometa_live.core.utils.sample_detector import get_available_samples, get_sample_file_mapping
+from nanometa_live.core.utils import walk_snapshot
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
@@ -175,7 +176,7 @@ def register_status(app, backend_manager):
         if (fp == (prev or {}).get("fp") and seen == prev_seen
                 and dir_seen == prev_dir_seen and prev_same_dir):
             raise PreventUpdate
-        return {"fp": fp, "ts": time.time(), "first_batch_seen": seen,
+        return {"fp": fp, "ts": walk_snapshot.newest(main_dir), "first_batch_seen": seen,
                 "dir_seen": dir_seen, "dir": main_dir}
 
     @app.callback(

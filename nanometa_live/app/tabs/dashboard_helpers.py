@@ -615,14 +615,16 @@ def _shallow_depth_clause(
 def _action_required_subtitle(n_found: int, n_watched: int,
                               validation_has_results: bool,
                               depth_clause: str = "",
-                              n_moderate: int = 0) -> str:
+                              n_moderate: int = 0,
+                              confirmation_off: bool = False) -> str:
     """Subtitle for ACTION REQUIRED.
 
     n_found counts only entries above each pathogen's alert_threshold; the
     Organisms tab lists every watchlist hit without that gate, so the two
     counters legitimately differ. The wording makes the threshold gate
     explicit, states the depth when it is too low to stand on its own, and
-    flags when confirmatory validation has not yet run.
+    flags when confirmatory validation has not yet run, or was not asked
+    for ("pending" announced a result that would never come).
 
     ``n_found`` counts the critical and high hits -- exactly those the banner
     names under "Above threshold:". Moderate hits above threshold are stated
@@ -634,7 +636,8 @@ def _action_required_subtitle(n_found: int, n_watched: int,
         sub += f", plus {n_moderate} moderate-risk"
     sub += depth_clause
     if not validation_has_results:
-        sub += " — pending confirmatory validation"
+        sub += (" — confirmation testing is off" if confirmation_off
+                else " — pending confirmatory validation")
     return sub
 
 
@@ -644,6 +647,7 @@ def _detection_descriptor(
     validation_has_results: bool,
     total_reads: Optional[int],
     low_read_floor: int,
+    confirmation_off: bool = False,
 ) -> VerdictDescriptor:
     """The verdict for a run that found something on the watchlist.
 
@@ -663,6 +667,7 @@ def _detection_descriptor(
             subtitle=_action_required_subtitle(
                 len(critical) + len(high_risk), n_watched,
                 validation_has_results, depth_clause,
+                confirmation_off=confirmation_off,
                 n_moderate=len(dangerous) - len(critical) - len(high_risk)),
             sub_color="#721c24", bg_color="#f8d7da",
             border_color="#8b0000",
@@ -748,6 +753,7 @@ def _data_verdict(
     disk_low=None,
     unreadable_reports=0,
     stopped_after_classification=False,
+    confirmation_off=False,
 ) -> VerdictDescriptor:
     """The data-available branch of select_verdict (extracted, still pure).
 
@@ -765,8 +771,7 @@ def _data_verdict(
         return _with_failure_clauses(
             _detection_descriptor(
                 dangerous, n_watched, validation_has_results,
-                total_reads, low_read_floor,
-            ),
+                total_reads, low_read_floor, confirmation_off),
             pipeline_error=pipeline_error,
             pipeline_error_detail=pipeline_error_detail,
             **health,
@@ -877,6 +882,7 @@ def select_verdict(
     load_error: Optional[str] = None,
     unreadable_reports: int = 0,
     stopped_after_classification: bool = False,
+    confirmation_off: bool = False,
 ) -> VerdictDescriptor:
     """Pure decision: pick the verdict banner state from the analysis inputs.
 
@@ -905,6 +911,7 @@ def select_verdict(
             dangerous=dangerous, subthreshold=subthreshold,
             n_watched=n_watched,
             validation_has_results=validation_has_results,
+            confirmation_off=confirmation_off,
             total_reads=total_reads, low_read_floor=low_read_floor,
             highest_alert_threshold=highest_alert_threshold,
             pipeline_error=pipeline_error,

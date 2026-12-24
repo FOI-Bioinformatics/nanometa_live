@@ -42,6 +42,7 @@ from nanometa_live.core.utils.classification_loaders import (
     load_kraken_data, unreadable_reports_of,
 )
 from nanometa_live.core.utils.staleness import stale_sample_count
+from nanometa_live.core.workflow.confirmation_settings import confirmation_off
 
 logger = logging.getLogger(__name__)
 
@@ -311,6 +312,9 @@ def gather_verdict(*, config: Optional[Mapping[str, Any]],
         subthreshold=subthreshold,
         n_watched=n_watched,
         validation_has_results=validation_has_results,
+        confirmation_off=bool(
+            main_dir and not validation_has_results
+            and confirmation_off(main_dir, config or {})),
         total_reads=total_reads,
         highest_alert_threshold=highest_alert_threshold,
         # The operator's own "too thin to trust" figure. The Organisms

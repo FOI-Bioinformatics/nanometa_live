@@ -2781,8 +2781,8 @@ export interface components {
          * @description The Dashboard's tiles of one sample or of all samples together. The
          *     two counts are null in every state but "ok" (not measured, never zero).
          *     ``quality``, ``waiting`` (the waiting banner's sentence, with
-         *     ``waiting_until``, when it stops applying) and ``data_changed_at`` (when this server last saw the results change, not
-         *     the age of the data) describe the results folder.
+         *     ``waiting_until``, when it stops applying) and ``data_changed_at`` (when the newest
+         *     result file was written) describe the results folder.
          */
         DashboardViewModel: {
             /** Data Changed At */
@@ -4305,8 +4305,8 @@ export interface components {
         /**
          * QcStageStripView
          * @description Raw, quality-filtered and classified reads. ``data_changed_at`` is
-         *     when this server last saw the results change (epoch seconds), not the
-         *     age of the data; null without a time.
+         *     when the newest result file was written (epoch seconds); null without
+         *     one.
          */
         QcStageStripView: {
             classification_rate: components["schemas"]["QcBandedView"];

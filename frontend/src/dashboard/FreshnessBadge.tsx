@@ -3,7 +3,7 @@ import { VisuallyHidden } from '@mantine/core'
 import { useDashboard } from '../api/queries'
 import { useConnection } from '../api/connection'
 import { ageBand, ageLabel, type AgeBand } from '../components/age'
-import { clock } from '../components/format'
+import { moment } from '../components/format'
 import { useServerNow } from '../components/serverClock'
 import { StaleMark } from '../components/StateFrame'
 import { useSelectedSample } from '../shell/useSelectedSample'
@@ -18,11 +18,11 @@ const BAND_WORD: Record<AgeBand, string> = {
 }
 
 /**
- * When this server last saw the results change: "Updated: HH:MM:SS" (this
- * computer's local time of `data_changed_at`) and how long ago, by the shared
+ * When the newest result file was written: "Updated: HH:MM:SS" (this
+ * computer's local time of `data_changed_at`, with the date unless it is
+ * today's by the server's clock) and how long ago, by the shared
  * age rule (components/age.ts) on the server's clock. An ageing or old band
- * is a caution with its icon; nothing here is green or red. It dates the last
- * change seen, not the age of the data. Without a time it reads "No data yet".
+ * is a caution with its icon; nothing here is green or red. Without a time it reads "No data yet".
  */
 export function FreshnessBadge({ changedAt, serverNow }: { changedAt: number | null; serverNow: number | null }) {
   const ClockIcon = TILE_ICONS.updated
@@ -48,7 +48,7 @@ export function FreshnessBadge({ changedAt, serverNow }: { changedAt: number | n
       aria-label={OWN_WORDS.freshnessName}
     >
       {caution ? <t.Icon size={14} aria-hidden="true" style={{ color: t.fg }} /> : <ClockIcon size={14} aria-hidden="true" />}
-      <span>{WORDS.updated(clock(changedAt * 1000))}</span>
+      <span>{WORDS.updated(moment(changedAt * 1000, (serverNow ?? 0) * 1000))}</span>
       <span
         className="nm-freshness-age"
         data-band={band}

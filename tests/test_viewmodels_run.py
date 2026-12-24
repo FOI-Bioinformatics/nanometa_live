@@ -104,7 +104,7 @@ _GOLDEN_STATUSES = [
     ({}, {}),
 ]
 
-_LAST_RUN = ("Completed at 23:01 (ran 1 min). Results shown are from that "
+_LAST_RUN = ("Completed on 2026-09-01 at 23:01 (ran 1 min). Results shown are from that "
              "run; Start Analysis begins a new one.")
 
 #: (colour, text, details) for each status above, without and with a
@@ -124,7 +124,7 @@ _GOLDEN = {
         ("blue", "Complete", "Pipeline finished successfully -- the "
          "watched folder holds 5 more input files than this run processed"),
         ("orange", "Stopped",
-         "Run stopped (operator), at 23:23:45, 58 files processed"),
+         "Run stopped (operator), on 2026-09-01 at 23:23:45, 58 files processed"),
         ("orange", "Stopped", "Run stopped (inactivity)"),
         ("blue", "VIEWING", "Visualization mode - displaying existing results"),
         ("gray", "STANDBY", "Click 'Start Analysis' to begin processing"),
@@ -144,7 +144,7 @@ _GOLDEN = {
         ("blue", "Complete", "Pipeline finished successfully -- the "
          "watched folder holds 5 more input files than this run processed"),
         ("orange", "Stopped",
-         "Run stopped (operator), at 23:23:45, 58 files processed"),
+         "Run stopped (operator), on 2026-09-01 at 23:23:45, 58 files processed"),
         ("orange", "Stopped", "Run stopped (inactivity)"),
         ("blue", "VIEWING", "Visualization mode - " + _LAST_RUN),
         ("blue", "LAST RUN", _LAST_RUN),

@@ -60,6 +60,19 @@ def _run_config(results_dir: str, config: Mapping[str, Any]) -> Dict[str, Any]:
     return merged
 
 
+def confirmation_off(results_dir: str, config: Mapping[str, Any]) -> bool:
+    """Whether the run in ``results_dir`` was started without confirmation
+    testing: as it recorded, else as ``config`` says (on by default)."""
+    from nanometa_live.core.workflow.backend_manager import BackendManager
+    record = BackendManager.read_run_metadata(str(results_dir)) or {}
+    recorded = record.get("analysis_settings")
+    asked = (recorded.get("blast_validation")
+             if isinstance(recorded, dict) else None)
+    if asked is None:
+        asked = config.get("blast_validation", True)
+    return not asked
+
+
 def run_confirmation_params(results_dir: str,
                             config: Mapping[str, Any]) -> Dict[str, Any]:
     """The parameters an on-demand validation in ``results_dir`` is given."""
