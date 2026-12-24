@@ -49,7 +49,12 @@ def _tree(tmp_path, samples=3, batches=4):
 
 
 @pytest.fixture(autouse=True)
-def _fresh_cache():
+def _fresh_cache(monkeypatch):
+    # These tests change files without a freshness walk. Epoch 0 (no walk in
+    # this process) checks the files on every lookup; another test's epoch
+    # would answer for them until the next walk.
+    from nanometa_live.core.utils import loader_utils
+    monkeypatch.setattr(loader_utils, "_freshness_epoch", 0)
     seqkit_batch_cache.clear_seqkit_batch_cache()
     yield
     seqkit_batch_cache.clear_seqkit_batch_cache()
@@ -190,3 +195,73 @@ class TestLatestBatchPathMemo:
         df2 = cl.load_kraken_latest_batch(str(tmp_path), "barcode01")
         assert int(df2["cumul_reads"].iloc[0]) == 900
         assert int(df1["cumul_reads"].iloc[0]) == 100
+
+
+def test_a_new_batch_sums_its_own_sample_only(tmp_path):
+    """96 barcodes of 60 batches were summed again for every arriving file
+    (5,760 rows; performance review of /v2, 2026-12-24)."""
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    clear_all_loader_caches()
+    main_dir = tmp_path
+    _tree(tmp_path)
+    before = qc_loaders.load_seqkit_stats(str(main_dir))
+    _write_batch(tmp_path / "seqkit" / "barcode02" / "batch_stats",
+                 "batch_9.tsv", num=7)
+    summed = []
+    real = qc_loaders._aggregate_seqkit_batches
+    with patch.object(qc_loaders, "_aggregate_seqkit_batches",
+                      side_effect=lambda f, s: summed.append(s) or real(f, s)):
+        after = qc_loaders.load_seqkit_stats(str(main_dir))
+        # One sample's own load is answered from the same row.
+        one = qc_loaders.load_seqkit_stats(str(main_dir), "barcode02")
+    assert summed == ["barcode02"]
+    reads = lambda df: dict(zip(df["sample"], df["num_seqs"]))  # noqa: E731
+    assert reads(before) == {f"barcode0{i}": 400 for i in (1, 2, 3)}
+    assert reads(after) == {"barcode01": 400, "barcode02": 407, "barcode03": 400}
+    assert reads(one) == {"barcode02": 407}
+    # Equal to a load that knows nothing.
+    clear_all_loader_caches()
+    pd.testing.assert_frame_equal(after, qc_loaders.load_seqkit_stats(str(main_dir)))
+
+
+def test_a_sum_without_a_settling_batch_is_not_kept(tmp_path):
+    """A batch inside its stability window joins the sum once the window has
+    passed, which changes no mtime."""
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    clear_all_loader_caches()
+    _tree(tmp_path, samples=1)
+    new = _write_batch(tmp_path / "seqkit" / "barcode01" / "batch_stats",
+                       "batch_9.tsv", num=7)
+    real = qc_loaders._is_file_stable
+    settling = lambda p, *a, **k: p != str(new) and real(p, *a, **k)  # noqa: E731
+    with patch.object(seqkit_batch_cache, "_is_file_stable", settling), \
+            patch("nanometa_live.core.utils.loader_utils._is_file_stable", settling):
+        assert qc_loaders.load_seqkit_stats(str(tmp_path))["num_seqs"].sum() == 400
+    assert qc_loaders.load_seqkit_stats(str(tmp_path))["num_seqs"].sum() == 407
+
+
+def test_readers_that_arrive_together_build_once(tmp_path):
+    import threading
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    clear_all_loader_caches()
+    _tree(tmp_path)
+    builds, go = [], threading.Barrier(4)
+    real = qc_loaders._load_seqkit_stats_uncached
+
+    def slow(*args):
+        builds.append(1)
+        time.sleep(0.2)
+        return real(*args)
+
+    results = []
+
+    def read():
+        go.wait()
+        results.append(qc_loaders.load_seqkit_stats(str(tmp_path)))
+
+    with patch.object(qc_loaders, "_load_seqkit_stats_uncached", slow):
+        threads = [threading.Thread(target=read) for _ in range(4)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+    assert len(builds) == 1
+    assert [len(r) for r in results] == [3] * 4

@@ -51,7 +51,7 @@ CACHE_CLEANUP_INTERVAL_SECONDS = 60  # Run cleanup every 60 seconds
 def set_cache_capacity(n_samples: int) -> None:
     """Size the loader caches to hold every live key for ``n_samples``.
 
-    ~3 per-loader keys per sample (kraken/seqkit/fastp) plus aggregates and
+    ~4 keys per sample (kraken/seqkit/seqkit batch sum/fastp) plus aggregates and
     headroom; the per-file report-frame LRU is sized for ~20 batches per
     barcode. Monotonic within a process: a transient short detection (e.g.
     mid-rewrite) must not collapse the cap under a fuller population seen
@@ -59,7 +59,7 @@ def set_cache_capacity(n_samples: int) -> None:
     the count changes.
     """
     global CACHE_MAX_ENTRIES
-    CACHE_MAX_ENTRIES = max(CACHE_MAX_ENTRIES, 100, 4 * n_samples + 50)
+    CACHE_MAX_ENTRIES = max(CACHE_MAX_ENTRIES, 100, 5 * n_samples + 50)
     from nanometa_live.core.utils import classification_loaders
     classification_loaders._REPORT_FRAME_CACHE_MAX = max(
         classification_loaders._REPORT_FRAME_CACHE_MAX, 512, 24 * n_samples)

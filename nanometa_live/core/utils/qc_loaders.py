@@ -20,6 +20,7 @@ from nanometa_live.core.utils.sample_detector import (
 )
 from nanometa_live.core.utils.loader_utils import (
     _get_cache_key,
+    _get_parse_lock,
     _mtime_cache_lookup,
     _store_mtime_cache,
     _is_file_stable,
@@ -766,19 +767,27 @@ def load_seqkit_stats(main_dir: str, sample: Optional[str] = None) -> pd.DataFra
 
     mtime_key = f"seqkit:{_get_cache_key(main_dir, sample)}"
     fingerprint_paths = _seqkit_fingerprint_paths(seqkit_dir, sample)
-    state, cached, fingerprint = _mtime_cache_lookup(mtime_key, fingerprint_paths)
+    state, cached, _ = _mtime_cache_lookup(mtime_key, fingerprint_paths)
     if state == "hit":
         return cached
 
-    skips = StabilitySkips()
-    result = _load_seqkit_stats_uncached(main_dir, seqkit_dir, sample, skips)
-    # A batch TSV skipped inside its stability window is summed once the
-    # window passes, which changes no mtime: a total built without it must
-    # not enter the mtime cache (finding 10).
-    if not skips.skipped:
-        _store_mtime_cache(mtime_key, fingerprint_paths, result,
-                           fingerprint=fingerprint)
-    return result
+    # The pages of every open tab ask for this at once after a change; the
+    # first builds it and the others take its answer.
+    with _get_parse_lock(mtime_key):
+        state, cached, fingerprint = _mtime_cache_lookup(
+            mtime_key, fingerprint_paths)
+        if state == "hit":
+            return cached
+        skips = StabilitySkips()
+        result = _load_seqkit_stats_uncached(
+            main_dir, seqkit_dir, sample, skips)
+        # A batch TSV skipped inside its stability window is summed once the
+        # window passes, which changes no mtime: a total built without it
+        # must not enter the mtime cache (finding 10).
+        if not skips.skipped:
+            _store_mtime_cache(mtime_key, fingerprint_paths, result,
+                               fingerprint=fingerprint)
+        return result
 
 
 def _load_seqkit_stats_uncached(
@@ -839,6 +848,45 @@ def _read_seqkit_tsvs(tsv_files: List[str]) -> pd.DataFrame:
     return pd.concat(all_stats, ignore_index=True)
 
 
+def _sample_batch_row(batch_stats_dir: str, sample_name: str,
+                      skips: Optional[StabilitySkips]
+                      ) -> Optional[Dict[str, Any]]:
+    """The summed row of one sample's batch TSVs, None without reads.
+
+    Kept until a file of this folder changes, so a new batch sums its own
+    sample again and not every sample's batches (96 barcodes of 60 batches:
+    5,760 rows for each arriving file, 2026-12-24). A sum that left out a
+    file inside its stability window is not kept, and marks ``skips``.
+    """
+    key = f"seqkit-row:{batch_stats_dir}"
+    state, cached, fingerprint = _mtime_cache_lookup(key, [batch_stats_dir])
+    if state == "hit":
+        return cached
+    # Round 3: batch TSVs are immutable once stable, so each is parsed
+    # through the per-file cache -- a new batch costs one read_csv
+    # instead of re-reading every batch of every sample (measured
+    # 2,414 reads / 19.6 s per incremental tick at 24x100 before).
+    # The cache owns the stability/error handling this loop used to.
+    from nanometa_live.core.utils.seqkit_batch_cache import load_batch_frame
+    own_skips = StabilitySkips()
+    per_batch: List[pd.DataFrame] = []
+    for batch_file in sorted(glob.glob(os.path.join(batch_stats_dir, "*.tsv"))):
+        df = load_batch_frame(batch_file)
+        if df is None:
+            # The cache returns None for an unstable file and for a
+            # corrupt one alike; only the former heals without a
+            # rewrite, so only it marks the result transient.
+            own_skips.is_stable(batch_file)
+            continue
+        per_batch.append(df)
+    row = _aggregate_seqkit_batches(per_batch, sample_name) if per_batch else None
+    if not own_skips.skipped:
+        _store_mtime_cache(key, [batch_stats_dir], row, fingerprint=fingerprint)
+    elif skips is not None:
+        skips.skipped = True
+    return row
+
+
 def _load_seqkit_incremental(
     seqkit_dir: str, sample: Optional[str] = None,
     skips: Optional[StabilitySkips] = None,
@@ -895,34 +943,7 @@ def _load_seqkit_incremental(
         )
         if not os.path.isdir(batch_stats_dir):
             continue
-        batch_files = sorted(glob.glob(os.path.join(batch_stats_dir, "*.tsv")))
-        if not batch_files:
-            continue
-
-        # Round 3: batch TSVs are immutable once stable, so each is parsed
-        # through the per-file cache -- a new batch costs one read_csv
-        # instead of re-reading every batch of every sample (measured
-        # 2,414 reads / 19.6 s per incremental tick at 24x100 before).
-        # The cache owns the stability/error handling this loop used to.
-        from nanometa_live.core.utils.seqkit_batch_cache import (
-            load_batch_frame,
-        )
-        per_batch: List[pd.DataFrame] = []
-        for batch_file in batch_files:
-            df = load_batch_frame(batch_file)
-            if df is None:
-                # The cache returns None for an unstable file and for a
-                # corrupt one alike; only the former heals without a
-                # rewrite, so only it marks the result transient.
-                if skips is not None:
-                    skips.is_stable(batch_file)
-                continue
-            per_batch.append(df)
-
-        if not per_batch:
-            continue
-
-        aggregated = _aggregate_seqkit_batches(per_batch, sample_name)
+        aggregated = _sample_batch_row(batch_stats_dir, sample_name, skips)
         if aggregated is not None:
             rows.append(aggregated)
 
