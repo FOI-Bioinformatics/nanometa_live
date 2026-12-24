@@ -175,8 +175,38 @@
   border-color: var(--nm-tone-caution-border);
 }
 
+/* A list of boxes, one per value, under the values chosen. */
 .nm-config-multi {
-  min-height: 64px;
+  border: 1px solid var(--nm-border);
+  border-radius: 4px;
+  background: var(--nm-bg);
+  color: var(--nm-text);
+  font-size: 14px;
+}
+
+.nm-config-multi[data-invalid] {
+  border-color: var(--nm-tone-caution-border);
+}
+
+.nm-config-multi-chosen {
+  margin: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  overflow-wrap: anywhere;
+}
+
+.nm-config-multi-list {
+  max-height: 128px;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+
+.nm-config-multi-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  cursor: pointer;
 }
 
 /* A switch: a native checkbox (role switch) drawn as a track and a knob. */

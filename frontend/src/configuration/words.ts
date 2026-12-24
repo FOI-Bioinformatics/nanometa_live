@@ -111,4 +111,8 @@ export const OWN_WORDS = {
   offlineOn: 'Offline mode is on: no network calls are made. It is switched with Offline in the header.',
   // As offlineOn, for the mode off.
   offlineOff: 'Offline mode is off. It is switched with Offline in the header.',
+  // The values chosen of a list of boxes; Dash shows them as chips inside its dropdown.
+  chosen: (values: readonly string[]) => `${values.length} selected: ${values.join(', ')}`,
+  // As chosen, with none; Dash shows its dropdown's placeholder.
+  noneChosen: 'None selected',
 }

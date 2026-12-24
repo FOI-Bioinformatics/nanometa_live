@@ -123,7 +123,7 @@ Recorded with Task 10, from the task reports and the ledger of plan 4b:
 - The status line names the configuration's source ("Current Configuration: " and the boot file's, a loaded preset's or "Default Configuration"), with no "Default" or "Saved" badge and no file path: named configurations are addressed by name (ruling 5). Dash keeps its badge and shows the path of a loaded preset; a boot `--config` file is named there without its path (CFG-03).
 - The page has no Open Results, no results folder in the header, no Storage Locations and no "Next" button or stepper (CFG-29, CFG-31, CFG-32, CFG-34). Open Results in Dash goes through `ConfigService.view_folder` and is refused during a run (C13) in both places that reach it.
 - The sample-handling auto-detect line describes the applied input folder, and is hidden while the draft edits the input folder or the sample handling; a folder typed into the draft is detected after Apply. Dash detects as the operator types (CFG-42).
-- Negative Controls is a native multi-select, which shows no placeholder (CFG-44).
+- Negative Controls is a scrolling list of checkboxes under the values chosen; it shows no placeholder (CFG-44). It was a native multi-select until 2026-12-24, in which one plain click replaced the whole choice.
 - The branch choice offers the registry's master and dev and the configured branch; Dash replaces them with the repository's list when it can fetch it (CFG-62).
 - A field that the draft's processing mode holds disabled is not sent by Apply, so the configuration keeps its stored value for the other mode; Dash's form sends the held value.
 - The "Database Settings" note is drawn after the advanced groups; Dash draws it after Pipeline Source.

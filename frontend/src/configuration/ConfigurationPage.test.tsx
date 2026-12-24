@@ -188,6 +188,23 @@ describe('ConfigurationPage', { timeout: 30_000 }, () => {
     expect(requests(fetch, 'PUT /config')).toHaveLength(0)
   })
 
+  it('one click changes one negative control and keeps the others', async () => {
+    const view = viewOf('default')
+    const field = fieldsByKey(view).get('negative_control_samples') as ConfigFieldView
+    field.options = ['barcode01', 'barcode02', 'barcode03'].map((v) => ({ value: v, label: v }))
+    field.value_text = ['barcode01', 'barcode03']
+    const { fetch } = await show(view, { 'PUT /config': json(body(view, { notice: { title: 't', message: 'm', level: 'success' } })) })
+    const group = screen.getByRole('group', { name: field.label })
+    expect(within(group).getByText(OWN_WORDS.chosen(['barcode01', 'barcode03']))).toBeInTheDocument()
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'barcode02' }))
+    expect(within(group).getByText(OWN_WORDS.chosen(['barcode01', 'barcode02', 'barcode03']))).toBeInTheDocument()
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'barcode01' }))
+    fireEvent.click(applyButton())
+    await waitFor(() => expect(requests(fetch, 'PUT /config')).toHaveLength(1))
+    expect(requests(fetch, 'PUT /config')[0].body).toEqual({
+      version: view.version, values: { negative_control_samples: ['barcode02', 'barcode03'] } })
+  })
+
   it('numbers are checked with the shared grammar before Apply', async () => {
     // Every case of the case file, through the check Apply makes.
     expect(cases.cases.length).toBeGreaterThan(0)

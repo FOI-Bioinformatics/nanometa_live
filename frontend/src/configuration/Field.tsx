@@ -5,7 +5,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import type { ConfigFieldView, ConfigValue } from '../api/client'
 import { useConfigPathCheck } from '../api/queries'
 import { configLevelStyle } from '../theme/tone'
-import { WORDS } from './words'
+import { OWN_WORDS, WORDS } from './words'
 
 /** How long typing must pause before a path is checked (GET /config/path-check). */
 export const PATH_CHECK_PAUSE_MS = 400
@@ -43,8 +43,10 @@ function Sentence({ id, level, text }: { id: string; level: string; text: string
  * and a refusal. Every one of these sentences describes the control
  * (aria-describedby), so a screen reader reads them with it.
  */
-function FieldFrame({ field, help, error, feedback, control, noteShown = true }: {
+function FieldFrame({ field, help, error, feedback, control, noteShown = true, group = false }: {
   field: ConfigFieldView
+  /** The control is a group of controls, named by the label (`<id>-label`) and not focused by it. */
+  group?: boolean
   help: string | null
   error: string | null
   noteShown?: boolean
@@ -71,7 +73,9 @@ function FieldFrame({ field, help, error, feedback, control, noteShown = true }:
   return (
     <div className="nm-config-field" data-field={field.key}>
       <div className="nm-config-label-row">
-        <label htmlFor={id} className="nm-config-label">{field.label}</label>
+        {group
+          ? <span id={`${id}-label`} className="nm-config-label">{field.label}</span>
+          : <label htmlFor={id} className="nm-config-label">{field.label}</label>}
         {field.required && <span aria-hidden="true" className="nm-config-required">*</span>}
         {field.badge && <span className="nm-config-badge">{field.badge}</span>}
         {field.tooltip && (
@@ -103,6 +107,43 @@ function TextControl({ id, describedBy, field, value, enabled, invalid, onChange
       spellCheck={false}
       onChange={(e) => onChange(e.currentTarget.value)}
     />
+  )
+}
+
+/**
+ * A choice of several values: a box per value, so that a click changes that
+ * value alone, and above the scrolling list the values chosen, which it may
+ * not show. A native multiple select replaced the whole choice at one click
+ * (8 declared negative controls by one, 2026-12-24).
+ */
+function MultiControl({ id, describedBy, field, chosen, enabled, invalid, onChange }: {
+  id: string; describedBy: string | undefined; field: ConfigFieldView; chosen: readonly string[]
+  enabled: boolean; invalid: boolean; onChange: (value: string[]) => void
+}) {
+  const toggle = (value: string, on: boolean) => {
+    const next = new Set(chosen)
+    if (on) next.add(value)
+    else next.delete(value)
+    // In the order of the options; a value they do not name is kept.
+    const known = field.options.map((o) => o.value)
+    onChange([...known.filter((v) => next.has(v)), ...[...next].filter((v) => !known.includes(v))])
+  }
+  return (
+    <div id={id} role="group" aria-labelledby={`${id}-label`} aria-describedby={describedBy}
+      data-invalid={invalid || undefined} className="nm-config-multi">
+      <p className="nm-config-multi-chosen">
+        {chosen.length === 0 ? OWN_WORDS.noneChosen : OWN_WORDS.chosen(chosen)}
+      </p>
+      <div className="nm-config-multi-list">
+        {field.options.map((o) => (
+          <label key={o.value} className="nm-config-multi-option">
+            <input type="checkbox" checked={chosen.includes(o.value)} disabled={!enabled}
+              onChange={(e) => toggle(o.value, e.currentTarget.checked)} />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </div>
   )
 }
 
@@ -187,22 +228,10 @@ export function Field(props: FieldProps) {
     )
   }
   if (field.kind === 'multi') {
-    const chosen = Array.isArray(value) ? value : []
     return (
-      <FieldFrame field={field} help={help} error={error} noteShown={props.noteShown} control={(id, describedBy) => (
-        <select
-          id={id}
-          multiple
-          className="nm-config-input nm-config-multi"
-          size={Math.min(Math.max(field.options.length, 2), 6)}
-          value={chosen}
-          disabled={!enabled}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-          onChange={(e) => onChange([...e.currentTarget.selectedOptions].map((o) => o.value))}
-        >
-          {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
+      <FieldFrame field={field} help={help} error={error} noteShown={props.noteShown} group control={(id, describedBy) => (
+        <MultiControl id={id} describedBy={describedBy} field={field} chosen={Array.isArray(value) ? value : []}
+          enabled={enabled} invalid={invalid} onChange={onChange} />
       )} />
     )
   }
