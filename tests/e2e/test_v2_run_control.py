@@ -322,6 +322,41 @@ def test_a_run_that_ends_in_error_is_one_error_toast_in_dash(
 # A populated folder: Continue and Archive
 # --------------------------------------------------------------------------- #
 
+def test_the_keyboard_focus_stays_on_the_run_control(run_control_server, page):
+    """The control waits while its request is unanswered, and a browser takes
+    the focus from a control that is disabled: a keyboard user was left at the
+    top of the page after Start, after Stop and after Escape in either dialog
+    (operator review of 2026-12-24)."""
+    server = run_control_server()
+    expect = _expect()
+    _open(page, server)
+    button = _button(page)
+    button.focus()
+    page.keyboard.press("Enter")
+    expect(button).to_have_text(RUNNING["controls"]["stop"]["label"])
+    expect(button).to_be_focused()
+
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="Stop Analysis?")
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(button).to_be_focused()
+
+    page.keyboard.press("Enter")
+    dialog.get_by_role("button", name="Stop Analysis").focus()
+    page.keyboard.press("Enter")
+    expect(button).to_have_text("Start Analysis")
+    expect(button).to_be_enabled()
+    expect(button).to_be_focused()
+
+    page.keyboard.press("Enter")                    # the folder holds the run
+    dialog = _collision(page)
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(button).to_be_focused()
+
+
 def test_continue_at_a_populated_folder(run_control_server, page, external_requests):
     from nanometa_live.core.workflow.transition_outcomes import RESUME_FELL_BACK
     server = run_control_server()

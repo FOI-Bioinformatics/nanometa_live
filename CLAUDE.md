@@ -6031,6 +6031,30 @@ The API changes only by addition within v1.
 - **The Organisms payload has a budget of 140,000 bytes** at 129 watched
   organisms (`PAYLOAD_BUDGET_BYTES` in `tests/test_api_organisms.py`), which
   holds each row's validation and its two flags.
+- **An answer to another computer is compressed; one to this machine is not**
+  (2026-12-24; `api/compression.py`, `RemoteGZipMiddleware`, added after the
+  Dash mount so every route, the React page and Dash alike pass through it).
+  Over a field network the bytes are the waiting time; on this machine the
+  transfer is free and compressing would only take processor time from the
+  pipeline. Measured on the API fixtures at 96 samples (gzip level 5): the
+  Organisms page 140.3 -> 11.6 kB, the sample table 38.2 -> 3.7 kB, the
+  sample list 16.9 -> 0.8 kB. Below `MINIMUM_BYTES` (1024) nothing is
+  compressed, and Starlette leaves `text/event-stream` and already compressed
+  types alone, so the event stream is never buffered
+  (`tests/test_api_compression.py`).
+- **A control that takes the focus away with itself gives it back**
+  (2026-12-24; `frontend/src/shell/keepFocus.ts`, `useKeepFocus` in the
+  shell, `/v2` only). A control is disabled while its request is unanswered
+  and a dialog's buttons go with the dialog, so the browser left the keyboard
+  user on the page body, at the top of the page, after Start, Stop, a
+  watchlist switch and every dialog. While nothing has the focus, a control
+  that was disabled takes it back when it is enabled again, and one that is
+  gone hands it to the most recent remembered control still in the page,
+  which is the control that opened a dialog; a user who has moved on is left
+  where they are. One rule for every page, beside the dialogs' own return of
+  the focus (`frontend/src/shell/keepFocus.test.ts`,
+  `tests/e2e/test_v2_run_control.py::test_the_keyboard_focus_stays_on_the_run_control`,
+  `tests/e2e/test_v2_watchlist.py::test_a_switch_keeps_the_keyboard_focus`).
 - **A date is stated unless it is today's, and the data's time is its files'**
   (2026-12-24; both interfaces). `data_changed_at` and the `ts` of Dash's
   `results-fingerprint` are when the newest result file was written, from the

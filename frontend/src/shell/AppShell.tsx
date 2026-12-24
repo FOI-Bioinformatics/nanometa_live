@@ -16,6 +16,7 @@ import { RunControl } from '../run/RunControl'
 import { RunControlProvider } from '../run/RunControlProvider'
 import { ConnectionNotice } from './ConnectionNotice'
 import { HeaderStatus } from './HeaderStatus'
+import { useKeepFocus } from './keepFocus'
 import { Navigation } from './Navigation'
 import { ReadinessBadge } from './ReadinessBadge'
 import { RunStateBadge } from './RunStateBadge'
@@ -49,9 +50,11 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * that page and its answer, a notice of the banner. AcknowledgeProvider holds the
  * acknowledgement of an alert for the cards and the report dialog, around
  * both; its answer is a notice of the banner, or of the dialog while it is
- * open.
+ * open. A control that waited for its request gets the focus back
+ * (useKeepFocus).
  */
 export function AppShell() {
+  useKeepFocus()
   const onDashboard = useMatchRoute()({ to: '/' }) !== false
   return (
     <AcknowledgeProvider>

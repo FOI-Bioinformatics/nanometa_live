@@ -287,6 +287,31 @@ def _dash_toggle(page, name: str, *, wanted_on: bool):
 # 1. A change in /v2 is seen in Dash, and one in Dash is seen in /v2
 # --------------------------------------------------------------------------- #
 
+def test_a_switch_keeps_the_keyboard_focus(live_server, page, dataset_clear):
+    """Every switch waits for a change's answer; the one pressed keeps the
+    focus, and a user who has moved on is not brought back."""
+    from .conftest import WATCHED_ENTRY
+    server = live_server(dataset_clear)
+    expect = _expect()
+    _open(page, server)
+    name = WATCHED_ENTRY["name"]
+    switch = _switch(page, name)
+    switch.focus()
+    for state in (False, True):
+        with _answer(page, "PUT", "/entries/enabled"):
+            page.keyboard.press("Space")
+        expect(switch).to_be_checked(checked=state)
+        expect(switch).to_be_enabled()
+        expect(switch).to_be_focused()
+    search = page.get_by_role("searchbox").first
+    with _answer(page, "PUT", "/entries/enabled"):
+        page.keyboard.press("Space")
+        search.focus()
+    expect(switch).to_be_enabled()
+    page.wait_for_timeout(300)
+    expect(search).to_be_focused()
+
+
 def test_a_change_in_v2_is_seen_in_dash_and_back(live_server, context, dataset_clear):
     """A list switched on in /v2 is on in an open Dash tab, noticed through
     config.changed and within one polling interval of the click; an entry
