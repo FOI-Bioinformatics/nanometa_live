@@ -92,7 +92,6 @@ document.addEventListener('keydown', function(event) {
         if (!nodeEls.length) return;
 
         var minX = Infinity;
-        var maxX = -Infinity;
         var nodeData = [];
         nodeEls.forEach(function(n) {
             var t = n.getAttribute('transform') || '';
@@ -101,26 +100,23 @@ document.addEventListener('keydown', function(event) {
             var rect = n.querySelector('.node-rect');
             var label = n.querySelector('.node-label');
             var w = rect ? (parseFloat(rect.getAttribute('width')) || 18) : 18;
-            // Only consider nodes with visible labels for min/max
+            // Only nodes with visible labels decide the leftmost column
             var hasLabel = label && label.textContent;
             nodeData.push({x: x, w: w, label: label, hasLabel: !!hasLabel});
-            if (hasLabel) {
-                if (x < minX) minX = x;
-                if (x > maxX) maxX = x;
-            }
+            if (hasLabel && x < minX) minX = x;
         });
 
         var leftThreshold = minX + 5;
-        var rightThreshold = maxX - 5;
 
         nodeData.forEach(function(nd) {
             if (!nd.label || !nd.label.textContent) return;
-            if (nd.x <= leftThreshold || nd.x >= rightThreshold) {
-                // Leftmost and rightmost columns: label RIGHT of node
+            if (nd.x <= leftThreshold) {
+                // Leftmost column: label RIGHT of node
                 nd.label.setAttribute('x', nd.w + 4);
                 nd.label.setAttribute('text-anchor', 'start');
             } else {
-                // Middle columns: label LEFT of node
+                // Every other column: label LEFT of node (to the right of the
+                // last column it would be cut by the edge of the drawing)
                 nd.label.setAttribute('x', -4);
                 nd.label.setAttribute('text-anchor', 'end');
             }

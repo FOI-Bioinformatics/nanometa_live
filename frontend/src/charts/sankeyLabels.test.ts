@@ -33,7 +33,7 @@ const labels = (root: Element) => [...root.querySelectorAll('.node-label')].map(
 }))
 
 describe('placeSankeyLabels', () => {
-  it('places leftmost and rightmost labels after their nodes and the others before', () => {
+  it('places the leftmost labels after their nodes and every other label before', () => {
     const root = sankey([
       { x: 0, w: 20, label: 'Bacteria' },
       { x: 3, w: 20, label: 'Archaea' },            // within 5 of the leftmost column
@@ -46,7 +46,7 @@ describe('placeSankeyLabels', () => {
       { text: 'Bacteria', x: '24', anchor: 'start' },
       { text: 'Archaea', x: '24', anchor: 'start' },
       { text: 'Bacillota', x: '-4', anchor: 'end' },
-      { text: 'Bacillus anthracis', x: '19', anchor: 'start' },
+      { text: 'Bacillus anthracis', x: '-4', anchor: 'end' },
       { text: '', x: null, anchor: null },
     ])
   })
@@ -54,7 +54,7 @@ describe('placeSankeyLabels', () => {
   it('takes a node width of 18 when the rectangle gives none', () => {
     const root = sankey([{ x: 0, label: 'A' }, { x: 100, label: 'B' }, { x: 300, label: 'C' }])
     placeSankeyLabels(root)
-    expect(labels(root).map((l) => l.x)).toEqual(['22', '-4', '22'])
+    expect(labels(root).map((l) => l.x)).toEqual(['22', '-4', '-4'])
   })
 
   it('does nothing without a Sankey', () => {

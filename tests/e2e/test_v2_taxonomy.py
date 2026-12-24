@@ -97,13 +97,13 @@ def _expected_placement(nodes):
             return 18.0
 
     xs = [x_of(n["transform"]) for n in nodes if n["text"]]
-    left, right = min(xs) + 5, max(xs) - 5
+    left = min(xs) + 5
     out = []
     for n in nodes:
         if not n["text"]:
             continue
         x = x_of(n["transform"])
-        if x <= left or x >= right:
+        if x <= left:
             w = w_of(n["width"])
             out.append((n["text"], f"{w + 4:g}", "start"))
         else:
@@ -519,8 +519,9 @@ def test_taxonomy_dom_budget_at_96(taxonomy_scale_server, page):
 
 def test_sankey_labels_are_placed_as_in_dash(taxonomy_scale_server, page):
     """At 96 samples at the defaults (558 nodes), every label sits where
-    repositionSankeyLabels (custom.js) puts it: outer columns to the right of
-    the node, inner columns to the left."""
+    repositionSankeyLabels (custom.js) puts it: the leftmost column to the
+    right of the node, every other column to the left; none is cut by the
+    edge of the drawing."""
     server = taxonomy_scale_server
     page.goto(server + "/v2/taxonomy")
     _taxonomy_ready(page, server)
@@ -530,6 +531,14 @@ def test_sankey_labels_are_placed_as_in_dash(taxonomy_scale_server, page):
     print(f"\nSankey labels at 96 samples: {len(drawn)} of {len(nodes)} nodes labelled")
     assert drawn and drawn == _expected_placement(nodes)
     assert {a for _t, _x, a in drawn} == {"start", "end"}, drawn[:5]
+    cut = page.evaluate("""(figure) => {
+        const edge = document.querySelector(`${figure} svg.main-svg`).getBoundingClientRect()
+        return [...document.querySelectorAll(`${figure} .node-label`)].filter((t) => {
+            const box = t.getBoundingClientRect()
+            return box.width > 0 && (box.right > edge.right + 1 || box.left < edge.left - 1)
+        }).map((t) => t.textContent)
+    }""", FIGURE)
+    assert cut == []
 
 
 # Changes that each ask for a chart not drawn before (a new request and a new
