@@ -353,6 +353,10 @@ def _copy_database(rig: PrepRig, where: Path) -> Path:
 def _open(page, server):
     page.goto(server + "/v2/deployment")
     _expect()(page.get_by_role("heading", name=EXPORT)).to_be_visible()
+    # The server's defaults have arrived. ``fill`` selects a field's text and
+    # then types: a default that lands between the two is kept in front of the
+    # typed path, and the export is refused (CI, 2026-12-24).
+    _expect()(page.get_by_label(SAVE_TO, exact=True)).not_to_have_value("")
 
 
 def _answer(page, method: str, part: str):
