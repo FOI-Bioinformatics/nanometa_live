@@ -20,14 +20,23 @@ const WORDS = {
   notInFolder: 'not in this results folder',                  // selected name absent from the list
 }
 
-// A name and its marks, read as "barcode07, no data": the separators are
-// text of the option itself, so they are part of its accessible name.
-function withMarks(name: string, marks: string[]) {
-  return <>{name}{marks.map((m) => <Fragment key={m}>{', '}<SampleMark text={m} /></Fragment>)}</>
+interface Mark { text: string; tone?: 'caution' | 'danger' }
+
+/** A sample's marks; first how many of the run's alerts it raises on its own. */
+function marksFor(s: Sample): Mark[] {
+  const alerts: Mark[] = s.alert_count > 0
+    ? [{ text: WORDS.alerts(s.alert_count), tone: s.alert_tone === 'danger' ? 'danger' : 'caution' }] : []
+  return [...alerts, ...sampleMarks(s).map((text) => ({ text }))]
 }
 
-function marksOnly(marks: string[]) {
-  return <>{marks.map((m, i) => <Fragment key={m}>{i > 0 ? ', ' : null}<SampleMark text={m} /></Fragment>)}</>
+// A name and its marks, read as "barcode07, no data": the separators are
+// text of the option itself, so they are part of its accessible name.
+function withMarks(name: string, marks: Mark[]) {
+  return <>{name}{marks.map((m) => <Fragment key={m.text}>{', '}<SampleMark {...m} /></Fragment>)}</>
+}
+
+function marksOnly(marks: Mark[]) {
+  return <>{marks.map((m, i) => <Fragment key={m.text}>{i > 0 ? ', ' : null}<SampleMark {...m} /></Fragment>)}</>
 }
 
 // The options carry the name alone, so the closed input shows the whole name;
@@ -35,13 +44,13 @@ function marksOnly(marks: string[]) {
 // shown beside the input.
 function options(samples: Sample[], selected: string | null) {
   const data = [{ value: ALL, label: WORDS.all }, ...samples.map((s) => ({ value: s.name, label: s.display_name }))]
-  const marksOf = new Map(samples.map((s) => [s.name, sampleMarks(s)]))
+  const marksOf = new Map(samples.map((s) => [s.name, marksFor(s)]))
   // A sample chosen earlier (or named in the link) that this results folder
   // does not hold stays selected and says so, rather than silently becoming
   // All Samples.
   if (selected !== null && !marksOf.has(selected)) {
     data.push({ value: selected, label: selected })
-    marksOf.set(selected, [WORDS.notInFolder])
+    marksOf.set(selected, [{ text: WORDS.notInFolder }])
   }
   return { data, marksOf }
 }

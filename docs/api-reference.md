@@ -821,7 +821,11 @@ list (`rows`), each with `status` (`processing`, `no_reads`, `complete`,
 `n50`, `species` and `match_rate` (numbers, null where not measured) with
 the texts Dash shows, `negative_control` and `has_output`. The grade is
 the sample's unclassified share (Good below 30 percent, Fair below 50,
-else Poor), not a read quality. The table is built once per results
+else Poor), not a read quality. `alert_count` (null: not known),
+`alert_text`, `alert_detail` and `alert_tone` state the run's alerts in that
+sample: an organism counts where the sample alone reaches its alert
+threshold. `/samples` carries `alert_count` and `alert_tone`, where 0 is not
+a negative result. The table is built once per results
 folder, epoch and sample list; a failure is `error` with no rows.
 
 ### General alerts

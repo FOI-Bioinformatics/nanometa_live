@@ -272,6 +272,9 @@ export const OWN_WORDS = {
   acknowledgeNotices: 'Acknowledgement notices',
   // Acknowledge came back with no answer, or none the page can read: whether it was recorded is not known.
   acknowledgeFailed: 'No usable answer arrived. Once the alerts are read again, they show whether it was recorded.',
+  // The sample table's column of watched organisms; Dash's table has none.
+  columnWatched: 'Watched',
+  columnWatchedTip: 'Alerts of the run in this sample: watched organisms that reach their alert threshold in this sample alone, most reads first',
   // The answer to a 404 from GET /alerts/{taxid}/samples.
   alertSamplesGone: 'This list is no longer available: the detection has changed since the page was loaded.',
   // Where the full list cannot be fetched (attribution_taxid null).

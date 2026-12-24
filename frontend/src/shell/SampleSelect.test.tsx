@@ -40,6 +40,15 @@ describe('SampleSelect', () => {
     expect(screen.getByRole('option', { name: 'barcode01' })).toBeInTheDocument()
   })
 
+  it('counts the alerts a sample raises on its own, before its other marks', async () => {
+    await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'ninety_six') } })
+    await openList()
+    const critical = screen.getByRole('option', { name: 'barcode36, 1 alert' })
+    expect(within(critical).getByText('1 alert').closest('[data-tone]')).toHaveAttribute('data-tone', 'danger')
+    const moderate = screen.getByRole('option', { name: 'barcode12, 2 alerts' })
+    expect(within(moderate).getByText('2 alerts').closest('[data-tone]')).toHaveAttribute('data-tone', 'caution')
+  })
+
   it('writes the choice to the sample search parameter and clears it for All Samples', async () => {
     const { router } = await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'two') } })
     await openList()
@@ -76,13 +85,14 @@ describe('SampleSelect', () => {
     expect(screen.getByText('No samples in this results folder yet')).toBeInTheDocument()
   })
 
-  it('draws every mark in the caution colour, with its words, in the list and beside the input', async () => {
+  it('draws every mark on the data of a sample in the caution colour, with its words, in the list and beside the input', async () => {
     await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'ninety_six') }, url: '/?sample=barcode13' })
     const caution = toneStyle('caution').bg
     const beside = description().querySelectorAll<HTMLElement>('[data-sample-mark]')
     expect([...beside].map((m) => m.textContent)).toEqual(['2 unreadable reports'])
     await openList()
     const marks = [...document.querySelectorAll<HTMLElement>('[role="option"] [data-sample-mark]')]
+      .filter((m) => !/alerts?$/.test(m.textContent))
     expect(marks.map((m) => m.textContent).sort()).toEqual(['2 unreadable reports', 'negative control', 'no data'])
     for (const m of [...beside, ...marks]) {
       expect(m.getAttribute('data-tone')).toBe('caution')

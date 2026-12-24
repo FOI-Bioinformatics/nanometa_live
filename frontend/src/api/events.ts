@@ -69,7 +69,9 @@ export const INVALIDATES: Record<StreamEventType, 'all' | readonly (readonly unk
     keys.reportAll, keys.qcViewAll, keys.taxonomyAll, keys.validationAll, keys.validationCoverageDetailAll,
     keys.config],
   // The report reads the alert panel, which the verdict's change announces.
-  'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll],
+  // The sample list and the sample table state each sample's alerts, which
+  // follow the watchlist and can change without the results.
+  'verdict.changed': [keys.verdict, keys.alerts, keys.organismsAll, keys.reportAll, keys.samples, keys.sampleTable],
   // The run status's controls open Start only for a readiness result that
   // describes the session's configuration (the hub also publishes this
   // event when an equal result describes another configuration).

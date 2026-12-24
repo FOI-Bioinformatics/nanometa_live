@@ -6545,6 +6545,41 @@
       "SampleTableRowView": {
         "description": "One row of the sample table. Each number is sent beside the text\nthe Dashboard shows for it; null means not measured (or, for the\n``_text`` columns, a \"--\" text), never zero. ``grade`` is the table's\n\"Sample Quality\" column, from the share of unclassified reads.",
         "properties": {
+          "alert_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Count"
+          },
+          "alert_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alert Detail"
+          },
+          "alert_text": {
+            "title": "Alert Text",
+            "type": "string"
+          },
+          "alert_tone": {
+            "enum": [
+              "danger",
+              "caution",
+              "neutral"
+            ],
+            "title": "Alert Tone",
+            "type": "string"
+          },
           "bases": {
             "anyOf": [
               {
@@ -6677,13 +6712,32 @@
           "match_rate",
           "match_rate_text",
           "negative_control",
-          "has_output"
+          "has_output",
+          "alert_count",
+          "alert_text",
+          "alert_detail",
+          "alert_tone"
         ],
         "title": "SampleTableRowView",
         "type": "object"
       },
       "SampleView": {
         "properties": {
+          "alert_count": {
+            "default": 0,
+            "title": "Alert Count",
+            "type": "integer"
+          },
+          "alert_tone": {
+            "default": "neutral",
+            "enum": [
+              "danger",
+              "caution",
+              "neutral"
+            ],
+            "title": "Alert Tone",
+            "type": "string"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"

@@ -24,19 +24,34 @@ describe('SampleTable', () => {
   it('lists every row in the order sent, with the columns of the current interface and the texts sent', async () => {
     await renderWithData(<SampleTable rows={every.rows} selected={null} onSelect={noop} />)
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Sample', 'Status', 'Sample Quality', 'Sequences Analyzed', 'Species', 'Data Size', 'Read Length', 'Match Rate',
+      'Sample', 'Watched', 'Status', 'Sample Quality', 'Sequences Analyzed', 'Species', 'Data Size', 'Read Length', 'Match Rate',
     ])
     expect(firstColumn()).toEqual(every.rows.map((r) => r.display_name))
     const cells = within(bodyRows()[1]).getAllByRole('cell').map((c) => c.textContent)
     const r = every.rows[1]
-    expect(cells).toEqual([r.display_name, r.status_label, r.grade_label, '4,000', '1', r.bases_text, r.n50_text, r.match_rate_text])
+    expect(cells).toEqual([r.display_name, r.alert_text, r.status_label, r.grade_label, '4,000', '1', r.bases_text, r.n50_text, r.match_rate_text])
     // Not measured is "--", never 0; a measured 0 stays 0.
     const error = within(bodyRows()[4]).getAllByRole('cell').map((c) => c.textContent)
-    expect(error[3]).toBe('--')
     expect(error[4]).toBe('--')
+    expect(error[5]).toBe('--')
     const noReads = within(bodyRows()[3]).getAllByRole('cell').map((c) => c.textContent)
-    expect(noReads[3]).toBe('0')
+    expect(noReads[4]).toBe('0')
     expect(screen.getByText('7 samples')).toBeInTheDocument()
+  })
+
+  it("states each sample's watched organisms as sent, coloured by tone, and sorts by their number", async () => {
+    await renderWithData(<SampleTable rows={every.rows} selected={null} onSelect={noop} />)
+    every.rows.forEach((r, i) => {
+      const cell = within(bodyRows()[i]).getAllByRole('cell')[1]
+      expect(cell).toHaveTextContent(r.alert_text)
+      expect(cell.getAttribute('title')).toBe(r.alert_detail)
+      expect(cell.style.color === '').toBe(r.alert_tone === 'neutral')
+    })
+    const header = screen.getByRole('button', { name: /Watched/ })
+    await userEvent.click(header)
+    await userEvent.click(header)
+    const most = every.rows.reduce((a, b) => ((b.alert_count ?? -1) > (a.alert_count ?? -1) ? b : a))
+    expect(firstColumn()[0]).toBe(most.display_name)
   })
 
   it('shows each status and grade by its word and icon, never green or red', async () => {

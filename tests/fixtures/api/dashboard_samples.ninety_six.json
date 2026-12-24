@@ -4,6 +4,10 @@
   "results_dir": "/results/demo",
   "rows": [
     {
+      "alert_count": 2,
+      "alert_detail": "Francisella tularensis (4,429 reads); Bacillus anthracis (120 reads). Below threshold: Yersinia pestis (4 reads)",
+      "alert_text": "Francisella tularensis (4,429 reads) +1 more",
+      "alert_tone": "danger",
       "bases": 583200,
       "bases_text": "583.2 kb",
       "display_name": "barcode01",
@@ -22,6 +26,10 @@
       "status_label": "Needs Review"
     },
     {
+      "alert_count": 1,
+      "alert_detail": "Escherichia coli (2,600 reads)",
+      "alert_text": "Escherichia coli (2,600 reads)",
+      "alert_tone": "caution",
       "bases": 652152,
       "bases_text": "652.2 kb",
       "display_name": "barcode02",
@@ -40,6 +48,10 @@
       "status_label": "Needs Review"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 724656,
       "bases_text": "724.7 kb",
       "display_name": "barcode03",
@@ -58,6 +70,10 @@
       "status_label": "Needs Review"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 800712,
       "bases_text": "800.7 kb",
       "display_name": "barcode04",
@@ -76,6 +92,10 @@
       "status_label": "Needs Review"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 880320,
       "bases_text": "880.3 kb",
       "display_name": "barcode05",
@@ -94,6 +114,10 @@
       "status_label": "Needs Review"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 963480,
       "bases_text": "963.5 kb",
       "display_name": "barcode06",
@@ -112,6 +136,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1050192,
       "bases_text": "1.1 Mb",
       "display_name": "barcode07",
@@ -130,6 +158,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1140456,
       "bases_text": "1.1 Mb",
       "display_name": "barcode08",
@@ -148,6 +180,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1234272,
       "bases_text": "1.2 Mb",
       "display_name": "barcode09",
@@ -166,6 +202,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1331640,
       "bases_text": "1.3 Mb",
       "display_name": "barcode10",
@@ -184,6 +224,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1432560,
       "bases_text": "1.4 Mb",
       "display_name": "barcode11",
@@ -202,6 +246,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1537032,
       "bases_text": "1.5 Mb",
       "display_name": "barcode12",
@@ -220,6 +268,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1645056,
       "bases_text": "1.6 Mb",
       "display_name": "barcode13",
@@ -238,6 +290,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1756632,
       "bases_text": "1.8 Mb",
       "display_name": "barcode14",
@@ -256,6 +312,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 1871760,
       "bases_text": "1.9 Mb",
       "display_name": "barcode15",
@@ -274,6 +334,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": "Below threshold: Francisella tularensis (6 reads)",
+      "alert_text": "Below threshold: Francisella tularensis (6 reads)",
+      "alert_tone": "neutral",
       "bases": 1990440,
       "bases_text": "2.0 Mb",
       "display_name": "barcode16",
@@ -292,6 +356,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2112672,
       "bases_text": "2.1 Mb",
       "display_name": "barcode17",
@@ -310,6 +378,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2238456,
       "bases_text": "2.2 Mb",
       "display_name": "barcode18",
@@ -328,6 +400,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2367792,
       "bases_text": "2.4 Mb",
       "display_name": "barcode19",
@@ -346,6 +422,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2500680,
       "bases_text": "2.5 Mb",
       "display_name": "barcode20",
@@ -364,6 +444,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2637120,
       "bases_text": "2.6 Mb",
       "display_name": "barcode21",
@@ -382,6 +466,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2777112,
       "bases_text": "2.8 Mb",
       "display_name": "barcode22",
@@ -400,6 +488,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 2920656,
       "bases_text": "2.9 Mb",
       "display_name": "barcode23",
@@ -418,6 +510,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3067752,
       "bases_text": "3.1 Mb",
       "display_name": "barcode24",
@@ -436,6 +532,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3218400,
       "bases_text": "3.2 Mb",
       "display_name": "barcode25",
@@ -454,6 +554,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3372600,
       "bases_text": "3.4 Mb",
       "display_name": "barcode26",
@@ -472,6 +576,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3530352,
       "bases_text": "3.5 Mb",
       "display_name": "barcode27",
@@ -490,6 +598,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3691656,
       "bases_text": "3.7 Mb",
       "display_name": "barcode28",
@@ -508,6 +620,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3856512,
       "bases_text": "3.9 Mb",
       "display_name": "barcode29",
@@ -526,6 +642,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 4024920,
       "bases_text": "4.0 Mb",
       "display_name": "barcode30",
@@ -544,6 +664,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 4196880,
       "bases_text": "4.2 Mb",
       "display_name": "barcode31",
@@ -562,6 +686,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 4372392,
       "bases_text": "4.4 Mb",
       "display_name": "barcode32",
@@ -580,6 +708,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 4551456,
       "bases_text": "4.6 Mb",
       "display_name": "barcode33",
@@ -598,6 +730,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 4734072,
       "bases_text": "4.7 Mb",
       "display_name": "barcode34",
@@ -616,6 +752,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 4920240,
       "bases_text": "4.9 Mb",
       "display_name": "barcode35",
@@ -634,6 +774,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 5109960,
       "bases_text": "5.1 Mb",
       "display_name": "barcode36",
@@ -652,6 +796,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 5303232,
       "bases_text": "5.3 Mb",
       "display_name": "barcode37",
@@ -670,6 +818,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 5500056,
       "bases_text": "5.5 Mb",
       "display_name": "barcode38",
@@ -688,6 +840,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 5700432,
       "bases_text": "5.7 Mb",
       "display_name": "barcode39",
@@ -706,6 +862,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 5904360,
       "bases_text": "5.9 Mb",
       "display_name": "barcode40",
@@ -724,6 +884,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 6111840,
       "bases_text": "6.1 Mb",
       "display_name": "barcode41",
@@ -742,6 +906,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 6322872,
       "bases_text": "6.3 Mb",
       "display_name": "barcode42",
@@ -760,6 +928,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 6537456,
       "bases_text": "6.5 Mb",
       "display_name": "barcode43",
@@ -778,6 +950,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 6755592,
       "bases_text": "6.8 Mb",
       "display_name": "barcode44",
@@ -796,6 +972,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 6977280,
       "bases_text": "7.0 Mb",
       "display_name": "barcode45",
@@ -814,6 +994,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 7202520,
       "bases_text": "7.2 Mb",
       "display_name": "barcode46",
@@ -832,6 +1016,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 7431312,
       "bases_text": "7.4 Mb",
       "display_name": "barcode47",
@@ -850,6 +1038,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 7663656,
       "bases_text": "7.7 Mb",
       "display_name": "barcode48",
@@ -868,6 +1060,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 7899552,
       "bases_text": "7.9 Mb",
       "display_name": "barcode49",
@@ -886,6 +1082,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 8139000,
       "bases_text": "8.1 Mb",
       "display_name": "barcode50",
@@ -904,6 +1104,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 8382000,
       "bases_text": "8.4 Mb",
       "display_name": "barcode51",
@@ -922,6 +1126,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 8628552,
       "bases_text": "8.6 Mb",
       "display_name": "barcode52",
@@ -940,6 +1148,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 8878656,
       "bases_text": "8.9 Mb",
       "display_name": "barcode53",
@@ -958,6 +1170,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 9132312,
       "bases_text": "9.1 Mb",
       "display_name": "barcode54",
@@ -976,6 +1192,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 9389520,
       "bases_text": "9.4 Mb",
       "display_name": "barcode55",
@@ -994,6 +1214,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 9650280,
       "bases_text": "9.7 Mb",
       "display_name": "barcode56",
@@ -1012,6 +1236,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 9914592,
       "bases_text": "9.9 Mb",
       "display_name": "barcode57",
@@ -1030,6 +1258,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 10182456,
       "bases_text": "10.2 Mb",
       "display_name": "barcode58",
@@ -1048,6 +1280,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 10453872,
       "bases_text": "10.5 Mb",
       "display_name": "barcode59",
@@ -1066,6 +1302,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 10728840,
       "bases_text": "10.7 Mb",
       "display_name": "barcode60",
@@ -1084,6 +1324,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 11007360,
       "bases_text": "11.0 Mb",
       "display_name": "barcode61",
@@ -1102,6 +1346,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 11289432,
       "bases_text": "11.3 Mb",
       "display_name": "barcode62",
@@ -1120,6 +1368,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 11575056,
       "bases_text": "11.6 Mb",
       "display_name": "barcode63",
@@ -1138,6 +1390,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 11864232,
       "bases_text": "11.9 Mb",
       "display_name": "barcode64",
@@ -1156,6 +1412,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 12156960,
       "bases_text": "12.2 Mb",
       "display_name": "barcode65",
@@ -1174,6 +1434,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 12453240,
       "bases_text": "12.5 Mb",
       "display_name": "barcode66",
@@ -1192,6 +1456,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 12753072,
       "bases_text": "12.8 Mb",
       "display_name": "barcode67",
@@ -1210,6 +1478,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 13056456,
       "bases_text": "13.1 Mb",
       "display_name": "barcode68",
@@ -1228,6 +1500,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 13363392,
       "bases_text": "13.4 Mb",
       "display_name": "barcode69",
@@ -1246,6 +1522,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 13673880,
       "bases_text": "13.7 Mb",
       "display_name": "barcode70",
@@ -1264,6 +1544,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 13987920,
       "bases_text": "14.0 Mb",
       "display_name": "barcode71",
@@ -1282,6 +1566,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 14305512,
       "bases_text": "14.3 Mb",
       "display_name": "barcode72",
@@ -1300,6 +1588,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 14626656,
       "bases_text": "14.6 Mb",
       "display_name": "barcode73",
@@ -1318,6 +1610,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 14951352,
       "bases_text": "15.0 Mb",
       "display_name": "barcode74",
@@ -1336,6 +1632,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 15279600,
       "bases_text": "15.3 Mb",
       "display_name": "barcode75",
@@ -1354,6 +1654,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 15611400,
       "bases_text": "15.6 Mb",
       "display_name": "barcode76",
@@ -1372,6 +1676,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 15946752,
       "bases_text": "15.9 Mb",
       "display_name": "barcode77",
@@ -1390,6 +1698,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 16285656,
       "bases_text": "16.3 Mb",
       "display_name": "barcode78",
@@ -1408,6 +1720,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 16628112,
       "bases_text": "16.6 Mb",
       "display_name": "barcode79",
@@ -1426,6 +1742,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 16974120,
       "bases_text": "17.0 Mb",
       "display_name": "barcode80",
@@ -1444,6 +1764,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 17323680,
       "bases_text": "17.3 Mb",
       "display_name": "barcode81",
@@ -1462,6 +1786,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 17676792,
       "bases_text": "17.7 Mb",
       "display_name": "barcode82",
@@ -1480,6 +1808,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 18033456,
       "bases_text": "18.0 Mb",
       "display_name": "barcode83",
@@ -1498,6 +1830,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 18393672,
       "bases_text": "18.4 Mb",
       "display_name": "barcode84",
@@ -1516,6 +1852,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 18757440,
       "bases_text": "18.8 Mb",
       "display_name": "barcode85",
@@ -1534,6 +1874,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 19124760,
       "bases_text": "19.1 Mb",
       "display_name": "barcode86",
@@ -1552,6 +1896,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 19495632,
       "bases_text": "19.5 Mb",
       "display_name": "barcode87",
@@ -1570,6 +1918,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 19870056,
       "bases_text": "19.9 Mb",
       "display_name": "barcode88",
@@ -1588,6 +1940,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 20248032,
       "bases_text": "20.2 Mb",
       "display_name": "barcode89",
@@ -1606,6 +1962,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 20629560,
       "bases_text": "20.6 Mb",
       "display_name": "barcode90",
@@ -1624,6 +1984,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 21014640,
       "bases_text": "21.0 Mb",
       "display_name": "barcode91",
@@ -1642,6 +2006,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 21403272,
       "bases_text": "21.4 Mb",
       "display_name": "barcode92",
@@ -1660,6 +2028,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 21795456,
       "bases_text": "21.8 Mb",
       "display_name": "barcode93",
@@ -1678,6 +2050,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 22191192,
       "bases_text": "22.2 Mb",
       "display_name": "barcode94",
@@ -1696,6 +2072,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 22590480,
       "bases_text": "22.6 Mb",
       "display_name": "barcode95",
@@ -1714,6 +2094,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 22993320,
       "bases_text": "23.0 Mb",
       "display_name": "barcode96",

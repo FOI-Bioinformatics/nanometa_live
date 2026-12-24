@@ -685,13 +685,18 @@ def run_status_fixtures(root: Path) -> Dict[str, dict]:
 _FRESHNESS_AGES = (5, 90, 600, 7300, None)
 
 
+#: Alerts a sample raises on its own, in the sample selector.
+_SELECTOR_ALERTS = {"barcode36": (1, "danger"), "barcode12": (2, "caution")}
+
+
 def samples_response(infos) -> Dict[str, Any]:
     from nanometa_live.api.models import SamplesResponse, SampleView
     views = []
     for position, info in enumerate(infos):
         age = _FRESHNESS_AGES[position % len(_FRESHNESS_AGES)]
+        alerts, tone = _SELECTOR_ALERTS.get(info.name, (0, "neutral"))
         views.append(SampleView(
-            **dataclasses.asdict(info),
+            **dataclasses.asdict(info), alert_count=alerts, alert_tone=tone,
             last_data_at=None if age is None else SAMPLES_SERVER_TIME - age))
     return SamplesResponse(
         epoch=EPOCH, samples=views, server_time=SAMPLES_SERVER_TIME,
@@ -1427,13 +1432,33 @@ def dashboard_fixtures(root: Path) -> Dict[str, dict]:
 
 # The sample table -----------------------------------------------------------
 
+def _alerts_by_sample():
+    """Alerts of the table's fixtures: critical, watched only, one that
+    reaches its threshold in no sample alone, and many."""
+    from nanometa_live.viewmodels.alerts import SampleAlert
+    tularensis = ("Francisella tularensis", "critical")
+    return {
+        "barcode01": (SampleAlert(*tularensis, 4429, True),
+                      SampleAlert("Bacillus anthracis", "high", 120, True),
+                      SampleAlert("Yersinia pestis", "critical", 4, False)),
+        "barcode02": (SampleAlert("Escherichia coli", "watched", 2600, True),),
+        "barcode16": (SampleAlert(*tularensis, 6, False),),
+    }
+
+
 def sample_table_body(rows, error: Optional[str] = None) -> Dict[str, Any]:
-    from nanometa_live.api.models import (
-        SampleTableResponse, SampleTableRowView)
+    from types import SimpleNamespace
+
+    from nanometa_live.api.dashboard import _table_rows as with_alerts
+    from nanometa_live.api.models import SampleTableResponse
+    from nanometa_live.viewmodels.alerts import EMPTY_ALERT_PANEL
+    snap = SimpleNamespace(
+        samples=[], verdict=SimpleNamespace(state="ACTION_REQUIRED"),
+        alerts=dataclasses.replace(EMPTY_ALERT_PANEL,
+                                   by_sample=_alerts_by_sample()))
     return SampleTableResponse(
         epoch=EPOCH, results_dir=RESULTS_DIR, error=error,
-        rows=[SampleTableRowView.model_validate(dataclasses.asdict(r))
-              for r in rows]
+        rows=with_alerts(snap, rows, 10)
     ).model_dump(mode="json")
 
 

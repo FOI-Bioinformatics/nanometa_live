@@ -1,7 +1,7 @@
 import '../components/table.css'
 
-import { IconArrowDown, IconArrowUp, IconArrowsSort, IconCheck } from '@tabler/icons-react'
-import { Fragment, useId, useMemo, useState, type ReactNode } from 'react'
+import { IconArrowDown, IconArrowUp, IconCheck } from '@tabler/icons-react'
+import { Fragment, useId, useMemo, useState, type ReactNode, type TdHTMLAttributes } from 'react'
 
 import type { SampleTableResponse } from '../api/client'
 import { useSampleTable } from '../api/queries'
@@ -13,39 +13,47 @@ import { StateFrame } from '../components/StateFrame'
 import { SampleMark } from '../components/SampleMark'
 import { SAMPLE_WORDS } from '../components/sampleWords'
 import { useSelectedSample } from '../shell/useSelectedSample'
-import { sampleGradeStyle, sampleStatusStyle } from '../theme/tone'
+import { sampleGradeStyle, sampleStatusStyle, toneStyle } from '../theme/tone'
 import { OWN_WORDS, WORDS } from './words'
 
 type Row = SampleTableResponse['rows'][number]
 
 /** The columns that sort: each by the number the API sent beside its text. */
-type NumericKey = 'reads' | 'species' | 'bases' | 'n50' | 'match_rate'
+type NumericKey = 'alert_count' | 'reads' | 'species' | 'bases' | 'n50' | 'match_rate'
 type Sort = { key: NumericKey; direction: 'ascending' | 'descending' } | null
 
 interface Column {
   label: string
   tip: string
   numeric?: NumericKey
+  /** Sorted by a number, but its cell holds words. */
+  words?: boolean
+  /** Attributes of the cell itself, among them the colour of its words. */
+  td?: (r: Row) => TdHTMLAttributes<HTMLTableCellElement> & Record<`data-${string}`, string>
   cell: (r: Row) => ReactNode
 }
 
 const measured = (n: number | null) => (n === null ? WORDS.noValue : <Count value={n} />)
 
-/** A word sent by the API, with the icon and colour its value chooses. */
-function Word({ text, style, attr }: { text: string; style: ReturnType<typeof sampleStatusStyle>; attr: Record<string, string> }) {
-  return (
-    <span className="nm-st-word" data-tone={style.tone} style={{ color: style.fg }} {...attr}>
-      <style.Icon size={14} aria-hidden="true" />
-      {text}
-    </span>
-  )
-}
+type WordStyle = ReturnType<typeof sampleStatusStyle>
+
+// A word sent by the API, with the icon and colour its value chooses. The
+// cell itself carries them, without an element of their own: 25 rows a page
+// count towards the page's element budget.
+const word = (text: string, { Icon }: WordStyle) => <><Icon size={14} aria-hidden="true" />{text}</>
+const wordCell = ({ tone, fg }: WordStyle) => ({ className: 'nm-st-word', 'data-tone': tone, style: { color: fg } })
 
 const COLUMNS: Column[] = [
-  { label: WORDS.columnStatus, tip: WORDS.columnStatusTip,
-    cell: (r) => <Word text={r.status_label} style={sampleStatusStyle(r.status)} attr={{ 'data-status': r.status }} /> },
-  { label: WORDS.columnQuality, tip: WORDS.columnQualityTip,
-    cell: (r) => <Word text={r.grade_label} style={sampleGradeStyle(r.grade)} attr={{ 'data-grade': r.grade }} /> },
+  { label: OWN_WORDS.columnWatched, tip: OWN_WORDS.columnWatchedTip, numeric: 'alert_count', words: true,
+    cell: (r) => r.alert_text,
+    td: (r) => ({
+      title: r.alert_detail ?? undefined, 'data-tone': r.alert_tone,
+      ...(r.alert_tone === 'neutral' ? {} : { className: 'nm-st-word', style: { color: toneStyle(r.alert_tone).fg } }),
+    }) },
+  { label: WORDS.columnStatus, tip: WORDS.columnStatusTip, cell: (r) => word(r.status_label, sampleStatusStyle(r.status)),
+    td: (r) => ({ ...wordCell(sampleStatusStyle(r.status)), 'data-status': r.status }) },
+  { label: WORDS.columnQuality, tip: WORDS.columnQualityTip, cell: (r) => word(r.grade_label, sampleGradeStyle(r.grade)),
+    td: (r) => ({ ...wordCell(sampleGradeStyle(r.grade)), 'data-grade': r.grade }) },
   { label: WORDS.columnReads, tip: WORDS.columnReadsTip, numeric: 'reads', cell: (r) => measured(r.reads) },
   { label: WORDS.columnSpecies, tip: WORDS.columnSpeciesTip, numeric: 'species', cell: (r) => measured(r.species) },
   { label: WORDS.columnBases, tip: WORDS.columnBasesTip, numeric: 'bases', cell: (r) => r.bases_text },
@@ -69,12 +77,13 @@ function SortHeader({ column, sort, onSort }: { column: Column; sort: Sort; onSo
   const key = column.numeric
   if (key === undefined) return <th scope="col" title={column.tip}>{column.label}</th>
   const active = sort?.key === key ? sort.direction : undefined
-  const Icon = active === 'ascending' ? IconArrowUp : active === 'descending' ? IconArrowDown : IconArrowsSort
+  const Icon = active === 'ascending' ? IconArrowUp : active === 'descending' ? IconArrowDown : null
   return (
-    <th scope="col" title={column.tip} aria-sort={active ?? 'none'} data-numeric="">
+    <th scope="col" title={column.tip} aria-sort={active ?? 'none'} data-numeric={column.words ? undefined : ''}>
       <button type="button" className="nm-st-sort" onClick={() => onSort(key)}>
         {column.label}
-        <Icon size={14} aria-hidden="true" />
+        {/* Not sorted: the stylesheet draws the arrows. */}
+        {Icon ? <Icon size={14} aria-hidden="true" /> : null}
       </button>
     </th>
   )
@@ -123,14 +132,16 @@ export function SampleTable({ rows, selected, onSelect }:
               return (
                 <tr key={r.sample} aria-current={isSelected ? 'true' : undefined} onClick={() => onSelect(r.sample)}>
                   <td className="nm-st-sticky">
-                    <button type="button" className="nm-st-select" onClick={(e) => { e.stopPropagation(); onSelect(r.sample) }}>
+                    <button type="button" className="nm-st-select nm-st-name" onClick={(e) => { e.stopPropagation(); onSelect(r.sample) }}>
                       {isSelected ? <IconCheck size={14} aria-hidden="true" /> : null}
-                      <span className="nm-st-name">{r.display_name}</span>
+                      {r.display_name}
                     </button>
                     {!r.has_output ? <Fragment>{' '}<SampleMark text={SAMPLE_WORDS.noData} /></Fragment> : null}
                     {r.negative_control ? <Fragment>{' '}<SampleMark text={SAMPLE_WORDS.negativeControl} /></Fragment> : null}
                   </td>
-                  {COLUMNS.map((c) => <td key={c.label} data-numeric={c.numeric ? '' : undefined}>{c.cell(r)}</td>)}
+                  {COLUMNS.map((c) => (
+                    <td key={c.label} data-numeric={c.numeric && !c.words ? '' : undefined} {...c.td?.(r)}>{c.cell(r)}</td>
+                  ))}
                 </tr>
               )
             })}

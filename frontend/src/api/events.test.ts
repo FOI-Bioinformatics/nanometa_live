@@ -278,6 +278,9 @@ describe('INVALIDATES', () => {
       expect(marks(type, keys.validationAll), type).toBe(true)
     }
     expect(marks('verdict.changed', keys.validationAll)).toBe(false)
+    // Each sample's alerts follow the verdict's.
+    expect(marks('verdict.changed', keys.samples)).toBe(true)
+    expect(marks('verdict.changed', keys.sampleTable)).toBe(true)
     const prefix = JSON.stringify(keys.validationAll).slice(0, -1)
     for (const key of [keys.validation(undefined, ''), keys.validation('all', '?view=batch')]) {
       expect(JSON.stringify(key).startsWith(prefix + ','), JSON.stringify(key)).toBe(true)

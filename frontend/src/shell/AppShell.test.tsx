@@ -19,7 +19,7 @@ describe('AppShell', () => {
     uninstallStreamFakes()
   })
 
-  // /catalogue renders every catalogue entry (259): 1.1 s alone, 5.8 s in the full parallel suite at load 40; the default 5 s is too close.
+  // /catalogue renders every catalogue entry (more than 400): 6 s alone, and 21 s beside the browser suite at load 17.
   it('renders the strip on every route', async () => {
     for (const url of ['/', '/catalogue']) {
       installStreamFakes()
@@ -33,7 +33,7 @@ describe('AppShell', () => {
       unmount()
       uninstallStreamFakes()
     }
-  }, 20_000)
+  }, 90_000)
 
   it('links to the current interface with a normal page load', async () => {
     installStreamFakes()

@@ -38,9 +38,10 @@ from nanometa_live.viewmodels.dashboard import (
     error_dashboard_view, gather_dashboard, gather_sample_table,
     run_start_seconds)
 from nanometa_live.viewmodels.notices import error_notices, gather_notices
-from nanometa_live.viewmodels.organisms import ALL_SAMPLES
+from nanometa_live.viewmodels.organisms import ALL_SAMPLES, low_read_floor
 from nanometa_live.viewmodels.pathogen_report import (
     NOT_SHOWN, error_report, gather_pathogen_report)
+from nanometa_live.viewmodels.sample_alerts import sample_alerts_cell
 from nanometa_live.viewmodels.samples import SampleInfo
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,22 @@ def _sample_infos(snap) -> List[SampleInfo]:
                        negative_control=s.negative_control,
                        unreadable_reports=s.unreadable_reports)
             for s in snap.samples]
+
+
+def _table_rows(snap, rows, floor: int) -> List[SampleTableRowView]:
+    """The memoised rows with each sample's alerts, which change with the
+    watchlist and so are joined here and not in the memo."""
+    unreadable = {s.name: s.unreadable_reports for s in snap.samples}
+    out = []
+    for r in rows:
+        cell = sample_alerts_cell(
+            r.sample, panel=snap.alerts, verdict_state=snap.verdict.state,
+            reads=r.reads, unreadable_reports=unreadable.get(r.sample, 0),
+            low_read_floor=floor)
+        out.append(SampleTableRowView(
+            **asdict(r), alert_count=cell.count, alert_text=cell.text,
+            alert_detail=cell.detail, alert_tone=cell.tone))
+    return out
 
 
 def _available_samples(snap) -> List[str]:
@@ -135,11 +152,11 @@ def add_dashboard_routes(router: APIRouter, hub: StateHub,
         Built once per (results folder, loader epoch, sample list)."""
         snap = hub.snapshot()
         try:
+            config = config_service.effective_config(snap.status)
             rows = gather_sample_table(
-                config=config_service.effective_config(snap.status),
+                config=config,
                 main_dir=snap.results_dir, samples=_sample_infos(snap))
-            out = [SampleTableRowView.model_validate(asdict(r))
-                   for r in rows]
+            out = _table_rows(snap, rows, low_read_floor(config))
             error = None
         except Exception as exc:  # the table can say it could not be built
             _log_failure("Sample table", exc)

@@ -2,6 +2,8 @@
   "epoch": 7,
   "samples": [
     {
+      "alert_count": 0,
+      "alert_tone": "neutral",
       "display_name": "barcode01",
       "has_output": true,
       "last_data_at": 1789999995.0,
@@ -10,6 +12,8 @@
       "unreadable_reports": 0
     },
     {
+      "alert_count": 0,
+      "alert_tone": "neutral",
       "display_name": "barcode02",
       "has_output": true,
       "last_data_at": 1789999910.0,

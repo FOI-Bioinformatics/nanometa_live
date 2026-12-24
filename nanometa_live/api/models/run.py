@@ -41,6 +41,12 @@ class SampleView(BaseModel):
     #: Seconds since the epoch of the sample's newest output file, or null
     #: when it has none. Added by ``GET /samples``; the hub does not hold it.
     last_data_at: Optional[float] = None
+    #: How many watched organisms reach their alert threshold in this sample
+    #: alone, and the most severe of them. 0 is not a negative result: the
+    #: sample table says whether the sample was screened. Added by
+    #: ``GET /samples`` from the alert panel of the same snapshot.
+    alert_count: int = 0
+    alert_tone: Literal["danger", "caution", "neutral"] = "neutral"
 
 
 class HeaderStatusView(BaseModel):

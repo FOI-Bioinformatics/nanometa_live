@@ -4756,6 +4756,17 @@ export interface components {
          *     "Sample Quality" column, from the share of unclassified reads.
          */
         SampleTableRowView: {
+            /** Alert Count */
+            alert_count: number | null;
+            /** Alert Detail */
+            alert_detail: string | null;
+            /** Alert Text */
+            alert_text: string;
+            /**
+             * Alert Tone
+             * @enum {string}
+             */
+            alert_tone: "danger" | "caution" | "neutral";
             /** Bases */
             bases: number | null;
             /** Bases Text */
@@ -4797,6 +4808,17 @@ export interface components {
         };
         /** SampleView */
         SampleView: {
+            /**
+             * Alert Count
+             * @default 0
+             */
+            alert_count: number;
+            /**
+             * Alert Tone
+             * @default neutral
+             * @enum {string}
+             */
+            alert_tone: "danger" | "caution" | "neutral";
             /** Display Name */
             display_name: string;
             /** Has Output */

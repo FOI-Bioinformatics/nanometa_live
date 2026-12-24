@@ -86,6 +86,14 @@ class SampleTableRowView(BaseModel):
     match_rate_text: str
     negative_control: bool
     has_output: bool
+    #: The watched organisms of the run's alerts in this sample
+    #: (``viewmodels/sample_alerts.py``): how many reach their alert
+    #: threshold in this sample alone (null: not known), the words of the
+    #: table's cell, the fuller list, and how it is coloured.
+    alert_count: Optional[int]
+    alert_text: str
+    alert_detail: Optional[str]
+    alert_tone: Literal["danger", "caution", "neutral"]
 
 
 class SampleTableResponse(BaseModel):

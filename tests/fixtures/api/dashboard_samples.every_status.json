@@ -4,6 +4,10 @@
   "results_dir": "/results/demo",
   "rows": [
     {
+      "alert_count": 2,
+      "alert_detail": "Francisella tularensis (4,429 reads); Bacillus anthracis (120 reads). Below threshold: Yersinia pestis (4 reads)",
+      "alert_text": "Francisella tularensis (4,429 reads) +1 more",
+      "alert_tone": "danger",
       "bases": 3960000,
       "bases_text": "4.0 Mb",
       "display_name": "barcode01",
@@ -22,6 +26,10 @@
       "status_label": "Complete"
     },
     {
+      "alert_count": 1,
+      "alert_detail": "Escherichia coli (2,600 reads)",
+      "alert_text": "Escherichia coli (2,600 reads)",
+      "alert_tone": "caution",
       "bases": 3748000,
       "bases_text": "3.7 Mb",
       "display_name": "barcode02",
@@ -40,6 +48,10 @@
       "status_label": "Needs Review"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "None",
+      "alert_tone": "neutral",
       "bases": 3116800,
       "bases_text": "3.1 Mb",
       "display_name": "barcode03",
@@ -58,6 +70,10 @@
       "status_label": "Issue Detected"
     },
     {
+      "alert_count": 0,
+      "alert_detail": null,
+      "alert_text": "Too few reads",
+      "alert_tone": "neutral",
       "bases": null,
       "bases_text": "--",
       "display_name": "barcode04",
@@ -76,6 +92,10 @@
       "status_label": "No reads"
     },
     {
+      "alert_count": null,
+      "alert_detail": "This sample's reads were not all counted.",
+      "alert_text": "--",
+      "alert_tone": "neutral",
       "bases": null,
       "bases_text": "--",
       "display_name": "barcode05",
@@ -94,6 +114,10 @@
       "status_label": "Error"
     },
     {
+      "alert_count": 0,
+      "alert_detail": "Below threshold: Francisella tularensis (6 reads)",
+      "alert_text": "Below threshold: Francisella tularensis (6 reads)",
+      "alert_tone": "neutral",
       "bases": 2393510,
       "bases_text": "2.4 Mb",
       "display_name": "barcode16",
@@ -112,6 +136,10 @@
       "status_label": "Issue Detected"
     },
     {
+      "alert_count": null,
+      "alert_detail": "This sample's reads were not all counted.",
+      "alert_text": "--",
+      "alert_tone": "neutral",
       "bases": null,
       "bases_text": "--",
       "display_name": "barcode07",

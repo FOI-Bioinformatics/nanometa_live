@@ -12,10 +12,10 @@ module-level import would make the two modules import each other while the
 first is only partly initialised.
 """
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import (
-    TYPE_CHECKING, Any, Dict, FrozenSet, List, Literal, Mapping, Optional,
-    Sequence, Set, Tuple,
+    TYPE_CHECKING, Any, Dict, FrozenSet, List, Literal, Mapping,
+    NamedTuple, Optional, Sequence, Set, Tuple,
 )
 
 from nanometa_live.app.utils import organisms_memo
@@ -104,6 +104,15 @@ class ActionHit:
     reads: int
 
 
+class SampleAlert(NamedTuple):
+    """One hit in one sample. ``above_threshold``: this sample alone
+    reaches the entry's alert threshold."""
+    name: str
+    tier: Tier
+    reads: int
+    above_threshold: bool
+
+
 @dataclass(frozen=True)
 class AlertPanel:
     """The cards shown and the counts of every hit, shown or not.
@@ -119,7 +128,9 @@ class AlertPanel:
     of every hit; both cover the hits the cap hides. The Pathogen Report's
     tone reads them (``viewmodels/pathogen_report.py``); the API's panel
     does not carry them. ``action_hits`` holds one ``ActionHit`` per identity
-    in ``action_required``, in threat order.
+    in ``action_required``, in threat order. ``by_sample`` holds each
+    sample's hits, most reads first, for every hit, shown or hidden
+    (``viewmodels/sample_alerts.py``); the API's panel does not carry it.
     """
     cards: Tuple[AlertCard, ...]
     critical_count: int
@@ -131,6 +142,8 @@ class AlertPanel:
     action_required: FrozenSet[EntryIdentity] = frozenset()
     above_threshold: FrozenSet[EntryIdentity] = frozenset()
     action_hits: Tuple[ActionHit, ...] = ()
+    by_sample: Mapping[str, Tuple[SampleAlert, ...]] = field(
+        default_factory=dict)
 
     @property
     def total(self) -> int:
@@ -301,6 +314,29 @@ def _alert_samples(rows: List[Dict[str, Any]]) -> Tuple[AlertSample, ...]:
         )
         for row in rows
     )
+
+
+def _hits_by_sample(detections: Sequence[Mapping[str, Any]],
+                    taxid_to_samples: Mapping[int, List[Dict[str, Any]]]
+                    ) -> Dict[str, Tuple[SampleAlert, ...]]:
+    """Every hit by the samples that carry it, most reads first, a hit
+    that reaches its threshold in the sample before one that does not."""
+    found: Dict[str, List[SampleAlert]] = {}
+    for detection in detections:
+        name = detection.get("name") or "Unknown organism"
+        tier = _tier(detection)
+        try:
+            threshold = int(detection.get("threshold") or 0)
+        except (TypeError, ValueError):
+            threshold = 0
+        for row in samples_for_detection(detection, taxid_to_samples):
+            reads = int(row.get("reads", 0) or 0)
+            if row.get("sample") and reads > 0:
+                found.setdefault(str(row["sample"]), []).append(
+                    SampleAlert(name, tier, reads, reads >= threshold))
+    return {sample: tuple(sorted(
+        alerts, key=lambda a: (not a.above_threshold, -a.reads)))
+        for sample, alerts in found.items()}
 
 
 def _attribution_key(detection: Mapping[str, Any],
@@ -533,6 +569,7 @@ def build_alert_panel(dangerous: Sequence[Mapping[str, Any]],
                                   for d in critical + high_risk),
         above_threshold=frozenset(_hit_identity(d) for d in dangerous),
         action_hits=_action_hits(critical + high_risk),
+        by_sample=_hits_by_sample(dangerous, taxid_to_samples),
     )
 
 

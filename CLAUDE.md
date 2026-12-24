@@ -6031,6 +6031,26 @@ The API changes only by addition within v1.
 - **The Organisms payload has a budget of 140,000 bytes** at 129 watched
   organisms (`PAYLOAD_BUDGET_BYTES` in `tests/test_api_organisms.py`), which
   holds each row's validation and its two flags.
+- **Each sample's alerts are the alert panel's** (2026-12-24; `/v2` only).
+  `AlertPanel.by_sample` holds every hit, those behind the card cap included,
+  by the samples that carry it; `viewmodels/sample_alerts.py` words the sample
+  table's Watched cell and `/samples` carries `alert_count` and `alert_tone`
+  for the selector's mark. An organism counts as an alert OF A SAMPLE only
+  when that sample alone reaches the entry's threshold; fewer reads read
+  "Below threshold: ...". "None" is said only of a sample whose reads were
+  counted, reach the low-read floor and were screened; otherwise "--" or "Too
+  few reads". Both are joined when the response is made, never in the table's
+  memo: a watchlist change moves no epoch, and `verdict.changed` refetches
+  both (`tests/test_sample_alerts.py`,
+  `tests/test_api_dashboard.py::test_the_table_and_the_sample_list_state_each_samples_alerts`).
+- **A new batch sums its own sample's seqkit files, once for all readers**
+  (2026-12-24). Each sample's summed row is cached on its own `batch_stats`
+  folder (not when a settling file was left out), and `load_seqkit_stats`
+  builds under the per-key parse lock. Before, every request of every tab
+  summed every file of every sample after any change. Measured at 96
+  barcodes of 60 batches (load 4 to 6): the Dashboard's requests after a
+  change 1,154 -> 284 ms with one tab and 4,275 -> 560 ms with five
+  (`tests/test_seqkit_batch_cache.py`).
 
 Known limits of Phase 1:
 

@@ -11,6 +11,7 @@ export const SAMPLE_WORDS = {
   noData: 'no data',                                          // has_output: false
   negativeControl: 'negative control',                        // negative_control: true
   unreadable: (n: number) => `${n} unreadable report${n === 1 ? '' : 's'}`,  // unreadable_reports > 0
+  alerts: (n: number) => `${n} alert${n === 1 ? '' : 's'}`,    // alert_count > 0: watched organisms above threshold
   empty: 'No samples in this results folder yet',             // samples: []
 }
 

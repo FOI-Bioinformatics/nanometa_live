@@ -93,3 +93,8 @@ the general alerts' quality estimate is worded as an estimate (DASH-18), the rep
 labelled "Report generated" (DASH-28), and the general alerts' pathogen group is capped at the alert
 panel's 30 with the count of the rest (DASH-62; ruled in Task 6, the 96-sample size budget). The three quality measures (DASH-38 to DASH-42) are carried over
 as they are and stay an open question for the project owner.
+
+Added in `/v2` only (2026-12-24): the sample table has a Watched column after Sample, and the
+sample selector counts the alerts a sample raises on its own (`viewmodels/sample_alerts.py`;
+tests/test_sample_alerts.py, tests/test_api_dashboard.py::test_the_table_and_the_sample_list_state_each_samples_alerts).
+Dash's table is unchanged.

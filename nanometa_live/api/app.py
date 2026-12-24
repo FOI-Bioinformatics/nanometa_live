@@ -64,6 +64,7 @@ from nanometa_live.app.utils.start_gate import readiness_blocks_start
 from nanometa_live.viewmodels.readiness import (
     ReadinessService, get_readiness_service)
 from nanometa_live.viewmodels.run import header_status
+from nanometa_live.viewmodels.sample_alerts import alert_count_and_tone
 
 logger = logging.getLogger(__name__)
 
@@ -216,10 +217,16 @@ def _add_snapshot_routes(router: APIRouter, hub: StateHub) -> None:
         names = [s.name for s in snap.samples]
         stamps = freshness.freshness_map_for_fingerprint(
             snap.results_dir, names, f"hub-epoch-{snap.epoch}")
+        found = snap.alerts.by_sample
+
+        def view(s):
+            count, tone = alert_count_and_tone(found.get(s.name, ()))
+            return s.model_copy(update={
+                "last_data_at": stamps.get(s.name),
+                "alert_count": count, "alert_tone": tone})
         return SamplesResponse(
             epoch=snap.epoch, server_time=time.time(),
-            samples=[s.model_copy(update={"last_data_at": stamps.get(s.name)})
-                     for s in snap.samples])
+            samples=[view(s) for s in snap.samples])
 
 
 def _add_alert_routes(router: APIRouter, hub: StateHub) -> None:

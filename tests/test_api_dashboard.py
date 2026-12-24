@@ -602,7 +602,10 @@ def test_models_carry_exactly_the_dataclass_fields(module, dc_name,
     dc_fields = {f.name for f in dataclasses.fields(getattr(vm, dc_name))}
     beside = _BESIDE_THE_VIEW.get(dc_name, set())
     assert beside <= dc_fields
-    assert dc_fields - beside == set(getattr(models, model_name).model_fields)
+    joined = {f for f in getattr(models, model_name).model_fields
+              if model_name == "SampleTableRowView" and f.startswith("alert_")}
+    assert dc_fields - beside == set(
+        getattr(models, model_name).model_fields) - joined
 
 
 def test_the_same_failure_is_logged_once(tree_client, caplog):
@@ -778,3 +781,24 @@ def test_a_report_carries_the_read_support_explanation(tree_client):
                side_effect=RuntimeError("boom")):
         failed = _get(client, _report_path("alerts", card["taxid"]))["report"]
     assert failed["read_support_tooltip"] == READ_SUPPORT_TOOLTIP
+
+
+def test_the_table_and_the_sample_list_state_each_samples_alerts(tree_client):
+    """The same samples as the alert cards name, and not in the memo's rows:
+    a watchlist change moves no epoch."""
+    client, hub, _results = tree_client
+    cards = hub.snapshot().alerts.cards
+    assert cards
+    carried = {}
+    for card in cards:
+        for s in card.samples:
+            carried.setdefault(s.sample, set()).add(card.name)
+    rows = {r["sample"]: r for r in _get(client, "/dashboard/samples")["rows"]}
+    listed = {s["name"]: s for s in _get(client, "/samples")["samples"]}
+    for sample, names in carried.items():
+        row = rows[sample]
+        assert row["alert_count"] == len(names)
+        assert all(n in row["alert_detail"] for n in names)
+        assert row["alert_tone"] in ("danger", "caution")
+        assert listed[sample]["alert_count"] == len(names)
+        assert listed[sample]["alert_tone"] == row["alert_tone"]

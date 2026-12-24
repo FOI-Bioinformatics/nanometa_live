@@ -534,10 +534,18 @@
 }
 
 .nm-st-word {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   font-weight: 600;
+}
+
+.nm-st-word svg {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+/* A column that can be sorted and is not; no words for a screen reader,
+   which reads aria-sort. */
+.nm-st-table th[aria-sort='none'] .nm-st-sort::after {
+  content: '\2195' / '';
 }
 
 /* The general alerts. */

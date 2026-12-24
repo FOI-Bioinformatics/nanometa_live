@@ -506,7 +506,7 @@ def _notes(frame: Optional[pd.DataFrame], sample: str,
     return tuple(notes)
 
 
-def _low_read_floor(config: Mapping[str, Any]) -> int:
+def low_read_floor(config: Mapping[str, Any]) -> int:
     """The verdict's floor: ``min_reads_for_validation``, else its default."""
     return int(config.get("min_reads_for_validation") or DEFAULT_LOW_READ_FLOOR)
 
@@ -625,7 +625,7 @@ def _ok_view(frame: pd.DataFrame, sample: str, *, config: Mapping[str, Any],
     caveat = None
     if len(watched) > detected:
         caveat = not_detected_caveat(total, len(watched) - detected,
-                                     _low_read_floor(config))
+                                     low_read_floor(config))
     base = _base_view(sample, "ok", "", "", config=config, frame=frame,
                       watched_total=len(watched))
     return replace(

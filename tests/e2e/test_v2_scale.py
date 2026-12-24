@@ -28,7 +28,9 @@ EXPECT_TIMEOUT_MS = 30_000
 BANNER = ".nm-dashboard section.nm-verdict"
 DOM_BUDGET = 3_000
 ALERTS_BUDGET = 64_000
-SAMPLES_BUDGET = 16_000
+# 16,000 until 2026-12-24; each sample's alert count and tone added 3.7 kB
+# at 96 samples that all raise alerts.
+SAMPLES_BUDGET = 20_000
 # Before the banner shows: each route at most twice, at most 8 distinct
 # routes, and no request per card or per sample. The Dashboard reads eight
 # routes since plan 3b: run status, readiness, verdict, samples, alerts, and
