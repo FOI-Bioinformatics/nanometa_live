@@ -1,5 +1,5 @@
-import { VisuallyHidden } from '@mantine/core'
-import { useEffect, useState } from 'react'
+import { Button, VisuallyHidden } from '@mantine/core'
+import { useEffect, useId, useState } from 'react'
 
 import type { SamplesResponse } from '../api/client'
 import { toneStyle } from '../theme/tone'
@@ -25,6 +25,11 @@ const BAND_TONE: Record<AgeBand, 'neutral' | 'caution'> = {
   unknown: 'neutral',
 }
 
+/** The most samples whose pills are shown at once; more are counted by band, the pills behind a button. */
+export const FRESHNESS_PILLS = 12
+
+const BANDS: readonly AgeBand[] = ['fresh', 'ageing', 'old', 'unknown']
+
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -46,12 +51,17 @@ function useNow(): number {
 export function FreshnessRow({ samples, serverTime, receivedAt }:
   { samples: Sample[]; serverTime: number; receivedAt: number }) {
   const now = useNow()
+  const [open, setOpen] = useState(false)
+  const id = useId()
   if (samples.length < 2) return null
   const elapsed = Math.max(0, (now - receivedAt) / 1000)
-  return (
-    <div role="group" aria-label={OWN_WORDS.freshnessGroup} className="nm-org-freshness">
+  const ageOf = (s: Sample) =>
+    (s.last_data_at === null || s.last_data_at === undefined ? null : serverTime - s.last_data_at + elapsed)
+  const many = samples.length > FRESHNESS_PILLS
+  const pills = (
+    <div id={id} role="group" aria-label={OWN_WORDS.freshnessGroup} className="nm-org-freshness">
       {samples.map((s) => {
-        const age = s.last_data_at === null || s.last_data_at === undefined ? null : serverTime - s.last_data_at + elapsed
+        const age = ageOf(s)
         const label = ageLabel(age)
         const band = ageBand(age)
         const tone = toneStyle(BAND_TONE[band])
@@ -73,5 +83,20 @@ export function FreshnessRow({ samples, serverTime, receivedAt }:
         )
       })}
     </div>
+  )
+  if (!many) return pills
+  const count = (band: AgeBand) => samples.filter((s) => ageBand(ageOf(s)) === band).length
+  const parts = BANDS.map((b) => [count(b), BAND_WORD[b]] as const).filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`)
+  return (
+    <>
+      <p className="nm-org-fresh-summary">
+        {OWN_WORDS.freshnessSummary(parts)}
+        <Button size="compact-xs" variant="default" aria-expanded={open} aria-controls={open ? id : undefined}
+          onClick={() => setOpen((o) => !o)}>
+          {open ? OWN_WORDS.freshnessHide : OWN_WORDS.freshnessShow(samples.length)}
+        </Button>
+      </p>
+      {open ? pills : null}
+    </>
   )
 }

@@ -280,6 +280,15 @@
   gap: 8px;
 }
 
+.nm-org-fresh-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+}
+
 .nm-org-fresh-sample {
   display: inline-flex;
   align-items: center;

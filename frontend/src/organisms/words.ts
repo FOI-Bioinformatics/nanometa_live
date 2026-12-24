@@ -265,6 +265,10 @@ export const OWN_WORDS = {
   bandAgeing: 'ageing',
   bandOld: 'old',
   bandUnknown: 'age unknown',
+  // Above FRESHNESS_PILLS samples the pills are behind a button: 96 of them pushed the results off the screen.
+  freshnessSummary: (parts: readonly string[]) => `Last data by sample: ${parts.join(', ')}`,
+  freshnessShow: (n: number) => `Show all ${n} samples`,
+  freshnessHide: 'Hide samples',
   // Shown when the server sends no sentence with its 404.
   unknownSample: 'No such sample in the current results.',
   // The server answers 404 for a sample it does not hold; the way back.

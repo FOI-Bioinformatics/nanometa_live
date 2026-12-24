@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
@@ -49,6 +49,20 @@ describe('FreshnessRow', () => {
     // The band is in the text a screen reader reads, not only in an attribute.
     expect(screen.getByText('barcode01: 6m since last data, old')).toBeInTheDocument()
     expect(screen.getByText('barcode02: 1m since last data, ageing')).toBeInTheDocument()
+  })
+
+  it('above twelve samples counts them by age and shows the pills on demand', () => {
+    const many = Array.from({ length: 96 }, (_, i) => ({ ...two.samples[0], name: `b${i}`, display_name: `b${i}`,
+      last_data_at: i < 90 ? two.server_time - 5 : i < 95 ? two.server_time - 400 : null }))
+    const { container } = show(many)
+    expect(screen.getByText(/Last data by sample: 90 recent, 5 old, 1 age unknown/)).toBeInTheDocument()
+    expect(container.querySelectorAll('.nm-org-fresh-sample')).toHaveLength(0)
+    const button = screen.getByRole('button', { name: 'Show all 96 samples' })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(container.querySelectorAll('.nm-org-fresh-sample')).toHaveLength(96)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide samples' }))
+    expect(container.querySelectorAll('.nm-org-fresh-sample')).toHaveLength(0)
   })
 
   it('ages advance with the clock without a request', () => {
