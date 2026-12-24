@@ -320,6 +320,10 @@ Aggregate per-contig coverage into a single record for multi-contig references.
 
 ## HTTP API (v1)
 
+An answer to another computer is gzip-compressed above 1 kB; one to this
+machine is sent as it is (`api/compression.py`). The event stream is never
+compressed.
+
 The server exposes a typed HTTP API under `/api/v1`. Its `GET` routes
 report state. Since plan 4a (2026-12-02) two write routes start and stop a
 run (`POST /run/start`, `POST /run/stop`, section "Run control"), and since
