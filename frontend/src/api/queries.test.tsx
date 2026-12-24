@@ -57,7 +57,10 @@ describe('queries', () => {
     await settle()
     const observer = client.getQueryCache().find({ queryKey: keys.runStatus })?.observers[0]
     expect(observer?.options.staleTime).toBe(Infinity)
-    expect(observer?.options.retry).toBe(2)
+    const retry = observer?.options.retry as (failures: number, error: Error) => boolean
+    expect([0, 1, 2].map((n) => retry(n, new TypeError('Failed to fetch')))).toEqual([true, true, false])
+    // Not answered in time: once more, so that the view is marked within about a minute.
+    expect([0, 1].map((n) => retry(n, new DOMException('late', 'TimeoutError')))).toEqual([true, false])
     expect(observer?.options.refetchOnWindowFocus).toBe(false)
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/run/status', expect.anything())
   })

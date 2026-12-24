@@ -21,7 +21,7 @@ import { stageAnchor } from '../preparation/outcome'
 import { JobRegions, TextList } from './JobRegions'
 import { Box } from './notices'
 import { useDefaultedField } from './defaultedField'
-import type { DeploymentJob } from './tasksContext'
+import type { DeploymentJob, DeploymentTasks } from './tasksContext'
 import { VerifySection } from './VerifySection'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -89,11 +89,12 @@ function folderOf(path: string): string | undefined {
 
 type Browsing = 'bundle' | 'kraken' | null
 
-export function ImportSection({ view, busy, verifyJob, importJob }: {
+export function ImportSection({ view, busy, tasks, importJob }: {
   view: DeploymentResponse
   /** A deployment job of this page runs or is asked for: one runs at a time. */
   busy: boolean
-  verifyJob: DeploymentJob
+  /** The page's jobs: the verification reads this section's fields. */
+  tasks: DeploymentTasks
   importJob: DeploymentJob
 }) {
   const heading = useId()
@@ -113,6 +114,18 @@ export function ImportSection({ view, busy, verifyJob, importJob }: {
   const browse = (target: HTMLElement, what: Browsing) => { returnTo.current = target; setBrowsing(what) }
   const close = () => setBrowsing(null)
 
+  // A verification says something about the bundle and folder it read: its
+  // outcome goes when either field names another. One that still runs is
+  // kept, and names what it read when it ends.
+  const { verifyJob } = tasks
+  const changed = (was: string, value: string) => {
+    if (was.trim() === value.trim() || verifyJob.running || verifyJob.pending !== null) return
+    verifyJob.clear()
+    verifyJob.dismiss()
+  }
+  const chooseBundle = (value: string) => { changed(bundle, value); setBundle(value) }
+  const chooseKraken = (value: string) => { changed(kraken, value); setKraken(value) }
+
   const runImport = () => {
     importJob.clear()
     void importJob.start(() => api.deploymentImport({ bundle: bundle.trim(), kraken_db: kraken.trim(), force }))
@@ -125,7 +138,7 @@ export function ImportSection({ view, busy, verifyJob, importJob }: {
       <p className="nm-dep-help">{WORDS.importHelp}</p>
       <div className="nm-dep-path-row">
         <TextInput className="nm-dep-path-input" size="xs" label={WORDS.bundlePath} placeholder={WORDS.bundlePlaceholder}
-          value={bundle} onChange={(e) => setBundle(e.currentTarget.value)} />
+          value={bundle} onChange={(e) => chooseBundle(e.currentTarget.value)} />
         <Button size="xs" variant="default" aria-label={WORDS.browseBundle} title={WORDS.browseBundle}
           onClick={(e) => browse(e.currentTarget, 'bundle')}>
           <IconFolderOpen size={16} aria-hidden="true" />
@@ -133,7 +146,7 @@ export function ImportSection({ view, busy, verifyJob, importJob }: {
       </div>
       <div className="nm-dep-path-row">
         <TextInput className="nm-dep-path-input" size="xs" label={WORDS.speciesDb} placeholder={WORDS.krakenPlaceholder}
-          value={kraken} onChange={(e) => setKraken(e.currentTarget.value)} />
+          value={kraken} onChange={(e) => chooseKraken(e.currentTarget.value)} />
         <Button size="xs" variant="default" aria-label={WORDS.browseKraken} title={WORDS.browseKraken}
           onClick={(e) => browse(e.currentTarget, 'kraken')}>
           <IconFolderOpen size={16} aria-hidden="true" />
@@ -149,14 +162,14 @@ export function ImportSection({ view, busy, verifyJob, importJob }: {
         </Button>
       </div>
       <ImportRegions follow={importJob} />
-      <VerifySection bundle={bundle} krakenDb={kraken} busy={busy} verifyJob={verifyJob} />
+      <VerifySection bundle={bundle} krakenDb={kraken} busy={busy} tasks={tasks} />
       {browsing === 'bundle' && (
         <FolderDialog mode="bundle" start={folderOf(bundle)}
-          onSelect={(path) => { setBundle(path); close() }} onClose={close} />
+          onSelect={(path) => { chooseBundle(path); close() }} onClose={close} />
       )}
       {browsing === 'kraken' && (
         <FolderDialog field="kraken_db" start={kraken.trim() === '' ? undefined : kraken.trim()}
-          onSelect={(path) => { setKraken(path); close() }} onClose={close} />
+          onSelect={(path) => { chooseKraken(path); close() }} onClose={close} />
       )}
     </section>
   )

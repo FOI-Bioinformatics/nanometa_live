@@ -25,7 +25,9 @@
 // longer than HEARTBEAT_TIMEOUT_MS by the clock starts the probing at once.
 // The refetch after a successful probe does not cancel a refetch still in
 // flight (cancelRefetch: false), so a slow request is not restarted every
-// interval.
+// interval. Nor does an event's (refresh.ts): the request in flight finishes
+// and the query is then read once more. A read that is never answered is
+// abandoned by the client (READ_TIMEOUT_MS).
 //
 // Any stream event makes the page live and stops the probing; when events
 // were missed (after a silence, or in any state other than live) it
@@ -51,6 +53,7 @@ import { createContext, createElement, useContext, useEffect, useState, type Rea
 import { api } from './client'
 import { INVALIDATES, openStream, POLL_INTERVAL_MS, streamSupported, type StreamEventType } from './events'
 import { watchJobEnds } from './jobEnds'
+import { createRefresher } from './refresh'
 
 export const HEARTBEAT_TIMEOUT_MS = 35_000
 /** How often the wall clock is compared with the time of the last event. */
@@ -81,6 +84,7 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
     current = next
     report(next)
   }
+  const refresher = createRefresher(queryClient)
   const refetchAll = () => void queryClient.invalidateQueries()
   // job.done: the Preparation and Watchlist pages are read again only after a job that can change them.
   const jobEnded = watchJobEnds(queryClient)
@@ -152,7 +156,7 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
         refetchAll()
         resynced()
       } else {
-        for (const queryKey of mapped) void queryClient.invalidateQueries({ queryKey })
+        for (const queryKey of mapped) refresher.refresh(queryKey)
         if (type === 'job.done') void jobEnded()
       }
     }
@@ -185,6 +189,7 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
     clearInterval(wallTimer)
     clearTimeout(silence)
     stopProbing()
+    refresher.stop()
     stream.close()
   }
 }

@@ -9,7 +9,7 @@
 
 import { createContext, useContext } from 'react'
 
-import type { DeploymentExportRequest, DeploymentJobAnswer } from '../api/client'
+import type { DeploymentExportRequest, DeploymentJobAnswer, DeploymentVerifyRequest } from '../api/client'
 import { keys } from '../api/queries'
 import { useFollowedJob, type FollowedJob } from '../watchlist/jobs'
 
@@ -37,6 +37,10 @@ export interface DeploymentTasks {
   exportRequest: ExportRequestState
   /** A bundle verification (`bundle_verify`), a dry run. */
   verifyJob: DeploymentJob
+  /** What the followed verification checks; null for one taken up from GET /jobs. */
+  verifySent: DeploymentVerifyRequest | null
+  /** Record the request of the verification about to be sent. */
+  sendVerify: (request: DeploymentVerifyRequest) => void
   /** A bundle import (`bundle_import`). */
   importJob: DeploymentJob
 }

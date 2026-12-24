@@ -119,6 +119,10 @@ export const OWN_WORDS = {
   verifyNotices: 'Verification notices',
   // What Verify does, beside its button; Dash says it only in a code comment.
   verifyHelp: 'Checks the checksums, the platform, the tool versions and the warnings recorded at export, without installing anything.',
+  // Label of the Kraken2 folder a verification compared the bundle with; Dash names none.
+  folderChecked: 'Kraken2 folder',
+  // In place of that folder when none was given; Dash names none.
+  noFolderChecked: 'none given, so the database was not compared',
   // Accessible name of the list of what would stop an import; Dash has no list name.
   verifyBlockers: 'Problems that stop an import',
   // Accessible name of a verification's or an import's warnings; Dash has no list name.

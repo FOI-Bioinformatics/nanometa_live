@@ -21,7 +21,16 @@ import { keys } from './keys'
 
 export { keys }
 
-const shared = { staleTime: Infinity, retry: 2, refetchOnWindowFocus: false } as const
+/**
+ * A failed read is tried twice more, one that was not answered within
+ * READ_TIMEOUT_MS once more: the view is then marked "Not current" about a
+ * minute after the read was sent.
+ */
+function retryRead(failures: number, error: Error): boolean {
+  return failures < (error.name === 'TimeoutError' ? 1 : 2)
+}
+
+const shared = { staleTime: Infinity, retry: retryRead, refetchOnWindowFocus: false } as const
 /**
  * An answer about the filesystem (a path check, a folder listing) is not
  * kept: no event says that the filesystem changed, so each new observer asks
@@ -69,7 +78,7 @@ export function useAlerts() {
 export function useJob(id: string | null) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.job(id ?? ''),
     queryFn: id === null ? skipToken : () => api.job(id),
   })
@@ -95,7 +104,7 @@ export function useExportDefaults(enabled: boolean) {
   return useQuery({
     ...shared,
     ...askedEachTime,
-    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && shared.retry(failures, error),
     queryKey: keys.exportDefaults,
     queryFn: api.exportDefaults,
     enabled,
@@ -113,7 +122,7 @@ export function useExportStatus(id: string | null, enabled: boolean) {
   return useQuery({
     ...shared,
     retry: (failures: number, error: Error) =>
-      !isGone(error) && !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+      !isGone(error) && !(error instanceof ApiError && error.status === 403) && shared.retry(failures, error),
     queryKey: keys.exportStatus(id ?? ''),
     queryFn: id !== null && enabled ? () => api.exportStatus(id) : skipToken,
   })
@@ -127,7 +136,7 @@ export function useConfiguration() {
   return useQuery({
     ...shared,
     // A refusal by the read guard (403) is not changed by asking again.
-    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && shared.retry(failures, error),
     queryKey: keys.config,
     queryFn: api.config,
   })
@@ -159,7 +168,7 @@ export function useWatchlist(query: string) {
 export function useWatchlistListEntries(listId: string) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.watchlistListEntries(listId),
     queryFn: () => api.watchlistListEntries(listId),
   })
@@ -174,7 +183,7 @@ export function useWatchlistLookup(jobId: string | null, enabled: boolean) {
   return useQuery({
     ...shared,
     retry: (failures: number, error: Error) =>
-      !isGone(error) && !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+      !isGone(error) && !(error instanceof ApiError && error.status === 403) && shared.retry(failures, error),
     queryKey: keys.watchlistLookup(jobId ?? ''),
     queryFn: jobId !== null && enabled ? () => api.watchlistLookupResult(jobId) : skipToken,
   })
@@ -231,7 +240,7 @@ export const DEPLOYMENT_POLL_MS = 10_000
 
 /** A refusal by the read guard (403, a page from another computer) is not changed by asking again. */
 const notRefused = (failures: number, error: Error) =>
-  !(error instanceof ApiError && error.status === 403) && failures < shared.retry
+  !(error instanceof ApiError && error.status === 403) && shared.retry(failures, error)
 
 /**
  * The Deployment page (GET /deployment). An export or an import started from
@@ -311,7 +320,7 @@ export function useValidationOffer(enabled: boolean) {
 export function useValidationOutcome(jobId: string | null, enabled: boolean) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.validationOutcome(jobId ?? ''),
     queryFn: jobId !== null && enabled ? () => api.validationOutcome(jobId) : skipToken,
   })
@@ -348,7 +357,7 @@ export function usePreparation(query: string) {
 export function usePrepUnrecognised() {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 403) && shared.retry(failures, error),
     queryKey: keys.preparationUnrecognised,
     queryFn: api.preparationUnrecognised,
   })
@@ -371,7 +380,7 @@ export function isGone(error: unknown): boolean {
 export function useAlertSamples(taxid: number | null, enabled: boolean) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.alertSamples(taxid ?? -1),
     queryFn: enabled && taxid !== null ? () => api.alertSamples(taxid) : skipToken,
   })
@@ -387,7 +396,7 @@ export function useAlertSamples(taxid: number | null, enabled: boolean) {
 export function useOrganisms(sample: string | undefined) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.organisms(sample),
     queryFn: () => api.organisms(sample),
   })
@@ -402,7 +411,7 @@ export function useOrganisms(sample: string | undefined) {
 export function useDashboard(sample: string | undefined) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.dashboard(sample),
     queryFn: () => api.dashboard(sample),
   })
@@ -425,7 +434,7 @@ export function useReports() {
 export function useQc(sample: string | undefined) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.qc(sample),
     queryFn: () => api.qc(sample),
   })
@@ -458,7 +467,7 @@ export function useNotices() {
 export function usePathogenReport(opening: { kind: ReportRoute; key: number } | null, sample: string | undefined) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: opening === null ? keys.reportAll : keys.report(opening.kind, opening.key, sample),
     queryFn: opening === null ? skipToken : () => api.report(opening.kind, opening.key, sample),
   })
@@ -481,7 +490,7 @@ export function useTaxonomy(sample: string | undefined, query: string) {
   const queryKey = keys.taxonomy(sample, query)
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey,
     queryFn: () => api.taxonomy(sample, query),
     placeholderData: (previous: TaxonomyResponse | undefined, previousQuery?: Query<TaxonomyResponse, Error, TaxonomyResponse, readonly unknown[]>) =>
@@ -508,7 +517,7 @@ export function useValidation(sample: string | undefined, query: string, enabled
   const queryKey = keys.validation(sample, query)
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey,
     queryFn: () => api.validation(sample, query),
     enabled,
@@ -531,7 +540,7 @@ export function useValidationReads(sample: string, taxid: number, query: string,
   const queryKey = keys.validationReads(sample, taxid, query)
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey,
     queryFn: () => api.validationReads(sample, taxid, query),
     enabled,
@@ -558,7 +567,7 @@ export function useValidationCoverage(sample: string | undefined, query: string,
   const queryKey = keys.validationCoverage(sample, query)
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey,
     queryFn: () => api.validationCoverage(sample, query),
     enabled,
@@ -579,7 +588,7 @@ export function useValidationCoverageDetail(sample: string, taxid: number, query
   const queryKey = keys.validationCoverageDetail(sample, taxid, query)
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey,
     queryFn: () => api.validationCoverageDetail(sample, taxid, query),
     enabled,
@@ -597,7 +606,7 @@ export function useValidationCoverageDetail(sample: string, taxid: number, query
 export function useValidationConsensus(sample: string | undefined, query: string, enabled: boolean) {
   return useQuery({
     ...shared,
-    retry: (failures: number, error: Error) => !isGone(error) && failures < shared.retry,
+    retry: (failures: number, error: Error) => !isGone(error) && shared.retry(failures, error),
     queryKey: keys.validationConsensus(sample, query),
     queryFn: (): Promise<ValidationConsensusResponse> => api.validationConsensus(sample, query),
     enabled,

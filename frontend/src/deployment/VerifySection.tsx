@@ -8,16 +8,23 @@
 
 import { Button } from '@mantine/core'
 
-import { api, type DeploymentDetail, type JobView } from '../api/client'
+import { api, type DeploymentDetail, type DeploymentVerifyRequest, type JobView } from '../api/client'
 import { JobRegions, TextList } from './JobRegions'
-import type { DeploymentJob } from './tasksContext'
+import type { DeploymentJob, DeploymentTasks } from './tasksContext'
 import { OWN_WORDS, WORDS } from './words'
 
-/** A verification that ended: what stops an import (with Dash's advice), then the warnings. */
-function VerifyDetails({ detail }: { detail: DeploymentDetail }) {
+/** One path the verification read, after its label. */
+function Checked({ label, path }: { label: string; path: string }) {
+  return <p className="nm-dep-line">{label}: <span className="nm-dep-path">{path}</span></p>
+}
+
+/** A verification that ended: what it read, what stops an import (with Dash's advice), then the warnings. */
+function VerifyDetails({ detail, sent }: { detail: DeploymentDetail; sent: DeploymentVerifyRequest | null }) {
   const blocked = detail.blockers.length > 0
   return (
     <>
+      {detail.path !== null && <Checked label={OWN_WORDS.bundleFile} path={detail.path} />}
+      {sent !== null && <Checked label={OWN_WORDS.folderChecked} path={sent.kraken_db ?? OWN_WORDS.noFolderChecked} />}
       {blocked && (
         <>
           <TextList lead={WORDS.notImportable} label={OWN_WORDS.verifyBlockers} items={detail.blockers} />
@@ -43,25 +50,32 @@ function verifyLevel(job: JobView, detail: DeploymentDetail | undefined): string
 }
 
 /** The verification's live regions, also drawn when the page's view could not be read. */
-export function VerifyRegions({ follow }: { follow: DeploymentJob }) {
+export function VerifyRegions({ follow, sent }: {
+  follow: DeploymentJob
+  /** What it was asked to check; null when this tab does not know. */
+  sent: DeploymentVerifyRequest | null
+}) {
   return (
     <JobRegions label={OWN_WORDS.verifyNotices} follow={follow} detailsOf="ended" level={verifyLevel}
-      details={(detail) => <VerifyDetails detail={detail} />} />
+      details={(detail) => <VerifyDetails detail={detail} sent={sent} />} />
   )
 }
 
-export function VerifySection({ bundle, krakenDb, busy, verifyJob }: {
+export function VerifySection({ bundle, krakenDb, busy, tasks }: {
   /** The bundle file and the Kraken2 folder of the import section's fields, as typed. */
   bundle: string
   krakenDb: string
   /** A deployment job of this page runs or is asked for. */
   busy: boolean
-  verifyJob: DeploymentJob
+  tasks: DeploymentTasks
 }) {
+  const { verifyJob } = tasks
   const verify = () => {
     verifyJob.clear()
     const kraken = krakenDb.trim()
-    void verifyJob.start(() => api.deploymentVerify({ bundle: bundle.trim(), kraken_db: kraken === '' ? null : kraken }))
+    const request = { bundle: bundle.trim(), kraken_db: kraken === '' ? null : kraken }
+    tasks.sendVerify(request)
+    void verifyJob.start(() => api.deploymentVerify(request))
   }
   return (
     <div className="nm-dep-verify">
@@ -71,7 +85,7 @@ export function VerifySection({ bundle, krakenDb, busy, verifyJob }: {
         </Button>
       </div>
       <p className="nm-dep-help">{OWN_WORDS.verifyHelp}</p>
-      <VerifyRegions follow={verifyJob} />
+      <VerifyRegions follow={verifyJob} sent={tasks.verifySent} />
     </div>
   )
 }

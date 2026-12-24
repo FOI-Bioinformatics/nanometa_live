@@ -31,7 +31,7 @@ function DeploymentBody({ view, stale, tasks }: { view: DeploymentResponse; stal
       {view.interrupted !== null && <Box level="danger" text={view.interrupted.sentence} />}
       {view.running !== null && !ownRunning && <Box level="info" text={view.running.sentence} />}
       <ExportSection view={view} busy={busy} exportJob={tasks.exportJob} exportRequest={tasks.exportRequest} />
-      <ImportSection view={view} busy={busy} verifyJob={tasks.verifyJob} importJob={tasks.importJob} />
+      <ImportSection view={view} busy={busy} tasks={tasks} importJob={tasks.importJob} />
     </>
   )
 }
@@ -71,7 +71,7 @@ function DeploymentPageBody() {
       {(query.data === undefined || query.data.state === 'error') && (
         <>
           <ExportRegions follow={tasks.exportJob} />
-          <VerifyRegions follow={tasks.verifyJob} />
+          <VerifyRegions follow={tasks.verifyJob} sent={tasks.verifySent} />
           <ImportRegions follow={tasks.importJob} />
         </>
       )}

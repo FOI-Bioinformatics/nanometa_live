@@ -21,6 +21,7 @@ import {
   WALL_CHECK_MS,
 } from './connection'
 import { EVENT_TYPES, INVALIDATES, STREAM_NAME } from './events'
+import { keys } from './keys'
 import { useRunStatus } from './queries'
 
 function Probe() {
@@ -137,10 +138,38 @@ describe('ConnectionProvider', () => {
       tab.invalidate.mockClear()
       await emit(source, type)
       const mapped = INVALIDATES[type]
-      const expected = mapped === 'all' ? [ALL] : mapped.map((queryKey) => [{ queryKey }])
+      const expected = mapped === 'all' ? [ALL] : mapped.map((queryKey) => [{ queryKey }, { cancelRefetch: false }])
       expect(tab.invalidate.mock.calls, type).toEqual(expected)
     }
     expect(INVALIDATES.heartbeat).toEqual([])
+  })
+
+  it('events faster than a route answers still update the page, and the last event is not lost', async () => {
+    const tab = mountTab(<RunStatusUser />)
+    await advance(0)
+    const source = FakeEventSource.instances[0]
+    await emit(source, 'hello')
+    await advance(0)
+    // From here each answer takes 250 ms and says how many requests came before it.
+    let sent = 0
+    let answered = 0
+    fetchMock.mockImplementation((url: string) => {
+      if (url !== '/api/v1/run/status') return Promise.resolve(Response.json(HEALTH))
+      const body = { ...fixture('run_status', 'standby'), server_time: ++sent }
+      return new Promise<Response>((resolve) => setTimeout(() => { answered += 1; resolve(Response.json(body)) }, 250))
+    })
+    const shown = () => (tab.client.getQueryData(keys.runStatus) as { server_time: number }).server_time
+    for (let i = 0; i < 10; i++) {
+      await emit(source, 'run.status')
+      await advance(200)
+    }
+    expect(shown()).toBeLessThan(100)             // updated while the events went on
+    expect(sent - answered).toBeLessThanOrEqual(1) // no request was thrown away
+    const before = sent
+    await emit(source, 'run.status')               // arrives while a request is in flight
+    await advance(1_000)
+    expect(sent).toBe(before + 1)                  // asked once more, after that request
+    expect(shown()).toBe(sent)
   })
 
   it('invalidates everything on hello and on resync', async () => {

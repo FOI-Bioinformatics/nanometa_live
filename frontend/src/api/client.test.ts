@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture, index } from '../test/fixtures'
-import { api, ApiError } from './client'
+import { api, ApiError, READ_TIMEOUT_MS } from './client'
 
 function answer(status: number, body: unknown) {
   return vi.fn(async () => new Response(JSON.stringify(body), {
@@ -74,6 +74,28 @@ describe('api client', () => {
     vi.stubGlobal('fetch', fetchMock)
     await expect(api.samples()).rejects.toBe(failure)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('abandons a read that is not answered in time, with a TimeoutError', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      })))
+      for (const read of [() => api.verdict(), () => api.config()]) {
+        const outcome = read().then(() => 'answered', (error: unknown) => (error as Error).name)
+        await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS)
+        expect(await outcome).toBe('TimeoutError')
+      }
+      // The caller's own signal still aborts it, with the caller's reason.
+      const caller = new AbortController()
+      const aborted = api.health(caller.signal).catch((error: unknown) => (error as Error).name)
+      caller.abort()
+      expect(await aborted).toBe('AbortError')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the configuration routes: writes are guarded like post, a 409 is an answer, the reads carry their query', async () => {

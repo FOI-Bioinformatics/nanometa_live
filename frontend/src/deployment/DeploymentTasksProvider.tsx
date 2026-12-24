@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 
-import type { DeploymentExportRequest, JobView } from '../api/client'
+import type { DeploymentExportRequest, DeploymentVerifyRequest, JobView } from '../api/client'
 import {
   DeploymentTasksContext, IMPORT_REFRESH, useDeploymentJob, type DeploymentJob, type DeploymentTasks,
 } from './tasksContext'
@@ -16,7 +16,8 @@ import {
  */
 export function DeploymentTasksProvider({ children }: { children: ReactNode }) {
   const job = useDeploymentJob()
-  const verifyJob = useDeploymentJob()
+  const verification = useDeploymentJob()
+  const [verifySent, sendVerify] = useState<DeploymentVerifyRequest | null>(null)
   const importJob = useDeploymentJob(IMPORT_REFRESH)
   const [sent, setSent] = useState<DeploymentExportRequest | null>(null)
   const [offered, setOffered] = useState(false)
@@ -29,6 +30,13 @@ export function DeploymentTasksProvider({ children }: { children: ReactNode }) {
       job.adopt(taken)
     },
   }), [job])
+  const verifyJob = useMemo<DeploymentJob>(() => ({
+    ...verification,
+    adopt: (taken: JobView) => {
+      sendVerify(null)
+      verification.adopt(taken)
+    },
+  }), [verification])
   const value = useMemo<DeploymentTasks>(() => ({
     exportJob,
     exportRequest: {
@@ -38,7 +46,9 @@ export function DeploymentTasksProvider({ children }: { children: ReactNode }) {
       offer: () => setOffered(true),
     },
     verifyJob,
+    verifySent,
+    sendVerify,
     importJob,
-  }), [exportJob, sent, offered, verifyJob, importJob])
+  }), [exportJob, sent, offered, verifyJob, verifySent, importJob])
   return <DeploymentTasksContext.Provider value={value}>{children}</DeploymentTasksContext.Provider>
 }

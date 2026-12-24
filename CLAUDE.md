@@ -4281,6 +4281,22 @@ The API changes only by addition within v1.
   router's own `parseSearch`/`stringifySearch`: the default turned `12` or
   `true` into a number or boolean and dropped the sample. Other rules
   (reserved colours, the four states, the catalogue): `docs/developer-guide.md`.
+- **A read ends, and an event does not discard one** (2026-12-24; do not
+  regress). Found by a review of `/v2`, reproduced in jsdom. A GET had no
+  time limit, and in polling mode a refetch in flight is not restarted, so
+  one read on a connection that died silently kept ALL CLEAR on screen,
+  unmarked, over an answer of ACTION REQUIRED. `get()` now abandons a read
+  after `READ_TIMEOUT_MS` (30 s) and `retryRead` tries such a read once more,
+  so the view recovers or reads "Not current" about a minute after the read
+  was sent. An event cancelled the refetch in flight, so events closer
+  together than a route's answer kept the old view until they paused;
+  `createRefresher` (`api/refresh.ts`) lets the request finish and reads the
+  query once more after it. `hello`, `resync`, the first event after a gap
+  and a tab made visible still restart a request in flight, which may sit on
+  a dead connection (`shell/VerdictStrip.test.tsx`, "while the page polls and
+  the verdict stops being answered"; `api/connection.test.tsx`, "events faster
+  than a route answers still update the page, and the last event is not
+  lost").
 - **What is not current says so and keeps its tone.** A verdict or panel
   that is not current is marked "Not current" with its tone kept behind the
   mark: a stale ACTION REQUIRED must stay alarming, a stale ALL CLEAR must
@@ -5902,7 +5918,11 @@ The API changes only by addition within v1.
   with the request the export sent and its Replace offer, so "Export
   Incomplete Bundle" and Replace resend that request after a navigation;
   a job taken up from `GET /jobs` lists its warnings without offering
-  them. An import's end marks the Preparation, Watchlist, Configuration
+  them. A verification's outcome names the bundle and the Kraken2 folder it
+  read and goes when either field names another ("Safe to import." stood
+  beside a bundle never checked until 2026-12-24;
+  `frontend/src/deployment/VerifySection.test.tsx`, "the outcome names the
+  bundle and folder checked, and goes when either field changes"). An import's end marks the Preparation, Watchlist, Configuration
   and Deployment pages stale (`PAGE_CHANGING_KINDS`,
   `CONFIGURATION_CHANGING_KINDS`); an export's or verify's the Deployment
   page only. Route budget 20 kB gzip, enforced by `npm run size`. Pinned in

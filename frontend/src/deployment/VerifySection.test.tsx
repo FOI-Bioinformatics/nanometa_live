@@ -95,4 +95,45 @@ describe('VerifySection', () => {
     expect(within(verifyAssertive()).queryByText('SENTINEL verification cancelled')).toBeNull()
     await waitFor(() => expect(verifyButton()).not.toBeDisabled())
   })
+
+  it('the outcome names the bundle and folder checked, and goes when either field changes', async () => {
+    const safe = job('bundle_verify_safe', 'v1').outcome_text as string
+    await show(view('default'), {
+      'POST /deployment/verify': () => Response.json(started('bundle_verify', 'v1'), { status: 202 }),
+      'GET /jobs/v1': () => Response.json(job('bundle_verify_safe', 'v1')),
+      'GET /deployment/jobs/v1': json({ ...detail('verify_safe'), path: BUNDLE }),
+    })
+    fireEvent.change(bundleField(), { target: { value: BUNDLE } })
+    fireEvent.change(krakenField(), { target: { value: '/data/db' } })
+    for (const [field, value] of [[bundleField, '/data/bundles/other.tar.gz'], [krakenField, '/data/other']] as const) {
+      fireEvent.click(verifyButton())
+      await within(verifyPolite()).findByText(safe)
+      await within(verifyPolite()).findByText(BUNDLE)
+      expect(within(verifyPolite()).getByText('/data/db')).toBeInTheDocument()
+      const was = (field() as HTMLInputElement).value
+      fireEvent.change(field(), { target: { value } })
+      await waitFor(() => expect(within(verifyPolite()).queryByText(safe)).toBeNull())
+      fireEvent.change(field(), { target: { value: was } })
+    }
+  })
+
+  it('a verification that ends after the fields changed names what it checked', async () => {
+    let current: JobView = { ...job('bundle_verify_safe', 'v1'), state: 'running', ended_at: null,
+      outcome_text: null, progress_text: 'SENTINEL extracting' }
+    await show(view('default'), {
+      'POST /deployment/verify': () => Response.json(started('bundle_verify', 'v1'), { status: 202 }),
+      'GET /jobs/v1': () => Response.json(current),
+      'GET /deployment/jobs/v1': json({ ...detail('verify_safe'), path: BUNDLE }),
+    })
+    fireEvent.change(bundleField(), { target: { value: BUNDLE } })
+    fireEvent.change(krakenField(), { target: { value: '' } })
+    fireEvent.click(verifyButton())
+    await within(verifyPolite()).findByText('SENTINEL extracting')
+    fireEvent.change(bundleField(), { target: { value: '/data/bundles/other.tar.gz' } })
+    expect(within(verifyPolite()).getByText('SENTINEL extracting')).toBeInTheDocument()
+    current = job('bundle_verify_safe', 'v1')
+    await emit('job.done')
+    await within(verifyPolite()).findByText(BUNDLE)
+    expect(within(verifyPolite()).getByText(OWN_WORDS.noFolderChecked)).toBeInTheDocument()
+  })
 })

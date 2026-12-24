@@ -1,6 +1,6 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture, index } from '../test/fixtures'
 import { keys } from '../api/queries'
@@ -134,5 +134,58 @@ describe('VerdictStrip', () => {
     const region = container.querySelector('[aria-live]') as HTMLElement
     expect(region).not.toBeNull()
     expect(region).toBeEmptyDOMElement()
+  })
+
+  describe('while the page polls and the verdict stops being answered', () => {
+    let hanging: boolean
+    let answered: string
+    let asked: number
+    const step = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+    const title = () => strip().querySelector('.nm-strip-title')?.textContent
+
+    beforeEach(() => {
+      uninstallStreamFakes()
+      vi.useFakeTimers()
+      installStreamFakes({ sharing: false })
+      hanging = false
+      answered = 'all_clear'
+      asked = 0
+      vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+        if (!url.endsWith('/verdict')) return Promise.resolve(Response.json({ status: 'ok', version: 't', api: 'v1' }))
+        asked += 1
+        if (!hanging) return Promise.resolve(Response.json(fixture('verdict', answered)))
+        // A connection that died silently: only the client's own limit ends it.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+        })
+      }))
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    it('one dead request is replaced, and the new verdict is shown', async () => {
+      await renderWithData(<VerdictStrip />)
+      await step(1_000)
+      expect(title()).toBe(fixture('verdict', 'all_clear').verdict.title)
+      hanging = true
+      const before = asked
+      await step(10_000)
+      expect(asked).toBe(before + 1)
+      hanging = false
+      answered = 'action_required'
+      await step(32_000)   // the 30 s limit, then the retry
+      expect(title()).toBe(fixture('verdict', 'action_required').verdict.title)
+    })
+
+    it('a verdict that stays unanswered is marked not current', async () => {
+      await renderWithData(<VerdictStrip />)
+      await step(1_000)
+      hanging = true
+      await step(75_000)   // the next poll, the limit, one retry and its limit
+      expect(title()).toBe(fixture('verdict', 'all_clear').verdict.title)
+      expect(strip().parentElement).toHaveTextContent(/Not current/)
+    })
   })
 })

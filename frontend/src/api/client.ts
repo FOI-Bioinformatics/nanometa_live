@@ -311,32 +311,55 @@ async function apiError(response: Response, message: string): Promise<ApiError> 
 
 /** How long a write waits for its answer before it is abandoned as failed. */
 export const WRITE_TIMEOUT_MS = 30_000
+/**
+ * How long a read waits for its whole answer before it is abandoned as
+ * failed. Without a limit, a read on a connection that died silently stays in
+ * flight, is never sent again, and what it would replace is not marked.
+ */
+export const READ_TIMEOUT_MS = 30_000
 
 /**
- * A signal that aborts after WRITE_TIMEOUT_MS with a TimeoutError, and the
- * function that cancels it once the answer was read. A timer of the page,
+ * A signal that aborts after `ms` with a TimeoutError, or with `outer`'s
+ * reason when that aborts first, and the function that ends the wait once
+ * the answer was read. A timer of the page,
  * not AbortSignal.timeout, so that it runs on the page's clock.
  */
-function writeTimeout(): { signal: AbortSignal; clear: () => void } {
+function timeoutSignal(ms: number, what: 'read' | 'write', outer?: AbortSignal): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController()
   const timer = setTimeout(() => {
-    controller.abort(new DOMException('The write was not answered in time.', 'TimeoutError'))
-  }, WRITE_TIMEOUT_MS)
-  return { signal: controller.signal, clear: () => clearTimeout(timer) }
+    controller.abort(new DOMException(`The ${what} was not answered in time.`, 'TimeoutError'))
+  }, ms)
+  const abort = () => {
+    clearTimeout(timer)
+    controller.abort(outer?.reason)
+  }
+  if (outer?.aborted) abort()
+  outer?.addEventListener('abort', abort)
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer)
+      outer?.removeEventListener('abort', abort)
+    },
+  }
 }
 
 // A network failure rejects with the error fetch raised; an aborted request
-// rejects with fetch's AbortError.
-async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    cache: 'no-store',
-    headers: { Accept: 'application/json' },
-    signal,
-  })
-  if (!response.ok) {
+// rejects with fetch's AbortError, one not answered within READ_TIMEOUT_MS
+// with a TimeoutError. `accepts` names a status besides 2xx that is an answer.
+async function get<T>(path: string, signal?: AbortSignal, accepts?: number): Promise<T> {
+  const timeout = timeoutSignal(READ_TIMEOUT_MS, 'read', signal)
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: timeout.signal,
+    })
+    if (response.ok || response.status === accepts) return (await response.json()) as T
     throw await apiError(response, `GET ${API_BASE}${path} answered HTTP ${response.status}`)
+  } finally {
+    timeout.clear()
   }
-  return (await response.json()) as T
 }
 
 /**
@@ -356,7 +379,7 @@ export interface WriteAnswer<T> {
 // unanswered after WRITE_TIMEOUT_MS is abandoned and rejects with a
 // TimeoutError, which the page shows as a request that could not be completed.
 async function write<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, raw?: RawBody): Promise<WriteAnswer<T>> {
-  const timeout = writeTimeout()
+  const timeout = timeoutSignal(WRITE_TIMEOUT_MS, 'write')
   try {
     const response = await fetch(`${API_BASE}${path}`, {
       method,
@@ -392,9 +415,7 @@ const del = <T,>(path: string) => write<T>('DELETE', path)
  * guard carries its sentence in `detail`).
  */
 async function getConfiguration(): Promise<ConfigurationResponse> {
-  const response = await fetch(`${API_BASE}/config`, { cache: 'no-store', headers: { Accept: 'application/json' } })
-  if (response.ok || response.status === 409) return (await response.json()) as ConfigurationResponse
-  throw await apiError(response, `GET ${API_BASE}/config answered HTTP ${response.status}`)
+  return get<ConfigurationResponse>('/config', undefined, 409)
 }
 
 /** A query string of the parameters that are set, '' when none is. */
