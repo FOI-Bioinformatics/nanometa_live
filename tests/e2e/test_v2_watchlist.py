@@ -391,11 +391,14 @@ def test_an_open_dash_watchlist_tab_follows_a_change_from_v2(live_server, contex
     took = time.monotonic() - clicked
     calls.settle(dash)
     # The change was noticed through config.changed (the notice's changed
-    # input is config-announced, armed: 200), not by a polling tick, and
-    # rendered once by the check it armed.
+    # input is config-announced, armed: 200) and rendered once by the check
+    # it armed. A polling tick is the follow's other Input and may notice the
+    # same change first on a loaded machine, which is the documented fallback
+    # and not a second render; whether the event or the tick wins that race
+    # is not asserted (a tick's notice read 200 on a CI runner of
+    # 2026-12-25). What must hold is the event path and the single render.
     notices = [(c["changed"], c["status"]) for c in calls.since(mark, NOTICE_OUTPUT)]
     assert [c["status"] for c in _notices_by_event(calls, mark)][:1] == [200], notices
-    assert not [n for n in notices if "update-interval.n_intervals" in n[0] and n[1] == 200], notices
     assert len(_followed_renders(calls, mark)) == 1, notices
     print(f"\n/v2 -> an open Dash tab: {took:.2f} s, noticed through "
           f"config-announced (load {_load()})")
