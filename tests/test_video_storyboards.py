@@ -270,3 +270,29 @@ def test_select_step_needs_an_option(tmp_path):
     data["scenes"][1]["steps"].insert(0, {"select": {"from": {"css": "#s"}}})
     with pytest.raises(StoryboardError, match=r"scene 2: .*select"):
         load_storyboard(_write(tmp_path, data))
+
+
+def test_typing_time_counts_towards_reading_time():
+    from scripts.video.storyboard import step_seconds
+
+    short = step_seconds({"type": {"into": {"css": "#a"}, "text": "abc"}})
+    long = step_seconds({"type": {"into": {"css": "#a"}, "text": "a" * 40}})
+    assert long - short == pytest.approx(37 * 0.045)
+
+
+def test_a_terminal_scene_may_run_in_a_dataset_folder(tmp_path):
+    data = _base()
+    data["datasets"]["fresh"] = "before_first_run"
+    data["scenes"].append({"terminal": "fresh", "caption": "Check it.",
+                           "steps": [{"run": "ls"}, {"wait": 3}]})
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.scenes[2].kind == "terminal"
+    assert story.scenes[2].dataset == "fresh"
+
+
+def test_a_terminal_scene_cannot_name_an_unknown_dataset(tmp_path):
+    data = _base()
+    data["scenes"].append({"terminal": "nowhere", "caption": "Check it.",
+                           "steps": [{"run": "ls"}, {"wait": 3}]})
+    with pytest.raises(StoryboardError, match=r"scene 3: .*nowhere"):
+        load_storyboard(_write(tmp_path, data))

@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +23,7 @@ from typing import Any, Iterator, Optional
 
 from scripts.video import REPO_ROOT
 from scripts.video.appserver import RenderError, running_app
-from scripts.video.datasets import StagedDataset, build
+from scripts.video.datasets import RECIPES, StagedDataset, build
 from scripts.video.storyboard import Scene, Storyboard
 
 WIDTH, HEIGHT = 1920, 1080
@@ -114,6 +115,8 @@ class _Session:
         self.card: tuple[str, str, str] = ("", "", "")
         self.caption_text = ""
         self.failure_shot: Optional[Path] = None
+        self.terminal_dataset: Optional[str] = None
+        self.terminal_home = Path(tempfile.gettempdir()) / "nmv-terminal-home"
         self._cue: Optional[tuple[float, str]] = None
 
     # -- clock and captions ------------------------------------------------
@@ -209,6 +212,12 @@ class _Session:
         """
         page = self.page
         page.get_by_role("tab").first.wait_for(state="visible", timeout=30_000)
+        dataset = self.datasets.get(self.where)
+        if dataset is not None and not RECIPES[dataset.name].viewer:
+            # Nothing analysed yet: no results to wait for, and the first-run
+            # welcome is left up for the storyboard to show and dismiss.
+            page.wait_for_timeout(4_000)
+            return
         with contextlib.suppress(Exception):
             page.locator("#close-welcome-modal").click(timeout=1_500)
         try:
@@ -245,6 +254,7 @@ def _run_browser(session: _Session, number: int, scene: Scene) -> None:
 
 def _run_terminal(session: _Session, number: int, scene: Scene) -> None:
     session.open(*session.destination(scene))
+    session.terminal_dataset = scene.dataset
     session.page.evaluate("() => window.__nmv.label(false)")
     session.caption(scene.caption)
     session.reveal()
@@ -344,6 +354,8 @@ def _browser_step(session: _Session, step: dict) -> None:
         _scroll(page, value)
     elif key == "type":
         _click(page, value["into"])
+        if value.get("replace"):          # over what the field already holds
+            page.keyboard.press("Control+a")
         page.keyboard.type(str(value["text"]), delay=45)
     elif key == "press":
         page.keyboard.press(value)
@@ -465,7 +477,9 @@ def _terminal_step(session: _Session, step: dict) -> None:
     elif key in ("run", "show"):
         _type_command(page, value)
         if key == "run":
-            _print_output(page, run_command(value))
+            dataset = session.datasets.get(session.terminal_dataset)
+            cwd = dataset.root if dataset is not None else REPO_ROOT
+            _print_output(page, run_command(value, cwd, session.terminal_home))
     else:  # pragma: no cover
         raise RenderError(f"unknown step '{key}'")
 
@@ -479,13 +493,33 @@ def _type_command(page, command: str) -> None:
     page.evaluate("() => window.term.enter()")
 
 
-def run_command(command: str) -> str:
-    """Run a terminal-scene command for real and return what it printed."""
-    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT), "NO_COLOR": "1",
-           "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ.get('PATH', '')}"}
+def terminal_env(home: Path) -> dict:
+    """Environment for terminal-scene commands.
+
+    They run for real, as an operator would run them, so they need
+    Nanometa Live installed: on ``PATH``, or in a folder named by
+    ``NMV_TERMINAL_PATH`` (an environment's ``bin``). They get a scratch
+    home, because ``nanometa-prepare`` creates its folders under ``~``.
+    """
+    extra = os.environ.get("NMV_TERMINAL_PATH", "")
+    path = os.pathsep.join(
+        part for part in (str(Path(sys.executable).parent), extra,
+                          os.environ.get("PATH", "")) if part)
+    return {**os.environ, "HOME": str(home),
+            "NANOMETA_DATA_DIR": str(home / ".nanometa"),
+            "NO_COLOR": "1", "PATH": path}
+
+
+def run_command(command: str, cwd: Path, home: Path) -> str:
+    """Run a terminal-scene command for real and return what it printed.
+
+    A command that fails stops the render, with what it printed: a failure
+    on camera is not something a caption should talk over.
+    """
+    home.mkdir(parents=True, exist_ok=True)
     try:
         done = subprocess.run(
-            command, shell=True, cwd=str(REPO_ROOT), env=env, text=True,
+            command, shell=True, cwd=str(cwd), env=terminal_env(home), text=True,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             timeout=COMMAND_TIMEOUT_SECONDS,
         )
@@ -493,7 +527,11 @@ def run_command(command: str) -> str:
         raise RenderError(
             f"command did not finish in {COMMAND_TIMEOUT_SECONDS} s: {command}"
         ) from exc
-    return _ANSI.sub("", done.stdout or "")
+    output = _ANSI.sub("", done.stdout or "")
+    if done.returncode != 0:
+        raise RenderError(
+            f"command failed (exit {done.returncode}): {command}\n{output[-800:]}")
+    return output
 
 
 def _print_output(page, output: str) -> None:
@@ -540,6 +578,8 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
         page = context.new_page()
         session = _Session(story, page, urls, datasets, started)
         session.failure_shot = video_dir / "failure.png"
+        session.terminal_home = work_dir / "home"     # its path shows on screen
+        shutil.rmtree(session.terminal_home, ignore_errors=True)
         try:
             page.goto((HERE / "terminal.html").as_uri(), wait_until="load")
             session.where = "terminal"

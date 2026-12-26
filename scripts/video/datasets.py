@@ -11,6 +11,7 @@ second, and a recording that reads one in that window shows an empty page.
 """
 from __future__ import annotations
 
+import gzip
 import json
 import os
 import random
@@ -20,7 +21,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
 
-from scripts.video import RECIPE_NAMES
+import yaml
+
+from scripts.video import RECIPE_NAMES, REPO_ROOT
 
 #: Seconds a staged file is back-dated by, past the loaders' 1 s window.
 BACKDATE_SECONDS = 5.0
@@ -278,10 +281,57 @@ def _confirmation(root: Path, step: int) -> None:
     synthetic.generate_all_synthetic_data(root)
 
 
+def _before_first_run(root: Path, step: int) -> None:
+    """A sequencing folder and a database folder, and nothing analysed.
+
+    The database is a stand-in: files of the right names so the form
+    accepts the path. It could not classify anything, and the video that
+    uses it stops before Start.
+    """
+    for number in range(1, 5):
+        for part in range(2):
+            _write_fastq_gz(
+                root / "sequencing_run" / f"barcode{number:02d}"
+                / f"FAX00000_pass_barcode{number:02d}_{part}.fastq.gz",
+                seed=f"reads/{number}/{part}")
+    for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+        _write(root / "kraken2_db" / name, "stand-in for a Kraken2 database\n")
+    # For the command-line scenes, which run in this folder: a config that
+    # names the folders above, and the pipeline checkout when there is one
+    # beside this repository (or where NMV_PIPELINE points).
+    pipeline = Path(os.environ.get("NMV_PIPELINE") or REPO_ROOT.parent / "nanometanf")
+    config = {
+        "nanopore_output_directory": str(root / "sequencing_run"),
+        "kraken_db": str(root / "kraken2_db"),
+        "watchlist": {"enabled": True, "builtin": ["cdc_bioterrorism"], "custom": []},
+    }
+    link = root / "nanometanf"
+    if (pipeline / "main.nf").is_file() and not link.exists():
+        link.symlink_to(pipeline, target_is_directory=True)
+        config["pipeline_source"] = str(link)
+    _write(root / "config.yaml", yaml.safe_dump(config, sort_keys=False))
+
+
+def _write_fastq_gz(path: Path, seed: str, reads: int = 12) -> None:
+    rng = random.Random(seed)
+    lines = []
+    for index in range(reads):
+        length = rng.randint(1200, 2600)
+        lines += [f"@read_{index}", "".join(rng.choices("ACGT", k=length)),
+                  "+", "I" * length]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # mtime=0 keeps the archive byte-identical between builds.
+    with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+        gz.write(("\n".join(lines) + "\n").encode())
+
+
 @dataclass(frozen=True)
 class Recipe:
     steps: int
     write: Callable[[Path, int], None]
+    #: False for a state with no results yet: the app is then started in
+    #: its normal mode instead of as a viewer of a results folder.
+    viewer: bool = True
 
 
 RECIPES: dict[str, Recipe] = {
@@ -290,6 +340,7 @@ RECIPES: dict[str, Recipe] = {
     "too_shallow": Recipe(1, _too_shallow),
     "negative_control": Recipe(1, _negative_control),
     "confirmation": Recipe(1, _confirmation),
+    "before_first_run": Recipe(1, _before_first_run, viewer=False),
 }
 assert set(RECIPES) == set(RECIPE_NAMES)
 
@@ -315,10 +366,17 @@ class StagedDataset:
 
 
 def backdate(root: Path, age_seconds: float = BACKDATE_SECONDS) -> None:
+    """Stamp every staged file as modified ``age_seconds`` ago.
+
+    Links are neither followed nor stamped: a staged folder may link to a
+    real checkout, whose files are not ours to touch.
+    """
     stamp = time.time() - age_seconds
-    for path in root.rglob("*"):
-        if path.is_file():
-            os.utime(path, (stamp, stamp))
+    for folder, _dirs, files in os.walk(root, followlinks=False):
+        for name in files:
+            path = os.path.join(folder, name)
+            if not os.path.islink(path):
+                os.utime(path, (stamp, stamp))
 
 
 def build(name: str, work_dir: Path, folder: Optional[str] = None) -> StagedDataset:

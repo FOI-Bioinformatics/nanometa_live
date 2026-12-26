@@ -68,6 +68,17 @@ v0.18.0).
 
 ### Added
 
+- **Scripted advertising and instruction videos.** `python -m scripts.video
+  render videos/storyboards/<name>.yaml` records the real dashboard against
+  staged results and writes an MP4, a captions file and a poster frame, so
+  the videos can be re-made whenever the interface changes. Seven
+  storyboards ship: one advert (a simulated run from first reads to verdict)
+  and six instruction videos (install and check, configure, read the
+  verdict, manage watchlists, confirm a detection, prepare an offline
+  laptop). Staged data is labelled "Simulated data" on screen, nothing the
+  application draws is altered, and no video shows a run starting. See
+  `videos/README.md`. No application code changes.
+
 - `scripts/field_run_triage.py RESULTS_DIR [--json]`: every per-sample read
   count the GUI could show (Kraken2, SeqKit merged and per batch, chopper's
   input and kept counts) side by side, the samples whose counts describe

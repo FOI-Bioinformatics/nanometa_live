@@ -2222,6 +2222,45 @@ Kraken2 DB: /Users/andreassjodin/Desktop/ONT/demodata_ONT/database/kraken2.gtdb_
 | `docs/MIGRATION_GUIDE_V2.md` | v1 to v2 migration |
 | `docs/archive/` | Audits, plans, migration notes (not maintained) |
 | `docs/decisions/` | Decision records; fence in tests/test_decision_records.py |
+| `videos/README.md` | The advertising and instruction videos; how to render and edit them |
+
+### Videos
+
+`python -m scripts.video render videos/storyboards/<name>.yaml` records the
+real app in headless Chromium against a staged results tree and writes an
+MP4, captions and a poster to `videos/out/` (git-ignored). The tooling is
+`scripts/video/`; nothing under `nanometa_live/` knows about it. Three rules
+every part keeps: nothing the app draws is hidden, restyled or rewritten
+(zoom is a transform on `<body>`, the overlay lives beside it); staged data
+carries a "Simulated data" label; no scene shows a run starting or running.
+
+Things that cost a render to learn:
+
+- **A recorded app must be hermetic.** It runs with `HOME`, its data dir and
+  its project dir in a scratch folder emptied per start (`appserver.app_env`,
+  `fresh_home`). The app persists toggles and `last-session.yaml` under the
+  project dir and an imported watchlist landed in `~/nanometa-projects`.
+- **A page is revealed only when the dashboard's own tile is non-zero**
+  (`#dashboard-sequences-count`, by id: every tab is mounted at once and the
+  Organisms tab's "DNA Sequences Analyzed" fills in on a different path).
+  The wait is 150 s because of the render-memo defect below.
+- **The polling interval for recordings is 5 s**, the Configuration form's
+  minimum. With 3 the form refuses to Apply.
+- **Staged files are back-dated 5 s** (the loaders' 1 s stability window),
+  with `os.walk`, never through a link: the `before_first_run` dataset
+  links to the pipeline checkout.
+- **Page loads are cut out, not waited through** (`Timeline.cuts`): a load
+  runs behind a title card and the raw recording between is dropped.
+
+**Known app defect found by the recorder (not fixed here).**
+`debounce._render_fp` is one process-wide memo per callback, and
+`compute_overall_status_cache` (and its siblings) call `mark_rendered`
+before `_should_load_data` has succeeded. A newly opened page whose
+`available-samples` State is not hydrated when the fingerprint Input fires
+returns None, stamps the memo, and every interval tick is then "redundant"
+until `RENDER_MEMO_TTL_SECONDS` (120 s) expires: the dashboard sits on
+STANDBY with results on disk. Reproduced at 1 of 3 fresh starts and 4 of 5
+repeat visits (2026-12-26). Stamp the memo only on a path that rendered data.
 
 ## Links
 

@@ -27,4 +27,5 @@ RECIPE_NAMES = (
     "too_shallow",
     "negative_control",
     "confirmation",
+    "before_first_run",
 )

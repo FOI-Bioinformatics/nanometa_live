@@ -1,0 +1,66 @@
+# Instruction video 1: installing Nanometa Live and checking the result.
+#
+# The install commands are typed, not run: they take minutes and need a
+# network. `nanometa-prepare doctor` IS run, so render this where those
+# commands have really been run, with the environment's bin folder in
+# NMV_TERMINAL_PATH:
+#
+#   NMV_TERMINAL_PATH=/path/to/envs/nanometa_live_env/bin \
+#     python -m scripts.video render videos/storyboards/howto_1_install_and_check.yaml
+name: howto_1_install_and_check
+title: Installing Nanometa Live
+kind: instruction
+watchlists: [cdc_bioterrorism]
+datasets:
+  fresh: before_first_run
+scenes:
+  - card:
+      title: "Installing Nanometa Live"
+      subtitle: "Three commands and a check"
+    seconds: 5
+
+  - card:
+      title: "What a complete installation needs"
+      subtitle: "The dashboard, Nextflow, the nanometanf pipeline and a Kraken2 database"
+    seconds: 8
+
+  - terminal: fresh
+    caption: "Create an environment with Nanometa Live in it. Mamba and conda both work."
+    steps:
+      - show: "mamba create --name nanometa_live_env nanometa-live"
+      - note: "a few minutes; output not shown"
+      - wait: 5
+
+      - caption: "Activate it, then add Nextflow, which runs the analysis pipeline."
+      - show: "mamba activate nanometa_live_env"
+      - show: 'mamba install -c bioconda "nextflow>=26.04.0"'
+      - note: "output not shown"
+      - wait: 4
+
+      - caption: "Now check the installation. The doctor needs no configuration file."
+      - run: "nanometa-prepare doctor"
+      - wait: 5.5
+      - caption: "Each row is one thing a run depends on: Python, Java, Nextflow, conda, the data folders."
+      - wait: 7
+      - caption: "A row that fails names what is missing and the command that installs it."
+      - wait: 6
+
+  - terminal: fresh
+    caption: "With a copy of the pipeline on disk, the doctor checks that too, and the plugin it needs."
+    steps:
+      - run: "nanometa-prepare doctor --pipeline nanometanf"
+      - wait: 8
+      - caption: "Then start the dashboard. It opens in the browser on this machine."
+      - run: "nanometa-live --version"
+      - show: "nanometa-live"
+      - wait: 5.5
+
+  - browser: fresh
+    caption: "On first start, a welcome panel lists the four steps to a first run."
+    steps:
+      - wait: 7
+
+  - card:
+      title: "Installed and checked"
+      subtitle: "Next: configuring a run"
+    seconds: 5

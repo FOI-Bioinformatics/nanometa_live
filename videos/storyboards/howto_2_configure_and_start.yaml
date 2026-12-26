@@ -1,0 +1,98 @@
+# Instruction video 2: from a new installation to a run that is ready to
+# start. The two required folders, Apply, and the readiness checklist.
+#
+# The checklist rows are whatever is true of the machine that renders this,
+# so the captions do not say which rows are red. The video ends at the Start
+# button, because a run that starts on screen has to be a real run.
+#
+#   python -m scripts.video render videos/storyboards/howto_2_configure_and_start.yaml
+name: howto_2_configure_and_start
+title: Configuring a run
+kind: instruction
+watchlists: [cdc_bioterrorism]
+datasets:
+  fresh: before_first_run
+scenes:
+  - card:
+      title: "Configuring a run"
+      subtitle: "Two folders, then the checklist"
+    seconds: 5
+
+  - browser: fresh
+    caption: "A new installation opens with four steps: configure, choose a watchlist, prepare, start."
+    steps:
+      - wait: 7
+      - click: "Go to Configuration"
+      - wait: 2
+
+      - caption: "Two fields are required. First, the folder the sequencer writes its FASTQ files to."
+      - zoom: {text: "Nanopore Sequence Data Folder", scale: 1.3}
+      - type: {into: {css: "#nanopore-dir-input"}, text: "/tmp/nanometa-demo/fresh/sequencing_run"}
+      - press: Tab
+      - wait_for: "Directory found."
+      - wait: 3.5
+
+      # The camera is re-aimed before each field: pointing at something
+      # scrolls the zoomed page, and the next field can end up off screen.
+      - caption: "The layout is detected: each barcode folder becomes a sample."
+      - zoom: {text: "Sample Handling", scale: 1.3}
+      - hover: "Detected layout"
+      - wait: 5
+
+      - caption: "Batch processes a finished run. Real-time follows a run while it is still sequencing."
+      - zoom: {text: "Processing Mode", scale: 1.3}
+      - hover: {css: "#processing-mode-input"}
+      - wait: 6.5
+
+      - caption: "Negative controls are declared here, by barcode. A hit in one is reported beside the detection."
+      - zoom: {text: "Negative Controls", scale: 1.3}
+      - hover: {css: "#negative-controls-input"}
+      - wait: 7
+
+      - caption: "Second, the Kraken2 database used to identify species."
+      - zoom: {text: "Species Identification Database", scale: 1.3}
+      - type: {into: {css: "#kraken-db-input"}, text: "/tmp/nanometa-demo/fresh/kraken2_db"}
+      - press: Tab
+      - wait_for: "Valid Kraken2 database found."
+      - wait: 3.5
+
+      - caption: "Name the run. Its results go to a folder of the same name."
+      - zoom: {text: "Run name", scale: 1.3}
+      - type: {into: {css: "#analysis-name-input"}, text: "Water samples week 51", replace: true}
+      - press: Tab
+      - wait: 4
+      - zoom: off
+
+      - caption: "Apply Settings saves the form. Until then, nothing is in effect."
+      - scroll: {css: "#apply-config-button"}
+      - click: {css: "#apply-config-button"}
+      - wait_for: "Configuration changes have been applied"
+      - wait: 4.5
+
+  - browser: fresh
+    caption: "Next is the readiness checklist: everything a run needs, checked on this machine."
+    steps:
+      - click: {css: "#config-next-watchlist-btn"}
+      - wait_for: "Readiness Checklist"
+      - scroll: "Readiness Checklist"
+      - wait: 5.5
+
+      - caption: "Green rows passed. Red rows are critical and block Start. Each says what is missing."
+      - zoom: {text: "Readiness Checklist", scale: 1.3}
+      - wait: 7
+
+      # Worded to hold whether or not the rendering machine has Nextflow.
+      - caption: "Each tool a run needs is looked for by name. A missing one is reported, with the fix."
+      - zoom: {text: "Tool: nextflow", scale: 1.5}
+      - wait: 7
+      - zoom: off
+
+      - caption: "When every critical row passes, Start Analysis in the header begins the run."
+      - scroll: top
+      - hover: {css: "#start-stop-button"}
+      - wait: 6
+
+  - card:
+      title: "Configure, check, then start"
+      subtitle: "The checklist is there so a run does not fail an hour in"
+    seconds: 7

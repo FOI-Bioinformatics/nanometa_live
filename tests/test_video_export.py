@@ -50,8 +50,8 @@ def test_app_config_loads_named_watchlists_and_polls_fast(tmp_path):
     config = app_config(tmp_path / "results", ("cdc_bioterrorism",), tmp_path / "data")
     assert config["watchlist"]["enabled"] is True
     assert config["watchlist"]["builtin"] == ["cdc_bioterrorism"]
-    assert config["update_interval_seconds"] == 3
-    assert config["idle_update_interval_seconds"] == 3
+    assert config["update_interval_seconds"] == 5
+    assert config["idle_update_interval_seconds"] == 5
 
 
 def test_app_failure_carries_the_log_tail(tmp_path):
@@ -120,7 +120,8 @@ def test_check_duration():
     assert check_duration("advert", 75) is None
     assert "60-90" in check_duration("advert", 40)
     assert check_duration("instruction", 150) is None
-    assert "110-190" in check_duration("instruction", 200)
+    assert "80-190" in check_duration("instruction", 200)
+    assert check_duration("instruction", 87) is None
 
 
 def test_require_tools_names_missing_ffmpeg(monkeypatch):
@@ -268,3 +269,33 @@ def test_each_recording_starts_from_a_clean_app_home(tmp_path):
     home = fresh_home(tmp_path, "run")
     assert home == tmp_path / ".app-run"
     assert home.is_dir() and not stale.exists()
+
+
+def test_app_config_without_results_is_a_fresh_install(tmp_path):
+    from scripts.video.appserver import app_config
+
+    config = app_config(None, ("cdc_bioterrorism",), tmp_path / "data")
+    assert "results_output_directory" not in config
+
+
+def test_terminal_commands_run_in_a_scratch_home(tmp_path, monkeypatch):
+    """`nanometa-prepare doctor` creates ~/.nanometa; a render must not."""
+    from scripts.video.recorder import run_command, terminal_env
+
+    monkeypatch.setenv("NMV_TERMINAL_PATH", "/opt/demo-env/bin")
+    env = terminal_env(tmp_path / "home")
+    assert env["HOME"] == str(tmp_path / "home")
+    assert str(tmp_path / "home") in env["NANOMETA_DATA_DIR"]
+    assert "/opt/demo-env/bin" in env["PATH"].split(":")
+    out = run_command("echo home=$HOME && pwd", cwd=tmp_path, home=tmp_path / "home")
+    assert f"home={tmp_path / 'home'}" in out
+    assert str(tmp_path) in out
+
+
+def test_a_failing_terminal_command_stops_the_render(tmp_path):
+    """A command that fails on camera is not something to narrate over."""
+    from scripts.video.appserver import RenderError
+    from scripts.video.recorder import run_command
+
+    with pytest.raises(RenderError, match="exit 3.*boom"):
+        run_command("echo boom; exit 3", cwd=tmp_path, home=tmp_path / "home")

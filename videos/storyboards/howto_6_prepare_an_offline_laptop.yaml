@@ -1,0 +1,68 @@
+# Instruction video 6: moving a prepared installation to a laptop with no
+# network. The Deployment tab, then the same export, verify and import from
+# the command line, run for real on a small bundle (no database, no
+# pre-warmed environments), so the warnings on screen are real ones.
+#
+# Needs Nanometa Live installed (see howto_1) and a nanometanf checkout
+# beside this repository, or at NMV_PIPELINE:
+#
+#   NMV_TERMINAL_PATH=/path/to/envs/nanometa_live_env/bin \
+#     python -m scripts.video render videos/storyboards/howto_6_prepare_an_offline_laptop.yaml
+name: howto_6_prepare_an_offline_laptop
+title: Preparing an offline laptop
+kind: instruction
+watchlists: [cdc_bioterrorism]
+datasets:
+  run: all_clear
+  fresh: before_first_run
+scenes:
+  - card:
+      title: "Preparing an offline laptop"
+      subtitle: "Build the bundle online, import it in the field"
+    seconds: 6
+
+  - browser: run
+    caption: "The Deployment tab prepares a field laptop in eight steps, ending in one portable bundle."
+    steps:
+      - wait: 1
+      - tab: Deployment
+      - zoom: {text: "Deploy Offline", scale: 1.25}
+      - wait: 5.5
+      - zoom: off
+
+      - caption: "Conda bundles run on the same operating system and processor. Docker images travel across platforms."
+      - scroll: "Export Bundle"
+      - zoom: {text: "Containerization:", scale: 1.4}
+      - wait: 7.5
+
+      - caption: "Pre-warming builds the tool environments into the bundle, so the laptop never has to download them."
+      - wait: 7.8
+      - zoom: off
+
+      - caption: "The species database is too large to bundle. Carry it separately and point the import at it."
+      - zoom: {text: "Import Bundle", scale: 1.4}
+      - wait: 7.2
+      - zoom: off
+
+  - terminal: fresh
+    caption: "The same export from the command line, on the machine that has a network."
+    steps:
+      - run: "nanometa-prepare export --config config.yaml --output mobile_lab_bundle.tar.gz --pipeline nanometanf --no-pre-warm"
+      - wait: 5.5
+
+      - caption: "On the field laptop, verify first. It reads the bundle and changes nothing."
+      - run: "nanometa-prepare verify --bundle mobile_lab_bundle.tar.gz"
+      - wait: 6
+      - caption: "Warnings name what the bundle lacks, while there is still time to fix it."
+      - wait: 6
+
+  - terminal: fresh
+    caption: "Import restores the pipeline and watchlists and switches the installation to offline mode."
+    steps:
+      - run: "nanometa-prepare import --bundle mobile_lab_bundle.tar.gz --db kraken2_db"
+      - wait: 7
+
+  - card:
+      title: "Verify before you travel"
+      subtitle: "A bundle that fails in the field cannot be fixed there"
+    seconds: 6.5

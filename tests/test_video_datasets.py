@@ -161,3 +161,53 @@ def test_detection_run_confirmation_reads_as_confirmed(tmp_path):
     assert {r.sample_id for r in results} == {"barcode03", "barcode05"}
     assert all(r.total_reads > 0 for r in results)
     assert {str(r.status).lower().rsplit(".", 1)[-1] for r in results} == {"confirmed"}
+
+
+def test_before_first_run_has_reads_and_a_database_but_no_results(tmp_path):
+    """The state the Configuration video starts from: nothing analysed yet."""
+    import gzip
+
+    from nanometa_live.core.utils.kraken_utils import check_kraken_db
+
+    data = build("before_first_run", tmp_path)
+    reads = sorted((data.root / "sequencing_run").glob("barcode*/*.fastq.gz"))
+    assert len({p.parent.name for p in reads}) == 4
+    with gzip.open(reads[0], "rt") as handle:
+        first = handle.readline()
+    assert first.startswith("@")
+    ok, missing = check_kraken_db(str(data.root / "kraken2_db"))
+    assert ok, missing
+    assert not (data.root / "kraken2").exists()
+    assert RECIPES["before_first_run"].viewer is False
+    assert RECIPES["all_clear"].viewer is True
+
+
+def test_before_first_run_carries_a_config_for_the_command_line(tmp_path):
+    data = build("before_first_run", tmp_path)
+    config = yaml.safe_load((data.root / "config.yaml").read_text())
+    assert config["kraken_db"] == str(data.root / "kraken2_db")
+    assert config["nanopore_output_directory"] == str(data.root / "sequencing_run")
+
+
+def test_backdating_never_reaches_through_a_link(tmp_path):
+    """The before-first-run folder links to the pipeline checkout. Stamping
+    old times on a staged tree must not touch the checkout behind the link.
+    """
+    import os
+
+    from scripts.video.datasets import backdate
+
+    outside = tmp_path / "checkout"
+    outside.mkdir()
+    (outside / "main.nf").write_text("workflow {}\n")
+    before = (outside / "main.nf").stat().st_mtime_ns
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    (staged / "report.txt").write_text("x")
+    (staged / "nanometanf").symlink_to(outside, target_is_directory=True)
+    (staged / "linked_file").symlink_to(outside / "main.nf")
+
+    backdate(staged, age_seconds=3600)
+
+    assert (outside / "main.nf").stat().st_mtime_ns == before
+    assert time.time() - (staged / "report.txt").stat().st_mtime > 3000

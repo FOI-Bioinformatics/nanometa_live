@@ -15,8 +15,10 @@ import yaml
 
 from scripts.video import RECIPE_NAMES, REPO_ROOT
 
-#: Target length in seconds for each kind of video.
-KINDS = {"advert": (60, 90), "instruction": (110, 190)}
+#: Target length in seconds for each kind of video. The instruction floor
+#: is what the shortest complete one needs (installing: three commands and
+#: a check, 87 s); a video is not padded to reach a round number.
+KINDS = {"advert": (60, 90), "instruction": (80, 190)}
 
 STEP_KEYS = {
     "tab", "click", "hover", "type", "upload", "press", "scroll", "zoom",
@@ -39,9 +41,20 @@ STEP_SECONDS = {"tab": 0.9, "zoom": 0.9, "scroll": 0.9, "click": 0.5,
                 "hover": 0.25}
 
 
+#: The recorder types at this pace (recorder.py, keyboard delay).
+TYPING_SECONDS_PER_CHAR = 0.045
+TERMINAL_SECONDS_PER_CHAR = 0.032
+
+
 def step_seconds(step: dict) -> float:
     (key, value), = step.items()
-    return float(value) if key == "wait" else STEP_SECONDS.get(key, 0.0)
+    if key == "wait":
+        return float(value)
+    if key == "type" and isinstance(value, dict):
+        return STEP_SECONDS["type"] + TYPING_SECONDS_PER_CHAR * len(str(value.get("text", "")))
+    if key in ("run", "show"):          # a command typed into the terminal
+        return 0.35 + TERMINAL_SECONDS_PER_CHAR * len(str(value))
+    return STEP_SECONDS.get(key, 0.0)
 
 
 class StoryboardError(ValueError):
@@ -189,9 +202,10 @@ def _load_scene(path: Path, number: int, raw: Any, datasets: dict) -> Scene:
     caption = raw.get("caption")
     if not isinstance(caption, str) or not caption.strip():
         raise fail("a caption is required")
-    dataset = None
-    if kind == "browser":
-        dataset = raw["browser"]
+    # A browser scene shows a dataset; a terminal scene may run inside one's
+    # folder (``terminal: <alias>``) or in the repository (``terminal: true``).
+    dataset = raw[kind] if isinstance(raw[kind], str) else None
+    if kind == "browser" or dataset is not None:
         if dataset not in datasets:
             raise fail(f"dataset '{dataset}' is not listed under 'datasets'")
     allowed = STEP_KEYS if kind == "browser" else TERMINAL_STEP_KEYS
