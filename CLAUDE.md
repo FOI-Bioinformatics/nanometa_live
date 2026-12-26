@@ -2246,6 +2246,12 @@ Things that cost a render to learn:
   The wait is 150 s because of the render-memo defect below.
 - **The polling interval for recordings is 5 s**, the Configuration form's
   minimum. With 3 the form refuses to Apply.
+- **Text targets are looked for inside `<body>`** and a verdict is awaited
+  on `#dashboard-verdict-banner:has-text(...)`: the overlay's caption sits
+  beside `<body>`, and the dashboard's status key always contains the words
+  "All Clear" and "Action Required".
+- **A render's work folder must be its own** (`claim_work_dir`, a marker
+  file): it deletes sub-folders named `run`, `home`, `fresh`.
 - **Staged files are back-dated 5 s** (the loaders' 1 s stability window),
   with `os.walk`, never through a link: the `before_first_run` dataset
   links to the pipeline checkout.
@@ -2261,6 +2267,12 @@ returns None, stamps the memo, and every interval tick is then "redundant"
 until `RENDER_MEMO_TTL_SECONDS` (120 s) expires: the dashboard sits on
 STANDBY with results on disk. Reproduced at 1 of 3 fresh starts and 4 of 5
 repeat visits (2026-12-26). Stamp the memo only on a path that rendered data.
+The same memo strands a tab's first draw: `update_classification_plot`
+stamps `classification_plot` when its tab is activated, and if a poll tick
+arrives while that response is pending the browser drops it and the tick is
+then "redundant". Opening the Taxonomy tab 4.6 s after a poll left the chart
+blank for over 30 s, 2 of 2; 0.5 s after a poll it drew in 2-3 s, 2 of 2.
+The recorder's `after_poll` step works around it; the fix belongs in the app.
 
 ## Links
 

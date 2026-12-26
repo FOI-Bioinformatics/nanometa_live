@@ -7,12 +7,12 @@ command when the interface changes.
 
 | Storyboard | What it shows | Length |
 |------------|---------------|--------|
-| `advert_sample_to_verdict` | A simulated run from the first reads to a verdict, its confirmation and the exported report | about 85 s |
+| `advert_sample_to_verdict` | A simulated run from the first reads to a verdict, its confirmation and the exported report | about 88 s |
 | `howto_1_install_and_check` | Installing, and checking the installation | about 90 s |
-| `howto_2_configure_and_start` | The two required folders, Apply, the readiness checklist | about 130 s |
+| `howto_2_configure_and_start` | The two required folders, Apply, the readiness checklist | about 135 s |
 | `howto_3_read_the_verdict` | The main states of the verdict banner and what each claims | about 140 s |
-| `howto_4_manage_watchlists` | Pre-built lists, per-organism switches, importing a list | about 120 s |
-| `howto_5_confirm_a_detection` | Confirmed, Partial and Low Confidence; genome coverage | about 130 s |
+| `howto_4_manage_watchlists` | Pre-built lists, per-organism switches, importing a list | about 115 s |
+| `howto_5_confirm_a_detection` | Confirmed, Partial and Low Confidence; genome coverage | about 120 s |
 | `howto_6_prepare_an_offline_laptop` | The Deployment tab; export, verify and import | about 100 s |
 
 `smoke` is a 25-second test of the recorder itself.
@@ -28,7 +28,9 @@ python -m scripts.video render videos/storyboards/howto_3_read_the_verdict.yaml
 
 This writes `videos/out/<name>.mp4` (1920x1080, H.264, no sound), a captions
 file `<name>.vtt` and a poster frame `<name>.png`. `videos/out/` is not
-committed. ffmpeg must be installed. A render takes two to five minutes.
+committed. ffmpeg must be installed. A render takes two to nine minutes, and
+its length varies by a few seconds from run to run; the advert is kept close
+to its 90-second limit, so render it again if it comes out over.
 
 Two storyboards run real commands in a terminal (`howto_1`, `howto_6`), so
 they need Nanometa Live installed the way the video describes. Name that
