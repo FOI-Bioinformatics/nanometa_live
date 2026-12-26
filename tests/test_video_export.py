@@ -172,3 +172,71 @@ def test_a_failing_step_is_named_by_scene_and_step(tmp_path):
         assert message.startswith("demo: scene 2: click 'View Report': ")
         assert reason in message
         assert "Call log" not in message
+
+
+class _NeverLoads:
+    """A page whose app never shows results."""
+
+    def __init__(self):
+        self.reloads = 0
+
+    def get_by_role(self, *_a, **_k):
+        return self
+
+    @property
+    def first(self):
+        return self
+
+    def wait_for(self, **_k):
+        return None
+
+    def locator(self, *_a, **_k):
+        return self
+
+    def click(self, **_k):
+        raise TimeoutError("no welcome modal")
+
+    def wait_for_function(self, *_a, **_k):
+        raise TimeoutError("Timeout 25000ms exceeded.")
+
+    def wait_for_timeout(self, _ms):
+        return None
+
+    def reload(self, **_k):
+        self.reloads += 1
+
+    def screenshot(self, **_k):
+        return None
+
+
+def test_a_page_that_never_shows_results_stops_the_render(tmp_path):
+    """A scene must not be recorded over an app that has not loaded.
+
+    Seen twice: the dashboard sat on STANDBY with zero reads under a
+    caption explaining the verdict. The app can take up to two minutes to
+    draw existing results on a newly opened page (its render memo is
+    stamped before the page is ready and expires after 120 s), so the
+    recorder waits that long, without reloading, and then gives up loudly.
+    """
+    import time
+
+    from scripts.video import recorder
+    from scripts.video.appserver import RenderError
+
+    assert recorder.APP_SETTLE_TIMEOUT_MS >= 150_000
+    page = _NeverLoads()
+    session = recorder._Session(_story(tmp_path), page, {}, {}, time.monotonic())
+    session.where = "run"
+    with pytest.raises(RenderError, match="'run'.*did not show its results"):
+        session._settle_app()
+    assert page.reloads == 0, "a reload restarts the race it is waiting out"
+
+
+def test_results_are_judged_by_the_dashboard_tile_not_by_any_tab():
+    """Every tab is in the page at once. The first version of this check
+    matched "DNA Sequences Analyzed" on the hidden Organisms tab and let a
+    dashboard still on STANDBY through."""
+    from scripts.video.recorder import _RESULTS_SHOWN_JS
+
+    assert "#dashboard-sequences-count" in _RESULTS_SHOWN_JS
+    assert "SEQUENCES ANALYZED" not in _RESULTS_SHOWN_JS

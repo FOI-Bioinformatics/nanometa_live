@@ -83,7 +83,7 @@ def _tail(log_path: Path, chars: int = 3000) -> str:
 def running_app(dataset: StagedDataset, watchlists: Sequence[str],
                 work_dir: Path) -> Iterator[str]:
     """Run the app in viewer mode on ``dataset``; yields its base URL."""
-    home = Path(work_dir) / f".app-{dataset.name}"
+    home = Path(work_dir) / f".app-{dataset.root.name}"
     home.mkdir(parents=True, exist_ok=True)
     config_path = home / "config.yaml"
     config_path.write_text(

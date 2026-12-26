@@ -1,0 +1,96 @@
+# Instruction video 3: what each state of the verdict banner means, and
+# what it does not claim. Five staged runs, one per state.
+#
+#   python -m scripts.video render videos/storyboards/howto_3_read_the_verdict.yaml
+name: howto_3_read_the_verdict
+title: Reading the verdict
+kind: instruction
+watchlists: [cdc_bioterrorism]
+datasets:
+  clear: all_clear
+  shallow: too_shallow
+  unscreened: {recipe: all_clear, watchlists: []}
+  detection: {recipe: detection_run, step: 3}
+  control: negative_control
+scenes:
+  - card:
+      title: "Reading the verdict"
+      subtitle: "What the banner says, and what it does not"
+    seconds: 5.5
+
+  - browser: clear
+    caption: "The banner at the top of the Dashboard is the result for the whole run."
+    steps:
+      - wait: 3
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 3
+      - caption: "ALL CLEAR states its depth: no watched organism above threshold, across this many reads."
+      - wait: 7
+
+  - card:
+      title: "Too few reads"
+      subtitle: "A shallow run is not a negative result"
+    seconds: 5
+
+  - browser: shallow
+    caption: "With only a handful of reads the banner turns amber: INSUFFICIENT READS, not all clear."
+    steps:
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 6
+      - zoom: off
+      - caption: "The Organisms tab says the same: screening is inconclusive at this depth, not negative."
+      - tab: Organisms
+      - zoom: {text: "too few to rule these organisms out", scale: 1.5}
+      - wait: 6
+      - zoom: off
+
+  - card:
+      title: "No watchlist loaded"
+      subtitle: "Nothing was screened, so nothing is clear"
+    seconds: 5.5
+
+  - browser: unscreened
+    caption: "With no watchlist active the banner says NOT SCREENED. The reads are classified, but nothing was looked for."
+    steps:
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 7.5
+
+  - card:
+      title: "A detection"
+      subtitle: "The banner names the organism and where it was found"
+    seconds: 5.6
+
+  - browser: detection
+    caption: "ACTION REQUIRED: a watched organism passed its alert threshold. It lists which, and in which barcodes."
+    steps:
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 7
+      - zoom: off
+      - caption: "The banner always covers every barcode, whichever sample is selected below it."
+      - select: {from: {css: "#sample-selector"}, option: "barcode01"}
+      - wait: 2.5
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 3.5
+      - zoom: off
+      - select: {from: {css: "#sample-selector"}, option: "All Samples"}
+      - caption: "Each card shows the read support, the barcodes, and whether confirmation testing agrees."
+      - zoom: {css: "#dashboard-pathogen-alert-container", scale: 1.5}
+      - wait: 6
+
+  - card:
+      title: "Negative controls"
+      subtitle: "A hit in a control is reported, never hidden"
+    seconds: 5.5
+
+  - browser: control
+    caption: "If the organism also turns up in a negative control, the banner says so, with its read count."
+    steps:
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 6.5
+      - caption: "It reports what was seen. Whether that is carry-over or contamination is yours to judge."
+      - wait: 7
+
+  - card:
+      title: "Green needs a watchlist and enough reads"
+      subtitle: "Anything else is amber or red, and says why"
+    seconds: 6.8

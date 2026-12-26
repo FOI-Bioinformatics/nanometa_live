@@ -321,11 +321,12 @@ def backdate(root: Path, age_seconds: float = BACKDATE_SECONDS) -> None:
             os.utime(path, (stamp, stamp))
 
 
-def build(name: str, work_dir: Path) -> StagedDataset:
-    """Write a recipe's first step into ``work_dir/name``, replacing it."""
+def build(name: str, work_dir: Path, folder: Optional[str] = None) -> StagedDataset:
+    """Write a recipe's first step into ``work_dir/<folder or name>``,
+    replacing whatever is there."""
     if name not in RECIPES:
         raise ValueError(f"unknown dataset '{name}' (known: {sorted(RECIPES)})")
-    root = Path(work_dir) / name
+    root = Path(work_dir) / (folder or name)
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)

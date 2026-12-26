@@ -6,7 +6,8 @@ every mistake is reported here, by scene number, before a browser opens.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
@@ -19,7 +20,7 @@ KINDS = {"advert": (60, 90), "instruction": (110, 190)}
 
 STEP_KEYS = {
     "tab", "click", "hover", "type", "upload", "press", "scroll", "zoom",
-    "wait", "wait_for", "advance", "caption", "goto",
+    "wait", "wait_for", "advance", "caption", "goto", "select",
 }
 TERMINAL_STEP_KEYS = {"run", "show", "note", "wait", "caption"}
 
@@ -34,7 +35,7 @@ CAPTION_SECONDS_PER_CHAR = 0.06
 #: Seconds the recorder spends on a step besides any wait: the pause it
 #: leaves after a click, the length of a zoom. Kept in step with recorder.py.
 STEP_SECONDS = {"tab": 0.9, "zoom": 0.9, "scroll": 0.9, "click": 0.5,
-                "press": 0.4, "hover": 0.25}
+                "select": 1.1, "press": 0.4, "hover": 0.25}
 
 
 def step_seconds(step: dict) -> float:
@@ -65,6 +66,14 @@ class Storyboard:
     watchlists: tuple[str, ...]
     scenes: tuple[Scene, ...]
     path: Path
+    #: Watchlists for datasets that set their own instead of the video's.
+    dataset_watchlists: dict[str, tuple[str, ...]] = field(default_factory=dict)
+
+    #: Datasets that are opened at a later step than their first.
+    dataset_steps: dict[str, int] = field(default_factory=dict)
+
+    def watchlists_for(self, alias: str) -> tuple[str, ...]:
+        return self.dataset_watchlists.get(alias, self.watchlists)
 
 
 def min_caption_seconds(text: str) -> float:
@@ -72,6 +81,11 @@ def min_caption_seconds(text: str) -> float:
     if not text:
         return 0
     return CAPTION_LEAD_SECONDS + CAPTION_SECONDS_PER_CHAR * len(text)
+
+
+def _round_up(seconds: float) -> float:
+    """To a tenth, upwards, so the figure quoted in an error is enough."""
+    return math.ceil(seconds * 10 - 1e-9) / 10
 
 
 def scene_floor_seconds(scene: Scene) -> float:
@@ -91,11 +105,16 @@ def load_storyboard(path: Path) -> Storyboard:
     if not isinstance(data, dict):
         raise StoryboardError(f"{path.name}: not a storyboard (expected a mapping)")
     _check_header(path, data)
-    datasets = dict(data.get("datasets") or {})
-    scenes = tuple(
-        _load_scene(path, number, raw, datasets)
-        for number, raw in enumerate(data.get("scenes") or [], start=1)
-    )
+    datasets, dataset_watchlists, dataset_steps = _load_datasets(
+        path, data.get("datasets") or {})
+    scenes, problems = [], []
+    for number, raw in enumerate(data.get("scenes") or [], start=1):
+        try:
+            scenes.append(_load_scene(path, number, raw, datasets))
+        except StoryboardError as exc:
+            problems.append(str(exc))
+    if problems:
+        raise StoryboardError("\n".join(problems))
     if not scenes:
         raise StoryboardError(f"{path.name}: no scenes")
     return Storyboard(
@@ -104,8 +123,10 @@ def load_storyboard(path: Path) -> Storyboard:
         kind=data["kind"],
         datasets=datasets,
         watchlists=tuple(data.get("watchlists") or ()),
-        scenes=scenes,
+        scenes=tuple(scenes),
         path=path,
+        dataset_watchlists=dataset_watchlists,
+        dataset_steps=dataset_steps,
     )
 
 
@@ -121,12 +142,34 @@ def _check_header(path: Path, data: dict) -> None:
         raise StoryboardError(
             f"{path.name}: kind '{data['kind']}' is not one of {sorted(KINDS)}"
         )
-    for alias, recipe in (data.get("datasets") or {}).items():
+
+
+def _load_datasets(path: Path, raw: dict) -> tuple[dict, dict, dict]:
+    """Split ``datasets`` into recipes, watchlists and starting steps.
+
+    An entry is a recipe name, or a mapping: ``recipe``, plus ``watchlists``
+    for a dataset shown with different watchlists from the rest of the
+    video, and ``step`` for one opened part-way through its recipe.
+    """
+    recipes: dict[str, str] = {}
+    watchlists: dict[str, tuple[str, ...]] = {}
+    steps: dict[str, int] = {}
+    for alias, entry in raw.items():
+        recipe = entry.get("recipe") if isinstance(entry, dict) else entry
         if recipe not in RECIPE_NAMES:
             raise StoryboardError(
                 f"{path.name}: dataset '{alias}' names '{recipe}', which is "
                 f"not one of {list(RECIPE_NAMES)}"
             )
+        recipes[alias] = recipe
+        if isinstance(entry, dict) and "watchlists" in entry:
+            watchlists[alias] = tuple(entry["watchlists"] or ())
+        if isinstance(entry, dict) and "step" in entry:
+            if not isinstance(entry["step"], int) or isinstance(entry["step"], bool):
+                raise StoryboardError(
+                    f"{path.name}: dataset '{alias}': step must be a whole number")
+            steps[alias] = entry["step"]
+    return recipes, watchlists, steps
 
 
 def _load_scene(path: Path, number: int, raw: Any, datasets: dict) -> Scene:
@@ -169,7 +212,7 @@ def _load_card(raw: dict, fail) -> Scene:
     if seconds < min_caption_seconds(text):
         raise fail(
             f"the card text is too long to read in {seconds:g} s "
-            f"(needs {min_caption_seconds(text):.1f} s)"
+            f"(needs {_round_up(min_caption_seconds(text)):.1f} s)"
         )
     return Scene(kind="card", caption="", steps=(), dataset=None,
                  card={"title": str(card["title"]),
@@ -194,6 +237,10 @@ def _check_step(step: Any, allowed: set, fail) -> dict:
         if not isinstance(value, dict) or "text" not in value:
             raise fail("'type' needs 'into' and 'text'")
         _check_target("type", value.get("into"), fail)
+    if key == "select":
+        if not isinstance(value, dict) or not isinstance(value.get("option"), str):
+            raise fail("'select' needs 'from' and 'option'")
+        _check_target("select", value.get("from"), fail)
     if key == "upload":
         if not isinstance(value, dict) or "file" not in value:
             raise fail("'upload' needs 'into' and 'file'")
@@ -248,5 +295,5 @@ def _check_reading_time(caption: str, steps: tuple[dict, ...], fail) -> None:
         if seconds + 1e-6 < needed:
             raise fail(
                 f"caption is too long to read in {seconds:g} s "
-                f"(needs {needed:.1f} s): {text[:60]!r}"
+                f"(needs {_round_up(needed):.1f} s): {text[:60]!r}"
             )

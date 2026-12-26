@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -33,15 +34,18 @@ ELEMENT_TIMEOUT_MS = 15_000
 WAIT_FOR_TIMEOUT_MS = 40_000
 COMMAND_TIMEOUT_SECONDS = 180
 FADE_MS = 600
-#: Longest wait for a freshly opened page to show its results.
-APP_SETTLE_TIMEOUT_MS = 25_000
+#: Longest wait for a freshly opened page to show its results. Usually ten
+#: seconds; but the app stamps its render memo before a new page is ready,
+#: and then treats that page as drawn until the memo expires
+#: (RENDER_MEMO_TTL_SECONDS, 120 s), so a page can sit on STANDBY that long.
+APP_SETTLE_TIMEOUT_MS = 150_000
 CUT_MARGIN_SECONDS = 0.2
-#: True once the dashboard's read-count tile shows a number above zero.
+#: True once the dashboard's own read-count tile shows a number above zero.
+#: By id, not by text: every tab is in the page at once, and the Organisms
+#: tab's "DNA Sequences Analyzed" fills in on a different path.
 _RESULTS_SHOWN_JS = """() => {
-  const labels = [...document.querySelectorAll('body *')].filter(
-    (el) => el.children.length === 0 && /SEQUENCES ANALYZED/i.test(el.textContent));
-  return labels.some((el) => /[1-9]/.test(
-    (el.parentElement.textContent || '').replace(/SEQUENCES ANALYZED/i, '')));
+  const tile = document.querySelector('#dashboard-sequences-count');
+  return !!tile && /[1-9]/.test(tile.textContent || '');
 }"""
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
@@ -109,6 +113,7 @@ class _Session:
         self.covered = True
         self.card: tuple[str, str, str] = ("", "", "")
         self.caption_text = ""
+        self.failure_shot: Optional[Path] = None
         self._cue: Optional[tuple[float, str]] = None
 
     # -- clock and captions ------------------------------------------------
@@ -197,14 +202,23 @@ class _Session:
 
         A freshly opened page takes around ten seconds to fill its tiles.
         That wait is cut from the video (see ``cut_since``), so it costs
-        render time only.
+        render time only. A page that never fills stops the render: a
+        scene recorded over an app still on STANDBY would caption something
+        that is not on screen. It is not reloaded, which would only restart
+        the race being waited out.
         """
         page = self.page
         page.get_by_role("tab").first.wait_for(state="visible", timeout=30_000)
         with contextlib.suppress(Exception):
             page.locator("#close-welcome-modal").click(timeout=1_500)
-        with contextlib.suppress(Exception):
+        try:
             page.wait_for_function(_RESULTS_SHOWN_JS, timeout=APP_SETTLE_TIMEOUT_MS)
+        except Exception:
+            raise RenderError(
+                f"{self.story.name}: the app for dataset '{self.where}' did not "
+                f"show its results within {APP_SETTLE_TIMEOUT_MS // 1000} s"
+                f"{_failure_shot(self)}"
+            ) from None
         page.wait_for_timeout(1_500)
 
 
@@ -247,7 +261,20 @@ def _guarded(session: _Session, number: int, step: dict, runner) -> None:
         reason = text.splitlines()[0] if text else type(exc).__name__
         raise RenderError(
             f"{describe_step(session.story, number, step)}: {reason}"
+            f"{_failure_shot(session)}"
         ) from exc
+
+
+def _failure_shot(session) -> str:
+    """Save what the page looked like when a step failed; say where."""
+    path = getattr(session, "failure_shot", None)
+    if path is None:
+        return ""
+    try:
+        session.page.screenshot(path=str(path))
+    except Exception:  # the page may be gone; the step error matters more
+        return ""
+    return f" (page as it was: {path})"
 
 
 # -- browser steps -----------------------------------------------------------
@@ -325,8 +352,33 @@ def _browser_step(session: _Session, step: dict) -> None:
         _upload(page, value)
     elif key == "goto":
         _goto(session, value)
+    elif key == "select":
+        _select(page, value)
     else:  # pragma: no cover - the loader rejects unknown keys
         raise RenderError(f"unknown step '{key}'")
+
+
+def _select(page, value: dict) -> None:
+    """Open a drop-down list and pick an option.
+
+    The app redraws the sample selector on every poll, which can close a
+    list that has just opened; one more try is enough.
+    """
+    wanted = json.dumps(value["option"])
+    option = page.locator(
+        f".dash-dropdown-option:has-text({wanted}), [role=option]:has-text({wanted})"
+    ).first
+    for _attempt in range(2):
+        _click(page, value["from"])
+        try:
+            option.wait_for(state="visible", timeout=3_000)
+        except Exception:
+            continue
+        x, y = _point_at(page, option)
+        page.mouse.click(x, y)
+        page.wait_for_timeout(600)
+        return
+    raise RenderError(f"the list did not open to show {value['option']!r}")
 
 
 def _tab_is_open(tab) -> bool:
@@ -460,7 +512,7 @@ def _apps(story: Storyboard, datasets: dict[str, StagedDataset],
     used = {scene.dataset for scene in story.scenes if scene.kind == "browser"}
     with contextlib.ExitStack() as stack:
         yield {alias: stack.enter_context(
-                   running_app(datasets[alias], story.watchlists, work_dir))
+                   running_app(datasets[alias], story.watchlists_for(alias), work_dir))
                for alias in sorted(used)}
 
 
@@ -470,8 +522,12 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
 
     work_dir = Path(work_dir)
     video_dir = work_dir / ".video" / story.name
-    datasets = {alias: build(recipe, work_dir)
+    shutil.rmtree(video_dir, ignore_errors=True)
+    # One folder per alias: two aliases may stage the same recipe.
+    datasets = {alias: build(recipe, work_dir, folder=alias)
                 for alias, recipe in story.datasets.items()}
+    for alias, step in story.dataset_steps.items():
+        datasets[alias].advance(step)
     with _apps(story, datasets, work_dir) as urls, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=chromium_path())
         context = browser.new_context(
@@ -483,6 +539,7 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
         started = time.monotonic()
         page = context.new_page()
         session = _Session(story, page, urls, datasets, started)
+        session.failure_shot = video_dir / "failure.png"
         try:
             page.goto((HERE / "terminal.html").as_uri(), wait_until="load")
             session.where = "terminal"

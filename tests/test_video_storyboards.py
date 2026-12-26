@@ -209,3 +209,64 @@ def test_zoom_scale_must_be_a_sensible_number(tmp_path):
         0, {"zoom": {"css": "#x", "scale": 9}})
     with pytest.raises(StoryboardError, match=r"scene 2: .*scale"):
         load_storyboard(_write(tmp_path, data))
+
+
+def test_a_dataset_may_set_its_own_watchlists(tmp_path):
+    """One video can show a screened run and an unscreened one."""
+    data = _base()
+    data["watchlists"] = ["cdc_bioterrorism"]
+    data["datasets"] = {
+        "run": "all_clear",
+        "unscreened": {"recipe": "all_clear", "watchlists": []},
+    }
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.datasets == {"run": "all_clear", "unscreened": "all_clear"}
+    assert story.watchlists_for("run") == ("cdc_bioterrorism",)
+    assert story.watchlists_for("unscreened") == ()
+
+
+def test_a_dataset_mapping_needs_a_known_recipe(tmp_path):
+    data = _base()
+    data["datasets"] = {"run": {"recipe": "nope"}}
+    with pytest.raises(StoryboardError, match="nope"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_a_dataset_may_start_at_a_later_step(tmp_path):
+    data = _base()
+    data["datasets"] = {"run": {"recipe": "detection_run", "step": 3}}
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.dataset_steps == {"run": 3}
+
+
+def test_a_dataset_step_must_be_a_whole_number(tmp_path):
+    data = _base()
+    data["datasets"] = {"run": {"recipe": "detection_run", "step": "last"}}
+    with pytest.raises(StoryboardError, match="step"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_every_scene_problem_is_reported_at_once(tmp_path):
+    """An author fixing a storyboard should not meet its mistakes one by one."""
+    data = _base()
+    data["scenes"][0]["seconds"] = 1                  # card too short
+    del data["scenes"][1]["caption"]                  # no caption
+    with pytest.raises(StoryboardError) as caught:
+        load_storyboard(_write(tmp_path, data))
+    message = str(caught.value)
+    assert "scene 1:" in message and "scene 2:" in message
+
+
+def test_select_step_picks_an_option_from_a_list(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].insert(
+        0, {"select": {"from": {"css": "#sample-selector"}, "option": "barcode01"}})
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.scenes[1].steps[0]["select"]["option"] == "barcode01"
+
+
+def test_select_step_needs_an_option(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].insert(0, {"select": {"from": {"css": "#s"}}})
+    with pytest.raises(StoryboardError, match=r"scene 2: .*select"):
+        load_storyboard(_write(tmp_path, data))
