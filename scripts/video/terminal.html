@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terminal</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #e9eef4; }
+  #window { position: absolute; left: 150px; right: 150px; top: 70px;
+    bottom: 190px; background: #0e1621; border-radius: 16px;
+    box-shadow: 0 24px 60px rgba(15, 30, 50, 0.35); overflow: hidden;
+    display: flex; flex-direction: column; }
+  #bar { height: 52px; background: #1b2636; display: flex;
+    align-items: center; padding: 0 20px; gap: 10px; flex: none; }
+  #bar i { width: 15px; height: 15px; border-radius: 50%; background: #3a4a5f; }
+  #bar span { color: #8fa3b8; font: 500 19px Inter, system-ui, sans-serif;
+    margin-left: 14px; }
+  #screen { flex: 1; overflow: hidden; padding: 26px 34px;
+    font: 25px/1.5 "DejaVu Sans Mono", Menlo, Consolas, monospace;
+    color: #d7e0ea; white-space: pre-wrap; word-break: break-word; }
+  .prompt { color: #5ec4a0; }
+  .cmd { color: #ffffff; font-weight: 600; }
+  .note { color: #7f93a8; font-style: italic; }
+  #cursor { display: inline-block; width: 13px; height: 28px;
+    background: #d7e0ea; vertical-align: text-bottom;
+    animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+</style>
+</head>
+<body>
+<div id="window">
+  <div id="bar"><i></i><i></i><i></i><span>Terminal</span></div>
+  <div id="screen"><span id="cursor"></span></div>
+</div>
+<script>
+  const screen = document.getElementById("screen");
+  const cursor = document.getElementById("cursor");
+  const put = (node) => { screen.insertBefore(node, cursor);
+                          screen.scrollTop = screen.scrollHeight; };
+  const span = (cls, text) => { const s = document.createElement("span");
+                                s.className = cls; s.textContent = text; return s; };
+  window.term = {
+    prompt() { put(span("prompt", "$ ")); },
+    key(ch) { let last = cursor.previousSibling;
+              if (!last || last.className !== "cmd") { last = span("cmd", ""); put(last); }
+              last.textContent += ch; screen.scrollTop = screen.scrollHeight; },
+    enter() { put(document.createTextNode("\n")); },
+    output(text) { put(document.createTextNode(text)); },
+    note(text) { put(span("note", "# " + text + "\n")); },
+  };
+</script>
+</body>
+</html>
