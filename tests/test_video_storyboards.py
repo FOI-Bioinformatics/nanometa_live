@@ -1,0 +1,175 @@
+"""Storyboard format for the scripted videos (scripts/video).
+
+A storyboard is edited by people who do not run the renderer, so a mistake
+has to be caught when the file is loaded and named by scene number.
+"""
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts.video.storyboard import (
+    StoryboardError,
+    load_storyboard,
+    min_caption_seconds,
+    scene_floor_seconds,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_STORYBOARDS = sorted((REPO_ROOT / "videos" / "storyboards").glob("*.yaml"))
+
+
+def _base() -> dict:
+    return {
+        "name": "demo",
+        "title": "A demo",
+        "kind": "advert",
+        "datasets": {"run": "all_clear"},
+        "scenes": [
+            {"card": {"title": "Nanometa Live", "subtitle": "A demo"}, "seconds": 4},
+            {
+                "browser": "run",
+                "caption": "The dashboard.",
+                "steps": [{"tab": "Dashboard"}, {"wait": 4}],
+            },
+        ],
+    }
+
+
+def _write(tmp_path: Path, data: dict, stem: str = "demo") -> Path:
+    path = tmp_path / f"{stem}.yaml"
+    path.write_text(yaml.safe_dump(data, sort_keys=False))
+    return path
+
+
+def test_minimal_storyboard_loads(tmp_path):
+    story = load_storyboard(_write(tmp_path, _base()))
+    assert story.name == "demo"
+    assert story.kind == "advert"
+    assert len(story.scenes) == 2
+    assert story.scenes[0].kind == "card"
+    assert story.scenes[1].kind == "browser"
+    assert story.scenes[1].dataset == "run"
+    assert story.watchlists == ()
+
+
+def test_name_must_match_file_stem(tmp_path):
+    with pytest.raises(StoryboardError, match="file name"):
+        load_storyboard(_write(tmp_path, _base(), stem="other"))
+
+
+def test_unknown_kind(tmp_path):
+    data = _base()
+    data["kind"] = "trailer"
+    with pytest.raises(StoryboardError, match="kind"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_unknown_step_key(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].append({"teleport": "Dashboard"})
+    with pytest.raises(StoryboardError, match=r"scene 2: .*teleport"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_step_with_two_keys(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].append({"click": "A", "wait": 2})
+    with pytest.raises(StoryboardError, match=r"scene 2: .*exactly one"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_browser_scene_needs_caption(tmp_path):
+    data = _base()
+    del data["scenes"][1]["caption"]
+    with pytest.raises(StoryboardError, match=r"scene 2: .*caption"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_unknown_dataset_alias(tmp_path):
+    data = _base()
+    data["scenes"][1]["browser"] = "elsewhere"
+    with pytest.raises(StoryboardError, match=r"scene 2: .*elsewhere"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_unknown_recipe(tmp_path):
+    data = _base()
+    data["datasets"] = {"run": "no_such_recipe"}
+    with pytest.raises(StoryboardError, match="no_such_recipe"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_upload_file_must_exist(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].append(
+        {"upload": {"into": {"css": "#u"}, "file": "examples/missing.yaml"}}
+    )
+    with pytest.raises(StoryboardError, match=r"scene 2: .*examples/missing.yaml"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_caption_longer_than_scene_is_rejected(tmp_path):
+    data = _base()
+    data["scenes"][1]["caption"] = "word " * 40
+    data["scenes"][1]["steps"] = [{"tab": "Dashboard"}, {"wait": 2}]
+    with pytest.raises(StoryboardError, match=r"scene 2: .*too long to read"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_mid_scene_caption_is_timed_from_where_it_appears(tmp_path):
+    """A caption step restarts the reading clock for the waits after it."""
+    data = _base()
+    data["scenes"][1]["steps"] = [
+        {"wait": 4},
+        {"caption": "word " * 40},
+        {"wait": 2},
+    ]
+    with pytest.raises(StoryboardError, match=r"scene 2: .*too long to read"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_card_needs_seconds_and_title(tmp_path):
+    data = _base()
+    del data["scenes"][0]["seconds"]
+    with pytest.raises(StoryboardError, match=r"scene 1: .*seconds"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_terminal_scene_loads(tmp_path):
+    data = _base()
+    data["scenes"].append(
+        {"terminal": True, "caption": "Check it.",
+         "steps": [{"run": "python --version"}, {"wait": 3}]}
+    )
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.scenes[2].kind == "terminal"
+    assert story.scenes[2].dataset is None
+
+
+def test_terminal_scene_rejects_browser_steps(tmp_path):
+    data = _base()
+    data["scenes"].append(
+        {"terminal": True, "caption": "Check it.", "steps": [{"tab": "Dashboard"}]}
+    )
+    with pytest.raises(StoryboardError, match=r"scene 3: .*tab"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_min_caption_seconds_grows_with_length():
+    assert min_caption_seconds("") == 0
+    assert min_caption_seconds("x" * 50) == pytest.approx(1.5 + 0.06 * 50)
+
+
+def test_scene_floor_is_the_sum_of_waits(tmp_path):
+    story = load_storyboard(_write(tmp_path, _base()))
+    assert scene_floor_seconds(story.scenes[0]) == 4
+    assert scene_floor_seconds(story.scenes[1]) == 4
+
+
+@pytest.mark.parametrize(
+    "path", REPO_STORYBOARDS, ids=[p.stem for p in REPO_STORYBOARDS]
+)
+def test_every_repo_storyboard_is_valid(path):
+    story = load_storyboard(path)
+    assert story.scenes, f"{path.name} has no scenes"
