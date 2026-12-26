@@ -296,3 +296,52 @@ def test_a_terminal_scene_cannot_name_an_unknown_dataset(tmp_path):
                            "steps": [{"run": "ls"}, {"wait": 3}]})
     with pytest.raises(StoryboardError, match=r"scene 3: .*nowhere"):
         load_storyboard(_write(tmp_path, data))
+
+
+# -- final review, fix pass ---------------------------------------------------
+
+@pytest.mark.parametrize("alias", ["../escape", "/abs", "Run", "a b", ""])
+def test_dataset_names_cannot_leave_the_work_folder(tmp_path, alias):
+    """A dataset name becomes a folder that is wiped before each render."""
+    data = _base()
+    data["datasets"] = {alias: "all_clear"}
+    data["scenes"][1]["browser"] = alias
+    with pytest.raises(StoryboardError, match="dataset name"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_watchlists_must_be_a_list(tmp_path):
+    """`watchlists: cdc_bioterrorism` without brackets used to load the
+    letters of the word as fifteen lists, i.e. none: an ALL CLEAR scene
+    would then record NOT SCREENED."""
+    data = _base()
+    data["watchlists"] = "cdc_bioterrorism"
+    with pytest.raises(StoryboardError, match="watchlists.*list"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_watchlists_must_exist(tmp_path):
+    data = _base()
+    data["watchlists"] = ["cdc_bioterorism"]
+    with pytest.raises(StoryboardError, match="cdc_bioterorism"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_a_dataset_watchlist_must_exist_too(tmp_path):
+    data = _base()
+    data["datasets"] = {"run": {"recipe": "all_clear", "watchlists": ["nope"]}}
+    with pytest.raises(StoryboardError, match="nope"):
+        load_storyboard(_write(tmp_path, data))
+
+
+def test_after_poll_step_is_accepted(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].insert(0, {"after_poll": 0.5})
+    assert load_storyboard(_write(tmp_path, data)).scenes[1].steps[0] == {"after_poll": 0.5}
+
+
+def test_after_poll_needs_seconds(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].insert(0, {"after_poll": "soon"})
+    with pytest.raises(StoryboardError, match=r"scene 2: .*after_poll"):
+        load_storyboard(_write(tmp_path, data))

@@ -27,7 +27,7 @@ scenes:
 
       - caption: "Two fields are required. First, the folder the sequencer writes its FASTQ files to."
       - zoom: {text: "Nanopore Sequence Data Folder", scale: 1.3}
-      - type: {into: {css: "#nanopore-dir-input"}, text: "/tmp/nanometa-demo/fresh/sequencing_run"}
+      - type: {into: {css: "#nanopore-dir-input"}, text: "{work}/fresh/sequencing_run"}
       - press: Tab
       - wait_for: "Directory found."
       - wait: 3.5
@@ -51,7 +51,7 @@ scenes:
 
       - caption: "Second, the Kraken2 database used to identify species."
       - zoom: {text: "Species Identification Database", scale: 1.3}
-      - type: {into: {css: "#kraken-db-input"}, text: "/tmp/nanometa-demo/fresh/kraken2_db"}
+      - type: {into: {css: "#kraken-db-input"}, text: "{work}/fresh/kraken2_db"}
       - press: Tab
       - wait_for: "Valid Kraken2 database found."
       - wait: 3.5

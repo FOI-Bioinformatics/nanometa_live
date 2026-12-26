@@ -36,19 +36,22 @@ scenes:
       - wait: 7.5
       - zoom: off
 
+      # The page's own thresholds also ask for ten matching reads and, for
+      # coverage results, 5% of the genome; the caption gives the two that
+      # decide most cases and the page states the rest.
       - caption: "Confirmed: at least 80% of the reads match the reference, at 90% identity or better."
       - scroll: "Mycobacterium tuberculosis"
       - zoom: {text: "Mycobacterium tuberculosis", scale: 1.5}
       - wait: 5.5
       - zoom: off
 
-      - caption: "Partial: some reads match. Keep sequencing, or check another way."
+      - caption: "Partial: at least half of the reads match. Keep sequencing, or check another way."
       - scroll: "Staphylococcus aureus"
       - zoom: {text: "Staphylococcus aureus", scale: 1.5}
-      - wait: 4.5
+      - wait: 5.5
       - zoom: off
 
-      - caption: "Low Confidence: the reads do not match the reference. Do not act on the classifier alone."
+      - caption: "Low Confidence: fewer than half of the reads match. Do not act on the classifier alone."
       - scroll: "Escherichia coli"
       - zoom: {text: "Escherichia coli", scale: 1.5}
       - wait: 6

@@ -15,7 +15,10 @@ rather than filmed.
 - One advertising video, 60-90 seconds: a simulated run from reads arriving,
   to the verdict banner naming an organism and its barcodes, to confirmation
   and the exported report. Captions on screen, no voice, so it works muted.
-- Six instruction videos, 2-3 minutes each, one task per video:
+- Six instruction videos, one task per video. Planned at 2-3 minutes each;
+  as built they run about 90 to 145 seconds, because the two shortest
+  (installing, the offline laptop) are complete at that length and were not
+  padded. The length check accepts 80-190 seconds:
   1. Install and check
   2. Configure and start
   3. Read the verdict

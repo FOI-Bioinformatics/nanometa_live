@@ -9,8 +9,8 @@ command when the interface changes.
 |------------|---------------|--------|
 | `advert_sample_to_verdict` | A simulated run from the first reads to a verdict, its confirmation and the exported report | about 85 s |
 | `howto_1_install_and_check` | Installing, and checking the installation | about 90 s |
-| `howto_2_configure_and_start` | The two required folders, Apply, the readiness checklist | about 115 s |
-| `howto_3_read_the_verdict` | Every state of the verdict banner and what it claims | about 135 s |
+| `howto_2_configure_and_start` | The two required folders, Apply, the readiness checklist | about 130 s |
+| `howto_3_read_the_verdict` | The main states of the verdict banner and what each claims | about 140 s |
 | `howto_4_manage_watchlists` | Pre-built lists, per-organism switches, importing a list | about 120 s |
 | `howto_5_confirm_a_detection` | Confirmed, Partial and Low Confidence; genome coverage | about 130 s |
 | `howto_6_prepare_an_offline_laptop` | The Deployment tab; export, verify and import | about 100 s |
@@ -39,16 +39,25 @@ NMV_TERMINAL_PATH=/path/to/envs/nanometa_live_env/bin \
   python -m scripts.video render videos/storyboards/howto_1_install_and_check.yaml
 ```
 
-`howto_6` also needs a nanometanf checkout beside this repository, or at the
-path in `NMV_PIPELINE`.
+Both also need a nanometanf checkout beside this repository, or at the path
+in `NMV_PIPELINE`.
 
-The recorded application and the terminal commands get a scratch home under
-`/tmp/nanometa-demo/`. Nothing is written to your own home folder.
+The recorded application and the terminal commands get a scratch home in the
+work folder, `/tmp/nanometa-demo/` unless `--work` names another. Nothing is
+written to your own home folder. A render deletes and rebuilds folders inside
+its work folder, so it refuses one that already holds anything it did not put
+there (and your home folder, this repository, and `/`). Write `{work}` in a
+storyboard where a path inside the work folder is typed or opened.
+
+A `run` step executes its command for real, with your own permissions.
+Storyboards are code: read one before rendering it.
 
 ## Three rules
 
 1. **The application is never altered for the camera.** Nothing it draws is
    hidden, restyled or rewritten. Zooming in on part of the page is allowed.
+   One thing happens off camera: on a results folder, the first-run welcome
+   panel is closed with its own button before the page is shown.
 2. **Simulated data says so.** A "Simulated data" label is on screen
    whenever staged results are.
 3. **Nothing is shown running that is not running.** The application is
@@ -104,10 +113,16 @@ dataset: the page loads behind it.
 | `zoom: "..."` / `zoom: off` | Moves the camera in on an element, or back out |
 | `wait_for: "..."` | Waits until that text is on the page |
 | `advance: 3` | Moves the staged dataset to a later step |
+| `after_poll: 0.4` | Holds until just after the application's next poll |
 | `goto: "file:///..."` | Opens a file the application wrote |
 
 Where a step names something on the page, give its visible text, or
 `{css: "#element-id"}`. `zoom` also takes `{text: "...", scale: 1.4}`.
+Text is matched loosely (any case, part of a longer text), so wait for a
+verdict on the banner itself, not on the page, whose status key always
+contains "All Clear" and "Action Required":
+`wait_for: {css: "#dashboard-verdict-banner:has-text('ALL CLEAR')"}`.
+A click that would land on something covering its target stops the render.
 Zoom out before opening a dialog: dialogs are drawn over the page and do not
 move with the camera.
 
@@ -130,6 +145,12 @@ the time it needs.
 | `negative_control` | *B. anthracis* in barcode02 and in a control named `NTC` |
 | `confirmation` | Five barcodes with confirmed, partial and low-confidence results |
 | `before_first_run` | A sequencing folder and a stand-in database, nothing analysed; the application starts as a new installation |
+
+**A chart that stays blank.** The application polls every five seconds. A
+tab whose content is slow to draw (the Taxonomy chart) can lose its first
+draw if it is opened just before a poll, and then stays blank for up to two
+minutes. Put `after_poll: 0.4` before such a `tab` step. It costs up to five
+seconds on screen.
 
 ## When a render fails
 

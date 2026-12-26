@@ -52,7 +52,7 @@ scenes:
       - type: {into: {css: "#watchlist-search-input"}, text: "Francisella"}
       - wait: 4.5
       # Clear the search so the rest of the list is back for the next scene.
-      - press: "Control+a"
+      - press: "ControlOrMeta+a"
       - press: "Backspace"
       - wait: 1
 

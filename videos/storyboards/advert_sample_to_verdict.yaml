@@ -18,61 +18,66 @@ scenes:
   - browser: run
     caption: "Every barcode is classified and screened against a watchlist."
     steps:
-      - wait: 5.2
+      # The app needs about seven seconds to pick a staged step up, so each
+      # one is started a little before the caption that speaks of it, and
+      # awaited on the banner before the camera moves.
+      - wait: 2
       # The first reads of a watched organism arrive.
       - advance: 1
-      - wait_for: "ACTION REQUIRED"
+      - wait: 3.2
       - caption: "When a watched organism crosses its threshold, the verdict changes."
+      # The banner itself, not the page: the status key at the foot of the
+      # dashboard always contains the words "Action Required".
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('ACTION REQUIRED')"}
       - zoom: {css: "#dashboard-verdict-banner"}
-      - wait: 2
+      - wait: 1.5
       # The rest of the run lands while the banner is in frame: the counts
       # grow and a second barcode joins it. The app takes several seconds
       # to pick a step up, so it is started here and awaited below.
       - advance: 3
-      - wait: 3.5
-      - wait_for: "barcode03, barcode05"
-      - wait: 1.5
+      - wait: 2
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('barcode03, barcode05')"}
+      - wait: 1.2
       - zoom: {css: "#dashboard-pathogen-alert-container", scale: 1.5}
       - caption: "It names the organism, the barcodes and what to do next."
       - wait: 5
       - zoom: off
-      - click: "View Report"
-      - caption: "One click opens the detail: reads per barcode and references."
-      - wait: 5.2
-      - click: {css: "#pathogen-modal-close"}
 
   - browser: run
     caption: "Confirmation tests check the reads against a reference genome."
     steps:
       - tab: Validation
       - zoom: {text: "Validation Summary", scale: 1.4}
-      - wait: 5.2
+      - wait: 3.5
       - zoom: off
 
   - browser: run
     caption: "The whole community stays in view, not only the watchlist."
     steps:
+      # Opened just before the app polls, this tab's chart can stay blank
+      # for two minutes (see videos/README.md), so the click follows a poll.
+      - after_poll: 0.4
       - tab: Taxonomy
       # The chart is drawn when its tab is first opened; wait for it.
       - wait_for: "How the reads are classified"
       - scroll: "How the reads are classified"
-      - wait: 4.5
+      - wait: 3.6
 
   - browser: run
     caption: "A self-contained report goes on file with one export."
     steps:
       - tab: Dashboard
       - click: {css: "#dashboard-export-btn"}
-      - type: {into: {css: "#export-output-dir"}, text: "/tmp/nanometa-demo/report"}
+      - type: {into: {css: "#export-output-dir"}, text: "{work}/report"}
       - click: {css: "#export-generate-btn"}
       - wait_for: "Report exported to"
       - wait: 0.4
-      - goto: "file:///tmp/nanometa-demo/report/report.html"
+      - goto: "file://{work}/report/report.html"
       - zoom: {text: "high-priority organism detected", scale: 1.6}
-      - wait: 4
+      - wait: 3.2
 
   - card:
       title: "Nanometa Live"
       subtitle: "Open source. Runs offline on a field laptop."
       footer: "github.com/FOI-Bioinformatics/nanometa_live"
-    seconds: 6
+    seconds: 5.2

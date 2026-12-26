@@ -1,5 +1,11 @@
-# Instruction video 3: what each state of the verdict banner means, and
-# what it does not claim. Five staged runs, one per state.
+# Instruction video 3: what the main states of the verdict banner mean, and
+# what they do not claim. Five staged runs: all clear, too few reads, not
+# screened, a detection, and a detection that is also in a negative control.
+# (Standby, screening in progress, monitoring and the error states are not
+# shown: they need a run in progress or a failure.)
+#
+# Each scene waits for its state on the banner before the caption speaks
+# about it, so a render stops rather than describe a banner that is not there.
 #
 #   python -m scripts.video render videos/storyboards/howto_3_read_the_verdict.yaml
 name: howto_3_read_the_verdict
@@ -21,6 +27,7 @@ scenes:
   - browser: clear
     caption: "The banner at the top of the Dashboard is the result for the whole run."
     steps:
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('ALL CLEAR')"}
       - wait: 3
       - zoom: {css: "#dashboard-verdict-banner"}
       - wait: 3
@@ -35,6 +42,7 @@ scenes:
   - browser: shallow
     caption: "With only a handful of reads the banner turns amber: INSUFFICIENT READS, not all clear."
     steps:
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('INSUFFICIENT READS')"}
       - zoom: {css: "#dashboard-verdict-banner"}
       - wait: 6
       - zoom: off
@@ -52,6 +60,7 @@ scenes:
   - browser: unscreened
     caption: "With no watchlist active the banner says NOT SCREENED. The reads are classified, but nothing was looked for."
     steps:
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('NOT SCREENED')"}
       - zoom: {css: "#dashboard-verdict-banner"}
       - wait: 7.5
 
@@ -63,12 +72,14 @@ scenes:
   - browser: detection
     caption: "ACTION REQUIRED: a watched organism passed its alert threshold. It lists which, and in which barcodes."
     steps:
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('barcode03, barcode05')"}
       - zoom: {css: "#dashboard-verdict-banner"}
       - wait: 7
       - zoom: off
       - caption: "The banner always covers every barcode, whichever sample is selected below it."
       - select: {from: {css: "#sample-selector"}, option: "barcode01"}
       - wait: 2.5
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('ACTION REQUIRED')"}
       - zoom: {css: "#dashboard-verdict-banner"}
       - wait: 3.5
       - zoom: off
@@ -85,6 +96,7 @@ scenes:
   - browser: control
     caption: "If the organism also turns up in a negative control, the banner says so, with its read count."
     steps:
+      - wait_for: {css: "#dashboard-verdict-banner:has-text('negative control')"}
       - zoom: {css: "#dashboard-verdict-banner"}
       - wait: 6.5
       - caption: "It reports what was seen. Whether that is carry-over or contamination is yours to judge."
@@ -92,5 +104,5 @@ scenes:
 
   - card:
       title: "Green needs a watchlist and enough reads"
-      subtitle: "Anything else is amber or red, and says why"
-    seconds: 6.8
+      subtitle: "Anything short of that is not green, and the banner says why"
+    seconds: 7.8

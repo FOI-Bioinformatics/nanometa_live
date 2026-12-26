@@ -297,5 +297,254 @@ def test_a_failing_terminal_command_stops_the_render(tmp_path):
     from scripts.video.appserver import RenderError
     from scripts.video.recorder import run_command
 
-    with pytest.raises(RenderError, match="exit 3.*boom"):
-        run_command("echo boom; exit 3", cwd=tmp_path, home=tmp_path / "home")
+    with pytest.raises(RenderError, match="(?s)exit 3.*went-wrong"):
+        # The output is assembled by the shell, so it is not in the command.
+        run_command("printf 'went-%s\\n' wrong; exit 3", cwd=tmp_path,
+                    home=tmp_path / "home")
+
+
+# -- final review, fix pass ---------------------------------------------------
+
+def test_a_work_folder_that_holds_other_things_is_refused(tmp_path, monkeypatch):
+    """A render wipes folders named `run`, `home`, `fresh` under its work
+    folder. Pointed at a home folder it would have deleted ~/run."""
+    from scripts.video import REPO_ROOT
+    from scripts.video.appserver import RenderError
+    from scripts.video.recorder import claim_work_dir
+
+    monkeypatch.setenv("HOME", str(tmp_path / "me"))
+    (tmp_path / "me").mkdir()
+    (tmp_path / "busy").mkdir()
+    (tmp_path / "busy" / "run").mkdir()
+    for bad in (Path("/"), tmp_path / "me", REPO_ROOT, tmp_path / "busy"):
+        with pytest.raises(RenderError, match="work folder"):
+            claim_work_dir(bad)
+    assert (tmp_path / "busy" / "run").is_dir()
+
+
+def test_a_new_or_previously_used_work_folder_is_accepted(tmp_path):
+    from scripts.video.recorder import WORK_MARKER, claim_work_dir
+
+    fresh = claim_work_dir(tmp_path / "new" / "work")
+    assert (fresh / WORK_MARKER).is_file()
+    (fresh / "run").mkdir()
+    assert claim_work_dir(fresh) == fresh        # ours: the marker says so
+
+
+class _Recorder:
+    """A stand-in page that records where text was looked for."""
+
+    def __init__(self, name="page", log=None, visible=True, on_target=True):
+        self.name, self.log = name, log if log is not None else []
+        self.visible, self.on_target = visible, on_target
+        self.mouse = self.keyboard = self
+
+    def locator(self, selector):
+        self.log.append((self.name, "locator", selector))
+        return _Recorder("body" if selector == "body" else selector, self.log,
+                         self.visible, self.on_target)
+
+    def _found(self, kind, *args, **kwargs):
+        self.log.append((self.name, kind, args[-1] if args else kwargs.get("name")))
+        return _Recorder(f"{self.name}>{kind}", self.log, self.visible, self.on_target)
+
+    def get_by_text(self, text):
+        return self._found("text", text)
+
+    def get_by_role(self, role, name=None):
+        return self._found("role", name)
+
+    def count(self):
+        return 1
+
+    def nth(self, _i):
+        return self
+
+    @property
+    def first(self):
+        return self
+
+    def is_visible(self):
+        return self.visible
+
+    def wait_for(self, **_k):
+        return None
+
+    def scroll_into_view_if_needed(self, **_k):
+        return None
+
+    def bounding_box(self):
+        return {"x": 10, "y": 10, "width": 20, "height": 20}
+
+    def evaluate(self, *_a, **_k):
+        return self.on_target
+
+    def move(self, *a, **k):
+        self.log.append(("mouse", "move", a[:2]))
+
+    def click(self, *a, **k):
+        self.log.append(("mouse", "click", a[:2]))
+
+    def press(self, key):
+        self.log.append(("keyboard", "press", key))
+
+    def type(self, text, **_k):
+        self.log.append(("keyboard", "type", text))
+
+    def wait_for_timeout(self, _ms):
+        return None
+
+
+def test_text_is_looked_for_in_the_app_not_in_the_caption():
+    """The caption and the last card sit beside <body>. Searching the whole
+    page let `wait_for: "Readiness Checklist"` succeed on a caption that
+    contained those words, with the app showing nothing of the kind."""
+    from scripts.video.recorder import _locate
+
+    page = _Recorder()
+    _locate(page, "Readiness Checklist")
+    searches = [entry for entry in page.log if entry[1] in ("text", "role")]
+    assert searches and all(where.startswith("body") for where, _k, _v in searches)
+
+
+def test_a_click_on_a_covered_element_stops_the_render():
+    """A click that lands on a toast or a backdrop used to pass unnoticed."""
+    from scripts.video.appserver import RenderError
+    from scripts.video.recorder import _click
+
+    page = _Recorder(on_target=False)
+    with pytest.raises(RenderError, match="covered"):
+        _click(page, {"css": "#apply-config-button"})
+    assert ("mouse", "click", (20.0, 20.0)) not in page.log
+
+
+def test_a_click_on_a_clear_element_goes_through():
+    from scripts.video.recorder import _click
+
+    page = _Recorder(on_target=True)
+    _click(page, {"css": "#apply-config-button"})
+    assert ("mouse", "click", (20.0, 20.0)) in page.log
+
+
+def test_replacing_text_selects_all_on_any_platform():
+    """Control+A does nothing in Chromium on macOS."""
+    from types import SimpleNamespace
+
+    from scripts.video.recorder import _browser_step
+
+    page = _Recorder()
+    _browser_step(SimpleNamespace(page=page),
+                  {"type": {"into": {"css": "#name"}, "text": "x", "replace": True}})
+    assert ("keyboard", "press", "ControlOrMeta+a") in page.log
+
+
+def test_a_browser_that_will_not_start_is_one_line(tmp_path):
+    """Review focus 3: the usual cause is a missing or mismatched browser."""
+    from scripts.video.appserver import RenderError
+    from scripts.video.recorder import launch_browser
+
+    class _Chromium:
+        def launch(self, **_k):
+            raise RuntimeError("Executable doesn't exist at /x/chrome\nlong box ...")
+
+    with pytest.raises(RenderError, match="playwright install chromium"):
+        launch_browser(SimpleNamespaceLike(chromium=_Chromium()))
+
+
+class SimpleNamespaceLike:
+    def __init__(self, **kwargs):
+        self.__dict__.update(kwargs)
+
+
+def test_a_failed_command_keeps_what_it_printed(tmp_path):
+    """The step wrapper used to keep only the first line of an error, which
+    for a failed command is the command itself, not its output."""
+    from types import SimpleNamespace
+
+    from scripts.video.appserver import RenderError
+    from scripts.video.recorder import _guarded, run_command
+
+    session = SimpleNamespace(story=_story(tmp_path))
+
+    def runner(_session, _step):
+        run_command("printf 'FA%s\\n' IL-nextflow; exit 1", cwd=tmp_path,
+                    home=tmp_path / "home")
+
+    with pytest.raises(RenderError) as caught:
+        _guarded(session, 2, {"run": "doctor"}, runner)
+    assert "FAIL-nextflow" in str(caught.value)
+
+
+def test_staged_output_in_a_terminal_is_labelled():
+    """Commands run in a staged folder show simulated material too."""
+    from scripts.video.recorder import shows_staged_data
+    from scripts.video.storyboard import Scene
+
+    def scene(kind, dataset):
+        return Scene(kind=kind, caption="c", steps=(), dataset=dataset,
+                     card=None, seconds=None)
+
+    assert shows_staged_data(scene("browser", "run")) is True
+    assert shows_staged_data(scene("terminal", "fresh")) is True
+    assert shows_staged_data(scene("terminal", None)) is False
+
+
+def test_terminal_commands_prefer_the_named_installation(tmp_path, monkeypatch):
+    """NMV_TERMINAL_PATH names the installation to show; it must win over a
+    copy that happens to be installed beside the recorder."""
+    import sys
+
+    from scripts.video.recorder import terminal_env
+
+    monkeypatch.setenv("NMV_TERMINAL_PATH", "/opt/demo-env/bin")
+    monkeypatch.setenv("NANOMETA_PROJECT_DIR", "/real/project")
+    env = terminal_env(tmp_path / "home")
+    parts = env["PATH"].split(":")
+    assert parts.index("/opt/demo-env/bin") < parts.index(str(Path(sys.executable).parent))
+    assert env["NANOMETA_PROJECT_DIR"].startswith(str(tmp_path / "home"))
+
+
+def test_work_placeholder_is_replaced_in_step_text(tmp_path):
+    from scripts.video.recorder import expand
+
+    assert expand("{work}/fresh/kraken2_db", tmp_path) == f"{tmp_path}/fresh/kraken2_db"
+    assert expand({"into": {"css": "#a"}, "text": "{work}/x"}, tmp_path)["text"] == f"{tmp_path}/x"
+    assert expand(5, tmp_path) == 5
+
+
+class _Polling:
+    """A page whose app polls after a given number of waits."""
+
+    def __init__(self, polls, polls_after):
+        self.polls, self.polls_after, self.waits = polls, polls_after, 0
+
+    def wait_for_timeout(self, _ms):
+        self.waits += 1
+        if self.waits == self.polls_after:
+            self.polls.append(self.waits)
+
+
+def test_after_poll_waits_for_the_apps_next_poll():
+    """A tab opened just before the app polls can lose its first draw (the
+    Taxonomy chart stayed blank, twice out of twice, when opened 4.6 s after
+    a poll). The step holds until just after the next one."""
+    from types import SimpleNamespace
+
+    from scripts.video.recorder import _after_poll
+
+    polls = [1.0]
+    page = _Polling(polls, polls_after=3)
+    _after_poll(SimpleNamespace(page=page, polls=polls), 0.5)
+    assert len(polls) == 2
+    assert page.waits == 4            # three to see the poll, one more after it
+
+
+def test_after_poll_gives_up_when_the_app_never_polls():
+    from types import SimpleNamespace
+
+    from scripts.video import recorder
+    from scripts.video.appserver import RenderError
+
+    page = _Polling([], polls_after=10**9)
+    with pytest.raises(RenderError, match="did not poll"):
+        recorder._after_poll(SimpleNamespace(page=page, polls=[]), 0.5, timeout_s=0.05)

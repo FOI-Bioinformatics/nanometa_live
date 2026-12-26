@@ -7,6 +7,7 @@ every mistake is reported here, by scene number, before a browser opens.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -22,7 +23,7 @@ KINDS = {"advert": (60, 90), "instruction": (80, 190)}
 
 STEP_KEYS = {
     "tab", "click", "hover", "type", "upload", "press", "scroll", "zoom",
-    "wait", "wait_for", "advance", "caption", "goto", "select",
+    "wait", "wait_for", "advance", "caption", "goto", "select", "after_poll",
 }
 TERMINAL_STEP_KEYS = {"run", "show", "note", "wait", "caption"}
 
@@ -55,6 +56,31 @@ def step_seconds(step: dict) -> float:
     if key in ("run", "show"):          # a command typed into the terminal
         return 0.35 + TERMINAL_SECONDS_PER_CHAR * len(str(value))
     return STEP_SECONDS.get(key, 0.0)
+
+
+#: Where the built-in watchlists live; a storyboard names them by file stem.
+WATCHLIST_DIR = REPO_ROOT / "nanometa_live" / "core" / "config" / "data" / "watchlists"
+#: A dataset name becomes a folder that is wiped before each render.
+_DATASET_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def _check_watchlists(path: Path, where: str, value: Any) -> tuple[str, ...]:
+    """Watchlists are a list of built-in list names that exist.
+
+    A bare word instead of a list, or a misspelt name, loads nothing; the
+    scene meant to show ALL CLEAR then records NOT SCREENED.
+    """
+    if value is None:
+        return ()
+    if not isinstance(value, (list, tuple)):
+        raise StoryboardError(
+            f"{path.name}: {where}watchlists must be a list, e.g. [cdc_bioterrorism]")
+    for name in value:
+        if not isinstance(name, str) or not (WATCHLIST_DIR / f"{name}.yaml").is_file():
+            known = sorted(p.stem for p in WATCHLIST_DIR.glob("*.yaml"))
+            raise StoryboardError(
+                f"{path.name}: {where}watchlist '{name}' is not one of {known}")
+    return tuple(value)
 
 
 class StoryboardError(ValueError):
@@ -136,7 +162,7 @@ def load_storyboard(path: Path) -> Storyboard:
         title=data["title"],
         kind=data["kind"],
         datasets=datasets,
-        watchlists=tuple(data.get("watchlists") or ()),
+        watchlists=_check_watchlists(path, "", data.get("watchlists")),
         scenes=tuple(scenes),
         path=path,
         dataset_watchlists=dataset_watchlists,
@@ -169,6 +195,10 @@ def _load_datasets(path: Path, raw: dict) -> tuple[dict, dict, dict]:
     watchlists: dict[str, tuple[str, ...]] = {}
     steps: dict[str, int] = {}
     for alias, entry in raw.items():
+        if not isinstance(alias, str) or not _DATASET_NAME.fullmatch(alias):
+            raise StoryboardError(
+                f"{path.name}: dataset name {alias!r} must be lower-case "
+                f"letters, digits and underscores, starting with a letter")
         recipe = entry.get("recipe") if isinstance(entry, dict) else entry
         if recipe not in RECIPE_NAMES:
             raise StoryboardError(
@@ -177,7 +207,8 @@ def _load_datasets(path: Path, raw: dict) -> tuple[dict, dict, dict]:
             )
         recipes[alias] = recipe
         if isinstance(entry, dict) and "watchlists" in entry:
-            watchlists[alias] = tuple(entry["watchlists"] or ())
+            watchlists[alias] = _check_watchlists(
+                path, f"dataset '{alias}': ", entry["watchlists"])
         if isinstance(entry, dict) and "step" in entry:
             if not isinstance(entry["step"], int) or isinstance(entry["step"], bool):
                 raise StoryboardError(
@@ -244,6 +275,9 @@ def _check_step(step: Any, allowed: set, fail) -> dict:
         raise fail(f"unknown step '{key}' (allowed: {sorted(allowed)})")
     if key == "wait" and (not isinstance(value, (int, float)) or value <= 0):
         raise fail("'wait' needs a number of seconds")
+    if key == "after_poll" and (isinstance(value, bool)
+                                or not isinstance(value, (int, float)) or value < 0):
+        raise fail("'after_poll' needs a number of seconds")
     if key == "advance" and not isinstance(value, int):
         raise fail("'advance' needs a step number")
     if key in _TARGET_STEPS and not (key == "zoom" and value in ("off", False)):

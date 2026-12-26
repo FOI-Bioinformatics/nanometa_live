@@ -70,6 +70,66 @@ class Timeline:
     poster_at: float = 1.0
 
 
+#: Written into a work folder on first use. A render wipes sub-folders with
+#: plain names (``run``, ``home``, ``fresh``); the marker is how it knows a
+#: folder is its own before doing that.
+WORK_MARKER = ".nanometa-video-work"
+
+
+def claim_work_dir(work_dir: Path) -> Path:
+    """Return the work folder, refusing one that is not safely ours.
+
+    Refused: the filesystem root, the home folder, this repository, any
+    folder those sit in, and a folder that already holds other things.
+    """
+    path = Path(work_dir).expanduser().resolve()
+    home, repo = Path.home().resolve(), REPO_ROOT.resolve()
+    protected = {home, repo, *home.parents, *repo.parents}
+    if path in protected:
+        raise RenderError(
+            f"work folder {path} is not usable: a render deletes folders "
+            f"inside its work folder. Name an empty or new folder.")
+    if path.exists() and any(path.iterdir()) and not (path / WORK_MARKER).is_file():
+        raise RenderError(
+            f"work folder {path} already holds other files: a render deletes "
+            f"folders inside its work folder. Name an empty or new folder.")
+    path.mkdir(parents=True, exist_ok=True)
+    (path / WORK_MARKER).write_text(
+        "Scratch folder of `python -m scripts.video`; safe to delete.\n")
+    return path
+
+
+def expand(value: Any, work_dir: Optional[Path]) -> Any:
+    """Replace ``{work}`` in a step's text with the work folder."""
+    if work_dir is None:
+        return value
+    if isinstance(value, str):
+        return value.replace("{work}", str(work_dir))
+    if isinstance(value, dict):
+        return {key: expand(item, work_dir) for key, item in value.items()}
+    return value
+
+
+def shows_staged_data(scene: Scene) -> bool:
+    """Whether a scene puts staged material on screen, and so carries the
+    "Simulated data" label: any dashboard scene, and a terminal scene that
+    runs in a staged folder."""
+    return scene.kind == "browser" or (
+        scene.kind == "terminal" and scene.dataset is not None)
+
+
+def launch_browser(playwright):
+    """Start Chromium, or say in one line what to install."""
+    try:
+        return playwright.chromium.launch(executable_path=chromium_path())
+    except Exception as exc:
+        reason = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        raise RenderError(
+            f"the browser did not start ({reason}). Install the build that "
+            f"matches the Playwright package: playwright install chromium"
+        ) from exc
+
+
 def describe_step(story: Storyboard, scene_no: int, step: dict) -> str:
     """Name a step the way an error message should: file, scene, action."""
     (key, value), = step.items()
@@ -116,6 +176,9 @@ class _Session:
         self.caption_text = ""
         self.failure_shot: Optional[Path] = None
         self.terminal_dataset: Optional[str] = None
+        self.work_dir: Optional[Path] = None
+        #: When the app polled its server, for ``after_poll``.
+        self.polls: list[float] = []
         self.terminal_home = Path(tempfile.gettempdir()) / "nmv-terminal-home"
         self._cue: Optional[tuple[float, str]] = None
 
@@ -245,7 +308,7 @@ def _run_card(session: _Session, scene: Scene, upcoming: Optional[Scene]) -> Non
 def _run_browser(session: _Session, number: int, scene: Scene) -> None:
     page = session.page
     session.open(*session.destination(scene))
-    page.evaluate("() => window.__nmv.label(true)")
+    page.evaluate("on => window.__nmv.label(on)", shows_staged_data(scene))
     session.caption(scene.caption)
     session.reveal()
     for step in scene.steps:
@@ -255,7 +318,7 @@ def _run_browser(session: _Session, number: int, scene: Scene) -> None:
 def _run_terminal(session: _Session, number: int, scene: Scene) -> None:
     session.open(*session.destination(scene))
     session.terminal_dataset = scene.dataset
-    session.page.evaluate("() => window.__nmv.label(false)")
+    session.page.evaluate("on => window.__nmv.label(on)", shows_staged_data(scene))
     session.caption(scene.caption)
     session.reveal()
     for step in scene.steps:
@@ -265,10 +328,14 @@ def _run_terminal(session: _Session, number: int, scene: Scene) -> None:
 def _guarded(session: _Session, number: int, step: dict, runner) -> None:
     """Run a step; any failure names the storyboard, scene and step."""
     try:
-        runner(session, step)
+        runner(session, expand(step, getattr(session, "work_dir", None)))
     except Exception as exc:  # no match, Playwright timeout, OS error
         text = str(exc).strip()
-        reason = text.splitlines()[0] if text else type(exc).__name__
+        # Our own errors are already written for the reader, and a failed
+        # command's carries what it printed. Others (Playwright's) follow
+        # their first line with a call log nobody needs.
+        whole = isinstance(exc, RenderError)
+        reason = (text if whole else text.splitlines()[0]) if text else type(exc).__name__
         raise RenderError(
             f"{describe_step(session.story, number, step)}: {reason}"
             f"{_failure_shot(session)}"
@@ -297,11 +364,14 @@ def _locate(page, target: Any, timeout_ms: int = ELEMENT_TIMEOUT_MS):
         return locator
     if isinstance(target, dict):
         target = target["text"]
+    # Inside <body> only: the overlay's caption and card sit beside it, and
+    # a page-wide search would find the words of a caption instead of the app.
+    app = page.locator("body")
     candidates = [
-        page.get_by_role("tab", name=target),
-        page.get_by_role("button", name=target),
-        page.get_by_role("link", name=target),
-        page.get_by_text(target),
+        app.get_by_role("tab", name=target),
+        app.get_by_role("button", name=target),
+        app.get_by_role("link", name=target),
+        app.get_by_text(target),
     ]
     deadline = time.monotonic() + timeout_ms / 1000
     while True:
@@ -325,8 +395,23 @@ def _point_at(page, locator) -> tuple[float, float]:
     return x, y
 
 
+#: True when the element, or something inside or around it, is what a click
+#: at the point would land on. The overlay ignores the pointer, so it never is.
+_ON_TARGET_JS = """(el, point) => {
+  const top = document.elementFromPoint(point[0], point[1]);
+  return !!top && (el.contains(top) || top.contains(el));
+}"""
+
+
 def _click(page, target: Any) -> None:
-    x, y = _point_at(page, _locate(page, target))
+    """Click like a person: move there, then press. A click that would land
+    on something else (a toast, a dialog's backdrop) stops the render: the
+    video would otherwise carry on without the action its caption describes.
+    """
+    locator = _locate(page, target)
+    x, y = _point_at(page, locator)
+    if not locator.evaluate(_ON_TARGET_JS, [x, y]):
+        raise RenderError("the element is covered by something else")
     page.mouse.click(x, y)
     page.wait_for_timeout(500)
 
@@ -355,7 +440,7 @@ def _browser_step(session: _Session, step: dict) -> None:
     elif key == "type":
         _click(page, value["into"])
         if value.get("replace"):          # over what the field already holds
-            page.keyboard.press("Control+a")
+            page.keyboard.press("ControlOrMeta+a")
         page.keyboard.type(str(value["text"]), delay=45)
     elif key == "press":
         page.keyboard.press(value)
@@ -366,8 +451,31 @@ def _browser_step(session: _Session, step: dict) -> None:
         _goto(session, value)
     elif key == "select":
         _select(page, value)
+    elif key == "after_poll":
+        _after_poll(session, value)
     else:  # pragma: no cover - the loader rejects unknown keys
         raise RenderError(f"unknown step '{key}'")
+
+
+#: The marker of a poll in the app's requests to its own server.
+_POLL_MARK = '"changedPropIds":["update-interval.n_intervals"'
+
+
+def _after_poll(session, delay: float, timeout_s: float = 20.0) -> None:
+    """Hold until just after the app's next poll.
+
+    A tab opened shortly before a poll can lose its first draw: the app
+    notes the content as drawn, the poll supersedes the response, and the
+    panel stays blank until that note expires two minutes later. Opened
+    just after a poll, it has the whole interval to itself.
+    """
+    seen = len(session.polls)
+    deadline = time.monotonic() + timeout_s
+    while len(session.polls) == seen:
+        if time.monotonic() > deadline:
+            raise RenderError(f"the app did not poll within {timeout_s:g} s")
+        session.page.wait_for_timeout(50)
+    session.page.wait_for_timeout(int(delay * 1000))
 
 
 def _select(page, value: dict) -> None:
@@ -503,10 +611,11 @@ def terminal_env(home: Path) -> dict:
     """
     extra = os.environ.get("NMV_TERMINAL_PATH", "")
     path = os.pathsep.join(
-        part for part in (str(Path(sys.executable).parent), extra,
+        part for part in (extra, str(Path(sys.executable).parent),
                           os.environ.get("PATH", "")) if part)
     return {**os.environ, "HOME": str(home),
             "NANOMETA_DATA_DIR": str(home / ".nanometa"),
+            "NANOMETA_PROJECT_DIR": str(home / "project"),
             "NO_COLOR": "1", "PATH": path}
 
 
@@ -558,7 +667,7 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
     """Record ``story``; returns the timeline with the raw video's path."""
     from playwright.sync_api import sync_playwright
 
-    work_dir = Path(work_dir)
+    work_dir = claim_work_dir(work_dir)
     video_dir = work_dir / ".video" / story.name
     shutil.rmtree(video_dir, ignore_errors=True)
     # One folder per alias: two aliases may stage the same recipe.
@@ -567,7 +676,7 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
     for alias, step in story.dataset_steps.items():
         datasets[alias].advance(step)
     with _apps(story, datasets, work_dir) as urls, sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=chromium_path())
+        browser = launch_browser(pw)
         context = browser.new_context(
             viewport={"width": WIDTH, "height": HEIGHT},
             record_video_dir=str(video_dir),
@@ -578,6 +687,10 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
         page = context.new_page()
         session = _Session(story, page, urls, datasets, started)
         session.failure_shot = video_dir / "failure.png"
+        page.on("request", lambda request: session.polls.append(time.monotonic())
+                if "_dash-update-component" in request.url
+                and _POLL_MARK in (request.post_data or "") else None)
+        session.work_dir = work_dir
         session.terminal_home = work_dir / "home"     # its path shows on screen
         shutil.rmtree(session.terminal_home, ignore_errors=True)
         try:
@@ -597,11 +710,20 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
 def _run_scenes(session: _Session) -> None:
     scenes = session.story.scenes
     for number, scene in enumerate(scenes, start=1):
-        if scene.kind == "card":
-            upcoming = scenes[number] if number < len(scenes) else None
-            _run_card(session, scene, upcoming)
-        elif scene.kind == "browser":
-            _run_browser(session, number, scene)
-        else:
-            _run_terminal(session, number, scene)
+        try:
+            if scene.kind == "card":
+                upcoming = scenes[number] if number < len(scenes) else None
+                _run_card(session, scene, upcoming)
+            elif scene.kind == "browser":
+                _run_browser(session, number, scene)
+            else:
+                _run_terminal(session, number, scene)
+        except RenderError:
+            raise
+        except Exception as exc:      # a page that would not open, mostly
+            text = str(exc).strip()
+            reason = text.splitlines()[0] if text else type(exc).__name__
+            raise RenderError(
+                f"{session.story.name}: scene {number}: {reason}"
+                f"{_failure_shot(session)}") from exc
     session.page.wait_for_timeout(400)
