@@ -35,7 +35,8 @@ CAPTION_SECONDS_PER_CHAR = 0.06
 #: Seconds the recorder spends on a step besides any wait: the pause it
 #: leaves after a click, the length of a zoom. Kept in step with recorder.py.
 STEP_SECONDS = {"tab": 0.9, "zoom": 0.9, "scroll": 0.9, "click": 0.5,
-                "select": 1.1, "press": 0.4, "hover": 0.25}
+                "select": 1.1, "upload": 0.8, "type": 0.5, "press": 0.4,
+                "hover": 0.25}
 
 
 def step_seconds(step: dict) -> float:

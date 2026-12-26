@@ -1,0 +1,85 @@
+# Instruction video 5: reading confirmation results. What Confirmed, Partial
+# and Low Confidence mean, and what genome coverage adds.
+#
+# The staged run holds confirmation results the pipeline wrote. Launching a
+# new check from the dashboard needs a real run and is not shown.
+#
+#   python -m scripts.video render videos/storyboards/howto_5_confirm_a_detection.yaml
+name: howto_5_confirm_a_detection
+title: Confirming a detection
+kind: instruction
+watchlists: [cdc_bioterrorism, clinical_pathogens, foodborne, who_drinking_water]
+datasets:
+  run: confirmation
+scenes:
+  - card:
+      title: "Confirming a detection"
+      subtitle: "A classifier hit is a lead, not a result"
+    seconds: 5.5
+
+  - browser: run
+    caption: "Each detection on the Dashboard says whether confirmation testing agrees with it."
+    steps:
+      - wait: 2
+      # The first card's badge: "Validated - 98% identity".
+      - zoom: {text: "Validated", scale: 1.6}
+      - wait: 5.5
+      - zoom: off
+      - caption: "The evidence is on the Validation tab."
+      - tab: Validation
+      - wait: 3
+
+  - browser: run
+    caption: "Confirmation compares the reads with a reference genome, for each watched organism that has one on disk."
+    steps:
+      - zoom: {text: "Validation Summary", scale: 1.4}
+      - wait: 7.5
+      - zoom: off
+
+      - caption: "Confirmed: at least 80% of the reads match the reference, at 90% identity or better."
+      - scroll: "Mycobacterium tuberculosis"
+      - zoom: {text: "Mycobacterium tuberculosis", scale: 1.5}
+      - wait: 5.5
+      - zoom: off
+
+      - caption: "Partial: some reads match. Keep sequencing, or check another way."
+      - scroll: "Staphylococcus aureus"
+      - zoom: {text: "Staphylococcus aureus", scale: 1.5}
+      - wait: 4.5
+      - zoom: off
+
+      - caption: "Low Confidence: the reads do not match the reference. Do not act on the classifier alone."
+      - scroll: "Escherichia coli"
+      - zoom: {text: "Escherichia coli", scale: 1.5}
+      - wait: 6
+      - zoom: off
+
+  - browser: run
+    caption: "Genome Coverage shows where on the genome the reads land, and how deep."
+    steps:
+      - scroll: top
+      - tab: "Genome Coverage"
+      - wait_for: "How deeply each part of the genome is covered"
+      - scroll: "How deeply each part of the genome is covered"
+      - wait: 5.5
+      - caption: "Reads spread along the whole genome support a real organism. One tall pile suggests a gene shared with a relative."
+      - wait: 8.5
+      - caption: "The warning is about depth: identity can be high while the genome is still too thinly covered to be sure."
+      - zoom: {text: "Low coverage", scale: 1.4}
+      - wait: 7.5
+      - zoom: off
+
+  - browser: run
+    caption: "Consensus builds the sequence the reads agree on, to download as FASTA for typing."
+    steps:
+      - scroll: top
+      - tab: Consensus
+      - wait_for: "Consensus length"
+      - zoom: {text: "Consensus length", scale: 1.5}
+      - wait: 6
+      - zoom: off
+
+  - card:
+      title: "Confirmed means the reads agree with the genome"
+      subtitle: "What to do about it is still your call"
+    seconds: 6.8

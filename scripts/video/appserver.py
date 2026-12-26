@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -79,20 +80,38 @@ def _tail(log_path: Path, chars: int = 3000) -> str:
         return "(no application log)"
 
 
+def fresh_home(work_dir: Path, name: str) -> Path:
+    """An empty home folder for one app instance, replacing any earlier one."""
+    home = Path(work_dir) / f".app-{name}"
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True)
+    return home
+
+
+def app_env(home: Path) -> dict:
+    """Environment for a recording's app: everything it writes stays in
+    ``home``, including what it would put under ``~``."""
+    return {
+        **os.environ,
+        "HOME": str(home),
+        "NANOMETA_DATA_DIR": str(home / "data"),
+        "NANOMETA_PROJECT_DIR": str(home / "project"),
+        "PYTHONPATH": str(REPO_ROOT),
+    }
+
+
 @contextlib.contextmanager
 def running_app(dataset: StagedDataset, watchlists: Sequence[str],
                 work_dir: Path) -> Iterator[str]:
     """Run the app in viewer mode on ``dataset``; yields its base URL."""
-    home = Path(work_dir) / f".app-{dataset.root.name}"
-    home.mkdir(parents=True, exist_ok=True)
+    home = fresh_home(work_dir, dataset.root.name)
     config_path = home / "config.yaml"
     config_path.write_text(
         yaml.safe_dump(app_config(dataset.root, watchlists, home / "data"))
     )
     port = free_port()
     log_path = home / "app.log"
-    env = {**os.environ, "NANOMETA_DATA_DIR": str(home / "data"),
-           "PYTHONPATH": str(REPO_ROOT)}
+    env = app_env(home)
     with open(log_path, "w") as log:
         proc = subprocess.Popen(
             [sys.executable, "-m", "nanometa_live.app",

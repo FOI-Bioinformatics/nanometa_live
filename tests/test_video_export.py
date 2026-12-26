@@ -240,3 +240,31 @@ def test_results_are_judged_by_the_dashboard_tile_not_by_any_tab():
 
     assert "#dashboard-sequences-count" in _RESULTS_SHOWN_JS
     assert "SEQUENCES ANALYZED" not in _RESULTS_SHOWN_JS
+
+
+def test_the_app_is_kept_out_of_the_real_home(tmp_path):
+    """A render must leave nothing in the operator's home folder.
+
+    The app keeps genomes under ``~/.nanometa`` and a project under
+    ``~/nanometa-projects``; an imported watchlist landed there on the first
+    recording that used the import control.
+    """
+    from scripts.video.appserver import app_env
+
+    env = app_env(tmp_path / "apphome")
+    for key in ("HOME", "NANOMETA_DATA_DIR", "NANOMETA_PROJECT_DIR"):
+        assert str(tmp_path / "apphome") in env[key], key
+    assert env["PYTHONPATH"]
+
+
+def test_each_recording_starts_from_a_clean_app_home(tmp_path):
+    """The app remembers toggles and its last session between starts; a
+    recording that inherits them shows whatever the previous one left."""
+    from scripts.video.appserver import fresh_home
+
+    stale = tmp_path / ".app-run" / "project" / ".nanometa" / "watchlist_toggle_state.yaml"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("left over")
+    home = fresh_home(tmp_path, "run")
+    assert home == tmp_path / ".app-run"
+    assert home.is_dir() and not stale.exists()

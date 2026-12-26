@@ -1,0 +1,93 @@
+# Instruction video 4: choosing what a run is screened for. Pre-built
+# lists, the per-organism switch, search, importing a list of your own.
+#
+#   python -m scripts.video render videos/storyboards/howto_4_manage_watchlists.yaml
+name: howto_4_manage_watchlists
+title: Managing watchlists
+kind: instruction
+watchlists: [cdc_bioterrorism]
+datasets:
+  run: all_clear
+scenes:
+  - card:
+      title: "Managing watchlists"
+      subtitle: "Choose what a run is screened for"
+    seconds: 5
+
+  - browser: run
+    caption: "A watchlist is the set of organisms a run is screened for. It lives under Watchlist & Preparation."
+    steps:
+      - wait: 3
+      - tab: "Watchlist & Preparation"
+      - wait: 4
+
+      - caption: "Pre-built lists switch on with one click. An active list has a solid background."
+      - zoom: {text: "Quick Start -- Select a Watchlist", scale: 1.3}
+      - wait: 2.5
+      - click: {css: "#quick-start-foodborne"}
+      - wait_for: "Enabled Foodborne"
+      - wait: 4
+
+      - caption: "The counts follow: organisms in total, how many are active, and how many at each risk level."
+      - zoom: {css: "#watchlist-stat-total", scale: 1.6}
+      - wait: 6.5
+      - zoom: off
+
+      - caption: "Every organism has its own switch. Switched off, it stays on the list but raises no alert."
+      - scroll: {css: "#watchlist-pathogens-table"}
+      - zoom: {css: "#watchlist-pathogens-table", scale: 1.3}
+      - click: {css: '[id=''{"index":29461,"type":"watchlist-row-toggle"}'']'}
+      - wait: 5.5
+      # The edit dialog is drawn over the page, so the camera pulls back.
+      - zoom: off
+
+      - caption: "Edit opens an organism's own settings: its threat level, and the read count that raises an alert."
+      - click: {css: '[id=''{"index":1392,"type":"watchlist-row-edit"}'']'}
+      - wait_for: "Edit Pathogen Entry"
+      - hover: {css: "#watchlist-edit-threshold"}
+      - wait: 7
+      - click: {css: "#watchlist-edit-cancel-btn"}
+
+      - caption: "Search finds an organism by name, taxid or category."
+      - type: {into: {css: "#watchlist-search-input"}, text: "Francisella"}
+      - wait: 4.5
+      # Clear the search so the rest of the list is back for the next scene.
+      - press: "Control+a"
+      - press: "Backspace"
+      - wait: 1
+
+  - browser: run
+    caption: "A single species is added by name and taxonomy ID, with its own threat level and threshold."
+    steps:
+      - click: "Add Custom Species"
+      - scroll: {css: "#watchlist-add-name"}
+      - type: {into: {css: "#watchlist-add-name"}, text: "Mycoplasmoides pneumoniae"}
+      - type: {into: {css: "#watchlist-add-taxid"}, text: "2104"}
+      - wait: 2
+      - click: {css: "#watchlist-add-btn"}
+      - wait: 5
+
+  - browser: run
+    caption: "A list of your own goes in as a YAML file, under Watchlist Files."
+    steps:
+      - click: "Watchlist Files"
+      - scroll: "Import YAML Watchlist"
+      - wait: 2
+      - upload: {into: {css: "#watchlist-upload"}, file: "examples/custom_watchlist.yaml"}
+      - wait_for: "Imported: custom_watchlist.yaml"
+      - wait: 4
+      - caption: "Download as YAML saves the current selection, to carry to another laptop."
+      - hover: "Download as YAML"
+      - wait: 6
+
+  - browser: run
+    caption: "Back on the Dashboard, the verdict counts the new watchlist."
+    steps:
+      - tab: Dashboard
+      - zoom: {css: "#dashboard-verdict-banner"}
+      - wait: 5.5
+
+  - card:
+      title: "A verdict is only as wide as its watchlist"
+      subtitle: "Check the list before every run"
+    seconds: 6
