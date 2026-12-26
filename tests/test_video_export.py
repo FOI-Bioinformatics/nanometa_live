@@ -50,8 +50,8 @@ def test_app_config_loads_named_watchlists_and_polls_fast(tmp_path):
     config = app_config(tmp_path / "results", ("cdc_bioterrorism",), tmp_path / "data")
     assert config["watchlist"]["enabled"] is True
     assert config["watchlist"]["builtin"] == ["cdc_bioterrorism"]
-    assert config["update_interval_seconds"] == 5
-    assert config["idle_update_interval_seconds"] == 5
+    assert config["update_interval_seconds"] == 3
+    assert config["idle_update_interval_seconds"] == 3
 
 
 def test_app_failure_carries_the_log_tail(tmp_path):
@@ -69,3 +69,106 @@ def test_app_failure_carries_the_log_tail(tmp_path):
 
     with pytest.raises(RenderError, match="ModuleNotFoundError"):
         wait_until_serving(Dead(), port=1, log_path=log, timeout=1)
+
+
+# -- export ------------------------------------------------------------------
+
+def test_vtt_format():
+    from scripts.video.export import to_vtt
+    from scripts.video.recorder import Cue
+
+    text = to_vtt([Cue(4.0, 9.5, "Reads arrive."), Cue(9.5, 71.25, "A verdict.")])
+    lines = text.splitlines()
+    assert lines[0] == "WEBVTT"
+    assert "00:00:04.000 --> 00:00:09.500" in lines
+    assert "00:00:09.500 --> 00:01:11.250" in lines
+    assert lines.index("Reads arrive.") < lines.index("A verdict.")
+
+
+def test_vtt_drops_empty_and_zero_length_cues():
+    from scripts.video.export import to_vtt
+    from scripts.video.recorder import Cue
+
+    text = to_vtt([Cue(1.0, 1.0, "gone"), Cue(2.0, 3.0, "kept")])
+    assert "gone" not in text and "kept" in text
+
+
+def test_ffmpeg_command_is_h264_faststart(tmp_path):
+    from scripts.video.export import ffmpeg_command
+
+    command = ffmpeg_command(tmp_path / "raw.webm", tmp_path / "out.mp4",
+                             cuts=[(0.0, 1.25)], duration=75.0)
+    joined = " ".join(command)
+    assert command[0] == "ffmpeg"
+    for needed in ("libx264", "yuv420p", "+faststart", "-r 25", "-t 75.000", "-an"):
+        assert needed in joined
+    assert command[-1] == str(tmp_path / "out.mp4")
+
+
+def test_cut_filter_drops_each_stretch_and_closes_the_gaps():
+    from scripts.video.export import cut_filter
+
+    text = cut_filter([(0.0, 1.25), (9.0, 20.5)])
+    assert text == ("fps=25,select='not(between(t,0.000,1.250)"
+                    "+between(t,9.000,20.500))',setpts=N/(25*TB)")
+    assert cut_filter([]) == "fps=25,setpts=N/(25*TB)"
+
+
+def test_check_duration():
+    from scripts.video.export import check_duration
+
+    assert check_duration("advert", 75) is None
+    assert "60-90" in check_duration("advert", 40)
+    assert check_duration("instruction", 150) is None
+    assert "110-190" in check_duration("instruction", 200)
+
+
+def test_require_tools_names_missing_ffmpeg(monkeypatch):
+    from scripts.video import export
+    from scripts.video.appserver import RenderError
+
+    monkeypatch.setattr(export.shutil, "which", lambda name: None)
+    with pytest.raises(RenderError, match="ffmpeg"):
+        export.require_tools()
+
+
+def test_cli_check_reports_a_bad_storyboard(tmp_path, capsys):
+    from scripts.video.__main__ import main
+
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("name: other\ntitle: T\nkind: advert\nscenes: []\n")
+    assert main(["check", str(bad)]) == 1
+    assert "file name" in capsys.readouterr().err
+
+
+def test_cli_check_accepts_a_good_storyboard(tmp_path, capsys):
+    from scripts.video.__main__ import main
+
+    story = _story(tmp_path)
+    assert main(["check", str(story.path)]) == 0
+    assert "demo" in capsys.readouterr().out
+
+
+def test_a_failing_step_is_named_by_scene_and_step(tmp_path):
+    """Review focus 1: a step that matches nothing must say where it is."""
+    from types import SimpleNamespace
+
+    from scripts.video.appserver import RenderError
+    from scripts.video.recorder import _guarded
+
+    session = SimpleNamespace(story=_story(tmp_path))
+
+    def nothing_matches(_session, _step):
+        raise RenderError("nothing visible on the page matches 'View Report'")
+
+    def times_out(_session, _step):
+        raise TimeoutError("Timeout 15000ms exceeded.\nCall log: ...")
+
+    for runner, reason in ((nothing_matches, "nothing visible"),
+                           (times_out, "Timeout 15000ms exceeded.")):
+        with pytest.raises(RenderError) as caught:
+            _guarded(session, 2, {"click": "View Report"}, runner)
+        message = str(caught.value)
+        assert message.startswith("demo: scene 2: click 'View Report': ")
+        assert reason in message
+        assert "Call log" not in message

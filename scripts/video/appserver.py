@@ -18,7 +18,7 @@ from scripts.video.datasets import StagedDataset
 BOOT_TIMEOUT_SECONDS = 90.0
 #: Polling interval for recordings. The app's idle default is 60 s, which
 #: would leave a staged step on screen for a minute before it is read.
-POLL_SECONDS = 5
+POLL_SECONDS = 3
 
 
 class RenderError(RuntimeError):

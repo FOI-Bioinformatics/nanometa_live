@@ -1,0 +1,23 @@
+# Shortest storyboard that touches every scene type. Rendered to check the
+# recorder itself; not a video for anyone to watch.
+#   python -m scripts.video render videos/storyboards/smoke.yaml --allow-duration
+name: smoke
+title: Recorder smoke test
+kind: advert
+watchlists: [cdc_bioterrorism]
+datasets:
+  run: all_clear
+scenes:
+  - card: {title: "Recorder smoke test", subtitle: "A card, a page and a terminal"}
+    seconds: 5
+  - browser: run
+    caption: "The dashboard, read from staged results."
+    steps:
+      - wait: 4
+      - tab: Organisms
+      - wait: 3
+  - terminal: true
+    caption: "A command, run for real."
+    steps:
+      - run: python --version
+      - wait: 4

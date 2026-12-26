@@ -213,3 +213,6 @@ results/
 # rotated logs and the cache directory were not.
 .nextflow/
 .nextflow.log*
+
+# Rendered videos (scripts/video); rebuild with python -m scripts.video render
+videos/out/

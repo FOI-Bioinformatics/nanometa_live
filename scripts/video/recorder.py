@@ -33,6 +33,16 @@ ELEMENT_TIMEOUT_MS = 15_000
 WAIT_FOR_TIMEOUT_MS = 40_000
 COMMAND_TIMEOUT_SECONDS = 180
 FADE_MS = 600
+#: Longest wait for a freshly opened page to show its results.
+APP_SETTLE_TIMEOUT_MS = 25_000
+CUT_MARGIN_SECONDS = 0.2
+#: True once the dashboard's read-count tile shows a number above zero.
+_RESULTS_SHOWN_JS = """() => {
+  const labels = [...document.querySelectorAll('body *')].filter(
+    (el) => el.children.length === 0 && /SEQUENCES ANALYZED/i.test(el.textContent));
+  return labels.some((el) => /[1-9]/.test(
+    (el.parentElement.textContent || '').replace(/SEQUENCES ANALYZED/i, '')));
+}"""
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
@@ -48,8 +58,9 @@ class Timeline:
     cues: list[Cue] = field(default_factory=list)
     duration: float = 0.0
     raw_video: Optional[Path] = None
-    #: Seconds of the raw recording before the first card is on screen.
-    trim_start: float = 0.0
+    #: Stretches of the raw recording to drop, in raw seconds: the moment
+    #: before the first card, and every page load that ran behind a card.
+    cuts: list[tuple[float, float]] = field(default_factory=list)
     #: Where in the finished video the poster frame is taken.
     poster_at: float = 1.0
 
@@ -96,12 +107,30 @@ class _Session:
         self.timeline = Timeline()
         self.where: Optional[str] = None     # dataset alias, "terminal" or None
         self.covered = True
+        self.card: tuple[str, str] = ("", "")
         self._cue: Optional[tuple[float, str]] = None
 
     # -- clock and captions ------------------------------------------------
 
+    def raw(self) -> float:
+        """Seconds since the recording started, cut material included."""
+        return time.monotonic() - self.started
+
     def now(self) -> float:
-        return time.monotonic() - self.started - self.timeline.trim_start
+        """Seconds into the finished video."""
+        return self.raw() - sum(end - start for start, end in self.timeline.cuts)
+
+    def cut_since(self, start: float) -> None:
+        """Drop the raw recording from ``start`` to now.
+
+        Only called while the cover is up and still, so the join is
+        invisible. The margin keeps the cut inside that still stretch even
+        if the recording's clock and ours differ by a few frames.
+        """
+        end = self.raw()
+        if end - start > 2 * CUT_MARGIN_SECONDS:
+            self.timeline.cuts.append(
+                (start + CUT_MARGIN_SECONDS, end - CUT_MARGIN_SECONDS))
 
     def caption(self, text: str) -> None:
         self._close_cue()
@@ -124,6 +153,7 @@ class _Session:
 
     def cover(self, title: str = "", subtitle: str = "") -> None:
         self._close_cue()
+        self.card = (title, subtitle)
         self.page.evaluate("([t, s]) => window.__nmv.card(t, s)", [title, subtitle])
         if not self.covered:
             self.page.wait_for_timeout(FADE_MS)
@@ -135,38 +165,62 @@ class _Session:
             self.page.wait_for_timeout(FADE_MS)
             self.covered = False
 
+    def destination(self, scene: Scene) -> tuple[str, str]:
+        if scene.kind == "browser":
+            return scene.dataset, self.urls[scene.dataset]
+        return "terminal", (HERE / "terminal.html").as_uri()
+
     def open(self, where: str, url: str) -> None:
-        """Move to another page behind the cover, keeping the card's text."""
+        """Move to another page behind the cover, keeping the card's text.
+
+        The overlay is rebuilt by every page load, so the card is restored
+        by an init script that runs right after it: the cover never shows
+        blank between two pages.
+        """
         if self.where == where:
             return
-        card = ["", ""]
-        if self.where is not None:
-            card = self.page.evaluate(
-                "() => [document.querySelector('#nmv-cover h1').textContent,"
-                " document.querySelector('#nmv-cover p').textContent]")
-            if not self.covered:
-                self.cover()
+        if not self.covered:
+            self.cover()
+        began = self.raw()
+        self.page.context.add_init_script(
+            f"window.__nmv && window.__nmv.card({json.dumps(self.card[0])}, "
+            f"{json.dumps(self.card[1])});")
         self.page.goto(url, wait_until="load")
-        self.page.evaluate("([t, s]) => window.__nmv.card(t, s)", card)
         self.where = where
-        self.covered = True
+        if where != "terminal":
+            self._settle_app()
+        self.cut_since(began)
+
+    def _settle_app(self) -> None:
+        """Wait, behind the cover, until the app shows its results.
+
+        A freshly opened page takes around ten seconds to fill its tiles.
+        That wait is cut from the video (see ``cut_since``), so it costs
+        render time only.
+        """
+        page = self.page
+        page.get_by_role("tab").first.wait_for(state="visible", timeout=30_000)
+        with contextlib.suppress(Exception):
+            page.locator("#close-welcome-modal").click(timeout=1_500)
+        with contextlib.suppress(Exception):
+            page.wait_for_function(_RESULTS_SHOWN_JS, timeout=APP_SETTLE_TIMEOUT_MS)
+        page.wait_for_timeout(1_500)
 
 
-def _run_card(session: _Session, scene: Scene) -> None:
+def _run_card(session: _Session, scene: Scene, upcoming: Optional[Scene]) -> None:
+    """Show a card, loading the next scene's page behind it.
+
+    The load is cut from the video, so the card lasts its own seconds.
+    """
     session.cover(scene.card["title"], scene.card["subtitle"])
+    if upcoming is not None and upcoming.kind != "card":
+        session.open(*session.destination(upcoming))
     session.page.wait_for_timeout(int(scene.seconds * 1000))
 
 
 def _run_browser(session: _Session, number: int, scene: Scene) -> None:
     page = session.page
-    arriving = session.where != scene.dataset
-    session.open(scene.dataset, session.urls[scene.dataset])
-    if arriving:
-        with contextlib.suppress(Exception):
-            page.wait_for_load_state("networkidle", timeout=20_000)
-        with contextlib.suppress(Exception):
-            page.locator("#close-welcome-modal").click(timeout=1_500)
-        page.wait_for_timeout(2_500)
+    session.open(*session.destination(scene))
     page.evaluate("() => window.__nmv.label(true)")
     session.caption(scene.caption)
     session.reveal()
@@ -175,7 +229,7 @@ def _run_browser(session: _Session, number: int, scene: Scene) -> None:
 
 
 def _run_terminal(session: _Session, number: int, scene: Scene) -> None:
-    session.open("terminal", (HERE / "terminal.html").as_uri())
+    session.open(*session.destination(scene))
     session.page.evaluate("() => window.__nmv.label(false)")
     session.caption(scene.caption)
     session.reveal()
@@ -187,10 +241,9 @@ def _guarded(session: _Session, number: int, step: dict, runner) -> None:
     """Run a step; any failure names the storyboard, scene and step."""
     try:
         runner(session, step)
-    except RenderError:
-        raise
-    except Exception as exc:  # Playwright timeouts, bad selectors, OS errors
-        reason = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+    except Exception as exc:  # no match, Playwright timeout, OS error
+        text = str(exc).strip()
+        reason = text.splitlines()[0] if text else type(exc).__name__
         raise RenderError(
             f"{describe_step(session.story, number, step)}: {reason}"
         ) from exc
@@ -390,8 +443,8 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
         try:
             page.goto((HERE / "terminal.html").as_uri(), wait_until="load")
             session.where = "terminal"
-            page.wait_for_timeout(400)
-            session.timeline.trim_start = time.monotonic() - started
+            page.wait_for_timeout(600)
+            session.timeline.cuts.append((0.0, session.raw() - CUT_MARGIN_SECONDS))
             _run_scenes(session)
             timeline = session.finish()
         finally:
@@ -402,9 +455,11 @@ def record(story: Storyboard, work_dir: Path) -> Timeline:
 
 
 def _run_scenes(session: _Session) -> None:
-    for number, scene in enumerate(session.story.scenes, start=1):
+    scenes = session.story.scenes
+    for number, scene in enumerate(scenes, start=1):
         if scene.kind == "card":
-            _run_card(session, scene)
+            upcoming = scenes[number] if number < len(scenes) else None
+            _run_card(session, scene, upcoming)
         elif scene.kind == "browser":
             _run_browser(session, number, scene)
         else:

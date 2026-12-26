@@ -10,7 +10,7 @@
   const css = `
     #nmv-root { position: fixed; inset: 0; z-index: 2147483647;
       pointer-events: none; font-family: Inter, "Segoe UI", system-ui, sans-serif; }
-    #nmv-cover { position: absolute; inset: 0; background: #f4f7fb;
+    #nmv-cover { position: absolute; inset: 0; background: #ffffff;
       display: flex; flex-direction: column; align-items: center;
       justify-content: center; text-align: center; opacity: 1;
       transition: opacity 500ms ease; }
@@ -20,12 +20,12 @@
     #nmv-cover p { font-size: 36px; color: #4a6076; margin: 34px 220px 0;
       line-height: 1.35; font-weight: 400; }
     #nmv-caption { position: absolute; left: 50%; bottom: 46px;
-      transform: translateX(-50%); max-width: 1480px; padding: 20px 38px;
+      transform: translateX(-50%); max-width: 1400px; padding: 20px 38px;
       background: rgba(13, 27, 42, 0.92); color: #fff; font-size: 35px;
       line-height: 1.32; font-weight: 500; border-radius: 14px;
       text-align: center; opacity: 0; transition: opacity 280ms ease;
       box-shadow: 0 10px 34px rgba(0, 0, 0, 0.30); }
-    #nmv-label { position: absolute; right: 26px; top: 172px;
+    #nmv-label { position: absolute; left: 24px; bottom: 54px;
       padding: 7px 16px; background: #fff7e0; color: #7a4b00;
       border: 2px solid #e0a100; border-radius: 999px; font-size: 20px;
       font-weight: 600; opacity: 0; transition: opacity 280ms ease;
