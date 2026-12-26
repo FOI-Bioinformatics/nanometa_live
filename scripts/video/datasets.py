@@ -198,10 +198,42 @@ def _detection_run(root: Path, step: int) -> None:
             extra = {F_TULARENSIS: species, F_T_HOLARCTICA: subspecies}
         _flora_sample(root, sample, int(final * _DETECTION_GROWTH[step]), extra)
     if step == 3:
-        _confirmation_files(root, "barcode03", total=1840, mapped=1795,
-                            blast_hits=1780, paf_reads=450)
-        _confirmation_files(root, "barcode05", total=310, mapped=301,
-                            blast_hits=296, paf_reads=80)
+        hits = {
+            "barcode03": dict(total=1840, mapped=1795, blast_hits=1780, paf_reads=1795),
+            "barcode05": dict(total=310, mapped=301, blast_hits=296, paf_reads=301),
+        }
+        for sample, numbers in hits.items():
+            _confirmation_files(root, sample, **numbers)
+        _write(root / "validation" / "validation_results.json",
+               json.dumps(_confirmation_aggregate(hits), indent=2))
+
+
+def _confirmation_aggregate(hits: dict[str, dict]) -> dict:
+    """The run-end summary nanometanf writes: it carries the read totals
+    the per-pair BLAST files lack, without which a match cannot be graded."""
+    taxid = str(F_TULARENSIS.taxid)
+    return {
+        "pipeline_version": "simulated",
+        "validation_method": "both",
+        "timestamp": "2026-12-26T00:00:00",
+        "results": {
+            sample: {taxid: {
+                "taxid": F_TULARENSIS.taxid,
+                "species": F_TULARENSIS.name,
+                "validation_method": "both",
+                "kraken_reads": n["total"],
+                "blast_hits": n["blast_hits"],
+                "hit_rate": round(n["blast_hits"] / n["total"], 3),
+                "avg_identity": 98.1,
+                "avg_coverage": 0.93,
+                "minimap2_mapped": n["mapped"],
+                "minimap2_hit_rate": round(n["mapped"] / n["total"], 3),
+                "minimap2_identity": 97.9,
+                "avg_mapq": 57.0,
+            }}
+            for sample, n in hits.items()
+        },
+    }
 
 
 def _confirmation_files(root: Path, sample: str, *, total: int, mapped: int,

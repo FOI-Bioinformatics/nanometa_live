@@ -161,10 +161,18 @@ def test_min_caption_seconds_grows_with_length():
     assert min_caption_seconds("x" * 50) == pytest.approx(1.5 + 0.06 * 50)
 
 
-def test_scene_floor_is_the_sum_of_waits(tmp_path):
+def test_scene_floor_counts_waits_and_the_time_steps_take(tmp_path):
+    """A tab click or a zoom holds the caption up too, for a known time."""
     story = load_storyboard(_write(tmp_path, _base()))
     assert scene_floor_seconds(story.scenes[0]) == 4
-    assert scene_floor_seconds(story.scenes[1]) == 4
+    assert scene_floor_seconds(story.scenes[1]) == pytest.approx(4 + 0.9)
+
+
+def test_a_caption_may_be_read_while_the_camera_moves(tmp_path):
+    data = _base()
+    data["scenes"][1]["caption"] = "x" * 60          # needs 5.1 s
+    data["scenes"][1]["steps"] = [{"zoom": "ALL CLEAR"}, {"wait": 4.3}]
+    assert load_storyboard(_write(tmp_path, data)).scenes[1].steps
 
 
 @pytest.mark.parametrize(
@@ -173,3 +181,31 @@ def test_scene_floor_is_the_sum_of_waits(tmp_path):
 def test_every_repo_storyboard_is_valid(path):
     story = load_storyboard(path)
     assert story.scenes, f"{path.name} has no scenes"
+
+
+def test_card_footer_is_kept(tmp_path):
+    data = _base()
+    data["scenes"][0] = {
+        "card": {"title": "Nanometa Live", "subtitle": "Open source",
+                 "footer": "github.com/example"},
+        "seconds": 5,
+    }
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.scenes[0].card["footer"] == "github.com/example"
+    assert load_storyboard(_write(tmp_path, _base())).scenes[0].card["footer"] == ""
+
+
+def test_zoom_takes_text_with_a_scale(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].insert(
+        0, {"zoom": {"text": "ALL CLEAR", "scale": 1.4}})
+    story = load_storyboard(_write(tmp_path, data))
+    assert story.scenes[1].steps[0]["zoom"]["scale"] == 1.4
+
+
+def test_zoom_scale_must_be_a_sensible_number(tmp_path):
+    data = _base()
+    data["scenes"][1]["steps"].insert(
+        0, {"zoom": {"css": "#x", "scale": 9}})
+    with pytest.raises(StoryboardError, match=r"scene 2: .*scale"):
+        load_storyboard(_write(tmp_path, data))

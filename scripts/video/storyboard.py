@@ -31,6 +31,17 @@ CAPTION_LEAD_SECONDS = 1.5
 CAPTION_SECONDS_PER_CHAR = 0.06
 
 
+#: Seconds the recorder spends on a step besides any wait: the pause it
+#: leaves after a click, the length of a zoom. Kept in step with recorder.py.
+STEP_SECONDS = {"tab": 0.9, "zoom": 0.9, "scroll": 0.9, "click": 0.5,
+                "press": 0.4, "hover": 0.25}
+
+
+def step_seconds(step: dict) -> float:
+    (key, value), = step.items()
+    return float(value) if key == "wait" else STEP_SECONDS.get(key, 0.0)
+
+
 class StoryboardError(ValueError):
     """A storyboard that cannot be rendered as written."""
 
@@ -64,10 +75,11 @@ def min_caption_seconds(text: str) -> float:
 
 
 def scene_floor_seconds(scene: Scene) -> float:
-    """Time a scene is guaranteed to last: its waits, or a card's seconds."""
+    """Time a scene is guaranteed to last: a card's seconds, or its waits
+    plus the time its other steps are known to take."""
     if scene.kind == "card":
         return float(scene.seconds or 0)
-    return float(sum(step["wait"] for step in scene.steps if "wait" in step))
+    return sum(step_seconds(step) for step in scene.steps)
 
 
 def load_storyboard(path: Path) -> Storyboard:
@@ -152,6 +164,7 @@ def _load_card(raw: dict, fail) -> Scene:
     seconds = raw.get("seconds")
     if not isinstance(seconds, (int, float)) or seconds <= 0:
         raise fail("a card needs 'seconds'")
+    # The footer is a reference line (a web address), not prose to read.
     text = f"{card['title']} {card.get('subtitle') or ''}".strip()
     if seconds < min_caption_seconds(text):
         raise fail(
@@ -160,7 +173,8 @@ def _load_card(raw: dict, fail) -> Scene:
         )
     return Scene(kind="card", caption="", steps=(), dataset=None,
                  card={"title": str(card["title"]),
-                       "subtitle": str(card.get("subtitle") or "")},
+                       "subtitle": str(card.get("subtitle") or ""),
+                       "footer": str(card.get("footer") or "")},
                  seconds=float(seconds))
 
 
@@ -192,10 +206,24 @@ def _check_step(step: Any, allowed: set, fail) -> dict:
     return step
 
 
+#: Zoom factors a storyboard may ask for; the default is the overlay's.
+ZOOM_SCALE_RANGE = (1.0, 2.5)
+
+
 def _check_target(key: str, value: Any, fail) -> None:
+    """A target is visible text, ``{css: ...}`` or ``{text: ...}``.
+
+    A zoom target may add ``scale`` to cap how far the camera moves in.
+    """
     if isinstance(value, str) and value.strip():
         return
-    if isinstance(value, dict) and isinstance(value.get("css"), str):
+    if isinstance(value, dict) and (
+            isinstance(value.get("css"), str) or isinstance(value.get("text"), str)):
+        scale = value.get("scale")
+        low, high = ZOOM_SCALE_RANGE
+        if scale is not None and not (
+                isinstance(scale, (int, float)) and low <= scale <= high):
+            raise fail(f"'{key}' scale must be between {low:g} and {high:g}")
         return
     raise fail(f"'{key}' needs visible text or {{css: ...}}, got {value!r}")
 
@@ -204,7 +232,7 @@ def _check_reading_time(caption: str, steps: tuple[dict, ...], fail) -> None:
     """Each caption must stay up long enough to read.
 
     A ``caption`` step replaces the scene's caption, so the reading clock
-    restarts there: only the waits after it count towards it.
+    restarts there: only the steps after it count towards it.
     """
     current, shown = caption, 0.0
     spans = []
@@ -212,12 +240,12 @@ def _check_reading_time(caption: str, steps: tuple[dict, ...], fail) -> None:
         if "caption" in step:
             spans.append((current, shown))
             current, shown = step["caption"].strip(), 0.0
-        elif "wait" in step:
-            shown += step["wait"]
+        else:
+            shown += step_seconds(step)
     spans.append((current, shown))
     for text, seconds in spans:
         needed = min_caption_seconds(text)
-        if seconds < needed:
+        if seconds + 1e-6 < needed:
             raise fail(
                 f"caption is too long to read in {seconds:g} s "
                 f"(needs {needed:.1f} s): {text[:60]!r}"

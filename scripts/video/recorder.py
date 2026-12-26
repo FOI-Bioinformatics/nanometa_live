@@ -107,7 +107,8 @@ class _Session:
         self.timeline = Timeline()
         self.where: Optional[str] = None     # dataset alias, "terminal" or None
         self.covered = True
-        self.card: tuple[str, str] = ("", "")
+        self.card: tuple[str, str, str] = ("", "", "")
+        self.caption_text = ""
         self._cue: Optional[tuple[float, str]] = None
 
     # -- clock and captions ------------------------------------------------
@@ -134,6 +135,7 @@ class _Session:
 
     def caption(self, text: str) -> None:
         self._close_cue()
+        self.caption_text = text
         self.page.evaluate("t => window.__nmv.caption(t)", text)
         if text:
             self._cue = (self.now(), text)
@@ -151,10 +153,10 @@ class _Session:
 
     # -- cover -------------------------------------------------------------
 
-    def cover(self, title: str = "", subtitle: str = "") -> None:
+    def cover(self, title: str = "", subtitle: str = "", footer: str = "") -> None:
         self._close_cue()
-        self.card = (title, subtitle)
-        self.page.evaluate("([t, s]) => window.__nmv.card(t, s)", [title, subtitle])
+        self.card = (title, subtitle, footer)
+        self.page.evaluate("c => window.__nmv.card(...c)", list(self.card))
         if not self.covered:
             self.page.wait_for_timeout(FADE_MS)
         self.covered = True
@@ -170,7 +172,7 @@ class _Session:
             return scene.dataset, self.urls[scene.dataset]
         return "terminal", (HERE / "terminal.html").as_uri()
 
-    def open(self, where: str, url: str) -> None:
+    def open(self, where: str, url: str, settle: bool = True) -> None:
         """Move to another page behind the cover, keeping the card's text.
 
         The overlay is rebuilt by every page load, so the card is restored
@@ -183,11 +185,10 @@ class _Session:
             self.cover()
         began = self.raw()
         self.page.context.add_init_script(
-            f"window.__nmv && window.__nmv.card({json.dumps(self.card[0])}, "
-            f"{json.dumps(self.card[1])});")
+            f"window.__nmv && window.__nmv.card(...{json.dumps(list(self.card))});")
         self.page.goto(url, wait_until="load")
         self.where = where
-        if where != "terminal":
+        if settle and where != "terminal":
             self._settle_app()
         self.cut_since(began)
 
@@ -212,7 +213,7 @@ def _run_card(session: _Session, scene: Scene, upcoming: Optional[Scene]) -> Non
 
     The load is cut from the video, so the card lasts its own seconds.
     """
-    session.cover(scene.card["title"], scene.card["subtitle"])
+    session.cover(scene.card["title"], scene.card["subtitle"], scene.card["footer"])
     if upcoming is not None and upcoming.kind != "card":
         session.open(*session.destination(upcoming))
     session.page.wait_for_timeout(int(scene.seconds * 1000))
@@ -253,10 +254,12 @@ def _guarded(session: _Session, number: int, step: dict, runner) -> None:
 
 def _locate(page, target: Any, timeout_ms: int = ELEMENT_TIMEOUT_MS):
     """Find what a storyboard target names and wait until it is visible."""
-    if isinstance(target, dict):
+    if isinstance(target, dict) and "css" in target:
         locator = page.locator(target["css"]).first
         locator.wait_for(state="visible", timeout=timeout_ms)
         return locator
+    if isinstance(target, dict):
+        target = target["text"]
     candidates = [
         page.get_by_role("tab", name=target),
         page.get_by_role("button", name=target),
@@ -280,7 +283,7 @@ def _point_at(page, locator) -> tuple[float, float]:
     if not box:
         raise RenderError("the element has no position on the page")
     x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-    page.mouse.move(x, y, steps=28)
+    page.mouse.move(x, y, steps=14)
     page.wait_for_timeout(250)
     return x, y
 
@@ -299,9 +302,7 @@ def _browser_step(session: _Session, step: dict) -> None:
     elif key == "caption":
         session.caption(value.strip())
     elif key == "tab":
-        x, y = _point_at(page, page.get_by_role("tab", name=value).first)
-        page.mouse.click(x, y)
-        page.wait_for_timeout(1_200)
+        _open_tab(page, value)
     elif key == "click":
         _click(page, value)
     elif key == "hover":
@@ -323,9 +324,50 @@ def _browser_step(session: _Session, step: dict) -> None:
     elif key == "upload":
         _upload(page, value)
     elif key == "goto":
-        page.goto(session.urls[session.where] + value, wait_until="load")
+        _goto(session, value)
     else:  # pragma: no cover - the loader rejects unknown keys
         raise RenderError(f"unknown step '{key}'")
+
+
+def _tab_is_open(tab) -> bool:
+    return ("active" in (tab.get_attribute("class") or "").split()
+            or tab.get_attribute("aria-selected") == "true")
+
+
+def _open_tab(page, name: str) -> None:
+    """Click a tab and make sure it opened.
+
+    A click that lands while the app is redrawing can be lost; a video
+    that carries on over the wrong tab is worse than a second click.
+    """
+    tab = page.get_by_role("tab", name=name).first
+    x, y = _point_at(page, tab)
+    for _attempt in range(2):
+        page.mouse.click(x, y)
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            if _tab_is_open(tab):
+                page.wait_for_timeout(900)
+                return
+            page.wait_for_timeout(100)
+    raise RenderError(f"the '{name}' tab did not open")
+
+
+def _goto(session: _Session, value: str) -> None:
+    """Open another page mid-scene: a file the app wrote, or an app path.
+
+    The page changes behind the cover and the caption carries over, so the
+    viewer sees a short fade rather than a browser navigating.
+    """
+    caption = session.caption_text
+    if value.startswith("file:"):
+        session.open(value, value, settle=False)
+    else:
+        session.open(value, session.urls[session.where] + value, settle=False)
+    session.page.wait_for_timeout(600)
+    session.page.evaluate("() => window.__nmv.label(true)")
+    session.caption(caption)
+    session.reveal()
 
 
 def _zoom(page, value: Any) -> None:
@@ -334,7 +376,8 @@ def _zoom(page, value: Any) -> None:
     else:
         locator = _locate(page, value)
         locator.scroll_into_view_if_needed(timeout=ELEMENT_TIMEOUT_MS)
-        locator.evaluate("el => window.__nmv.zoomTo(el)")
+        scale = value.get("scale") if isinstance(value, dict) else None
+        locator.evaluate("(el, scale) => window.__nmv.zoomTo(el, scale)", scale)
     page.wait_for_timeout(900)
 
 

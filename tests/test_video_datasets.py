@@ -144,3 +144,20 @@ def test_advance_refuses_a_step_that_does_not_exist(tmp_path):
     data = build("all_clear", tmp_path)
     with pytest.raises(ValueError, match="all_clear"):
         data.advance(5)
+
+
+def test_detection_run_confirmation_reads_as_confirmed(tmp_path):
+    """The staged confirmation must carry its read totals.
+
+    Without them the Validation tab shows "1,780 of 0" and grades a 98%
+    match as Low Confidence, which is not what the storyboard narrates.
+    """
+    data = build("detection_run", tmp_path)
+    data.advance(3)
+    results = [
+        r for r in get_validation_parser(str(data.root)).get_validation_results()
+        if int(r.taxid) == F_TULARENSIS
+    ]
+    assert {r.sample_id for r in results} == {"barcode03", "barcode05"}
+    assert all(r.total_reads > 0 for r in results)
+    assert {str(r.status).lower().rsplit(".", 1)[-1] for r in results} == {"confirmed"}

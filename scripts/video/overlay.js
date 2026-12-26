@@ -19,6 +19,8 @@
       margin: 0 140px; line-height: 1.12; letter-spacing: -0.5px; }
     #nmv-cover p { font-size: 36px; color: #4a6076; margin: 34px 220px 0;
       line-height: 1.35; font-weight: 400; }
+    #nmv-cover small { font-size: 27px; color: #1f6f8b; margin-top: 64px;
+      font-weight: 500; letter-spacing: 0.2px; }
     #nmv-caption { position: absolute; left: 50%; bottom: 46px;
       transform: translateX(-50%); max-width: 1400px; padding: 20px 38px;
       background: rgba(13, 27, 42, 0.92); color: #fff; font-size: 35px;
@@ -49,7 +51,7 @@
       stroke-width="1.4" d="M4 2 L4 19 L8.6 14.9 L11.6 21.6 L14.4 20.4
       L11.5 13.8 L17.8 13.8 Z"/></svg>
     <div id="nmv-caption"></div>
-    <div id="nmv-cover">${LOGO ? `<img src="${LOGO}">` : ""}<h1></h1><p></p></div>`;
+    <div id="nmv-cover">${LOGO ? `<img src="${LOGO}">` : ""}<h1></h1><p></p><small></small></div>`;
   const attach = () => document.documentElement.appendChild(root);
   if (document.documentElement) attach();
   else document.addEventListener("readystatechange", attach, { once: true });
@@ -66,9 +68,10 @@
   };
 
   window.__nmv = {
-    card(title, subtitle) {
+    card(title, subtitle, footer) {
       $("#nmv-cover h1").textContent = title || "";
       $("#nmv-cover p").textContent = subtitle || "";
+      $("#nmv-cover small").textContent = footer || "";
       $("#nmv-cover").style.opacity = "1";
       $("#nmv-caption").style.opacity = "0";
       $("#nmv-pointer").style.opacity = "0";
@@ -83,9 +86,11 @@
       } else { el.textContent = text; el.style.opacity = "1"; }
     },
     label(on) { $("#nmv-label").style.opacity = on ? "1" : "0"; },
-    // Frame an element: scale <body> (at most 1.8x) so the element sits in
-    // the upper-middle of the view, clear of the caption, without showing
-    // anything beyond the page's own edges.
+    // Frame an element: scale <body> so the element fills the height left
+    // above the caption (at most `maxScale`, 1.8 by default). An element
+    // too wide to fit at that scale keeps its left edge in view, since
+    // that is where the text starts; a narrower one is centred. Nothing
+    // beyond the page's own edges is ever shown.
     zoomTo(el, maxScale) {
       const r = el.getBoundingClientRect();
       const sx = window.scrollX, sy = window.scrollY;
@@ -93,9 +98,9 @@
       const x = (r.left + sx - tx) / scale, y = (r.top + sy - ty) / scale;
       const w = r.width / scale, h = r.height / scale;
       const vw = window.innerWidth, vh = window.innerHeight;
-      const s = Math.max(1, Math.min(maxScale || 1.8, (vw * 0.9) / w,
-                                     ((vh - 190) * 0.9) / h));
-      let nx = vw / 2 + sx - s * (x + w / 2);
+      const s = Math.max(1, Math.min(maxScale || 1.8, ((vh - 190) * 0.9) / h));
+      let nx = s * w > vw * 0.96 ? 30 + sx - s * x
+                                 : vw / 2 + sx - s * (x + w / 2);
       let ny = (vh - 150) / 2 + sy - s * (y + h / 2);
       const docW = document.body.scrollWidth, docH = document.body.scrollHeight;
       nx = Math.min(sx, Math.max(vw + sx - s * docW, nx));
