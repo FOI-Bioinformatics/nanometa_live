@@ -1,0 +1,5 @@
+{
+  "code": "busy",
+  "detail": "A preparation started from Dash is running (Scan Database). Wait for it to finish or cancel it there.",
+  "title": "Preparation running"
+}

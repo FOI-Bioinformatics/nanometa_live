@@ -328,6 +328,64 @@ class TestParseRealtimeStats:
     def test_no_params_file_returns_empty(self, manager):
         assert manager._parse_realtime_stats() == {}
 
+    @staticmethod
+    def _outdir_with_ledger(manager, tmp_path, rows):
+        outdir = tmp_path / "out"
+        (outdir / "pipeline_info").mkdir(parents=True)
+        lines = ["sample_id\tbatch_id\tsource_file\tcompleted_at"]
+        lines += ["\t".join(r) for r in rows]
+        (outdir / "pipeline_info" / "processed_inputs.tsv").write_text(
+            "\n".join(lines) + "\n")
+        params = os.path.join(manager.log_dir, "params.json")
+        with open(params, "w") as f:
+            json.dump({"outdir": str(outdir)}, f)
+        manager.params_file_path = params
+        return outdir
+
+    def test_the_ledger_counts_files_before_any_snapshot(self, manager, tmp_path):
+        """96-barcode live run, 2026-12-16: the first snapshot came 7.5 min
+        after Start, and with confirmation testing on none in 42 min, so a
+        stopped run read "0 files processed" over 85 classified files. The
+        pipeline's ledger has a line per classified file from the first."""
+        from datetime import datetime, timedelta
+
+        manager._launched_at = time.time() - 120
+        now = datetime.now()
+        def stamp(dt):
+            return dt.strftime("%Y-%m-%dT%H:%M:%S")
+
+        self._outdir_with_ledger(manager, tmp_path, [
+            ("barcode01", "0", "/in/barcode01/a.fastq.gz", stamp(now)),
+            ("barcode02", "0", "/in/barcode02/b.fastq.gz", stamp(now)),
+            # Classified by the run before a Continue: not this run's.
+            ("barcode03", "0", "/in/barcode03/c.fastq.gz",
+             stamp(now - timedelta(hours=2))),
+            # A file listed twice is one file.
+            ("barcode01", "1", "/in/barcode01/a.fastq.gz", stamp(now)),
+        ])
+        assert manager._parse_realtime_stats() == {"files_processed": 2}
+
+    def test_the_ledger_wins_over_the_snapshots(self, manager, tmp_path):
+        from datetime import datetime
+
+        manager._launched_at = time.time() - 120
+        outdir = self._outdir_with_ledger(manager, tmp_path, [
+            (f"barcode{i:02d}", "0", f"/in/barcode{i:02d}/x.fastq.gz",
+             datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+            for i in range(1, 6)])
+        stats_dir = outdir / "realtime_batch_stats"
+        stats_dir.mkdir()
+        (stats_dir / "batch_1_snapshot.json").write_text(
+            json.dumps({"file_statistics": {"file_count": 3}}))
+        out = manager._parse_realtime_stats()
+        assert out["files_processed"] == 5
+        assert out["current_batch"] == 1
+
+    def test_an_empty_ledger_is_zero_files(self, manager, tmp_path):
+        manager._launched_at = time.time()
+        self._outdir_with_ledger(manager, tmp_path, [])
+        assert manager._parse_realtime_stats() == {"files_processed": 0}
+
     def test_snapshots_from_before_this_launch_are_not_counted(self, manager, tmp_path):
         """H36: "Files processed: 105 / 63" after Archive + Start, or Continue.
 

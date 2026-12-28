@@ -55,7 +55,7 @@ def _mock_env_materialiser():
 ENV_NAME = "env-1234abcd5678efgh"
 
 
-def _fake_runner_building_real_shaped_env(scenario, pipeline_dir, staging, env):
+def _fake_runner_building_real_shaped_env(scenario, pipeline_dir, staging, env, cancelled=None):
     """Mimic Nextflow's CondaCache: build an env under NXF_CONDA_CACHEDIR
     with the three artefact kinds relocation must handle."""
     cache = Path(env["NXF_CONDA_CACHEDIR"])
@@ -219,7 +219,7 @@ class TestImportRelocation:
 
 class TestBrokenEnvPruning:
     def test_incomplete_env_pruned_at_export(self, tmp_path):
-        def runner(scenario, pipeline_dir, staging, env):
+        def runner(scenario, pipeline_dir, staging, env, cancelled=None):
             cache = Path(env["NXF_CONDA_CACHEDIR"])
             good = cache / "env-good1111"
             if not good.exists():
@@ -249,7 +249,7 @@ class TestPreWarmWarningsSurface:
     def test_scenario_failure_folded_into_export_warnings(self, tmp_path):
         calls = {"n": 0}
 
-        def runner(scenario, pipeline_dir, staging, env):
+        def runner(scenario, pipeline_dir, staging, env, cancelled=None):
             calls["n"] += 1
             if calls["n"] == 1:
                 cache = Path(env["NXF_CONDA_CACHEDIR"])

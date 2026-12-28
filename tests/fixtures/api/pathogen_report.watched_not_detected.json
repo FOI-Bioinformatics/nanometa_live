@@ -1,0 +1,66 @@
+{
+  "acknowledgement": null,
+  "alert_reads": null,
+  "alert_reads_text": null,
+  "entry": {
+    "db_taxid": null,
+    "taxid": 632
+  },
+  "epoch": 7,
+  "opened_from": "watched",
+  "report": {
+    "abundance": null,
+    "abundance_text": "N/A",
+    "across_samples_text": null,
+    "action": "Follow laboratory biosafety protocols",
+    "action_level": "danger",
+    "annotation": "",
+    "bsl": "BSL-3",
+    "category": "Custom",
+    "common_name": "Plague",
+    "detected_in_text": null,
+    "entry_key": 632,
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Yersinia pestis",
+    "ncbi_taxid": 632,
+    "notes": [
+      "Causative agent of bubonic/pneumonic plague."
+    ],
+    "read_support": "none",
+    "read_support_label": "N/A",
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "reads": null,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=632"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "result": null,
+    "samples": [],
+    "samples_total_reads": 0,
+    "shown_taxid": 632,
+    "state": "pathogen",
+    "taxid": null,
+    "taxid_validation_label": "Not looked up",
+    "threat_label": "CRITICAL THREAT LEVEL",
+    "threat_level": "critical",
+    "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+    "tone": "neutral",
+    "validation": [
+      {
+        "detail": "Validation has run for other detections in this run, but this one has not been confirmed yet.",
+        "label": "Pending"
+      }
+    ]
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

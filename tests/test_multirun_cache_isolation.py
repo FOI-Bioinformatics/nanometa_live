@@ -162,7 +162,7 @@ class TestFirstBatchFlagFollowsDisk:
     def test_flag_resets_when_outdir_is_emptied(self, tmp_path):
         fn = self._fn()
         prev = {"fp": "run-a-fp", "ts": 0, "first_batch_seen": True}
-        out = fn(1, str(tmp_path), prev)
+        out = fn(1, str(tmp_path), None, prev)
         assert out["first_batch_seen"] is False
 
     def test_flag_set_when_data_present(self, tmp_path):
@@ -171,85 +171,62 @@ class TestFirstBatchFlagFollowsDisk:
             RUN_A_REPORT
         )
         fn = self._fn()
-        out = fn(1, str(tmp_path), None)
+        out = fn(1, str(tmp_path), None, None)
         assert out["first_batch_seen"] is True
 
 
-class TestOnDemandStoreSync:
-    """C4: the on-demand store must track the disk, not freeze on first load."""
-
-    def _fn(self):
-        from dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.tabs.main_tab import register_main_callbacks
-
-        app = make_callback_app(register_main_callbacks)
-        return get_callback_fn(
-            app,
-            "on-demand-validation-results.data",
-            input_contains="update-interval",
-        )
-
-    @staticmethod
-    def _write_result(outdir, taxid=263):
-        od = outdir / "on_demand_validation"
-        od.mkdir(parents=True, exist_ok=True)
-        (od / f"s_{taxid}_validation.json").write_text(
-            json.dumps({"taxid": taxid, "validation_rate": 90.0})
-        )
-
-    def test_reads_results_output_directory_like_the_writer(self, tmp_path):
-        results = tmp_path / "results"
-        self._write_result(results)
-        cfg = {
-            "results_output_directory": str(results),
-            "main_dir": str(tmp_path / "project"),
-        }
-        store, _ = self._fn()(1, cfg, {})
-        assert "263" in store
-
-    def test_clears_store_when_directory_disappears(self, tmp_path):
-        cfg = {"results_output_directory": str(tmp_path)}
-        stale = {"263": {"taxid": 263, "validation_rate": 90.0}}
-        store, _ = self._fn()(1, cfg, stale)
-        assert store == {}
-
-    def test_replaces_stale_results_after_run_switch(self, tmp_path):
-        results = tmp_path / "results"
-        self._write_result(results, taxid=1392)
-        cfg = {"results_output_directory": str(results)}
-        stale = {"263": {"taxid": 263, "validation_rate": 90.0}}
-        store, _ = self._fn()(1, cfg, stale)
-        assert "1392" in store and "263" not in store
-
-    def test_no_update_when_disk_unchanged(self, tmp_path):
-        from dash import no_update
-
-        results = tmp_path / "results"
-        self._write_result(results)
-        cfg = {"results_output_directory": str(results)}
-        current = {"263": {"taxid": 263, "validation_rate": 90.0}}
-        store, _ = self._fn()(1, cfg, current)
-        assert store is no_update
-
-
 class TestReportsRouteFollowsRun:
-    """C8: the /reports serve route must track the viewed outdir every
-    poll, not only when the Reports tab is visited."""
+    """C8: after a run switch a report link must serve the new run's
+    folder. The Reports tab renders its links from the folder it resolves,
+    and each link names that folder, so a link rendered after the switch
+    serves the new folder and the previous link still names the old one."""
 
-    def test_fingerprint_callback_updates_reports_dir(self, tmp_path):
-        from unittest.mock import MagicMock
+    def test_links_name_the_folder_they_were_rendered_for(
+            self, tmp_path, monkeypatch):
+        from unittest.mock import MagicMock, patch
+
+        from flask import Flask
 
         from dash_test_utils import get_callback_fn, make_callback_app
-        from nanometa_live.app.callbacks.status import register_status
-        from nanometa_live.core.utils import reports_loader
+        from nanometa_live.api import config_service as config_service_mod
+        from nanometa_live.app.tabs.reports_tab import (
+            register_reports_callbacks)
+        from nanometa_live.app.utils.report_route import register_report_route
 
-        app = make_callback_app(lambda a: register_status(a, MagicMock()))
-        fn = get_callback_fn(
-            app, "results-fingerprint.data", input_contains="results-dir-path"
-        )
-        reports_loader.set_reports_dir(None)
-        fn(1, str(tmp_path), None)
-        assert reports_loader._get_reports_dir() == str(tmp_path)
+        for name in ("a", "b"):
+            (tmp_path / name / "multiqc").mkdir(parents=True)
+            (tmp_path / name / "multiqc" / "multiqc_report.html").write_text(
+                f"<html>run-{name}</html>")
+        monkeypatch.setattr(config_service_mod, "_config_service", None)
+        server = Flask("t")
+        register_report_route(server)
+        client = server.test_client()
+        app = make_callback_app(
+            lambda a: register_reports_callbacks(a, MagicMock()))
+        render = get_callback_fn(app, "reports-content.children")
+
+        def iframe_src(config):
+            with patch("nanometa_live.app.tabs.reports_tab.ctx") as ctx:
+                ctx.triggered_id = "tabs"
+                tree = render("reports-tab", None, 0, config)[0]
+            found = []
+
+            def walk(node):
+                src = getattr(node, "src", None)
+                if isinstance(src, str) and src.startswith("/reports/"):
+                    found.append(src)
+                kids = getattr(node, "children", None)
+                for kid in kids if isinstance(kids, list) else [kids]:
+                    if kid is not None and not isinstance(kid, str):
+                        walk(kid)
+            walk(tree)
+            (src,) = found
+            return src
+
+        old = iframe_src({"main_dir": str(tmp_path / "a")})
+        new = iframe_src({"main_dir": str(tmp_path / "b")})
+        assert "run-b" in client.get(new).get_data(as_text=True)
+        assert "run-a" in client.get(old).get_data(as_text=True)
 
 
 class TestThroughputBufferScopedToRun:
@@ -333,16 +310,17 @@ class TestWatchlistFingerprint:
         from nanometa_live.app.components.collision_modal import (
             render_collision_body,
         )
+        from nanometa_live.viewmodels.run_control import collision_view
 
-        body = str(render_collision_body(
+        body = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True,
             watchlist_match=False,
-        ))
+        )))
         assert "Different watchlist" in body
-        clean = str(render_collision_body(
+        clean = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True,
             watchlist_match=True,
-        ))
+        )))
         assert "Different watchlist" not in clean
 
     def test_continue_wording_tells_the_truth_for_realtime(self):
@@ -351,18 +329,19 @@ class TestWatchlistFingerprint:
         from nanometa_live.app.components.collision_modal import (
             render_collision_body,
         )
+        from nanometa_live.viewmodels.run_control import collision_view
 
-        realtime = str(render_collision_body(
+        realtime = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True, realtime=True,
-        ))
+        )))
         assert "finished classifying are skipped" in realtime
         assert "carried forward" in realtime
         assert "never finished are classified again" in realtime
         assert "skip already-completed" not in realtime
 
-        batch = str(render_collision_body(
+        batch = str(render_collision_body(collision_view(
             "/out", ["kraken2"], input_match=True, has_metadata=True, realtime=False,
-        ))
+        )))
         assert "skips steps whose inputs are unchanged" in batch
         assert "carried forward" not in batch
 

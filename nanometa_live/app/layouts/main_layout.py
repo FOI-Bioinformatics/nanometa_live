@@ -22,6 +22,18 @@ from nanometa_live.app.components.organism_components import (
     OrganismSummaryCard,
 )
 from nanometa_live.app.components.modern_components import EmptyStateMessage
+from nanometa_live.app.components.watch_confirm import watch_confirm_dialog
+from nanometa_live.core.taxonomy.ranks import RANK_WORD_CODES, rank_plain_label
+from nanometa_live.core.utils.validation_levels import validation_legend
+
+
+#: The rank column's value formatter (JavaScript), generated from
+#: ``rank_plain_label`` so the table and the cards use the same words.
+RANK_COLUMN_FORMATTER = (
+    "function(params) {  var m = {"
+    + ",".join(f'"{code}": "{rank_plain_label(code)}"' for code in RANK_WORD_CODES)
+    + "};  return m[params.value] || params.value;}"
+)
 
 
 def _main_export_actions():
@@ -83,7 +95,7 @@ def _main_watched_species_section():
                         ),
                         dbc.Tooltip(
                             "When BLAST validation is enabled, watched species are verified "
-                            "against reference genomes. Green = 80%+ verified, Amber = 50-80%, Red = <50%",
+                            "against reference genomes. " + validation_legend(),
                             target="blast-info-icon",
                             placement="right"
                         )
@@ -152,7 +164,17 @@ def _main_all_organisms_section():
 
 
 def _main_advanced_filters():
-    """Collapsible advanced-filter controls accordion."""
+    """Collapsible advanced-filter controls accordion.
+
+    The ranks offered, the defaults and the limits are the Organisms view
+    model's, so these controls and the API's filters block cannot differ.
+    """
+    # Imported here: viewmodels.organisms imports the app package, whose
+    # import reaches this module through app.layouts.
+    from nanometa_live.viewmodels.organisms import (
+        DEFAULT_MIN_ABUNDANCE, DEFAULT_RANKS, DEFAULT_TOP,
+        ORGANISM_RANKS_OFFERED, TOP_MAX, TOP_MIN,
+    )
     return dbc.Accordion([
         dbc.AccordionItem([
             dbc.Row([
@@ -161,9 +183,9 @@ def _main_advanced_filters():
                     dbc.Input(
                         id="top-organisms-count",
                         type="number",
-                        min=5,
-                        max=100,
-                        value=10,
+                        min=TOP_MIN,
+                        max=TOP_MAX,
+                        value=DEFAULT_TOP,
                         placeholder="Number of organisms"
                     ),
                     dbc.FormText("Display top N organisms by abundance")
@@ -178,7 +200,7 @@ def _main_advanced_filters():
                         # "any": step=0.1 made 0.05 invalid in the browser,
                         # which then sent None and the filter stayed at 0.1.
                         step="any",
-                        value=0.1,
+                        value=DEFAULT_MIN_ABUNDANCE,
                         placeholder="Minimum %"
                     ),
                     dbc.FormText("Hide organisms below this abundance (%); 0 shows all")
@@ -187,20 +209,16 @@ def _main_advanced_filters():
                     dbc.Label("Taxonomic Rank:", html_for="tax-rank-filter"),
                     dbc.Checklist(
                         id="tax-rank-filter",
-                        options=[
-                            # Subspecies is offered separately, not folded into
-                            # Species: a database that resolves them carries a
-                            # distinction worth seeing (F. tularensis Type A vs
-                            # Type B). It is off by default because the species
-                            # row's cumul_reads already includes its children,
-                            # so showing both at once lists the same reads twice
-                            # to a reader.
-                            {"label": "Species", "value": "S"},
-                            {"label": "Subspecies", "value": "S1"},
-                            {"label": "Genus", "value": "G"},
-                            {"label": "Family", "value": "F"}
-                        ],
-                        value=["S", "G"],
+                        # Subspecies is offered separately, not folded into
+                        # Species: a database that resolves them carries a
+                        # distinction worth seeing (F. tularensis Type A vs
+                        # Type B). It is off by default because the species
+                        # row's cumul_reads already includes its children,
+                        # so showing both at once lists the same reads twice
+                        # to a reader.
+                        options=[{"label": rank_plain_label(code), "value": code}
+                                 for code in ORGANISM_RANKS_OFFERED],
+                        value=list(DEFAULT_RANKS),
                         inline=True
                     )
                 ], md=4),
@@ -235,13 +253,7 @@ def _main_detailed_table():
                             "headerName": "Classification Level",
                             "field": "rank",
                             "valueFormatter": {
-                                "function": (
-                                    "function(params) {"
-                                    "  var m = {D:'Domain',K:'Kingdom',P:'Phylum',C:'Class',"
-                                    "           O:'Order',F:'Family',G:'Genus',S:'Species',U:'Unclassified'};"
-                                    "  return m[params.value] || params.value;"
-                                    "}"
-                                )
+                                "function": RANK_COLUMN_FORMATTER
                             },
                         },
                         {
@@ -327,7 +339,7 @@ def _main_help_card():
                 html.Li([
                     html.Strong("BLAST Validation: "),
                     "When enabled, verifies watched species against reference genomes. ",
-                    "Green = 80%+ verified, amber = 50-80%, red = <50%"
+                    validation_legend(all_capitalised=False)
                 ])
             ], className="mb-3"),
             dbc.Button(
@@ -480,94 +492,65 @@ def _main_operator_guide_modal():
     ], id="operator-guide-modal", is_open=False, size="lg", scrollable=True)
 
 
+def _on_demand_method_select():
+    """The method of an on-demand validation."""
+    # Imported here: the view models import the application package.
+    from nanometa_live.viewmodels.on_demand import METHODS
+    return dbc.Row([
+        dbc.Col([
+            dbc.Label("Validation Method:", html_for="on-demand-method-select"),
+            dbc.Select(
+                id="on-demand-method-select",
+                options=[{"label": m.label, "value": m.value}
+                         for m in METHODS],
+                value=METHODS[0].value,
+            ),
+            dbc.FormText([html.Div(f"{m.label}: {m.detail}")
+                          for m in METHODS]),
+        ])
+    ], className="mt-3 mb-2")
+
+
+def _on_demand_running_controls():
+    """What is shown while a validation runs: that closing leaves it running,
+    and Cancel. No share of the work done is known, so none is shown."""
+    return html.Div([
+        html.P(id="on-demand-validation-running", className="mb-2"),
+        html.Div([
+            dbc.Spinner(size="sm", spinner_class_name="me-2"),
+            html.Span("Closing this dialog leaves the validation running.",
+                      className="text-muted me-3"),
+            dbc.Button("Cancel validation", id="cancel-on-demand-validation",
+                       color="danger", outline=True, size="sm"),
+        ], className="d-flex align-items-center"),
+        html.Div(id="validation-cancel-status", className="mt-2",
+                 role="status", **{"aria-live": "polite"}),
+    ], id="on-demand-validation-controls", style={"display": "none"})
+
+
 def _main_on_demand_validation_modal():
-    """On-demand BLAST/minimap2 validation modal."""
+    """The on-demand BLAST/minimap2 validation dialog. Its callbacks and the
+    words it shows are in ``app/tabs/on_demand_dialog.py``."""
     return dbc.Modal([
         dbc.ModalHeader([
             html.I(className="bi bi-check2-square me-2 text-info"),
             dbc.ModalTitle("On-Demand BLAST Validation")
         ]),
         dbc.ModalBody([
-            # Target organism info
-            html.Div(id="validation-target-info", children=[
-                dbc.Alert([
-                    html.I(className="bi bi-info-circle me-2"),
-                    "Select an organism to validate"
-                ], color="info")
-            ]),
-
-            # Validation method selector
-            dbc.Row([
-                dbc.Col([
-                    dbc.Label("Validation Method:", html_for="on-demand-method-select"),
-                    dbc.Select(
-                        id="on-demand-method-select",
-                        options=[
-                            {"label": "BLAST", "value": "blast"},
-                            {"label": "minimap2", "value": "minimap2"},
-                            {"label": "Both (BLAST + minimap2)", "value": "both"},
-                        ],
-                        value="blast",
-                    ),
-                    dbc.FormText("Select the alignment method for sequence validation"),
-                ], md=6)
-            ], className="mt-3 mb-2"),
-
+            html.Div(id="validation-target-info"),
+            _on_demand_method_select(),
             html.Hr(),
-
-            # Progress section
-            html.Div(id="validation-progress-section", children=[
-                html.P(
-                    id="validation-status-text",
-                    children="Ready to start validation",
-                    className="text-muted"
-                ),
-                dbc.Progress(
-                    id="validation-progress-bar",
-                    value=0,
-                    striped=True,
-                    animated=True,
-                    className="mb-3"
-                ),
-                # Progress log
-                html.Div(
-                    id="validation-progress-log",
-                    className="border rounded p-2 bg-light",
-                    style={
-                        "maxHeight": "150px",
-                        "overflowY": "auto",
-                        "fontSize": "12px",
-                        "fontFamily": "monospace"
-                    },
-                    children=[]
-                )
-            ]),
-
-            html.Hr(),
-
-            # Results section (shown after completion)
-            html.Div(id="validation-results-section", children=[], style={"display": "none"})
+            html.Div(id="validation-status-text", className="mb-2",
+                     role="status", **{"aria-live": "polite"}),
+            _on_demand_running_controls(),
+            html.Div(id="validation-results-section", children=[],
+                     style={"display": "none"}),
         ]),
         dbc.ModalFooter([
-            html.Div(id="validation-status-badge"),
-            dbc.Button(
-                "Start Validation",
-                id="start-on-demand-validation",
-                color="primary",
-                className="me-2"
-            ),
-            dbc.Button(
-                "Cancel",
-                id="cancel-on-demand-validation",
-                color="secondary",
-                outline=True
-            ),
-            dbc.Button(
-                "Close",
-                id="close-on-demand-validation",
-                color="secondary",
-                style={"display": "none"}
-            )
+            dbc.Button("Start Validation", id="start-on-demand-validation",
+                       color="primary", className="me-2"),
+            dbc.Button("Close", id="close-on-demand-validation",
+                       color="secondary"),
         ])
     ], id="on-demand-validation-modal", is_open=False, size="lg", backdrop="static")
 
@@ -591,9 +574,27 @@ def _main_tab_stores():
         # for output it is no longer showing.
         dcc.Store(id="main-results-rendered-fp", data=None),
 
-        # On-demand validation stores
-        dcc.Store(id="on-demand-validation-target", data=None),  # {taxid, name} of organism being validated
-        dcc.Store(id="on-demand-validation-results", data={}),  # {taxid: validation_result}
+        # On-demand validation (app/tabs/on_demand_dialog.py).
+        # {taxid, name, entry_id, sample} of the card Validate was pressed on.
+        dcc.Store(id="on-demand-validation-target", data=None),
+        # Written by the main-process gate for a page on this machine; the
+        # validation worker starts from it and takes everything it needs. Without
+        # ``data``: a Store given None writes it when it mounts, which started
+        # a worker on every page load.
+        dcc.Store(id="on-demand-validation-request"),
+        # True while this page receives the progress of the running one.
+        dcc.Store(id="on-demand-validation-mine", data=False),
+        # {id, sentence, level} of the one that finished.
+        dcc.Store(id="on-demand-validation-finished", data=None),
+        # {organism, holder, orphaned, token} of the running one the dialog
+        # names: what Cancel acts on and what the follow compares.
+        dcc.Store(id="on-demand-validation-shown", data=None),
+        # The id of the request this page stopped receiving (an outcome that
+        # came, or a page that lost it).
+        dcc.Store(id="on-demand-validation-left", data=None),
+        # Runs while the dialog names a running validation.
+        dcc.Interval(id="on-demand-validation-follow", interval=2000,
+                     disabled=True),
     ]
 
 
@@ -664,5 +665,6 @@ def create_main_layout():
 
         # On-demand BLAST Validation Modal
         _main_on_demand_validation_modal(),
+        *watch_confirm_dialog(),
 
     ], className="p-4")

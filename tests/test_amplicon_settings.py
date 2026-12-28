@@ -336,24 +336,24 @@ class TestAmpliconAwareBands:
     Closes P5 from the readiness audit."""
 
     def test_is_amplicon_mode_default_false(self):
-        from nanometa_live.app.tabs.qc_tab import _is_amplicon_mode
+        from nanometa_live.app.tabs.qc_tab_helpers import _is_amplicon_mode
         assert _is_amplicon_mode(None) is False
         assert _is_amplicon_mode({}) is False
         assert _is_amplicon_mode({"chopper_minlength": 1000}) is False
 
     def test_is_amplicon_mode_chopper_short(self):
-        from nanometa_live.app.tabs.qc_tab import _is_amplicon_mode
+        from nanometa_live.app.tabs.qc_tab_helpers import _is_amplicon_mode
         assert _is_amplicon_mode({"chopper_minlength": 100}) is True
         assert _is_amplicon_mode({"chopper_minlength": 0}) is True
         assert _is_amplicon_mode({"chopper_minlength": 499}) is True
         assert _is_amplicon_mode({"chopper_minlength": 500}) is False
 
     def test_is_amplicon_mode_filtlong_short(self):
-        from nanometa_live.app.tabs.qc_tab import _is_amplicon_mode
+        from nanometa_live.app.tabs.qc_tab_helpers import _is_amplicon_mode
         assert _is_amplicon_mode({"filtlong_min_length": 250}) is True
 
     def test_is_amplicon_mode_handles_nonsense_values(self):
-        from nanometa_live.app.tabs.qc_tab import _is_amplicon_mode
+        from nanometa_live.app.tabs.qc_tab_helpers import _is_amplicon_mode
         # Strings, None, garbage all default to False (long-read mode).
         assert _is_amplicon_mode({"chopper_minlength": None}) is False
         assert _is_amplicon_mode({"chopper_minlength": "garbage"}) is False
@@ -367,11 +367,17 @@ class TestAmpliconAwareBands:
         from nanometa_live.app.components.organism_components import (
             BaseQualityCard,
         )
+        from nanometa_live.viewmodels.qc_cards import base_quality_view
+        from nanometa_live.viewmodels.qc_inputs import QcInputs
 
-        long_read = BaseQualityCard(q20_rate=80, q30_rate=30, total_bases=1000)
-        amplicon = BaseQualityCard(
-            q20_rate=80, q30_rate=30, total_bases=1000, amplicon_mode=True
-        )
+        # The card renders its view (plan 3c Task 10); the bands are the
+        # view's, the colours the card's.
+        inputs = QcInputs(fastp_payloads=(), classified=None,
+                          unclassified=None,
+                          seqkit={"total_bases": 1000, "total_reads": 10,
+                                  "q20_percent": 80, "q30_percent": 30})
+        long_read = BaseQualityCard(base_quality_view(inputs, amplicon=False))
+        amplicon = BaseQualityCard(base_quality_view(inputs, amplicon=True))
 
         # The Q30 metric carries its own status string in the Small
         # element ("Excellent" / "Good" / "Fair" / "Poor"). Status
@@ -399,20 +405,17 @@ class TestAmpliconAwareBands:
     def test_qc_stage_strip_classification_bands_amplicon(self):
         """Classification rate at 60% is amber under long-read bands
         but green under amplicon bands."""
-        from nanometa_live.app.tabs.qc_tab import _build_stage_strip
+        from nanometa_live.app.tabs.qc_render import render_stage_strip
+        from nanometa_live.viewmodels.qc import build_stage_strip
+        from nanometa_live.viewmodels.qc_inputs import QcInputs
 
-        long_read = _build_stage_strip(
-            raw_reads=1000, filtered_reads=900,
-            classified_reads=600, unclassified_reads=400,
-            is_chopper=False, filter_tool="FASTP", timestamp_str="00:00:00",
-            amplicon_mode=False,
-        )
-        amplicon = _build_stage_strip(
-            raw_reads=1000, filtered_reads=900,
-            classified_reads=600, unclassified_reads=400,
-            is_chopper=False, filter_tool="FASTP", timestamp_str="00:00:00",
-            amplicon_mode=True,
-        )
+        # The strip renders its view (plan 3c Task 10).
+        inputs = QcInputs(fastp_stats={"total_reads_before": 1000,
+                                       "total_reads_after": 900},
+                          fastp_payloads=(), seqkit=None,
+                          classified=600, unclassified=400)
+        long_read = render_stage_strip(build_stage_strip(inputs, amplicon=False))
+        amplicon = render_stage_strip(build_stage_strip(inputs, amplicon=True))
         import json
         long_json = json.dumps(long_read.to_plotly_json(), default=str)
         amp_json = json.dumps(amplicon.to_plotly_json(), default=str)

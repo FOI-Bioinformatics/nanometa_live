@@ -1,0 +1,25 @@
+{
+  "consensus": {
+    "consensus_message": "Validation is disabled. Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+    "consensus_state": "none",
+    "consensus_title": "Validation Disabled",
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "default_key": null,
+    "diagnosis": {
+      "code": "disabled",
+      "detail": "Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+      "headline": "Validation is disabled.",
+      "severity": "secondary",
+      "title": "Validation Disabled"
+    },
+    "groups": [],
+    "horizon_note": null,
+    "message": "Validation is disabled. Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+    "rows": [],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "state": "diagnostic"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

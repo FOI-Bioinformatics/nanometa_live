@@ -1,0 +1,5 @@
+{
+  "code": "folder_missing",
+  "detail": "Please specify an output directory.",
+  "title": "Folder not usable"
+}

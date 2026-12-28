@@ -92,6 +92,23 @@ def ctx_with(triggered_id):
         yield
 
 
+def apply_list_patch(value, patch):
+    """Apply a ``dash.Patch`` of Append and Delete operations to a list, as
+    dash-renderer applies it to the property's current value."""
+    from dash import Patch
+
+    assert isinstance(patch, Patch), f"expected a Patch, got {patch!r}"
+    result = list(value)
+    for op in patch.to_plotly_json()["operations"]:
+        if op["operation"] == "Append" and op["location"] == []:
+            result.append(op["params"]["value"])
+        elif op["operation"] == "Delete" and len(op["location"]) == 1:
+            del result[op["location"][0]]
+        else:
+            raise AssertionError(f"unexpected patch operation {op}")
+    return result
+
+
 def collect_string_ids(component, acc=None):
     """Recursively collect string ids from a Dash component tree."""
     if acc is None:
@@ -114,3 +131,45 @@ def assert_no_duplicate_ids(component):
     ids = collect_string_ids(component)
     dupes = {i for i in ids if ids.count(i) > 1}
     assert not dupes, f"duplicate ids: {dupes}"
+
+
+def build_config_from_form(current_config, **form):
+    """``(config, errors)`` a Dash Configuration form's widget values give
+    over ``current_config``: the configuration ``parse_config_values`` builds
+    (what ``ConfigService.apply`` holds after a Dash Apply of the form), or
+    None and the refused fields' sentences in the form's order.
+
+    Moved here from ``app/tabs/config_tab_helpers.py`` in plan 4b (Task 6):
+    Dash's Apply sends ``form_config_values`` to the configuration service,
+    which parses them, so the composition has no caller outside the tests.
+    """
+    from nanometa_live.app.tabs.config_tab_helpers import form_config_values
+    from nanometa_live.viewmodels.configuration_apply import parse_config_values
+
+    config, refusal = parse_config_values(form_config_values(**form), current_config)
+    if refusal is not None:
+        return None, list(refusal.fields.values())
+    return config, []
+
+
+def hold_config(config, backend=None, source_name=None):
+    """Register a configuration service holding ``config`` for this process
+    and return it. Dash's controls act on the service's configuration (plan
+    4b), so a test that calls them hands its configuration to one; the
+    conftest unregisters it after each test."""
+    from nanometa_live.api.config_service import ConfigService, set_config_service
+
+    service = ConfigService(config, backend=backend, source_name=source_name)
+    set_config_service(service)
+    return service
+
+
+def holding(fn, config_index):
+    """A run-control callback whose ``app-config`` argument (position
+    ``config_index``) is the configuration the service holds when it is
+    called: Dash's Start plans from the service (Correction C10 of plan
+    4b), and a tab's copy follows the service."""
+    def call(*args):
+        hold_config(args[config_index])
+        return fn(*args)
+    return call

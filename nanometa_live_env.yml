@@ -8,7 +8,7 @@ channels:
 channel_priority: strict
 dependencies:
   - python >=3.11.0
-  - dash >=4.0.0
+  - dash >=4.0.0,<4.2
   - dash-daq >=0.6.0
   - dash-bootstrap-components >=1.7.1
   # The remaining runtime requirements of requirements.txt. The dashboard
@@ -23,7 +23,7 @@ dependencies:
   - multiprocess >=0.70.0
   - dill >=0.3.0
   - openpyxl >=3.1.0
-  - plotly >=6.0.0
+  - plotly >=6.7.0,<6.8
   - numpy >=2.0.0
   - pandas >=2.2.3
   - pyyaml >=6.0.1
@@ -37,13 +37,18 @@ dependencies:
   - kraken2 >=2.1.4
   - fastp >=0.23.2
   # The nanometanf pipeline is launched as a subprocess and floors at
-  # Nextflow 26.04.0 (manifest in nanometanf/nextflow.config). Without it
+  # Nextflow 26.10.8 (manifest in nanometanf/nextflow.config). Without it
   # this environment gives a working dashboard and a pipeline that fails
   # the moment Start Analysis is pressed.
-  - nextflow >=26.04.0
+  - nextflow >=26.10.8
   - ruamel.yaml >=0.18.10
   - ncbi-datasets-cli >=17.1.0
   - pyfastx >=2.2.0
   - flask >=3.1.0
   - scipy >=1.10.0
   - requests >=2.32.3
+  # Typed HTTP API beside the Dash app.
+  - fastapi >=0.135.0
+  - uvicorn >=0.54.0
+  - a2wsgi >=1.10.10
+  - pydantic >=2.12.5

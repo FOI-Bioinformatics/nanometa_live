@@ -1,0 +1,5 @@
+{
+  "code": "no_reads",
+  "detail": "This run kept no classified reads, which a validation reads. They are kept when confirmation testing is on and the analysis runs to its end.",
+  "title": "No classified reads"
+}

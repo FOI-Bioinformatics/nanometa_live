@@ -1,0 +1,23 @@
+{
+  "action_items": [],
+  "blockers": [],
+  "kind": "bundle_export",
+  "needs_confirmation": [
+    {
+      "message": "No pre-warmed conda environments were found.",
+      "name": "Conda Cache"
+    },
+    {
+      "message": "Less than 20 GB free.",
+      "name": "Disk Space"
+    }
+  ],
+  "notes": [],
+  "path": null,
+  "refusal": null,
+  "restart_note": null,
+  "size_text": null,
+  "stage_links": [],
+  "state": "done",
+  "warnings": []
+}

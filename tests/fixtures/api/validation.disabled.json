@@ -1,0 +1,119 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "batch": {
+      "available": true,
+      "batch": null,
+      "mode": "cumulative",
+      "options": [
+        {
+          "label": "Batch 2",
+          "value": "2"
+        },
+        {
+          "label": "Batch 1",
+          "value": "1"
+        }
+      ],
+      "overflow_text": null
+    },
+    "blast": {
+      "checks": 0,
+      "checks_text": "Checks: 0 (sample and organism pairs); species: 0",
+      "checks_without_total": 0,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "Reads validated: -- (no validation data)",
+      "reads_total": 0,
+      "reads_validated": 0,
+      "species": 0
+    },
+    "blast_message": null,
+    "blast_state": "none",
+    "blast_title": null,
+    "chart_keys": [],
+    "chart_remainder_text": null,
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "diagnosis": {
+      "code": "disabled",
+      "detail": "Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+      "headline": "Validation is disabled.",
+      "severity": "secondary",
+      "title": "Validation Disabled"
+    },
+    "identity_below_reference_text": null,
+    "identity_chart_empty_text": null,
+    "message": "Validation is disabled. Enable it in the Configuration tab to confirm detections with BLAST and minimap2.",
+    "minimap2": {
+      "checks": 0,
+      "checks_text": "Checks: 0 (sample and organism pairs); species: 0",
+      "checks_without_total": 0,
+      "confirmed": 0,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "Reads validated: -- (no validation data)",
+      "reads_total": 0,
+      "reads_validated": 0,
+      "species": 0
+    },
+    "read_groups": [],
+    "reference_identity": 90.0,
+    "reference_label": "90% minimum for confidence",
+    "rows": [],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "sort_options": [
+      {
+        "label": "Validation %",
+        "value": "percent_validated"
+      },
+      {
+        "label": "Read Count",
+        "value": "validated_reads"
+      },
+      {
+        "label": "Identity %",
+        "value": "percent_identity_mean"
+      },
+      {
+        "label": "Species Name",
+        "value": "species"
+      }
+    ],
+    "state": "diagnostic",
+    "status_filters": [
+      {
+        "label": "All",
+        "value": "all"
+      },
+      {
+        "label": "Confirmed",
+        "value": "confirmed"
+      },
+      {
+        "label": "Partial",
+        "value": "partial"
+      },
+      {
+        "label": "Low Confidence",
+        "value": "low"
+      },
+      {
+        "label": "No Data",
+        "value": "no_data"
+      },
+      {
+        "label": "Failed",
+        "value": "failed"
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "epoch": 7,
+  "reads": {
+    "confidence_help": "The confidence call is a heuristic, not a statistical interval: it weighs the reads' mean identity, their agreement on one reference subject, the share of the reference genome covered when minimap2 measured it, and the number of reads (fewer than 10 cannot give high).",
+    "confidence_level": "",
+    "confidence_level_text": "",
+    "confidence_reasons": [],
+    "confidence_score": 0.0,
+    "confidence_score_text": "",
+    "histograms": [
+      {
+        "counts": [],
+        "edges": [],
+        "labels": [],
+        "title": "Per-read identity",
+        "x_label": "Identity (%)"
+      },
+      {
+        "counts": [],
+        "edges": [],
+        "labels": [],
+        "title": "Per-read alignment length",
+        "x_label": "Alignment length (bp)"
+      },
+      {
+        "counts": [],
+        "edges": [],
+        "labels": [],
+        "title": "Per-read bitscore",
+        "x_label": "Bitscore"
+      }
+    ],
+    "horizon_note": null,
+    "key": "barcode03|562|blast",
+    "message": "No per-read BLAST data on disk for this organism.",
+    "page": {
+      "limit": 50,
+      "offset": 0,
+      "rows": [],
+      "total": 0
+    },
+    "sampled_note": null,
+    "species": "Escherichia coli",
+    "state": "no_reads",
+    "subjects_remainder": null,
+    "subjects_total": 0,
+    "top_subjects": [],
+    "total_reads": 0
+  },
+  "results_dir": "/results/demo"
+}

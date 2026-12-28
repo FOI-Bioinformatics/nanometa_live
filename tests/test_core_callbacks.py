@@ -126,8 +126,13 @@ class TestUpdateControlButton:
         assert (color, disabled) == ("danger", False)
 
     def test_ready_enables_start(self, core_app):
+        # Availability is the run controls over the readiness service's
+        # result for this configuration (plan 4a, Correction R6).
+        from tests.run_control_scenarios import READY, process_readiness
         fn = _callback_fn(core_app, "start-stop-button.children")
-        _, _, disabled = fn({"running": False}, {"processing_mode": "batch"}, {"ready": True})
+        config = {"processing_mode": "batch"}
+        with process_readiness(READY, config):
+            _, _, disabled = fn({"running": False}, config, {"ready": True})
         assert disabled is False
 
     def test_not_ready_disables_start(self, core_app):
@@ -161,7 +166,7 @@ class TestComputeResultsFingerprint:
     def test_no_config_prevents_update(self, core_app):
         fn = _callback_fn(core_app, "results-fingerprint.data")
         with pytest.raises(PreventUpdate):
-            fn(1, None, None)
+            fn(1, None, None, None)
 
     def test_emits_fingerprint_for_populated_dir(self, core_app, tmp_path):
         kraken = tmp_path / "kraken2"
@@ -170,7 +175,7 @@ class TestComputeResultsFingerprint:
             "100.00\t10\t10\tS\t562\tEscherichia coli\n"
         )
         fn = _callback_fn(core_app, "results-fingerprint.data")
-        result = fn(1, str(tmp_path), None)
+        result = fn(1, str(tmp_path), None, None)
         assert "fp" in result and result["fp"]
 
     def test_unchanged_fingerprint_prevents_update(self, core_app, tmp_path):
@@ -180,6 +185,6 @@ class TestComputeResultsFingerprint:
             "100.00\t10\t10\tS\t562\tEscherichia coli\n"
         )
         fn = _callback_fn(core_app, "results-fingerprint.data")
-        first = fn(1, str(tmp_path), None)
+        first = fn(1, str(tmp_path), None, None)
         with pytest.raises(PreventUpdate):
-            fn(2, str(tmp_path), first)
+            fn(2, str(tmp_path), None, first)

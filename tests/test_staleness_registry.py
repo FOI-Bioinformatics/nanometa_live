@@ -239,3 +239,54 @@ class TestScopeIsTheResultsTree:
         assert staleness.stale_sample_count(str(tmp_path), grace_seconds=0) == 0
         staleness.clear()
         loader_utils.clear_all_loader_caches()
+
+
+class TestTheWarningWaitsForTheGracePeriod:
+    """Soak of 2026-11-27: 39 "Serving last-good (stale) data ... check disk
+    space" warnings in two hours in which every report was sound. Each was a
+    report read while the pipeline rewrote it, which heals on the next read;
+    a successful parse reset the throttle, so every new miss warned again."""
+
+    def _warnings(self, caplog):
+        return [r for r in caplog.records
+                if r.levelname == "WARNING" and "last-good" in r.getMessage()]
+
+    def test_a_first_miss_does_not_warn(self, caplog):
+        with caplog.at_level("DEBUG"):
+            staleness.record_last_good_served(MAIN, "barcode01")
+        assert self._warnings(caplog) == []
+
+    def test_a_miss_that_heals_and_recurs_does_not_warn(self, caplog):
+        with caplog.at_level("DEBUG"):
+            for _ in range(5):
+                staleness.record_last_good_served(MAIN, "barcode01")
+                staleness.record_parse_ok(MAIN, "barcode01")
+        assert self._warnings(caplog) == []
+
+    def test_a_fallback_that_outlasts_the_grace_period_warns_once(self, caplog):
+        long_ago = time.time() - staleness.DEFAULT_GRACE_SECONDS - 1
+        with caplog.at_level("DEBUG"):
+            staleness.record_last_good_served(MAIN, "barcode01", when=long_ago)
+            staleness.record_last_good_served(MAIN, "barcode01")
+            staleness.record_last_good_served(MAIN, "barcode01")
+        assert len(self._warnings(caplog)) == 1
+        assert "barcode01" in self._warnings(caplog)[0].getMessage()
+
+    def test_the_banner_and_the_log_use_one_threshold(self, caplog):
+        # Whenever the log warns, the banner's clause is already showing.
+        long_ago = time.time() - staleness.DEFAULT_GRACE_SECONDS - 1
+        with caplog.at_level("DEBUG"):
+            staleness.record_last_good_served(MAIN, "barcode01", when=long_ago)
+        assert len(self._warnings(caplog)) == staleness.stale_sample_count(MAIN) == 1
+
+    def test_a_fallback_that_is_never_parsed_again_is_logged_when_asked(self, caplog):
+        # A tree that has gone quiet: one miss was recorded, nothing parses
+        # the report again, and the banner asks half a minute later.
+        with caplog.at_level("DEBUG"):
+            staleness.record_last_good_served(MAIN, "barcode01")
+            assert self._warnings(caplog) == []
+            entry_key = staleness._key(MAIN, "barcode01")
+            staleness._serving_since[entry_key] -= staleness.DEFAULT_GRACE_SECONDS + 1
+            assert staleness.stale_sample_count(MAIN) == 1
+            assert staleness.stale_sample_count(MAIN) == 1
+        assert len(self._warnings(caplog)) == 1

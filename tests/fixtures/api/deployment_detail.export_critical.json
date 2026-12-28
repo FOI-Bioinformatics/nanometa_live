@@ -1,0 +1,16 @@
+{
+  "action_items": [],
+  "blockers": [
+    "Kraken2 Database: Not found."
+  ],
+  "kind": "bundle_export",
+  "needs_confirmation": [],
+  "notes": [],
+  "path": null,
+  "refusal": null,
+  "restart_note": null,
+  "size_text": null,
+  "stage_links": [],
+  "state": "done",
+  "warnings": []
+}

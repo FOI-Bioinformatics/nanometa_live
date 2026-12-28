@@ -1,0 +1,5 @@
+{
+  "code": "builtin_collision",
+  "detail": "'clinical_pathogens' is the name of a built-in watchlist. An imported file with this name would take precedence over it everywhere without saying so. Rename the file before importing.",
+  "title": "Import refused"
+}

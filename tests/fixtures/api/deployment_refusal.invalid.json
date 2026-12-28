@@ -1,0 +1,5 @@
+{
+  "code": "invalid",
+  "detail": "The file name must be a plain name ending in .tar.gz, with no folder in it and not starting with a dot.",
+  "title": "Request refused"
+}

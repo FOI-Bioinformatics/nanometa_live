@@ -1,0 +1,26 @@
+/* The validation badge shared by the Dashboard's alert card and the
+   Organisms page's cards. */
+
+.nm-validation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.nm-validation-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.nm-validation-detail {
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}

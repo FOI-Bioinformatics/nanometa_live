@@ -127,6 +127,96 @@ class TestCheckHandler:
         assert captured["kraken_db"] == "/tmp/fake_kraken_db"
 
 
+class TestTheProjectIsTheApps:
+    """``deploy``, ``check`` and ``export`` resolve the project as the app
+    does for the same ``--config`` (``resolve_project_dir``), set it in the
+    environment and in the configuration, so the mappings the preparer
+    builds, the readiness rows and the export read the folder the GUI reads
+    (``<project>/.nanometa/mappings``). Without it a CLI preparation wrote
+    ``<data_dir>/mappings``, which neither the GUI nor the export read."""
+
+    def _capture_check(self, args):
+        seen = {}
+
+        class _Report:
+            checks = []
+            ready = True
+
+            def summary(self):
+                return {"passed": 0, "total": 0, "critical_failures": 0,
+                        "warnings": 0}
+
+        class _Checker:
+            def check_readiness(self, config, home):
+                from nanometa_live.core.utils.paths import (
+                    get_mappings_dir_from_env,
+                )
+                seen["project_dir"] = config.get("project_dir")
+                seen["mappings"] = get_mappings_dir_from_env()
+                return _Report()
+
+        with patch(
+            "nanometa_live.core.workflow.readiness_checker.ReadinessChecker",
+            _Checker,
+        ), pytest.raises(SystemExit):
+            cli._check(args)
+        return seen
+
+    def test_an_imported_home_is_its_own_project(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        home = tmp_path / "field_home"
+        home.mkdir()
+        cfg = home / "config.yaml"
+        cfg.write_text(f"analysis_name: t\nproject_dir: {home}\n")
+        seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
+        assert seen["project_dir"] == str(home)
+        assert seen["mappings"] == str(home / ".nanometa" / "mappings")
+
+    def test_the_project_flag_wins(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        cfg = tmp_path / "config.yaml"
+        cfg.write_text("analysis_name: t\n")
+        project = tmp_path / "chosen"
+        seen = self._capture_check(
+            _Args(config=str(cfg), db=None, home=None, project=str(project)))
+        assert seen["project_dir"] == str(project)
+        assert seen["mappings"] == str(project / ".nanometa" / "mappings")
+
+    def test_otherwise_the_default_project_of_the_config(self, tmp_path,
+                                                         monkeypatch):
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setattr("nanometa_live.core.utils.paths.DEFAULT_PROJECTS_ROOT",
+                            str(tmp_path / "projects"))
+        cfg = tmp_path / "lab.yaml"
+        cfg.write_text("kraken_db: ''\n")
+        seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
+        assert seen["project_dir"] == str(tmp_path / "projects" / "lab")
+
+    def test_the_analysis_name_does_not_name_the_project(self, tmp_path,
+                                                        monkeypatch):
+        """The app names the project from the file's stem
+        (``resolve_project_dir(..., config_path=...)``); the analysis name
+        that ``create_default_config`` writes must not move the CLI to
+        another project than the GUI launched with the same file."""
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setattr("nanometa_live.core.utils.paths.DEFAULT_PROJECTS_ROOT",
+                            str(tmp_path / "projects"))
+        cfg = tmp_path / "lab.yaml"
+        cfg.write_text("analysis_name: Nanometa Live Analysis\n")
+        seen = self._capture_check(_Args(config=str(cfg), db=None, home=None))
+        assert seen["project_dir"] == str(tmp_path / "projects" / "lab")
+
+    def test_the_project_option_is_parsed(self):
+        captured = {}
+        with patch("sys.argv", ["nanometa-prepare", "--project", "/p", "check",
+                                "--config", "c.yaml"]), \
+                patch.object(cli, "_ensure_data_dirs"), \
+                patch.object(cli, "_check",
+                             side_effect=lambda a: captured.update(vars(a))):
+            main()
+        assert captured["project"] == "/p"
+
+
 class TestVerifyDispatch:
     def test_verify_routes_to_verify_handler(self):
         with patch.object(cli, "_verify") as handler, \
@@ -261,7 +351,7 @@ class TestDoctorHandler:
              patch(
                  "nanometa_live.core.workflow.bundle_manager"
                  "._get_nextflow_version",
-                 return_value="26.04.0 build 1",
+                 return_value="26.10.8 build 1",
              ):
             with pytest.raises(SystemExit) as exc:
                 cli._doctor(args)
@@ -422,3 +512,171 @@ class TestNfSchemaPluginCached:
         assert rows == []
         out = capsys.readouterr().out
         assert "nf-schema plugin" in out and "pipeline pin not known" in out
+
+
+    def test_an_imported_installation_is_read_from_its_home(
+            self, tmp_path, monkeypatch):
+        """A bundle import restores the pipeline and the plugins under its
+        home, and an offline Start points Nextflow at that plugin folder.
+        The doctor looked only in ~/.nextflow and read "pin not known;
+        cached: none" on the field machine (air-gapped rig, 2026-12-18)."""
+        import argparse
+        from nanometa_live.cli import prepare
+        monkeypatch.setenv("NXF_ASSETS", str(tmp_path / "no-assets"))
+        monkeypatch.setenv("NXF_PLUGINS_DIR", str(tmp_path / "no-plugins"))
+        home = tmp_path / "home"
+        home.mkdir()
+        (self._checkout(tmp_path)).rename(home / "pipeline_source")
+        (home / "nextflow_plugins" / "nf-schema-3.0.0").mkdir(parents=True)
+        rows = []
+        def report(name, ok, message, hint=None, fatal=True):
+            rows.append((name, ok, message))
+        prepare._doctor_check_nf_schema_plugin(
+            argparse.Namespace(pipeline=None, home=str(home)), report)
+        assert len(rows) == 1
+        name, ok, message = rows[0]
+        assert ok is True, message
+        assert "3.0.0 required" in message and "cached: 3.0.0" in message
+
+
+class TestDoctorFrontendBuild:
+    """A missing frontend build is informational: Dash works without it."""
+
+    def test_missing_build_is_an_info_row_naming_the_command(self, tmp_path, capsys):
+        from nanometa_live.web import BUILD_COMMAND
+        rows = []
+        doctor_mod._doctor_check_frontend(
+            lambda *a, **k: rows.append(a), dist=tmp_path / "absent")
+        assert rows == []
+        out = capsys.readouterr().out
+        assert "Frontend build" in out and "INFO" in out and BUILD_COMMAND in out
+
+    def test_present_build_passes(self, tmp_path):
+        (tmp_path / "index.html").write_text("<html></html>")
+        rows = []
+        doctor_mod._doctor_check_frontend(
+            lambda *a, **k: rows.append((a, k)), dist=tmp_path)
+        assert len(rows) == 1 and rows[0][0][0] == "Frontend build"
+        assert rows[0][0][1] is True
+
+
+class TestImportHandlerRestartNote:
+    """Final fix wave of plan 4b, S-m6: the CLI import states, as the GUI's
+    does, that a restart uses the imported configuration only with
+    --config, from the one definition."""
+
+    def test_import_names_the_config_file_to_start_with(self, capsys, tmp_path):
+        from nanometa_live.core.workflow.bundle_manager import IMPORT_RESTART_NOTE
+        from nanometa_live.app.tabs import preparation_helpers
+        bundle = tmp_path / "b.tar.gz"
+        bundle.write_bytes(b"x")
+        fake = {"success": True, "warnings": [], "manifest": {},
+                "config_path": "/field/home/config.yaml"}
+        args = _Args(bundle=str(bundle), db="/data/db", home=None, force=False)
+        with patch("nanometa_live.core.workflow.bundle_manager.BundleManager"
+                   ".import_bundle", return_value=fake):
+            with pytest.raises(SystemExit) as exc:
+                cli._import_bundle(args)
+        assert exc.value.code == 0
+        out = capsys.readouterr().out
+        assert IMPORT_RESTART_NOTE.format(path="/field/home/config.yaml") in out
+        assert preparation_helpers.IMPORT_RESTART_NOTE is IMPORT_RESTART_NOTE
+
+    def test_an_import_without_a_config_file_names_none(self, capsys, tmp_path):
+        bundle = tmp_path / "b.tar.gz"
+        bundle.write_bytes(b"x")
+        fake = {"success": True, "warnings": [], "manifest": {}}
+        args = _Args(bundle=str(bundle), db="/data/db", home=None, force=False)
+        with patch("nanometa_live.core.workflow.bundle_manager.BundleManager"
+                   ".import_bundle", return_value=fake):
+            with pytest.raises(SystemExit):
+                cli._import_bundle(args)
+        assert "--config" not in capsys.readouterr().out
+
+
+def test_the_config_help_does_not_claim_a_last_session_load():
+    """S-m5: boot is fresh (defaults or --config), never last-session.yaml;
+    the --config help of both entry points says what happens."""
+    from nanometa_live import nanometa_live as entry
+    import argparse
+    parser_help = []
+    real = argparse.ArgumentParser.add_argument
+
+    def record(self, *a, **k):
+        if "--config" in a:
+            parser_help.append(k.get("help", ""))
+        return real(self, *a, **k)
+    with patch.object(argparse.ArgumentParser, "add_argument", record), \
+            patch("sys.argv", ["nanometa-live"]):
+        entry.parse_arguments()
+    assert parser_help and "last session" not in parser_help[0]
+    assert parser_help[0] == "Path to an existing configuration file to load on startup"
+
+
+class TestDeploySwitchesOnTheNamedWatchlists:
+    """``deploy --watchlists`` switches the named lists on in the project's
+    watchlist, through the watchlist service, before the preparation runs.
+    It used to write ``config["watchlists"]``, a key nothing reads since
+    plan 4d: on the air-gapped rig of 2026-12-18 ``--watchlists foodborne``
+    prepared no genome at all ("No watchlist entries to map")."""
+
+    @pytest.fixture
+    def project(self, tmp_path, monkeypatch):
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            reset_watchlist_manager,
+        )
+        monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+        home = tmp_path / "home"
+        home.mkdir()
+        cfg = home / "config.yaml"
+        cfg.write_text(f"analysis_name: t\nproject_dir: {home}\n"
+                       f"data_dir: {tmp_path / 'data'}\n")
+        reset_watchlist_manager()
+        yield home, cfg
+        reset_watchlist_manager()
+
+    def _deploy(self, cfg, watchlists):
+        seen = {}
+
+        class _Preparer:
+            def __init__(self, config, nanometa_home=None, progress_callback=None):
+                self.config = config
+
+            def run_all(self, skip_existing=True, on_record=None):
+                from nanometa_live.core.watchlist.snapshot import (
+                    watchlist_entries_snapshot,
+                )
+                seen["entries"] = [
+                    e for e in watchlist_entries_snapshot(self.config)
+                    if e.get("enabled")]
+                return []
+
+        args = _Args(config=str(cfg), db=None, home=None, project=None,
+                     watchlists=watchlists, output=None, replace=False,
+                     no_skip=False)
+        with patch(
+            "nanometa_live.core.workflow.mobile_lab_preparer.MobileLabPreparer",
+            _Preparer,
+        ), pytest.raises(SystemExit) as stop:
+            cli._deploy(args)
+        return stop.value.code, seen
+
+    def test_the_named_list_is_switched_on_and_kept(self, project):
+        import yaml
+        home, cfg = project
+        code, seen = self._deploy(cfg, "foodborne")
+        assert code == 0
+        names = {e["name"] for e in seen["entries"]}
+        assert "Listeria monocytogenes" in names
+        state = yaml.safe_load(
+            (home / ".nanometa" / "watchlist_state.yaml").read_text())
+        assert "foodborne" in state["enabled_lists"]
+
+    def test_an_unknown_list_is_refused_before_the_preparation(self, project,
+                                                               capsys):
+        home, cfg = project
+        code, seen = self._deploy(cfg, "no_such_list")
+        assert code == 1
+        assert "entries" not in seen
+        assert "no_such_list" in capsys.readouterr().err

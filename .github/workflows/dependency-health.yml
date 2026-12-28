@@ -4,7 +4,8 @@ name: Dependency health
 # dependencies, outdated packages, and known CVEs so they are noticed on a
 # cadence rather than the next time something breaks. The EOL check fails the
 # run (red build -> notification) when a monitored series is end-of-life; the
-# outdated/audit steps are informational.
+# outdated step is informational; the Python and
+# frontend (production dependencies) audits fail the run on findings.
 
 on:
   schedule:
@@ -53,3 +54,19 @@ jobs:
           # release exists. Drop this ignore if a fix ships or Dash gains a
           # non-pickle background-callback backend.
           pip-audit --ignore-vuln CVE-2025-69872
+
+      - name: Set up Node
+        if: always()
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+
+      - name: Install frontend dependencies
+        if: always()
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Frontend security audit (fails on findings, production dependencies)
+        if: always()
+        working-directory: frontend
+        run: npm audit --omit=dev

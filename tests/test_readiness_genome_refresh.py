@@ -65,7 +65,7 @@ class TestCallbackForcing:
         checker = MagicMock()
         with patch("nanometa_live.core.workflow.readiness_checker.ReadinessChecker",
                    return_value=checker), \
-             patch("nanometa_live.app.callbacks.readiness._serialize_report",
+             patch("nanometa_live.app.callbacks.readiness.serialize_report",
                    return_value={"ok": 1}):
             # (due, config, prev_state, watchlist, probe_stamp)
             out, _stamp = fn({"n": 3, "forced": True, "genome": True},
@@ -80,7 +80,7 @@ class TestCallbackForcing:
         checker = MagicMock()
         with patch("nanometa_live.core.workflow.readiness_checker.ReadinessChecker",
                    return_value=checker), \
-             patch("nanometa_live.app.callbacks.readiness._serialize_report",
+             patch("nanometa_live.app.callbacks.readiness.serialize_report",
                    return_value={"ok": 1}):
             fn({"n": 4, "forced": False, "genome": False},
                {"kraken_db": "/dbB-idle"}, None, [], None)

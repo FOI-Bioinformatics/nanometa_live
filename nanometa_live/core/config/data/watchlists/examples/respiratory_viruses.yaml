@@ -16,7 +16,7 @@ metadata:
 
 pathogens:
   - name: "Severe acute respiratory syndrome coronavirus 2"
-    names_alt: ["SARS-CoV-2", "SARS_CoV_2", "2019-nCoV"]
+    names_alt: ["SARS-CoV-2", "SARS_CoV_2", "Betacoronavirus pandemicum", "2019-nCoV"]
     taxid_ncbi: 2697049
     common_name: "SARS-CoV-2"
     organism_type: "virus"
@@ -29,7 +29,7 @@ pathogens:
     notes: "Betacoronavirus responsible for the COVID-19 pandemic."
 
   - name: "Influenza A virus"
-    names_alt: ["Influenza_A_virus", "Flu A"]
+    names_alt: ["Influenza_A_virus", "Alphainfluenzavirus influenzae", "Flu A"]
     taxid_ncbi: 11320
     common_name: "Influenza A"
     organism_type: "virus"
@@ -42,7 +42,7 @@ pathogens:
     notes: "Segmented genome supports antigenic shift, the basis of pandemic emergence."
 
   - name: "Influenza B virus"
-    names_alt: ["Influenza_B_virus", "Flu B"]
+    names_alt: ["Influenza_B_virus", "Betainfluenzavirus influenzae", "Flu B"]
     taxid_ncbi: 11520
     common_name: "Influenza B"
     organism_type: "virus"
@@ -55,7 +55,7 @@ pathogens:
     notes: "Causes seasonal influenza; lacks the broad animal reservoir of influenza A."
 
   - name: "human respiratory syncytial virus"
-    names_alt: ["human_respiratory_syncytial_virus", "RSV", "HRSV"]
+    names_alt: ["human_respiratory_syncytial_virus", "Orthopneumovirus hominis", "RSV", "HRSV"]
     taxid_ncbi: 11250
     common_name: "RSV"
     organism_type: "virus"
@@ -68,7 +68,7 @@ pathogens:
     notes: "Major cause of lower respiratory tract infection in infants and older adults."
 
   - name: "human metapneumovirus"
-    names_alt: ["human_metapneumovirus", "hMPV", "HMPV"]
+    names_alt: ["human_metapneumovirus", "Metapneumovirus hominis", "hMPV", "HMPV"]
     taxid_ncbi: 162145
     common_name: "hMPV"
     organism_type: "virus"
@@ -81,7 +81,7 @@ pathogens:
     notes: "Pneumovirus producing a clinical picture similar to RSV."
 
   - name: "Measles morbillivirus"
-    names_alt: ["Measles_morbillivirus", "measles virus", "MeV"]
+    names_alt: ["Measles_morbillivirus", "Morbillivirus hominis", "measles virus", "MeV"]
     taxid_ncbi: 11234
     common_name: "Measles"
     organism_type: "virus"

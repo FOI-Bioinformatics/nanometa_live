@@ -15,7 +15,6 @@ import time
 import pytest
 
 from nanometa_live.core.parsers.blast_validation_parser import ValidationParser
-from nanometa_live.app.layouts.validation_layout import create_validation_result_card
 
 pytestmark = pytest.mark.unit
 
@@ -74,31 +73,6 @@ class TestParserEnrichment:
         results = ValidationParser(str(tmp_path)).get_validation_results()
         r = next(x for x in results if x.taxid == 263 and x.validation_method == "blast")
         assert r.percent_identity_min == 0.0 and r.percent_identity_max == 0.0
-
-
-class TestCardDetailLine:
-    def test_card_renders_detail_when_populated(self):
-        card = create_validation_result_card(
-            species="Francisella tularensis", taxid=263, status="confirmed",
-            percent_validated=95.0, percent_identity=97.0, total_reads=100,
-            validated_reads=95, coverage=0.91, sample_id="barcode14",
-            percent_identity_min=95.0, percent_identity_max=99.0,
-            alignment_length_mean=350.0, reference_accession="NZ_CP009607.1",
-            reference_length=1870206,
-        )
-        text = str(card)
-        assert "Identity range 95.0-99.0%" in text
-        assert "Mean align 350 bp" in text
-        assert "NZ_CP009607.1" in text and "1.87 Mbp" in text
-
-    def test_card_hides_detail_when_absent(self):
-        card = create_validation_result_card(
-            species="X", taxid=1, status="no_data", percent_validated=0,
-            percent_identity=0, total_reads=0, validated_reads=0,
-        )
-        # No identity range / reference text when nothing is populated.
-        assert "Identity range" not in str(card)
-        assert "Ref:" not in str(card)
 
 
 if __name__ == "__main__":

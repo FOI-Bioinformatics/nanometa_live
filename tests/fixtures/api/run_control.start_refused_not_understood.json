@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "not_understood",
+    "level": "warning",
+    "message": "The decision was not understood; open the dialog again.",
+    "title": "Not understood"
+  }
+}

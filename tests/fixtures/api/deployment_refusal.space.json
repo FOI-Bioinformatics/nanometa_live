@@ -1,0 +1,5 @@
+{
+  "code": "space",
+  "detail": "Not enough free space to import: the bundle is 3.4 GB and unpacking needs roughly 10.2 GB, but only 1.1 GB is free in this installation's data folder. Free up space and try again.",
+  "title": "Not enough free space"
+}

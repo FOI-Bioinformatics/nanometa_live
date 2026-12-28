@@ -1,0 +1,23 @@
+{
+  "badge": {
+    "label": "Unknown",
+    "level": "unknown",
+    "note": "Error: [Errno 2] No such file or directory: '/nonexistent/readiness_input'"
+  },
+  "blocks_start": [
+    "Readiness check failed: [Errno 2] No such file or directory: '/nonexistent/readiness_input'"
+  ],
+  "checked": true,
+  "checks": [],
+  "computed_at": 1790000000.0,
+  "epoch": 7,
+  "error": "[Errno 2] No such file or directory: '/nonexistent/readiness_input'",
+  "ready": false,
+  "summary": {
+    "critical_failures": 0,
+    "failed": 0,
+    "passed": 0,
+    "total": 0,
+    "warnings": 0
+  }
+}

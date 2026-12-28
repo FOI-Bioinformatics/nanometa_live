@@ -1,0 +1,78 @@
+{
+  "epoch": 7,
+  "filters": {
+    "card_cap": 20,
+    "default_min_abundance": 0.1,
+    "default_ranks": [
+      "S",
+      "G"
+    ],
+    "default_top": 10,
+    "min_abundance_max": 100.0,
+    "no_matches_message": "No additional organisms found matching the current filters. Try adjusting the minimum abundance or taxonomic rank filters.",
+    "no_matches_title": "No Matches",
+    "no_rows_to_export": "No organisms match the current filters, so there is nothing to export.",
+    "ranks_offered": [
+      {
+        "code": "S",
+        "label": "Species"
+      },
+      {
+        "code": "S1",
+        "label": "Subspecies"
+      },
+      {
+        "code": "G",
+        "label": "Genus"
+      },
+      {
+        "code": "F",
+        "label": "Family"
+      }
+    ],
+    "top_max": 100,
+    "top_min": 5,
+    "validation_legend": "BLAST Verified = 80%+ of reads verified, Partial Match = 50-80%, Low Match = below 50%; under 10 verified reads or 90% identity, Partial Match at most"
+  },
+  "results_dir": "/results/demo",
+  "view": {
+    "classification_rate": null,
+    "classification_rate_text": "",
+    "message": "This sample has produced no output.",
+    "not_detected_caveat": null,
+    "notes": [],
+    "organisms_found": 0,
+    "rank_labels": {
+      "F": "Family",
+      "G": "Genus",
+      "S": "Species",
+      "S1": "Subspecies",
+      "S2": "Subspecies",
+      "S3": "Subspecies"
+    },
+    "read_support_labels": {
+      "high": "High read support",
+      "low": "Low read support",
+      "moderate": "Moderate read support",
+      "none": "Not Detected"
+    },
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "rows": [],
+    "sample": "barcode05",
+    "state": "no_output",
+    "title": "No Organism Data",
+    "total_reads": null,
+    "validation_enabled": true,
+    "watch_ranks": [
+      "S",
+      "S1",
+      "S2",
+      "S3"
+    ],
+    "watched": [],
+    "watched_banner": null,
+    "watched_detected": 0,
+    "watched_total": 9,
+    "watchlist_failed": false
+  }
+}

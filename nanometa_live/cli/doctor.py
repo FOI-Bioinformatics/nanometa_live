@@ -48,6 +48,7 @@ def _doctor(args):
     _doctor_check_runtimes(report)
     _doctor_check_pipeline(args, report)
     _doctor_check_nf_schema_plugin(args, report)
+    _doctor_check_frontend(report)
     _doctor_check_data_dirs(args, report)
     _doctor_summarise(problems)
 
@@ -105,6 +106,8 @@ def _doctor_check_toolchain(report):
         _get_nextflow_version,
         _parse_semver,
     )
+    from nanometa_live.core.workflow.nextflow_launcher import (
+        NO_RUNTIME, NO_RUNTIME_REMEDY)
 
     py = sys.version_info
     report(
@@ -136,7 +139,9 @@ def _doctor_check_toolchain(report):
     else:
         local_t = _parse_semver(nf_version)
         floor_t = _parse_semver(_NEXTFLOW_MIN_VERSION)
-        if local_t is None:
+        if nf_version == NO_RUNTIME:
+            report("Nextflow", False, NO_RUNTIME, NO_RUNTIME_REMEDY)
+        elif local_t is None:
             # Unreadable output is a failure, not a pass. It usually means
             # Nextflow could not start at all -- most often no Java Runtime.
             report(
@@ -286,6 +291,22 @@ def nf_schema_plugin_status(pipeline_dir=None, plugins_home=None):
     return required, sorted(cached), home
 
 
+def _imported_installation(home=None):
+    """(pipeline checkout, plugin folder) a bundle import restored under the
+    data folder, each None when absent. An offline Start of that
+    installation runs this checkout with ``NXF_PLUGINS_DIR`` at this folder,
+    so the doctor reads them rather than ``~/.nextflow`` (air-gapped rig,
+    2026-12-18)."""
+    from nanometa_live.core.utils.paths import get_data_dir_from_env
+    from nanometa_live.core.workflow.bundle_manager import (
+        _BUNDLED_NXF_PLUGINS_DIRNAME, _BUNDLED_PIPELINE_DIRNAME)
+    root = Path(home or get_data_dir_from_env())
+    checkout = root / _BUNDLED_PIPELINE_DIRNAME
+    plugins = root / _BUNDLED_NXF_PLUGINS_DIRNAME
+    return (str(checkout) if (checkout / "nextflow.config").is_file() else None,
+            plugins if plugins.is_dir() else None)
+
+
 def _doctor_check_nf_schema_plugin(args, report):
     """The nf-schema plugin the pipeline pins must be in the plugin cache.
 
@@ -297,8 +318,9 @@ def _doctor_check_nf_schema_plugin(args, report):
     build machine without it ships an air-gapped bundle that fails at the
     registry probe. Non-fatal online; the hint is one command.
     """
-    pipeline_dir = args.pipeline or default_pipeline_checkout()
-    required, cached, home = nf_schema_plugin_status(pipeline_dir)
+    pipeline_dir, plugins = _imported_installation(getattr(args, "home", None))
+    pipeline_dir = args.pipeline or pipeline_dir or default_pipeline_checkout()
+    required, cached, home = nf_schema_plugin_status(pipeline_dir, plugins)
     cached_text = ", ".join(cached) if cached else "none"
     if required is None:
         print(
@@ -315,6 +337,25 @@ def _doctor_check_nf_schema_plugin(args, report):
         "NXF_HOME from there and a bundle export copies it, so without it an "
         "air-gapped machine reaches for registry.nextflow.io and fails.",
         fatal=False,
+    )
+
+
+def _doctor_check_frontend(report, dist=None):
+    """Whether the built web interface (served at /v2) is in this install.
+
+    Informational: the Dash interface at "/" works without it. A wheel
+    carries the build; a source checkout needs ``BUILD_COMMAND`` once.
+    """
+    from nanometa_live.web import BUILD_COMMAND, dist_dir, frontend_built
+
+    where = dist if dist is not None else dist_dir()
+    if frontend_built(where):
+        report("Frontend build", True, f"present at {where}")
+        return
+    print(
+        f"  {_DIM}INFO{_RESET}  {'Frontend build':<22} "
+        f"not built; the Dash interface is unaffected. From a source "
+        f"checkout run: {BUILD_COMMAND}"
     )
 
 

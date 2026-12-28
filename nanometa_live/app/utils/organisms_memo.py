@@ -24,11 +24,30 @@ via diskcache.
 The returned dict is shared between callers within a tick and MUST be
 treated as read-only; attribution consumers build their own structures
 from it (``build_pathogen_attribution``, ``samples_for_detection``).
+
+Underneath the memo, each sample's organism rows are cached on their own
+(``sample_organism_rows``), because the epoch moves when ANY report changes
+and a rebuild used to derive every sample again. Rows are reused exactly
+when ``load_kraken_data`` answers with the frame object its own mtime cache
+stored for that sample and the rows were derived from (or from a frame of
+equal values). A transient answer -- a last-good stand-in, a result built
+around a report inside its stability window, a canonical JSON frame -- is
+never that object, so its rows are derived on every build. Frames from the
+loader are read-only by contract, which is what makes identity a sufficient
+key. Entries hold only a weak reference to the frame and are dropped once
+the loader lets the frame go.
 """
 
 import threading
+import weakref
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional
+from types import MappingProxyType
+from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
+                    Sequence, Tuple)
+
+import pandas as pd
+
+from nanometa_live.core.utils.classification_loaders import cached_kraken_frame
 
 _memo: "OrderedDict[tuple, Dict[int, List[Dict[str, Any]]]]" = OrderedDict()
 _MEMO_MAX = 4
@@ -90,3 +109,65 @@ def _evict_stale_epochs(current_epoch) -> None:
     for key in [k for k in _memo
                 if isinstance(k[2], int) and k[2] < current_epoch - 1]:
         _memo.pop(key, None)
+
+
+# (main_dir, sample) -> (weak reference to the loader's frame, rows derived
+# from it). Rows are read-only mappings: a consumer cannot alter what the
+# next build receives.
+_sample_lists: "OrderedDict[Tuple[str, str], Tuple[weakref.ref, Tuple[Mapping[str, Any], ...]]]" = OrderedDict()
+_SAMPLE_LISTS_FLOOR = 32
+_sample_lock = threading.Lock()
+
+
+def sample_organism_rows(
+    main_dir: str,
+    sample: str,
+    frame: pd.DataFrame,
+    derive: Callable[[pd.DataFrame], Iterable[Dict[str, Any]]],
+) -> Sequence[Mapping[str, Any]]:
+    """``derive(frame)`` as read-only rows, reused while the loader answers
+    with the same frame object.
+
+    ``frame`` is what ``load_kraken_data(main_dir, sample)`` answered this
+    call. The rows are stored only against the object the loader's mtime
+    cache holds for that sample, and only when that object is ``frame`` or
+    equal to it in values (on a cache miss the loader answers with the frame
+    it parsed and stores a copy, so the copy is what later calls receive).
+    Adds no filesystem call to a reused lookup.
+    """
+    key = (main_dir, sample)
+    with _sample_lock:
+        entry = _sample_lists.get(key)
+        if entry is not None and entry[0]() is frame:
+            _sample_lists.move_to_end(key)
+            return entry[1]
+    rows = tuple(MappingProxyType(row) for row in derive(frame))
+    stored = cached_kraken_frame(main_dir, sample)
+    if stored is not None and (stored is frame or stored.equals(frame)):
+        with _sample_lock:
+            _sample_lists[key] = (weakref.ref(stored), rows)
+            _sample_lists.move_to_end(key)
+    return rows
+
+
+def retain_sample_organisms(main_dir: str, samples: Iterable[str]) -> None:
+    """Drop entries whose frame is gone and samples that left ``main_dir``.
+
+    Called once per attribution build. The total is also capped at twice the
+    build's sample count (at least ``_SAMPLE_LISTS_FLOOR``), least recently
+    used first, so switching between results directories cannot grow it.
+    """
+    keep = set(samples)
+    with _sample_lock:
+        for key in [k for k, (ref, _rows) in _sample_lists.items()
+                    if ref() is None or (k[0] == main_dir and k[1] not in keep)]:
+            del _sample_lists[key]
+        cap = max(_SAMPLE_LISTS_FLOOR, 2 * len(keep))
+        while len(_sample_lists) > cap:
+            _sample_lists.popitem(last=False)
+
+
+def clear_sample_organisms() -> None:
+    """Forget every per-sample entry (run boundaries, perf cold cells)."""
+    with _sample_lock:
+        _sample_lists.clear()

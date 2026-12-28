@@ -83,9 +83,9 @@ class TestGenomeImportWorkers:
         return None
 
     def test_all_three_workers_are_background(self, app):
-        assert self._bg(app, "genome-import-dir-btn")
-        assert self._bg(app, "genome-import-archive-btn")
-        assert self._bg(app, "genome-import-mapped-btn")
+        assert self._bg(app, "genome-import-dir-request")
+        assert self._bg(app, "genome-import-archive-request")
+        assert self._bg(app, "genome-import-mapped-request")
 
     def test_dir_worker_wraps_result_and_does_not_reload(self, app, tmp_path):
         d = tmp_path / "g"
@@ -95,7 +95,7 @@ class TestGenomeImportWorkers:
         set_progress = MagicMock()
         with patch("nanometa_live.core.utils.genome_manager.get_genome_manager",
                    return_value=mgr):
-            out = self._worker(app, "genome-import-dir-btn")(
+            out = self._worker(app, "genome-import-dir-request")(
                 set_progress, 1, str(d), {})
         assert out["result"] == {"source": "dir", "imported": 3, "unrecognized": []}
         assert out["_click"] == 1
@@ -103,7 +103,7 @@ class TestGenomeImportWorkers:
         assert set_progress.called
 
     def test_dir_worker_missing_path_is_early_error(self, app):
-        out = self._worker(app, "genome-import-dir-btn")(MagicMock(), 1, "", {})
+        out = self._worker(app, "genome-import-dir-request")(MagicMock(), 1, "", {})
         assert "directory path" in out["result"]["early"]["message"].lower()
 
     def test_mapped_worker_counts_imports_and_skips(self, app):
@@ -111,7 +111,7 @@ class TestGenomeImportWorkers:
         mgr.import_genome_with_taxid.return_value = True
         with patch("nanometa_live.core.utils.genome_manager.get_genome_manager",
                    return_value=mgr):
-            out = self._worker(app, "genome-import-mapped-btn")(
+            out = self._worker(app, "genome-import-mapped-request")(
                 MagicMock(), 1,
                 [{"path": "/a.fasta", "filename": "a"}, {"path": "/b.fasta", "filename": "b"}],
                 ["562", ""], [{"index": 0}, {"index": 1}], {})

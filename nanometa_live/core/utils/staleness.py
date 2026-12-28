@@ -62,24 +62,24 @@ def record_parse_ok(scope: str, sample: str,
         _last_warned.pop(key, None)
 
 
-def record_last_good_served(scope: str, sample: str,
-                            when: Optional[float] = None) -> None:
-    """A parse failed and the last-good fallback was served.
+def _warn_if_due(key: Tuple[str, str], since: float) -> None:
+    """Log the throttled warning for a fallback that outlasted the grace.
 
-    Keeps the FIRST fallback timestamp of the stretch -- staleness is
-    measured from when the data stopped updating, not from the latest
-    retry. Emits a throttled warning so a permanently corrupt report is
-    visible in the log without flooding it.
+    Called with ``_lock`` NOT held. Not at the first miss: a report read
+    while the pipeline rewrites it heals on the next read, and warning then
+    put a "check disk space" line in the log for each one (39 in a two-hour
+    run in which every report was sound, 2026-11-27).
     """
-    now = time.time() if when is None else when
-    key = _key(scope, sample)
+    current = time.time()
     with _lock:
-        _serving_since.setdefault(key, now)
-        last = _last_warned.get(key, 0.0)
-        should_warn = (time.time() - last) >= _WARN_INTERVAL_SECONDS
-        if should_warn:
-            _last_warned[key] = time.time()
-    if should_warn:
+        due = (
+            current - since >= DEFAULT_GRACE_SECONDS
+            and current - _last_warned.get(key, 0.0) >= _WARN_INTERVAL_SECONDS
+        )
+        if due:
+            _last_warned[key] = current
+    if due:
+        scope, sample = key
         logger.warning(
             "Serving last-good (stale) data for sample %r in %s -- the "
             "current report cannot be parsed. If this persists, check disk "
@@ -87,18 +87,42 @@ def record_last_good_served(scope: str, sample: str,
         )
 
 
+def record_last_good_served(scope: str, sample: str,
+                            when: Optional[float] = None) -> None:
+    """A parse failed and the last-good fallback was served.
+
+    Keeps the FIRST fallback timestamp of the stretch -- staleness is
+    measured from when the data stopped updating, not from the latest
+    retry. The warning for a fallback that persists is logged here and by
+    ``stale_entries``, once it has outlasted the grace window.
+    """
+    now = time.time() if when is None else when
+    key = _key(scope, sample)
+    with _lock:
+        since = _serving_since.setdefault(key, now)
+    _warn_if_due(key, since)
+
+
 def stale_entries(scope: str,
                   grace_seconds: float = DEFAULT_GRACE_SECONDS
                   ) -> List[StaleEntry]:
-    """Samples under ``scope`` on last-good fallback beyond the grace window."""
+    """Samples under ``scope`` on last-good fallback beyond the grace window.
+
+    Asking is also what logs a fallback that never heals: on a tree that has
+    gone quiet nothing parses the report again, so ``record_last_good_served``
+    is not called a second time and would never reach its warning.
+    """
     scope_abs = os.path.realpath(scope) if scope else scope
     now = time.time()
     with _lock:
-        return [
+        entries = [
             StaleEntry(scope=s, sample=sample, since=since)
             for (s, sample), since in _serving_since.items()
             if s == scope_abs and (now - since) >= grace_seconds
         ]
+    for entry in entries:
+        _warn_if_due((entry.scope, entry.sample), entry.since)
+    return entries
 
 
 def stale_sample_count(scope: str,

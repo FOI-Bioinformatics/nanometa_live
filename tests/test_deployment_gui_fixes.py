@@ -11,11 +11,7 @@ Covers, at callback level:
 - ``finalize_import`` pushes the imported config into the ``app-config``
   store and reloads the live watchlist manager, so the running app matches
   what was just installed (OFFLINE badge, readiness inputs, watchlists);
-- the verify (dry-run) renderer;
-- the wizard single-step callback is a background callback (it used to run
-  a full bundle export on the request thread);
-- a wizard step that ended in "warning" renders a visible badge, not an
-  empty span.
+- the verify (dry-run) renderer.
 """
 from __future__ import annotations
 
@@ -57,7 +53,7 @@ def _alert_text(component):
 class TestContainerExportGuards:
     def _fn(self, app):
         return get_callback_fn(
-            app, "export-result.children", input_contains="export-bundle-btn"
+            app, "export-result.children", input_contains="export-bundle-request"
         )
 
     def test_docker_without_local_pipeline_blocks(self, app):
@@ -145,29 +141,34 @@ class TestFinalizeImportRefreshesApp:
             input_contains="import-bundle-result-store",
         )
 
-    def test_success_pushes_imported_config_and_reloads_watchlists(self, app):
+    def test_success_pushes_imported_config_and_adopts_the_watchlist(self, app):
         imported_cfg = {"offline_mode": True, "kraken_db": "/field/db"}
         payload = {
             "_click": 1,
             "result": {"success": True, "imported_config": imported_cfg},
         }
+        # The imported configuration becomes the configuration service's
+        # (plan 4b), which the tab's copy follows.
+        from tests.dash_test_utils import hold_config
+        service = hold_config({})
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-             patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
+             patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None) as adopt_wl:
             out = self._fn(app)(payload)
         init_off.assert_called_once_with(True)
-        reload_wm.assert_called_once_with(imported_cfg)
-        # Outputs: (import-result children, app-config data)
-        assert out[1] == imported_cfg
+        adopt_wl.assert_called_once_with(payload["result"])
+        # Outputs: (import-result children, app-config data, config-version)
+        assert {k: out[1][k] for k in imported_cfg} == imported_cfg
+        assert {k: service.config()[k] for k in imported_cfg} == imported_cfg
 
     def test_failure_leaves_app_config_untouched(self, app):
         from dash import no_update
 
         payload = {"_click": 1, "result": {"success": False, "warnings": ["x"]}}
         with patch("nanometa_live.app.app._init_offline_mode") as init_off, \
-             patch.object(prep, "_reload_watchlists_from_config") as reload_wm:
+             patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None) as adopt_wl:
             out = self._fn(app)(payload)
         assert not init_off.called
-        assert not reload_wm.called
+        assert not adopt_wl.called
         assert out[1] is no_update
 
     def test_success_without_imported_config_skips_store(self, app):
@@ -175,7 +176,7 @@ class TestFinalizeImportRefreshesApp:
 
         payload = {"_click": 1, "result": {"success": True}}
         with patch("nanometa_live.app.app._init_offline_mode"), \
-             patch.object(prep, "_reload_watchlists_from_config"):
+             patch("nanometa_live.core.workflow.bundle_adoption._adopt_bundle_watchlist", return_value=None):
             out = self._fn(app)(payload)
         assert out[1] is no_update
 
@@ -216,43 +217,6 @@ class TestVerifyRenderer:
             {"success": True, "blockers": [], "warnings": []}
         )
         assert alert.color == "success"
-
-
-class TestWizardStepIsBackground:
-    def test_run_wizard_step_declares_background_and_running(self):
-        """Step 7 runs a full bundle export; on the request thread that
-        freezes the UI for up to ~30 min with no cancel. The decorator must
-        declare background=True plus running feedback."""
-        src = Path(prep.__file__).read_text()
-        # The decorator block immediately preceding `def run_wizard_step`.
-        m = re.search(
-            r"@app\.callback\((?P<deco>[^@]*?)\)\s*\n\s*def run_wizard_step\(",
-            src,
-            re.DOTALL,
-        )
-        assert m, "run_wizard_step callback not found"
-        deco = m.group("deco")
-        assert "background=True" in deco
-        assert "running=" in deco
-        assert "watchlist-entries-snapshot" in deco, (
-            "worker singletons are empty; the step executor needs the "
-            "snapshot for the watchlist-dependent steps"
-        )
-
-
-class TestWizardWarningBadge:
-    def test_warning_state_renders_visible_badge(self, app):
-        fn = get_callback_fn(
-            app, "wizard-overall-progress.value",
-            input_contains="wizard-step-state",
-        )
-        state = {"steps": {"0": "warning", "1": "pending"}}
-        statuses, _pct, _label = fn(state)
-        text = _alert_text(statuses[0])
-        assert text.strip(), (
-            "a step that ran-with-warnings must be visually distinct from "
-            "one never run"
-        )
 
 
 class TestExportProgress:
@@ -342,7 +306,7 @@ class TestImportWorkerHome:
         bundle.write_bytes(b"x" * 64)
         fn = get_callback_fn(
             app, "import-bundle-result-store.data",
-            input_contains="import-bundle-btn",
+            input_contains="import-bundle-request",
         )
         manager = MagicMock()
         manager.import_bundle.return_value = {"success": True, "warnings": []}

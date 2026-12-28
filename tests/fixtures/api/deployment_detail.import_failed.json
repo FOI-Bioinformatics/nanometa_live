@@ -1,0 +1,16 @@
+{
+  "action_items": [],
+  "blockers": [],
+  "kind": "bundle_import",
+  "needs_confirmation": [],
+  "notes": [],
+  "path": "/home/operator/Downloads/mobile_lab_bundle.tar.gz",
+  "refusal": null,
+  "restart_note": null,
+  "size_text": null,
+  "stage_links": [],
+  "state": "failed",
+  "warnings": [
+    "Bundle was built on Linux/x86_64 but field machine is Darwin/arm64. Pre-warmed conda envs and bundled binaries will likely not work. Plan to rebuild conda envs from environment.yml on the field machine."
+  ]
+}

@@ -106,7 +106,7 @@ class TestAlertBanner:
         banner = create_species_alert_banner([{"name": "E. coli"}])
         assert isinstance(banner, dbc.Alert)
         assert banner.color == "warning"
-        assert "1 watched species with reads" in str(banner.children)
+        assert "1 watched organism with reads" in str(banner.children)
 
     def test_more_than_five_summarised(self):
         species = [{"name": f"sp{i}"} for i in range(7)]
@@ -152,8 +152,15 @@ class TestFilterDetectedSpecies:
             {"taxid": 561, "name": "Escherichia", "rank": "G",
              "cumul_reads": 100, "reads": 100, "%": 50.0},
         ])
-        # Genus-rank row must not count as a species detection.
-        assert filter_detected_species(df, [{"taxid": 561, "name": "Escherichia"}]) == []
+        # A row above species rank counts only as the own row of an entry
+        # that names it (design of 2026-12-11): a watched genus is listed,
+        # a species entry the genus merely contains is not.
+        assert filter_detected_species(
+            df, [{"taxid": 562, "name": "Escherichia coli"}]) == []
+        (own,) = filter_detected_species(
+            df, [{"taxid": 561, "name": "Escherichia"}])
+        assert (own["name"], own["reads"], own["rank"]) == (
+            "Escherichia", 100, "G")
 
 
 class TestGetAllWatchlistWithDetection:
@@ -174,3 +181,135 @@ class TestGetAllWatchlistWithDetection:
         assert by_taxid[99999]["reads"] == 0
         # Detected entries sort first.
         assert out[0]["ncbi_taxid"] == 562
+
+
+# --------------------------------------------------------------------------- #
+# A raw report taxid is an NCBI taxid only on an NCBI database
+# --------------------------------------------------------------------------- #
+
+#: A GTDB-numbered row at 1392, an organism unrelated to B. anthracis (GTDB
+#: Kraken2 builds number their taxa from 1, so small NCBI taxids collide).
+COLLISION_ROW = {"taxid": 1392, "name": "Gtdbus otherus", "rank": "S",
+                 "cumul_reads": 40, "reads": 40, "%": 4.0}
+GRAFTED_ROW = {"taxid": 4005020, "name": "Bacillus_A anthracis", "rank": "S",
+               "cumul_reads": 600, "reads": 600, "%": 60.0}
+
+
+def _profile_collection(taxids_are_ncbi):
+    """A loaded mapping collection with no mappings and this profile;
+    None (no database indexed) for ``taxids_are_ncbi=None``."""
+    from types import SimpleNamespace
+    from nanometa_live.core.taxonomy.database_profile import DatabaseProfile
+    if taxids_are_ncbi is None:
+        return None
+    return SimpleNamespace(
+        mappings={}, profile=DatabaseProfile(taxids_are_ncbi=taxids_are_ncbi))
+
+
+@pytest.fixture
+def anthracis_manager(monkeypatch):
+    """A loaded manager holding B. anthracis (NCBI 1392) with no database
+    taxid, the way an entry looks before its database node is resolved."""
+    from nanometa_live.core.watchlist import watchlist_manager
+    from tests.organism_trees import build_watchlist_manager
+    manager = build_watchlist_manager([
+        {"taxid": 1392, "name": "Bacillus anthracis", "threat_level": "high",
+         "enabled": True, "alert_threshold": 10}])
+    monkeypatch.setattr(watchlist_manager, "_watchlist_manager", manager)
+    return manager
+
+
+def _with_profile(monkeypatch, taxids_are_ncbi):
+    monkeypatch.setattr(
+        "nanometa_live.core.taxonomy.taxid_mapping.get_mapping_collection",
+        lambda: _profile_collection(taxids_are_ncbi))
+
+
+def _anthracis_card(rows, watchlist=()):
+    out = get_all_watchlist_with_detection(_kraken_df(rows), list(watchlist))
+    [card] = [e for e in out if e["ncbi_taxid"] == 1392]
+    return card
+
+
+class TestARawTaxidIsTrustedOnlyOnAnNcbiDatabase:
+    """``get_all_watchlist_with_detection`` matched an entry's NCBI taxid
+    against the report's taxid column whatever the database: on a GTDB
+    database row 1392 ("Gtdbus otherus") made the B. anthracis card read
+    DETECTED with that row's 40 reads, in Dash and on the React page."""
+
+    @pytest.mark.parametrize("profile", [False, None])
+    def test_not_detected_on_a_non_ncbi_or_unknown_database(
+            self, anthracis_manager, monkeypatch, profile):
+        _with_profile(monkeypatch, profile)
+        card = _anthracis_card([COLLISION_ROW])
+        assert (card["detected"], card["reads"]) == (False, 0)
+        assert filter_detected_species(_kraken_df([COLLISION_ROW]), []) == []
+
+    def test_detected_by_taxid_on_an_ncbi_database(
+            self, anthracis_manager, monkeypatch):
+        _with_profile(monkeypatch, True)
+        card = _anthracis_card([COLLISION_ROW])
+        assert (card["detected"], card["reads"]) == (True, 40)
+        assert [e["taxid"] for e in filter_detected_species(
+            _kraken_df([COLLISION_ROW]), [])] == [1392]
+
+    @pytest.mark.parametrize("profile", [True, False, None])
+    def test_an_entry_with_its_own_db_taxid_matches_on_every_database(
+            self, monkeypatch, profile):
+        from nanometa_live.core.watchlist import watchlist_manager
+        from tests.organism_trees import build_watchlist_manager
+        manager = build_watchlist_manager([
+            {"taxid": 1392, "name": "Bacillus anthracis", "enabled": True,
+             "threat_level": "high", "db_taxid": 4005020}])
+        monkeypatch.setattr(watchlist_manager, "_watchlist_manager", manager)
+        _with_profile(monkeypatch, profile)
+        card = _anthracis_card([COLLISION_ROW, GRAFTED_ROW])
+        assert (card["detected"], card["reads"]) == (True, 600)
+
+    @pytest.mark.parametrize("profile,expected", [
+        (False, (False, 0)), (None, (False, 0)), (True, (True, 40))])
+    def test_the_legacy_watchlist_loop_follows_the_profile(
+            self, monkeypatch, profile, expected):
+        """The snapshot-less path a background worker takes: an empty
+        manager and the Store's watchlist."""
+        empty = MagicMock()
+        empty.get_active_entries.return_value = {}
+        monkeypatch.setattr(mh, "get_watchlist_manager", lambda: empty)
+        _with_profile(monkeypatch, profile)
+        card = _anthracis_card([COLLISION_ROW],
+                               [{"taxid": 1392, "name": "Bacillus anthracis"}])
+        assert (card["detected"], card["reads"]) == expected
+        detected = filter_detected_species(
+            _kraken_df([COLLISION_ROW]),
+            [{"taxid": 1392, "name": "Bacillus anthracis"}])
+        assert bool(detected) == expected[0]
+
+
+@pytest.mark.parametrize("profile,expected", [
+    (False, (False, 0)), (True, (True, 40))])
+def test_the_organisms_view_follows_the_profile(
+        anthracis_manager, monkeypatch, tmp_path, profile, expected):
+    """Through ``gather_organisms``, which the Dash tab and the API both
+    render: the watched card and the watched banner."""
+    import os
+    import time
+    from nanometa_live.core.utils.loader_utils import clear_all_loader_caches
+    from nanometa_live.viewmodels.organisms import gather_organisms
+    kraken = tmp_path / "kraken2"
+    kraken.mkdir()
+    report = kraken / "barcode01.kraken2.report.txt"
+    report.write_text(" 90.00\t360\t360\tU\t0\tunclassified\n"
+                      " 10.00\t40\t0\tR\t1\troot\n"
+                      " 10.00\t40\t40\tS\t1392\t  Gtdbus otherus\n")
+    old = time.time() - 60
+    for path in (report, kraken, tmp_path):
+        os.utime(path, (old, old))
+    _with_profile(monkeypatch, profile)
+    clear_all_loader_caches()
+    view = gather_organisms(config={"results_output_directory":
+                                    str(tmp_path)},
+                            sample="barcode01", main_dir=str(tmp_path))
+    clear_all_loader_caches()
+    [card] = [w for w in view.watched if w.ncbi_taxid == 1392]
+    assert (card.detected, card.reads) == expected
+    assert (view.watched_banner is not None) == expected[0]

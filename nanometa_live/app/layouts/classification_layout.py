@@ -27,6 +27,8 @@ def create_classification_layout() -> html.Div:
         # Apply), so it needs this explicit signal to redraw at the new floor
         # instead of the value it captured before the rescale landed.
         dcc.Store(id='classification-autoscale-applied', data=None),
+        # The results fingerprint the chart callback last drew in this tab.
+        dcc.Store(id='classification-rendered-fp'),
 
         # Header row with title, view toggle, and color scheme
         dbc.Row([

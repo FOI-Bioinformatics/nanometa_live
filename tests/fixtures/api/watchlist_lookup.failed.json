@@ -1,0 +1,9 @@
+{
+  "candidates": [],
+  "job_id": "0123456789abcdef0123456789abcdef",
+  "lookup": null,
+  "name": "Francisella tularensis",
+  "offline": false,
+  "sentence": "The lookup could not be completed (RuntimeError).",
+  "state": "failed"
+}

@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "orphan",
+    "level": "danger",
+    "message": "A pipeline started by an earlier Nanometa Live session is still running in /results/demo (Nextflow PID 4242, started 2026-11-30T10:00:00). Its results keep arriving in that folder but this session is not attached to it. Wait for it to finish, or stop it first with: kill 4242",
+    "title": "A pipeline from an earlier session is still running"
+  }
+}

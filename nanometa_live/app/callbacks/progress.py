@@ -18,10 +18,6 @@ from nanometa_live.core.utils.sample_detector import get_available_samples, get_
 from nanometa_live.core.utils.loader_utils import check_data_freshness
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
-from nanometa_live.app.utils.debounce import (
-    should_skip_update, get_trigger_type,
-    interval_render_is_redundant, mark_rendered,
-)
 from nanometa_live.app.app import background_callback_manager
 
 
@@ -101,18 +97,19 @@ def register_progress(app, backend_manager):
     # Auto-Navigation on Analysis Completion
     # ========================================================================
 
-    # Track the last error string we surfaced to avoid re-toasting
-    # the same message on every status poll. Status writes are
-    # serialised in BackendManager so this dict-of-one is sufficient.
-    _last_analyze_error = {"text": None}
-
     @app.callback(
         Output("toast-message", "data", allow_duplicate=True),
+        # The error text this tab last toasted, so it is not toasted again
+        # on every status poll. A closure value did this for the whole
+        # process, and only the first tab to see an error showed it
+        # (2026-11-28).
+        Output("analyze-error-toasted", "data"),
         Input("backend-status", "data"),
         State("app-config", "data"),
+        State("analyze-error-toasted", "data"),
         prevent_initial_call=True,
     )
-    def emit_analyze_error_toast(status, config):
+    def emit_analyze_error_toast(status, config, toasted=None):
         """Surface pipeline errors as a toast that names the path the
         Kraken2 loader scanned and the glob patterns it tried.
 
@@ -124,14 +121,15 @@ def register_progress(app, backend_manager):
         the operator can verify with ``ls``.
         """
         if not status or status.get("pipeline_status") != "error":
-            return no_update
+            # Out of the error state: the same error in a later run is
+            # news again.
+            return no_update, (None if toasted is not None else no_update)
         errors = status.get("errors") or []
         if not errors:
-            return no_update
+            return no_update, no_update
         error_text = "; ".join(errors)
-        if error_text == _last_analyze_error["text"]:
-            return no_update
-        _last_analyze_error["text"] = error_text
+        if error_text == toasted:
+            return no_update, no_update
 
         main_dir = ""
         if config:
@@ -164,26 +162,23 @@ def register_progress(app, backend_manager):
             "type": "error",
             "title": "Analysis error",
             "message": message,
-        }
+        }, error_text
 
     @app.callback(
         [
             Output("tabs", "active_tab", allow_duplicate=True),
             Output("previous-running-state", "data"),
             Output("toast-message", "data", allow_duplicate=True),
-            Output("user-stop-requested", "data", allow_duplicate=True),
         ],
         Input("backend-status", "data"),
         [
             State("previous-running-state", "data"),
             State("tabs", "active_tab"),
             State("app-config", "data"),
-            State("user-stop-requested", "data"),
         ],
         prevent_initial_call=True,
     )
-    def auto_navigate_on_completion(status, prev_running, current_tab, config,
-                                    user_stopped):
+    def auto_navigate_on_completion(status, prev_running, current_tab, config):
         """
         Navigate to the Dashboard when analysis completes -- but only if the
         operator is on a Setup tab.
@@ -194,15 +189,18 @@ def register_progress(app, backend_manager):
         untouched and only show the completion toast. Switching focus out from
         under them was a reported annoyance.
 
-        The transition alone cannot say WHY the run ended. ``user-stop-requested``
-        is raised by handle_stop_confirmation on a successful operator stop, so
-        an abort is announced as stopped rather than as "has finished. Results
-        are up to date." -- which claimed a complete dataset for a truncated
-        one. The flag is consumed here (reset to False) and also cleared when a
-        new run starts, so it can never carry over onto a later natural finish.
+        The transition alone cannot say WHY the run ended; the run's own
+        record does. A stop (from this tab, another tab, the API or the
+        inactivity backstop) leaves ``stopped_run`` and ``stop_reason`` in
+        the status, and is announced as stopped rather than as "has
+        finished. Results are up to date." -- which claimed a complete
+        dataset for a truncated one. A per-tab flag raised by this tab's
+        Stop missed every other stop (Correction R4). A run that ended in
+        error is not announced here ("has finished. Results are up to
+        date." was untrue for it): the error toast is its announcement.
         """
         if not status:
-            return no_update, False, no_update, no_update
+            return no_update, False, no_update
 
         is_running = bool(status.get("running", False))
 
@@ -219,8 +217,13 @@ def register_progress(app, backend_manager):
         # Use explicit bool() to guard against truthy non-boolean values in the store
         if bool(prev_running) and not is_running:
             analysis_name = config.get("analysis_name", "Analysis") if config else "Analysis"
-            stopped_by_operator = bool(user_stopped)
-            if stopped_by_operator:
+            stopped = bool(status.get("stopped_run") or status.get("stop_reason"))
+            if not stopped and status.get("pipeline_status") == "error":
+                # Announced by emit_analyze_error_toast alone: a second
+                # toast-message write on one update drops one (plan 4a T9).
+                tab = "dashboard-tab" if current_tab not in RESULTS_TABS else no_update
+                return tab, new_prev_state, no_update
+            if stopped:
                 title = "Analysis Stopped"
                 ended = f"{analysis_name} was stopped before it finished"
                 caveat = " Results are partial."
@@ -228,35 +231,29 @@ def register_progress(app, backend_manager):
                 title = "Analysis Complete"
                 ended = f"{analysis_name} has finished"
                 caveat = " Results are up to date."
-            # Consume the flag whichever branch we take below.
-            clear_flag = False if stopped_by_operator else no_update
             # Stay put when already viewing results; only pull the operator to
             # the Dashboard from a Setup tab (config/watchlist/deployment).
             if current_tab in RESULTS_TABS:
                 toast_msg = {
-                    "type": "warning" if stopped_by_operator else "success",
+                    "type": "warning" if stopped else "success",
                     "title": title,
                     "message": f"{ended}.{caveat}",
                 }
-                return no_update, new_prev_state, toast_msg, clear_flag
+                return no_update, new_prev_state, toast_msg
             toast_msg = {
-                "type": "warning" if stopped_by_operator else "success",
+                "type": "warning" if stopped else "success",
                 "title": title,
                 "message": f"{ended}.{caveat} Viewing results on Dashboard.",
             }
-            return "dashboard-tab", new_prev_state, toast_msg, clear_flag
-
-        # A new run has started: drop any stale abort flag so this run's own
-        # ending is classified on its own evidence.
-        clear_flag = False if (is_running and user_stopped) else no_update
+            return "dashboard-tab", new_prev_state, toast_msg
 
         # No navigation needed. Only write the tracker store when the
         # running flag actually changed (e.g. transition into running);
         # writing an unchanged value on every backend-status poll would
         # mark the store dirty and re-fire downstream subscribers each tick.
         if new_prev_state == bool(prev_running):
-            return no_update, no_update, no_update, clear_flag
-        return no_update, new_prev_state, no_update, clear_flag
+            return no_update, no_update, no_update
+        return no_update, new_prev_state, no_update
 
     # ========================================================================
     # Welcome Modal (first-run onboarding)

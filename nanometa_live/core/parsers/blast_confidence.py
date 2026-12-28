@@ -9,12 +9,17 @@ This is a heuristic confidence in the *classification* (is this really the
 organism the reads were assigned to?), NOT a statistical confidence interval.
 The amplicon/concentrated case is handled explicitly: a short conserved locus
 legitimately shows low genome-wide breadth, so breadth is not held against it
-and a caveat is attached instead.
+and a caveat is attached instead. The breadth is the fraction of the reference
+covered (the PAF-derived genome breadth), never per-read query coverage; when
+it was not measured the component is left out and the reasons say so.
 """
 
 from __future__ import annotations
 
 from typing import Dict, List
+
+#: The reason stated when the reference coverage was not measured.
+BREADTH_NOT_MEASURED_REASON = "Reference coverage was not measured for this result."
 
 
 def classification_confidence(
@@ -23,6 +28,7 @@ def classification_confidence(
     subject_agreement: float,
     n_reads: int,
     is_concentrated: bool = False,
+    breadth_measured: bool = True,
 ) -> Dict[str, object]:
     """Return a confidence verdict for a BLAST-validated (sample, taxid).
 
@@ -35,6 +41,9 @@ def classification_confidence(
         n_reads: Number of validated reads supporting the call.
         is_concentrated: True for an amplicon / concentrated-coverage locus,
             where low genome-wide breadth is expected and not penalised.
+        breadth_measured: False when the reference coverage was not measured
+            for this result; ``coverage_breadth`` is then ignored, the breadth
+            component is left out of the score and the reasons state it.
 
     Returns:
         ``{"level": "high"|"moderate"|"low", "score": float, "reasons": [str]}``
@@ -69,8 +78,12 @@ def classification_confidence(
                        "(possible mixed or ambiguous classification).")
 
     # Breadth component: only meaningful for whole-genome coverage. For an
-    # amplicon, low breadth is expected, so it is excluded and noted.
-    if is_concentrated:
+    # amplicon, low breadth is expected, so it is excluded and noted. When it
+    # was not measured, it is excluded and that is stated.
+    if not breadth_measured:
+        breadth_score = None
+        reasons.append(BREADTH_NOT_MEASURED_REASON)
+    elif is_concentrated:
         breadth_score = None
         reasons.append("Concentrated (amplicon-like) coverage: genome-wide "
                        "breadth is expectedly low and not penalised. A short "

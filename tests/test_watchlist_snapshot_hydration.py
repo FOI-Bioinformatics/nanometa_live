@@ -37,6 +37,7 @@ pytestmark = pytest.mark.callback
 #: stages the file and no longer touches the session.
 MUTATORS = (
     "finalize_watchlist_import", "add_custom_species", "handle_edit_modal",
+    "handle_remove_custom",
 )
 
 

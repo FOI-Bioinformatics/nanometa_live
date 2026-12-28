@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "no_folder",
+    "level": "danger",
+    "message": "Could not determine the results folder for this run. Set the Run name or the Results folder in the Configuration tab and try again.",
+    "title": "Results folder unknown"
+  }
+}

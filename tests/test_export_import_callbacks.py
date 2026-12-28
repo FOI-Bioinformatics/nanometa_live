@@ -40,7 +40,7 @@ class TestExportBundleReadinessGate:
     """The readiness gate branches + the singleton-snapshot regression guard."""
 
     def _fn(self, app):
-        return get_callback_fn(app, "export-result.children", input_contains="export-bundle-btn")
+        return get_callback_fn(app, "export-result.children", input_contains="export-bundle-request")
 
     def _drive(self, app, report, snapshot):
         checker = MagicMock()
@@ -103,6 +103,21 @@ class TestRenderImportResult:
         assert "Offline mode activated" in str(out)
         assert "Action required" not in str(out)
 
+    def test_success_states_that_a_restart_needs_the_imported_file(self):
+        """Boot reads the configuration given with --config, never
+        last-session.yaml, so an imported configuration is used after a
+        restart only when the app is started with the file the import wrote
+        (plan 4b, Task 10)."""
+        out = _render_import_result({
+            "success": True, "warnings": [],
+            "config_path": "/field/home/config.yaml",
+        })
+        assert ("After a restart, Nanometa Live uses this configuration only "
+                "when it is started with --config /field/home/config.yaml.") in str(out)
+        # An import that wrote no configuration file names none.
+        assert "--config" not in str(
+            _render_import_result({"success": True, "warnings": []}))
+
     def test_db_hash_mismatch_renders_regenerate_button(self):
         out = _render_import_result({
             "success": True, "warnings": [], "db_hash_mismatch": True,
@@ -143,7 +158,7 @@ class TestImportBundleWorker:
     def _fn(self, app):
         return get_callback_fn(
             app, "import-bundle-result-store.data",
-            input_contains="import-bundle-btn",
+            input_contains="import-bundle-request",
         )
 
     def _drive(self, app, result, tmp_path):
@@ -216,7 +231,7 @@ class TestRegenerateMappingsCallback:
     def _fn(self, app):
         return get_callback_fn(
             app, "regenerate-mappings-result.children",
-            input_contains="regenerate-mappings-btn",
+            input_contains="regenerate-mappings-request",
         )
 
     def test_prefers_import_db_and_forwards_snapshot(self, app):

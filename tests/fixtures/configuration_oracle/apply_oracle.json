@@ -1,0 +1,2759 @@
+{
+ "current": {
+  "analysis_name": "oracle run",
+  "nanopore_output_directory": "<root>/input",
+  "results_output_directory": "",
+  "results_dir_override": "",
+  "species_of_interest": [],
+  "negative_control_samples": [],
+  "update_interval_seconds": 10,
+  "idle_update_interval_seconds": 60,
+  "gui_port": 8050,
+  "taxonomic_hierarchy_letters": [
+   "D",
+   "P",
+   "C",
+   "O",
+   "F",
+   "G",
+   "S"
+  ],
+  "default_hierarchy_letters": [
+   "D",
+   "C",
+   "G",
+   "S"
+  ],
+  "default_reads_per_level": 10,
+  "max_cpus": null,
+  "kraken_db": "<root>/db",
+  "blast_validation": true,
+  "validation_method": "minimap2",
+  "e_val_cutoff": 0.01,
+  "validation_hit_rate_threshold": 0.5,
+  "validation_identity_threshold": 90.0,
+  "minimap2_preset": "map-ont",
+  "minimap2_min_mapq": 30,
+  "min_reads_for_validation": 10,
+  "data_dir": "<root>/data",
+  "project_dir": "",
+  "genome_cache_dir": "<root>/genomes",
+  "external_kraken2_db": "",
+  "local_package_management": null,
+  "conda_frontend": "mamba",
+  "main_dir": "<root>/viewed",
+  "qc_tool": "chopper",
+  "chopper_minlength": 1000,
+  "chopper_quality": 10,
+  "chopper_maxlength": null,
+  "filtlong_min_length": 1000,
+  "skip_nanoplot": false,
+  "enable_assembly": false,
+  "assembler": "flye",
+  "assembly_scope": "metagenome",
+  "assembly_min_depth": 30,
+  "assembly_batch_interval": 10,
+  "assembly_allow_low_depth": false,
+  "kraken2_enable_incremental": true,
+  "batch_chunking": true,
+  "batch_first_chunk_files": 1,
+  "batch_chunk_growth": 2.0,
+  "kraken2_task_memory_gb": null,
+  "kraken2_confidence": 0.0,
+  "kraken2_minimum_hit_groups": 0,
+  "enable_krona_plots": false,
+  "enable_nanopore_stats_mqc": false,
+  "offline_mode": false,
+  "auto_report": true,
+  "processing_mode": "batch",
+  "sample_handling": "by_barcode",
+  "sample_name": "sample",
+  "pipeline_profile": "conda",
+  "pipeline_source": "remote:dev",
+  "max_file_age_minutes": null,
+  "realtime_timeout_minutes": 60,
+  "batch_size": 1,
+  "min_batch_size": 1,
+  "visualization_only": true
+ },
+ "base": {
+  "nanopore_dir": "<root>/input",
+  "processing_mode": "batch",
+  "sample_handling": "by_barcode",
+  "sample_name": "sample",
+  "negative_controls": [],
+  "kraken_db": "<root>/db",
+  "analysis_name": "oracle run",
+  "results_dir": "",
+  "pipeline_profile": "conda",
+  "blast_validation": true,
+  "validation_method": "minimap2",
+  "e_value_cutoff": 0.01,
+  "minimap2_preset": "map-ont",
+  "minimap2_min_mapq": 30,
+  "validation_identity": 90.0,
+  "min_reads_for_validation": 10,
+  "genome_cache_dir": "<root>/genomes",
+  "pipeline_source_type": "remote",
+  "pipeline_branch": "dev",
+  "pipeline_local_path": "",
+  "realtime_timeout_minutes": 60,
+  "max_file_age_minutes": "",
+  "min_reads_per_level": 10,
+  "memory_mapping": true,
+  "enable_assembly": false,
+  "assembler": "flye",
+  "assembly_scope": "metagenome",
+  "assembly_min_depth": 30,
+  "assembly_batch_interval": 10,
+  "assembly_allow_low_depth": false,
+  "chopper_minlength": 1000,
+  "chopper_quality": 10,
+  "filtlong_minlength": 1000,
+  "chopper_maxlength": null,
+  "kraken2_confidence": 0.0,
+  "kraken2_hitgroups": 0,
+  "qc_tool": "chopper",
+  "skip_nanoplot": false,
+  "kraken2_incremental": true,
+  "batch_chunking": true,
+  "enable_krona": false,
+  "enable_nanopore_stats": false,
+  "update_interval": 10,
+  "cores": "",
+  "gui_port": 8050
+ },
+ "cases": [
+  {
+   "name": "base",
+   "overrides": {},
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "nanopore_blank",
+   "overrides": {
+    "nanopore_dir": ""
+   },
+   "keys": [
+    "nanopore_output_directory"
+   ],
+   "errors": [
+    "Nanopore Sequence Data Folder (input) is required"
+   ],
+   "config": null
+  },
+  {
+   "name": "kraken_blank",
+   "overrides": {
+    "kraken_db": ""
+   },
+   "keys": [
+    "kraken_db"
+   ],
+   "errors": [
+    "Kraken2 Database is required"
+   ],
+   "config": null
+  },
+  {
+   "name": "both_blank",
+   "overrides": {
+    "nanopore_dir": "",
+    "kraken_db": ""
+   },
+   "keys": [
+    "nanopore_output_directory",
+    "kraken_db"
+   ],
+   "errors": [
+    "Nanopore Sequence Data Folder (input) is required",
+    "Kraken2 Database is required"
+   ],
+   "config": null
+  },
+  {
+   "name": "nanopore_missing",
+   "overrides": {
+    "nanopore_dir": "<root>/missing"
+   },
+   "keys": [
+    "nanopore_output_directory"
+   ],
+   "errors": [
+    "Nanopore directory does not exist: <root>/missing"
+   ],
+   "config": null
+  },
+  {
+   "name": "nanopore_file",
+   "overrides": {
+    "nanopore_dir": "<root>/file.txt"
+   },
+   "keys": [
+    "nanopore_output_directory"
+   ],
+   "errors": [
+    "Nanopore path is not a directory: <root>/file.txt"
+   ],
+   "config": null
+  },
+  {
+   "name": "by_barcode_flat",
+   "overrides": {
+    "nanopore_dir": "<root>/flat",
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode"
+   },
+   "keys": [
+    "nanopore_output_directory"
+   ],
+   "errors": [
+    "By-barcode mode selected but no per-sample subdirectories with FASTQ files found in <root>/flat. by_barcode accepts conventional 'barcode01', 'barcode02', ... and any custom-named folder containing FASTQ files (e.g. 'Turex/', 'Zymo/'). For flat file directories, switch to 'Single sample' or 'Per file' mode. Auto-detection suggests 'per_file' for this directory (Found 1 FASTQ files, treating each as separate sample)."
+   ],
+   "config": null
+  },
+  {
+   "name": "single_sample_barcoded",
+   "overrides": {
+    "processing_mode": "batch",
+    "sample_handling": "single_sample"
+   },
+   "keys": [
+    "nanopore_output_directory"
+   ],
+   "errors": [
+    "No FASTQ files found directly in <root>/input, but per-sample subdirectories exist (barcode01). For per-sample directories, use 'By barcode' handling mode. Auto-detection confirms 'by_barcode' (Found 1 barcode directories with FASTQ files)."
+   ],
+   "config": null
+  },
+  {
+   "name": "realtime_empty_passes",
+   "overrides": {
+    "nanopore_dir": "<root>/empty",
+    "processing_mode": "realtime",
+    "sample_handling": "by_barcode"
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/empty",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "realtime",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "kraken_missing",
+   "overrides": {
+    "kraken_db": "<root>/missing"
+   },
+   "keys": [
+    "kraken_db"
+   ],
+   "errors": [
+    "Kraken2 database does not exist: <root>/missing"
+   ],
+   "config": null
+  },
+  {
+   "name": "kraken_file",
+   "overrides": {
+    "kraken_db": "<root>/file.txt"
+   },
+   "keys": [
+    "kraken_db"
+   ],
+   "errors": [
+    "Kraken2 database path is not a directory: <root>/file.txt"
+   ],
+   "config": null
+  },
+  {
+   "name": "kraken_incomplete",
+   "overrides": {
+    "kraken_db": "<root>/baddb"
+   },
+   "keys": [
+    "kraken_db"
+   ],
+   "errors": [
+    "Invalid Kraken2 database format. Missing required files: hash.k2d, opts.k2d, taxo.k2d"
+   ],
+   "config": null
+  },
+  {
+   "name": "update_interval_low",
+   "overrides": {
+    "update_interval": 4
+   },
+   "keys": [
+    "update_interval_seconds"
+   ],
+   "errors": [
+    "Update Interval must be between 5-300 seconds"
+   ],
+   "config": null
+  },
+  {
+   "name": "update_interval_high",
+   "overrides": {
+    "update_interval": 301
+   },
+   "keys": [
+    "update_interval_seconds"
+   ],
+   "errors": [
+    "Update Interval must be between 5-300 seconds"
+   ],
+   "config": null
+  },
+  {
+   "name": "update_interval_fraction",
+   "overrides": {
+    "update_interval": 30.5
+   },
+   "keys": [
+    "update_interval_seconds"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 30.5,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "update_interval_text",
+   "overrides": {
+    "update_interval": "abc"
+   },
+   "keys": [
+    "update_interval_seconds"
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "name": "timeout_low",
+   "overrides": {
+    "realtime_timeout_minutes": 0
+   },
+   "keys": [
+    "realtime_timeout_minutes"
+   ],
+   "errors": [
+    "Realtime Timeout must be between 1-10080 minutes (or empty for no timeout)"
+   ],
+   "config": null
+  },
+  {
+   "name": "timeout_high",
+   "overrides": {
+    "realtime_timeout_minutes": 10081
+   },
+   "keys": [
+    "realtime_timeout_minutes"
+   ],
+   "errors": [
+    "Realtime Timeout must be between 1-10080 minutes (or empty for no timeout)"
+   ],
+   "config": null
+  },
+  {
+   "name": "timeout_text",
+   "overrides": {
+    "realtime_timeout_minutes": "abc"
+   },
+   "keys": [
+    "realtime_timeout_minutes"
+   ],
+   "errors": [
+    "Realtime Timeout must be an integer number of minutes"
+   ],
+   "config": null
+  },
+  {
+   "name": "timeout_empty",
+   "overrides": {
+    "realtime_timeout_minutes": ""
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": null,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "reads_per_level_low",
+   "overrides": {
+    "min_reads_per_level": 0
+   },
+   "keys": [
+    "default_reads_per_level"
+   ],
+   "errors": [
+    "Minimum Reads per Level must be at least 1"
+   ],
+   "config": null
+  },
+  {
+   "name": "reads_per_level_text",
+   "overrides": {
+    "min_reads_per_level": "abc"
+   },
+   "keys": [
+    "default_reads_per_level"
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "name": "evalue_low",
+   "overrides": {
+    "e_value_cutoff": -0.1
+   },
+   "keys": [
+    "e_val_cutoff"
+   ],
+   "errors": [
+    "E-value Cutoff must be between 0-1"
+   ],
+   "config": null
+  },
+  {
+   "name": "evalue_high",
+   "overrides": {
+    "e_value_cutoff": 1.5
+   },
+   "keys": [
+    "e_val_cutoff"
+   ],
+   "errors": [
+    "E-value Cutoff must be between 0-1"
+   ],
+   "config": null
+  },
+  {
+   "name": "cores_low",
+   "overrides": {
+    "cores": 0
+   },
+   "keys": [
+    "max_cpus"
+   ],
+   "errors": [
+    "CPU Cores must be at least 1"
+   ],
+   "config": null
+  },
+  {
+   "name": "cores_text",
+   "overrides": {
+    "cores": "four"
+   },
+   "keys": [
+    "max_cpus"
+   ],
+   "errors": [
+    "CPU Cores must be a whole number"
+   ],
+   "config": null
+  },
+  {
+   "name": "cores_empty",
+   "overrides": {
+    "cores": ""
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "port_low",
+   "overrides": {
+    "gui_port": 80
+   },
+   "keys": [
+    "gui_port"
+   ],
+   "errors": [
+    "GUI Port must be between 1024-65535"
+   ],
+   "config": null
+  },
+  {
+   "name": "port_high",
+   "overrides": {
+    "gui_port": 70000
+   },
+   "keys": [
+    "gui_port"
+   ],
+   "errors": [
+    "GUI Port must be between 1024-65535"
+   ],
+   "config": null
+  },
+  {
+   "name": "port_text",
+   "overrides": {
+    "gui_port": "abc"
+   },
+   "keys": [
+    "gui_port"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "name": "mapq_low",
+   "overrides": {
+    "minimap2_min_mapq": -1
+   },
+   "keys": [
+    "minimap2_min_mapq"
+   ],
+   "errors": [
+    "Alignment Confidence (MAPQ) must be between 0-60"
+   ],
+   "config": null
+  },
+  {
+   "name": "mapq_high",
+   "overrides": {
+    "minimap2_min_mapq": 61
+   },
+   "keys": [
+    "minimap2_min_mapq"
+   ],
+   "errors": [
+    "Alignment Confidence (MAPQ) must be between 0-60"
+   ],
+   "config": null
+  },
+  {
+   "name": "identity_low",
+   "overrides": {
+    "validation_identity": -1
+   },
+   "keys": [
+    "validation_identity_threshold"
+   ],
+   "errors": [
+    "Validation identity must be between 0-100%"
+   ],
+   "config": null
+  },
+  {
+   "name": "identity_high",
+   "overrides": {
+    "validation_identity": 101
+   },
+   "keys": [
+    "validation_identity_threshold"
+   ],
+   "errors": [
+    "Validation identity must be between 0-100%"
+   ],
+   "config": null
+  },
+  {
+   "name": "confidence_low",
+   "overrides": {
+    "kraken2_confidence": -0.1
+   },
+   "keys": [
+    "kraken2_confidence"
+   ],
+   "errors": [
+    "Kraken2 confidence must be between 0.0-1.0"
+   ],
+   "config": null
+  },
+  {
+   "name": "confidence_high",
+   "overrides": {
+    "kraken2_confidence": 1.1
+   },
+   "keys": [
+    "kraken2_confidence"
+   ],
+   "errors": [
+    "Kraken2 confidence must be between 0.0-1.0"
+   ],
+   "config": null
+  },
+  {
+   "name": "hitgroups_low",
+   "overrides": {
+    "kraken2_hitgroups": -1
+   },
+   "keys": [
+    "kraken2_minimum_hit_groups"
+   ],
+   "errors": [
+    "Kraken2 minimum hit groups must be 0 or greater"
+   ],
+   "config": null
+  },
+  {
+   "name": "hitgroups_high",
+   "overrides": {
+    "kraken2_hitgroups": 11
+   },
+   "keys": [
+    "kraken2_minimum_hit_groups"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 11,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "hitgroups_text",
+   "overrides": {
+    "kraken2_hitgroups": "abc"
+   },
+   "keys": [
+    "kraken2_minimum_hit_groups"
+   ],
+   "errors": [
+    "Kraken2 minimum hit groups must be a whole number"
+   ],
+   "config": null
+  },
+  {
+   "name": "minlength_low",
+   "overrides": {
+    "chopper_minlength": 0
+   },
+   "keys": [
+    "chopper_minlength"
+   ],
+   "errors": [
+    "Chopper minimum length must be 1 or greater (the pipeline rejects 0; 1 disables the filter)"
+   ],
+   "config": null
+  },
+  {
+   "name": "minlength_high",
+   "overrides": {
+    "chopper_minlength": 50001
+   },
+   "keys": [
+    "chopper_minlength"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 50001,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "quality_low",
+   "overrides": {
+    "chopper_quality": -1
+   },
+   "keys": [
+    "chopper_quality"
+   ],
+   "errors": [
+    "Minimum mean read quality must be between 0-50"
+   ],
+   "config": null
+  },
+  {
+   "name": "quality_high",
+   "overrides": {
+    "chopper_quality": 51
+   },
+   "keys": [
+    "chopper_quality"
+   ],
+   "errors": [
+    "Minimum mean read quality must be between 0-50"
+   ],
+   "config": null
+  },
+  {
+   "name": "filtlong_low",
+   "overrides": {
+    "filtlong_minlength": 0
+   },
+   "keys": [
+    "filtlong_min_length"
+   ],
+   "errors": [
+    "Filtlong minimum length must be 1 or greater (the pipeline rejects 0; 1 disables the filter)"
+   ],
+   "config": null
+  },
+  {
+   "name": "filtlong_high",
+   "overrides": {
+    "filtlong_minlength": 50001
+   },
+   "keys": [
+    "filtlong_min_length"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 50001,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "maxlength_below_min",
+   "overrides": {
+    "chopper_minlength": 1000,
+    "chopper_maxlength": 500
+   },
+   "keys": [
+    "chopper_maxlength"
+   ],
+   "errors": [
+    "Maximum read length must be at least the minimum read length (leave it empty for no limit)"
+   ],
+   "config": null
+  },
+  {
+   "name": "maxlength_empty",
+   "overrides": {
+    "chopper_maxlength": ""
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "file_age_low",
+   "overrides": {
+    "max_file_age_minutes": -1
+   },
+   "keys": [
+    "max_file_age_minutes"
+   ],
+   "errors": [
+    "Maximum file age must be 0 or greater"
+   ],
+   "config": null
+  },
+  {
+   "name": "file_age_text",
+   "overrides": {
+    "max_file_age_minutes": "abc"
+   },
+   "keys": [
+    "max_file_age_minutes"
+   ],
+   "errors": [
+    "Maximum file age must be an integer number of minutes"
+   ],
+   "config": null
+  },
+  {
+   "name": "file_age_empty",
+   "overrides": {
+    "max_file_age_minutes": ""
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "validation_reads_low",
+   "overrides": {
+    "min_reads_for_validation": 0
+   },
+   "keys": [
+    "min_reads_for_validation"
+   ],
+   "errors": [
+    "Minimum reads to offer validation must be at least 1"
+   ],
+   "config": null
+  },
+  {
+   "name": "depth_low",
+   "overrides": {
+    "assembly_min_depth": -1
+   },
+   "keys": [
+    "assembly_min_depth"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": -1.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "depth_high",
+   "overrides": {
+    "assembly_min_depth": 1001
+   },
+   "keys": [
+    "assembly_min_depth"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 1001.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "depth_text",
+   "overrides": {
+    "assembly_min_depth": "abc"
+   },
+   "keys": [
+    "assembly_min_depth"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "name": "depth_zero",
+   "overrides": {
+    "assembly_min_depth": 0
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 0.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "interval_low",
+   "overrides": {
+    "assembly_batch_interval": -1
+   },
+   "keys": [
+    "assembly_batch_interval"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": -1,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "interval_high",
+   "overrides": {
+    "assembly_batch_interval": 1001
+   },
+   "keys": [
+    "assembly_batch_interval"
+   ],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 1001,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "interval_text",
+   "overrides": {
+    "assembly_batch_interval": "abc"
+   },
+   "keys": [
+    "assembly_batch_interval"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "name": "interval_zero",
+   "overrides": {
+    "assembly_batch_interval": 0
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 0,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "source_local_missing",
+   "overrides": {
+    "pipeline_source_type": "local",
+    "pipeline_local_path": "<root>/missing"
+   },
+   "keys": [
+    "pipeline_local_path"
+   ],
+   "errors": [
+    "Local pipeline path does not exist: <root>/missing"
+   ],
+   "config": null
+  },
+  {
+   "name": "source_local_blank",
+   "overrides": {
+    "pipeline_source_type": "local",
+    "pipeline_local_path": ""
+   },
+   "keys": [
+    "pipeline_local_path"
+   ],
+   "errors": [
+    "Local pipeline path is required when 'Local Path' is selected"
+   ],
+   "config": null
+  },
+  {
+   "name": "source_local_ok",
+   "overrides": {
+    "pipeline_source_type": "local",
+    "pipeline_local_path": "<root>/nanometanf"
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "<root>/nanometanf",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "source_remote_no_branch",
+   "overrides": {
+    "pipeline_source_type": "remote",
+    "pipeline_branch": ""
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:master",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "source_url_blank",
+   "overrides": {
+    "pipeline_source_type": "url",
+    "pipeline_local_path": "  "
+   },
+   "keys": [
+    "pipeline_local_path"
+   ],
+   "errors": [
+    "A pipeline source is required: choose a branch or a local folder."
+   ],
+   "config": null
+  },
+  {
+   "name": "source_url_kept",
+   "overrides": {
+    "pipeline_source_type": "url",
+    "pipeline_local_path": "https://example.org/nanometanf"
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "https://example.org/nanometanf",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "several",
+   "overrides": {
+    "nanopore_dir": "",
+    "gui_port": 80,
+    "kraken2_hitgroups": -1
+   },
+   "keys": [
+    "nanopore_output_directory",
+    "gui_port",
+    "kraken2_minimum_hit_groups"
+   ],
+   "errors": [
+    "Nanopore Sequence Data Folder (input) is required",
+    "GUI Port must be between 1024-65535",
+    "Kraken2 minimum hit groups must be 0 or greater"
+   ],
+   "config": null
+  },
+  {
+   "name": "number_and_source",
+   "overrides": {
+    "gui_port": 80,
+    "pipeline_source_type": "local",
+    "pipeline_local_path": "<root>/missing"
+   },
+   "keys": [
+    "gui_port",
+    "pipeline_local_path"
+   ],
+   "errors": [
+    "GUI Port must be between 1024-65535"
+   ],
+   "config": null
+  },
+  {
+   "name": "negative_controls_trimmed",
+   "overrides": {
+    "negative_controls": [
+     " barcode16 ",
+     "",
+     "  "
+    ]
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [
+     "barcode16"
+    ],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "sample_name_blank",
+   "overrides": {
+    "sample_name": "  "
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/oracle_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "results_override",
+   "overrides": {
+    "results_dir": "<root>/elsewhere"
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "oracle run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<root>/elsewhere",
+    "results_dir_override": "<root>/elsewhere",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  },
+  {
+   "name": "name_moves_results",
+   "overrides": {
+    "analysis_name": "Second run"
+   },
+   "keys": [],
+   "errors": [],
+   "config": {
+    "analysis_name": "Second run",
+    "nanopore_output_directory": "<root>/input",
+    "results_output_directory": "<home>/nanometa_results/Second_run",
+    "results_dir_override": "",
+    "species_of_interest": [],
+    "negative_control_samples": [],
+    "update_interval_seconds": 10,
+    "idle_update_interval_seconds": 60,
+    "gui_port": 8050,
+    "taxonomic_hierarchy_letters": [
+     "D",
+     "P",
+     "C",
+     "O",
+     "F",
+     "G",
+     "S"
+    ],
+    "default_hierarchy_letters": [
+     "D",
+     "C",
+     "G",
+     "S"
+    ],
+    "default_reads_per_level": 10,
+    "max_cpus": null,
+    "kraken_db": "<root>/db",
+    "blast_validation": true,
+    "validation_method": "minimap2",
+    "e_val_cutoff": 0.01,
+    "validation_hit_rate_threshold": 0.5,
+    "validation_identity_threshold": 90.0,
+    "minimap2_preset": "map-ont",
+    "minimap2_min_mapq": 30,
+    "min_reads_for_validation": 10,
+    "data_dir": "<root>/data",
+    "project_dir": "",
+    "genome_cache_dir": "<root>/genomes",
+    "external_kraken2_db": "",
+    "local_package_management": null,
+    "conda_frontend": "mamba",
+    "main_dir": "<root>/viewed",
+    "qc_tool": "chopper",
+    "chopper_minlength": 1000,
+    "chopper_quality": 10,
+    "chopper_maxlength": null,
+    "filtlong_min_length": 1000,
+    "skip_nanoplot": false,
+    "enable_assembly": false,
+    "assembler": "flye",
+    "assembly_scope": "metagenome",
+    "assembly_min_depth": 30.0,
+    "assembly_batch_interval": 10,
+    "assembly_allow_low_depth": false,
+    "kraken2_enable_incremental": true,
+    "batch_chunking": true,
+    "batch_first_chunk_files": 1,
+    "batch_chunk_growth": 2.0,
+    "kraken2_task_memory_gb": null,
+    "kraken2_confidence": 0.0,
+    "kraken2_minimum_hit_groups": 0,
+    "enable_krona_plots": false,
+    "enable_nanopore_stats_mqc": false,
+    "offline_mode": false,
+    "auto_report": true,
+    "processing_mode": "batch",
+    "sample_handling": "by_barcode",
+    "sample_name": "sample",
+    "pipeline_profile": "conda",
+    "pipeline_source": "remote:dev",
+    "max_file_age_minutes": null,
+    "realtime_timeout_minutes": 60,
+    "batch_size": 1,
+    "min_batch_size": 1,
+    "visualization_only": false,
+    "kraken_memory_mapping": true
+   }
+  }
+ ]
+}

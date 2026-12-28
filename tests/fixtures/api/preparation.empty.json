@@ -1,0 +1,125 @@
+{
+  "database": {
+    "complete": false,
+    "configured": false,
+    "coverage_summary": null,
+    "coverage_warnings": [],
+    "detected_by": null,
+    "last_scan_at": null,
+    "mapped": 0,
+    "mapping_count_text": "0 species mapped",
+    "name": null,
+    "nomenclature": null,
+    "overridden": false,
+    "profile_label": null,
+    "taxids_are_ncbi": null,
+    "total": 0,
+    "type_text": "No database scanned",
+    "unmapped": 0
+  },
+  "delete_all": {
+    "count": 0,
+    "outside_watchlist": 0,
+    "sentence": "The genome cache holds no genome; nothing will be deleted."
+  },
+  "delete_refused": null,
+  "genomes": {
+    "counts": {
+      "missing": 0,
+      "present": 0,
+      "size_bytes": 0,
+      "size_text": "0 MB",
+      "wanted": 0,
+      "with_blast": 0
+    },
+    "empty_sentence": "No watchlist organism is switched on.",
+    "page": 1,
+    "page_size": 25,
+    "pages": 1,
+    "rows": [],
+    "show": "missing",
+    "total_rows": 0
+  },
+  "message": null,
+  "offline": false,
+  "running": null,
+  "stages": [
+    {
+      "fact": "No Kraken2 database is configured.",
+      "label": "Verifying Kraken2 database",
+      "record": null,
+      "stage": "verify_db",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "No Kraken2 database is configured.",
+      "label": "Building taxonomy index",
+      "record": null,
+      "stage": "build_index",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "No Kraken2 database is configured.",
+      "label": "Generating taxid mappings",
+      "record": null,
+      "stage": "generate_mappings",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "No watchlist organism is switched on.",
+      "label": "Downloading reference genomes",
+      "record": null,
+      "stage": "download_genomes",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "No reference genome of the switched-on watchlist is present, so there is no BLAST database to build.",
+      "label": "Building BLAST databases",
+      "record": null,
+      "stage": "build_blast_dbs",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "No taxonomy cache snapshot is on disk.",
+      "label": "Caching taxonomy data",
+      "record": null,
+      "stage": "cache_taxonomy",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "2 of 3 tools that preparation runs here were found.",
+      "label": "Checking external tools",
+      "record": null,
+      "stage": "check_tools",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "The readiness checklist states the current result.",
+      "label": "Running readiness check",
+      "record": null,
+      "stage": "readiness_check",
+      "status_label": "Not run"
+    }
+  ],
+  "state": "ok",
+  "tools": [
+    {
+      "found": true,
+      "label": "NCBI datasets CLI",
+      "purpose": "downloading reference genomes",
+      "tool": "datasets"
+    },
+    {
+      "found": true,
+      "label": "BLAST+ toolkit",
+      "purpose": "building BLAST databases",
+      "tool": "makeblastdb"
+    },
+    {
+      "found": false,
+      "label": "kraken2-inspect",
+      "purpose": "building the taxonomy index",
+      "tool": "kraken2-inspect"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "acknowledgement": {
+    "button": "Acknowledge",
+    "can": true,
+    "text": null
+  },
+  "alert_reads": 600,
+  "alert_reads_text": "The alert counts 600 reads in all samples.",
+  "entry": {
+    "db_taxid": null,
+    "taxid": 1392
+  },
+  "epoch": 7,
+  "opened_from": "alert",
+  "report": {
+    "abundance": 36.59,
+    "abundance_text": "36.6%",
+    "across_samples_text": "600 reads in 1 sample",
+    "action": "Follow laboratory biosafety protocols",
+    "action_level": "warning",
+    "annotation": "",
+    "bsl": "BSL-3",
+    "category": "Custom",
+    "common_name": "Anthrax",
+    "detected_in_text": "barcode01 (600 reads)",
+    "entry_key": null,
+    "generated_at": 1790000000.0,
+    "generated_at_text": "2026-09-21 14:13",
+    "gtdb_lineage_text": null,
+    "lineage_text": null,
+    "name": "Bacillus anthracis",
+    "ncbi_taxid": 1392,
+    "notes": [
+      "Causative agent of anthrax. Spore-forming bacterium."
+    ],
+    "read_support": "high",
+    "read_support_label": "High",
+    "read_support_tooltip": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+    "reads": 600,
+    "references": [
+      {
+        "label": "NCBI Taxonomy",
+        "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=1392"
+      },
+      {
+        "label": "Select Agents (FSAP)",
+        "url": "https://www.selectagents.gov/sat/list.htm"
+      }
+    ],
+    "result": null,
+    "samples": [
+      {
+        "display_name": "barcode01",
+        "name": "barcode01",
+        "negative_control": false,
+        "reads": 600
+      }
+    ],
+    "samples_total_reads": 600,
+    "shown_taxid": 1392,
+    "state": "pathogen",
+    "taxid": 4005020,
+    "taxid_validation_label": "Not looked up",
+    "threat_label": "HIGH RISK THREAT LEVEL",
+    "threat_level": "high",
+    "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+    "tone": "alarm",
+    "validation": []
+  },
+  "results_dir": "/results/demo",
+  "sample": "All Samples"
+}

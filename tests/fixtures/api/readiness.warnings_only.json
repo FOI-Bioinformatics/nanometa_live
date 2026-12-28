@@ -1,0 +1,46 @@
+{
+  "badge": {
+    "label": "Ready",
+    "level": "ready",
+    "note": null
+  },
+  "blocks_start": [],
+  "checked": true,
+  "checks": [
+    {
+      "message": "Valid database at kraken2_demo",
+      "name": "Kraken2 Database",
+      "passed": true,
+      "severity": "critical"
+    },
+    {
+      "message": "The database takes 69% of this machine's memory (database 11.0 GB, memory 16 GB). It fits only with memory mapping, the classifier runs one task at a time, and a retry without memory mapping will not fit.",
+      "name": "Database Memory",
+      "passed": false,
+      "severity": "warning"
+    },
+    {
+      "message": "Input directory does not exist: /nonexistent/fastq_pass",
+      "name": "Input Directory",
+      "passed": false,
+      "severity": "warning"
+    },
+    {
+      "message": "Cannot create output directory (parent does not exist): /nonexistent/results_demo",
+      "name": "Output Directory",
+      "passed": false,
+      "severity": "warning"
+    }
+  ],
+  "computed_at": 1790000000.0,
+  "epoch": 7,
+  "error": null,
+  "ready": true,
+  "summary": {
+    "critical_failures": 0,
+    "failed": 3,
+    "passed": 1,
+    "total": 4,
+    "warnings": 3
+  }
+}

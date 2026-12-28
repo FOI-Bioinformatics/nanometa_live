@@ -1,0 +1,99 @@
+{
+  "epoch": 7,
+  "error": null,
+  "results_dir": "/results/demo",
+  "view": {
+    "assembly": {
+      "assemblies": [],
+      "declined": [
+        {
+          "depth": 1.9,
+          "depth_percent": 6.333333333333333,
+          "depth_tone": "caution",
+          "detail": "Estimated depth 1.9x is below the 30x required. About 56 Mb more sequence is needed.",
+          "reason": "insufficient_depth",
+          "reason_label": "insufficient depth",
+          "required_depth": 30.0,
+          "sample": "barcode06",
+          "shortfall_bases": 56000000,
+          "target": "barcode06, taxid 263",
+          "taxid": 263
+        },
+        {
+          "depth": null,
+          "depth_percent": null,
+          "depth_tone": null,
+          "detail": "No reads were assigned to this target.",
+          "reason": "no_reads",
+          "reason_label": "no reads",
+          "required_depth": null,
+          "sample": "barcode07",
+          "shortfall_bases": null,
+          "target": "barcode07",
+          "taxid": null
+        }
+      ],
+      "declined_message": "",
+      "declined_title": "",
+      "failed_message": "",
+      "failed_tasks": [],
+      "failed_title": "",
+      "message": "The pipeline measured the reads available for each target and declined rather than publishing contigs that would read as a genome.",
+      "state": "declined",
+      "title": "Not enough sequence to assemble",
+      "unrecognised": [],
+      "unrecognised_title": ""
+    },
+    "multiqc_key": null,
+    "performance": null,
+    "pipeline_reports": [
+      {
+        "content_stamp": null,
+        "description": "Verdict, pathogen screening, validation and QC summary written when the run ends (self-contained HTML).",
+        "key": "operator_report",
+        "label": "Run Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Aggregated QC + classification across all samples and tools.",
+        "key": "multiqc",
+        "label": "MultiQC Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Per-task CPU / memory / runtime and success/failure summary.",
+        "key": "exec_report",
+        "label": "Nextflow Execution Report",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Gantt-style task execution over time.",
+        "key": "exec_timeline",
+        "label": "Execution Timeline",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      },
+      {
+        "content_stamp": null,
+        "description": "Tab-separated per-task metrics (status, duration, memory).",
+        "key": "exec_trace",
+        "label": "Execution Trace",
+        "label_not_produced": "Not produced",
+        "produced": false,
+        "url": null
+      }
+    ],
+    "pipeline_reports_note": "No pipeline reports found in this results directory. MultiQC and the Nextflow execution report appear here after a run completes.",
+    "taxpasta": null
+  }
+}

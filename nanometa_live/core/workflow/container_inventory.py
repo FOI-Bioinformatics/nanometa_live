@@ -20,11 +20,17 @@ import yaml
 logger = logging.getLogger(__name__)
 
 
-# Singularity URLs are matched at depot.galaxyproject.org. Other
-# registries (e.g. quay.io) are not in scope for the Singularity-image
-# bundle path.
+# Singularity URLs: the Galaxy depot's images, the Wave blobs on
+# community-cr-prod.seqera.io that current nf-core modules name in their
+# singularity branch (a direct .sif download, as the depot's), and a
+# Wave image named by oras://. Nextflow looks for the image under the
+# name made from this URL, so a module that names one must be bundled
+# by it, not by its docker fallback.
 _SINGULARITY_URL_RE = re.compile(
-    r"https://depot\.galaxyproject\.org/singularity/[^'\"\s]+"
+    r"(?:https://(?:depot\.galaxyproject\.org/singularity/"
+    r"|community-cr-prod\.seqera\.io/docker/registry/v2/blobs/)"
+    r"|oras://community\.wave\.seqera\.io/)"
+    r"[^'\"\s]+"
 )
 # Docker references covered: biocontainers (legacy quay.io path),
 # community.wave.seqera.io (modern nf-core default), and bare quay.io

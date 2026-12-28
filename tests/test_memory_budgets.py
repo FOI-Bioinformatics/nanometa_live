@@ -204,3 +204,71 @@ class TestEndurancePlateau:
             f"cache grew {after_first} -> {after_endurance} bytes across "
             "rewrites; superseded versions are accumulating"
         )
+
+
+class TestAFrameCountsOnce:
+    """Every parsed report is held twice, by the per-file cache and as the
+    last-good stand-in, and it is one object. The budget used to count it in
+    both, and evicted the per-file entries first although that freed no
+    memory: once the frames passed half the budget each new report emptied
+    the per-file cache, and the changed barcode's whole history was parsed
+    again (review of 2026-11-27: 11 parses for one new batch)."""
+
+    def _reports(self, tmp_path, n):
+        paths = []
+        for i in range(n):
+            p = tmp_path / "kraken2" / f"b{i:02d}.kraken2.report.txt"
+            _write_report(p)
+            paths.append(str(p))
+        return paths
+
+    def _unique_bytes(self):
+        with cl._report_frame_cache_lock:
+            frames = {id(f): f for f in list(cl._report_frame_cache.values())
+                      + list(cl._last_good_frame.values())}
+        return int(sum(f.memory_usage(deep=True).sum() for f in frames.values()))
+
+    def test_one_report_is_counted_once(self, tmp_path):
+        (path,) = self._reports(tmp_path, 1)
+        frame = cl._parse_kraken2_report(path)
+        assert cl.report_frame_cache_bytes() == int(
+            frame.memory_usage(deep=True).sum())
+
+    def test_under_pressure_one_new_report_evicts_one_not_all(self, tmp_path,
+                                                              monkeypatch):
+        paths = self._reports(tmp_path, 7)
+        size = int(cl._parse_kraken2_report(paths[0]).memory_usage(deep=True).sum())
+        monkeypatch.setattr(cl, "_FRAME_CACHE_BUDGET_BYTES", size * 5 + size // 2)
+        for p in paths[1:5]:
+            cl._parse_kraken2_report(p)
+        assert len(cl._report_frame_cache) == 5
+        cl._parse_kraken2_report(paths[5])
+        cl._parse_kraken2_report(paths[6])
+        with cl._report_frame_cache_lock:
+            cached = [k[0] for k in cl._report_frame_cache]
+        assert cached == [os.path.realpath(p) for p in paths[2:]], (
+            "the five most recent reports stay; the oldest two went")
+        assert cl.report_frame_cache_bytes() <= size * 5 + size // 2
+
+    def test_the_evicted_report_gives_its_memory_back(self, tmp_path, monkeypatch):
+        paths = self._reports(tmp_path, 4)
+        size = int(cl._parse_kraken2_report(paths[0]).memory_usage(deep=True).sum())
+        monkeypatch.setattr(cl, "_FRAME_CACHE_BUDGET_BYTES", size * 2 + size // 2)
+        for p in paths[1:]:
+            cl._parse_kraken2_report(p)
+        assert self._unique_bytes() <= size * 2 + size // 2
+        with cl._report_frame_cache_lock:
+            assert os.path.realpath(paths[0]) not in cl._last_good_frame
+
+    def test_the_running_total_matches_the_frames_held(self, tmp_path, monkeypatch):
+        paths = self._reports(tmp_path, 8)
+        monkeypatch.setattr(cl, "_REPORT_FRAME_CACHE_MAX", 5)
+        for round_no in range(3):
+            for p in paths:
+                _write_report(type(tmp_path)(p),
+                              REPORT.replace("1000", str(2000 + round_no)),
+                              age=90 - round_no)
+                cl._parse_kraken2_report(p)
+        assert cl.report_frame_cache_bytes() == self._unique_bytes()
+        cl.clear_report_frame_cache()
+        assert cl.report_frame_cache_bytes() == 0

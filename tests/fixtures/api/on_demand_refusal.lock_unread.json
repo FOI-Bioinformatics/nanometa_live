@@ -1,0 +1,5 @@
+{
+  "code": "lock_unread",
+  "detail": "Whether an analysis is writing these results could not be read: the results folder's run lock cannot be opened. Nothing is validated until it can.",
+  "title": "Run lock not readable"
+}

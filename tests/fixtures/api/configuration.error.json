@@ -1,0 +1,12 @@
+{
+  "epoch": 7,
+  "notice": null,
+  "refusal": {
+    "fields": {},
+    "level": "danger",
+    "message": "The configuration could not be read: RuntimeError.",
+    "title": "Error"
+  },
+  "stale": null,
+  "view": null
+}

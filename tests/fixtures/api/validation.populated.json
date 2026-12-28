@@ -1,0 +1,253 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "batch": {
+      "available": true,
+      "batch": null,
+      "mode": "cumulative",
+      "options": [
+        {
+          "label": "Batch 2",
+          "value": "2"
+        },
+        {
+          "label": "Batch 1",
+          "value": "1"
+        }
+      ],
+      "overflow_text": null
+    },
+    "blast": {
+      "checks": 4,
+      "checks_text": "Checks: 4 (sample and organism pairs); species: 4",
+      "checks_without_total": 0,
+      "confirmed": 2,
+      "failed": 0,
+      "failed_text": null,
+      "low": 1,
+      "no_data": 0,
+      "partial": 1,
+      "reads_text": "8,650 of 10,250 reads validated (84.4%)",
+      "reads_total": 10250,
+      "reads_validated": 8650,
+      "species": 4
+    },
+    "blast_message": null,
+    "blast_state": "results",
+    "blast_title": null,
+    "chart_keys": [
+      "barcode01|1773|blast",
+      "barcode01|1280|blast",
+      "barcode05|263|blast"
+    ],
+    "chart_remainder_text": null,
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "diagnosis": null,
+    "identity_below_reference_text": null,
+    "identity_chart_empty_text": null,
+    "message": "",
+    "minimap2": {
+      "checks": 3,
+      "checks_text": "Checks: 3 (sample and organism pairs); species: 3",
+      "checks_without_total": 0,
+      "confirmed": 3,
+      "failed": 0,
+      "failed_text": null,
+      "low": 0,
+      "no_data": 0,
+      "partial": 0,
+      "reads_text": "10,950 of 11,500 reads validated (95.2%)",
+      "reads_total": 11500,
+      "reads_validated": 10950,
+      "species": 3
+    },
+    "read_groups": [
+      {
+        "count": 2,
+        "header": "-- barcode01 (2 species) --",
+        "label": "barcode01 (2 species)",
+        "sample": "barcode01"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode03 (1 species) --",
+        "label": "barcode03 (1 species)",
+        "sample": "barcode03"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode05 (1 species) --",
+        "label": "barcode05 (1 species)",
+        "sample": "barcode05"
+      }
+    ],
+    "reference_identity": 90.0,
+    "reference_label": "90% minimum for confidence",
+    "rows": [
+      {
+        "alignment_length_mean": null,
+        "alignment_length_mean_text": "--",
+        "badge": "Confirmed",
+        "detail_text": "",
+        "explanation": "Strong match to reference genome",
+        "identity_below_reference": false,
+        "identity_max": null,
+        "identity_mean": 97.5,
+        "identity_min": null,
+        "identity_range_text": "",
+        "identity_text": "97.5%",
+        "key": "barcode01|1773|blast",
+        "method": "both",
+        "percent_validated": 91.4,
+        "percent_validated_text": "91.4%",
+        "read_alignment": 0.9,
+        "read_alignment_text": "90.0%",
+        "reads_text": "3,200 of 3,500",
+        "reference_accession": "",
+        "reference_length": null,
+        "sample_id": "barcode01",
+        "species": "Mycobacterium tuberculosis",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 1773,
+        "total_reads": 3500,
+        "validated_reads": 3200
+      },
+      {
+        "alignment_length_mean": 2149.3162037037036,
+        "alignment_length_mean_text": "2149",
+        "badge": "Partial",
+        "detail_text": "Identity range 87.3-98.0% | Mean align 2149 bp",
+        "explanation": "Some evidence, may need more data",
+        "identity_below_reference": false,
+        "identity_max": 98.01,
+        "identity_mean": 93.0,
+        "identity_min": 87.34,
+        "identity_range_text": "87.3-98.0",
+        "identity_text": "93.0%",
+        "key": "barcode01|1280|blast",
+        "method": "blast",
+        "percent_validated": 64.3,
+        "percent_validated_text": "64.3%",
+        "read_alignment": 0.55,
+        "read_alignment_text": "55.0%",
+        "reads_text": "1,800 of 2,800",
+        "reference_accession": "",
+        "reference_length": null,
+        "sample_id": "barcode01",
+        "species": "Staphylococcus aureus",
+        "status": "partial",
+        "status_rank": 1,
+        "taxid": 1280,
+        "total_reads": 2800,
+        "validated_reads": 1800
+      },
+      {
+        "alignment_length_mean": null,
+        "alignment_length_mean_text": "--",
+        "badge": "Low Confidence",
+        "detail_text": "",
+        "explanation": "Weak match - treat with caution",
+        "identity_below_reference": null,
+        "identity_max": null,
+        "identity_mean": null,
+        "identity_min": null,
+        "identity_range_text": "",
+        "identity_text": "--",
+        "key": "barcode03|562|blast",
+        "method": "blast",
+        "percent_validated": 0.0,
+        "percent_validated_text": "0.0%",
+        "read_alignment": null,
+        "read_alignment_text": "--",
+        "reads_text": "0 of 150",
+        "reference_accession": "",
+        "reference_length": null,
+        "sample_id": "barcode03",
+        "species": "Escherichia coli",
+        "status": "low",
+        "status_rank": 2,
+        "taxid": 562,
+        "total_reads": 150,
+        "validated_reads": 0
+      },
+      {
+        "alignment_length_mean": 2207.148483476686,
+        "alignment_length_mean_text": "2207",
+        "badge": "Confirmed",
+        "detail_text": "Identity range 92.8-100.0% | Mean align 2207 bp",
+        "explanation": "Strong match to reference genome",
+        "identity_below_reference": false,
+        "identity_max": 100.0,
+        "identity_mean": 97.71276143051153,
+        "identity_min": 92.79,
+        "identity_range_text": "92.8-100.0",
+        "identity_text": "97.7%",
+        "key": "barcode05|263|blast",
+        "method": "blast",
+        "percent_validated": 96.05263157894737,
+        "percent_validated_text": "96.1%",
+        "read_alignment": null,
+        "read_alignment_text": "--",
+        "reads_text": "3,650 of 3,800",
+        "reference_accession": "",
+        "reference_length": null,
+        "sample_id": "barcode05",
+        "species": "Francisella tularensis",
+        "status": "confirmed",
+        "status_rank": 0,
+        "taxid": 263,
+        "total_reads": 3800,
+        "validated_reads": 3650
+      }
+    ],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "sort_options": [
+      {
+        "label": "Validation %",
+        "value": "percent_validated"
+      },
+      {
+        "label": "Read Count",
+        "value": "validated_reads"
+      },
+      {
+        "label": "Identity %",
+        "value": "percent_identity_mean"
+      },
+      {
+        "label": "Species Name",
+        "value": "species"
+      }
+    ],
+    "state": "ok",
+    "status_filters": [
+      {
+        "label": "All",
+        "value": "all"
+      },
+      {
+        "label": "Confirmed",
+        "value": "confirmed"
+      },
+      {
+        "label": "Partial",
+        "value": "partial"
+      },
+      {
+        "label": "Low Confidence",
+        "value": "low"
+      },
+      {
+        "label": "No Data",
+        "value": "no_data"
+      },
+      {
+        "label": "Failed",
+        "value": "failed"
+      }
+    ]
+  }
+}

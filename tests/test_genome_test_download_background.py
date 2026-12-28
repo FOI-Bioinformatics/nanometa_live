@@ -25,7 +25,7 @@ def app():
 def _spec(app):
     for cb_id, spec in app.callback_map.items():
         if "genome-test-result" in cb_id and \
-                "test-genome-download-btn" in str(spec.get("inputs")):
+                "test-genome-download-request" in str(spec.get("inputs")):
             return spec
     raise AssertionError("test_genome_download callback not found")
 
@@ -33,7 +33,7 @@ def _spec(app):
 def _fn(app):
     return get_callback_fn(
         app, "genome-test-result.children",
-        input_contains="test-genome-download-btn",
+        input_contains="test-genome-download-request",
     )
 
 

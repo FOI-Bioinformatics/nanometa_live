@@ -239,7 +239,7 @@ class TestTheBannerReportsUnmeasuredSamples:
         from tests.test_verdict_banner_callback import _run_verdict_banner, _sample
 
         monkeypatch.setattr(
-            "nanometa_live.app.tabs.dashboard_tab.unmeasured_samples",
+            "nanometa_live.viewmodels.verdict.unmeasured_samples",
             lambda *a, **k: ["barcode06"],
         )
         rendered = _run_verdict_banner(
@@ -261,7 +261,7 @@ class TestTheBannerReportsUnmeasuredSamples:
         from tests.test_verdict_banner_callback import _run_verdict_banner, _sample
 
         monkeypatch.setattr(
-            "nanometa_live.app.tabs.dashboard_tab.unmeasured_samples",
+            "nanometa_live.viewmodels.verdict.unmeasured_samples",
             lambda *a, **k: [],
         )
         rendered = _run_verdict_banner(
@@ -385,11 +385,11 @@ class TestTheBannerAttributesASpreadThinDetection:
 
         # The floored build finds nothing, as on the live run.
         monkeypatch.setattr(
-            "nanometa_live.app.tabs.dashboard_tab.get_per_sample_organisms_cached",
+            "nanometa_live.viewmodels.verdict.get_per_sample_organisms_cached",
             lambda *a, **k: {},
         )
         monkeypatch.setattr(
-            "nanometa_live.app.tabs.dashboard_tab.unmeasured_samples",
+            "nanometa_live.viewmodels.verdict.unmeasured_samples",
             lambda *a, **k: [],
         )
         monkeypatch.setattr(
@@ -447,9 +447,13 @@ class TestTheSecondLookAsksAboutTheRightOrganism:
             _capture,
         )
         monkeypatch.setattr(
-            "nanometa_live.app.tabs.dashboard_tab.unmeasured_samples",
+            "nanometa_live.viewmodels.verdict.unmeasured_samples",
             lambda *a, **k: [],
         )
+        # An NCBI database, where the NCBI taxid is a fallback report taxid.
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.database_profile."
+            "loaded_database_taxids_are_ncbi", lambda: True)
 
         detections = [
             # Listed first, resolves fine, and sorts LAST on read count.

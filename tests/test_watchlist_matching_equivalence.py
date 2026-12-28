@@ -19,7 +19,6 @@ Two contracts pinned here:
 """
 
 import pytest
-from unittest.mock import patch
 
 from nanometa_live.core.watchlist.taxonomy_matcher import get_taxonomy_matcher
 from nanometa_live.core.watchlist.watchlist_manager import (
@@ -56,45 +55,44 @@ def manager():
     """A Bioshield-shaped watchlist: 129 entries, every one carrying alt
     names, mixed ranks, one family-level (single-token) entry, one
     operator-set db_taxid, plus deliberate tie-break traps."""
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = WatchlistManager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
+    mgr = WatchlistManager()
+    mgr._entries.clear()
+    mgr._name_index.clear()
 
-        # Tie-break traps: for detected "Xkyz abc", T1 scores 0.85
-        # (genus+species) and T2 -- LATER in iteration order -- scores 0.95
-        # (alt name). The naive loop picks T2 (higher score beats earlier
-        # position). For detected "Foo bar", T3 and T4 both score 0.95;
-        # T3 wins by position (strict > keeps the first).
-        mgr.add_custom_entry(_entry(90001, "Xkyz abc qrs"))                    # T1
-        mgr.add_custom_entry(_entry(90002, "Unrelated thing",
-                                    names_alt=["Xkyz abc"]))                   # T2
-        mgr.add_custom_entry(_entry(90003, "Firstus altus",
-                                    names_alt=["Foo bar"]))                    # T3
-        mgr.add_custom_entry(_entry(90004, "Secondus altus",
-                                    names_alt=["Foo bar"]))                    # T4
+    # Tie-break traps: for detected "Xkyz abc", T1 scores 0.85
+    # (genus+species) and T2 -- LATER in iteration order -- scores 0.95
+    # (alt name). The naive loop picks T2 (higher score beats earlier
+    # position). For detected "Foo bar", T3 and T4 both score 0.95;
+    # T3 wins by position (strict > keeps the first).
+    mgr.add_custom_entry(_entry(90001, "Xkyz abc qrs"))                    # T1
+    mgr.add_custom_entry(_entry(90002, "Unrelated thing",
+                                names_alt=["Xkyz abc"]))                   # T2
+    mgr.add_custom_entry(_entry(90003, "Firstus altus",
+                                names_alt=["Foo bar"]))                    # T3
+    mgr.add_custom_entry(_entry(90004, "Secondus altus",
+                                names_alt=["Foo bar"]))                    # T4
 
-        # Representative clinical shapes.
-        mgr.add_custom_entry(_entry(90005, "Bacillus anthracis", threshold=5,
-                                    threat="critical",
-                                    names_alt=["Bacillus_A anthracis"]))
-        mgr.add_custom_entry(_entry(90006, "Francisella tularensis",
-                                    threshold=8, threat="critical",
-                                    names_alt=["Francisella_A tularensis"]))
-        mgr.add_custom_entry(_entry(90007, "Adenoviridae", threshold=20))      # family
-        mgr.add_custom_entry(_entry(90008, "Yersinia pestis", threat="critical",
-                                    db_taxid=4005555,
-                                    names_alt=["Yersinia_B pestis"]))
+    # Representative clinical shapes.
+    mgr.add_custom_entry(_entry(90005, "Bacillus anthracis", threshold=5,
+                                threat="critical",
+                                names_alt=["Bacillus_A anthracis"]))
+    mgr.add_custom_entry(_entry(90006, "Francisella tularensis",
+                                threshold=8, threat="critical",
+                                names_alt=["Francisella_A tularensis"]))
+    mgr.add_custom_entry(_entry(90007, "Adenoviridae", threshold=20))      # family
+    mgr.add_custom_entry(_entry(90008, "Yersinia pestis", threat="critical",
+                                db_taxid=4005555,
+                                names_alt=["Yersinia_B pestis"]))
 
-        # Filler up to 129 entries, all with alt names like the real list.
-        for i in range(121):
-            mgr.add_custom_entry(_entry(
-                91000 + i, f"Fillerus organismus{i}",
-                names_alt=[f"Fillerus_A organismus{i}",
-                           f"Fillerus organismus{i} subsp typicus"],
-            ))
-        assert len(mgr.get_active_entries()) == 129
-        yield mgr
+    # Filler up to 129 entries, all with alt names like the real list.
+    for i in range(121):
+        mgr.add_custom_entry(_entry(
+            91000 + i, f"Fillerus organismus{i}",
+            names_alt=[f"Fillerus_A organismus{i}",
+                       f"Fillerus organismus{i} subsp typicus"],
+        ))
+    assert len(mgr.get_active_entries()) == 129
+    yield mgr
 
 
 def _rows():
@@ -406,27 +404,25 @@ class TestScaling:
         from nanometa_live.core.watchlist.validation.name_normalizer import (
             get_name_normalizer,
         )
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            mgr = WatchlistManager()
-            mgr._entries.clear()
-            mgr._name_index.clear()
-            for i in range(500):
-                mgr.add_custom_entry(_entry(
-                    500000 + i, f"Bigus organismus{i}",
-                    names_alt=[f"Bigus_A organismus{i}"],
-                ))
-            rows = [{"taxid": 800000 + i, "name": f"Missus taxon{i} extra",
-                     "reads": 50, "abundance": 0.1} for i in range(5000)]
-            normalizer = get_name_normalizer()
-            calls = {"n": 0}
-            orig = normalizer.normalize
+        mgr = WatchlistManager()
+        mgr._entries.clear()
+        mgr._name_index.clear()
+        for i in range(500):
+            mgr.add_custom_entry(_entry(
+                500000 + i, f"Bigus organismus{i}",
+                names_alt=[f"Bigus_A organismus{i}"],
+            ))
+        rows = [{"taxid": 800000 + i, "name": f"Missus taxon{i} extra",
+                 "reads": 50, "abundance": 0.1} for i in range(5000)]
+        normalizer = get_name_normalizer()
+        calls = {"n": 0}
+        orig = normalizer.normalize
 
-            def counting(name):
-                calls["n"] += 1
-                return orig(name)
+        def counting(name):
+            calls["n"] += 1
+            return orig(name)
 
-            monkeypatch.setattr(normalizer, "normalize", counting)
-            above, below = mgr.check_organisms_split(rows)
-            assert above == [] and below == []
-            assert calls["n"] <= 15 * 500 + 8 * 5000, calls["n"]
+        monkeypatch.setattr(normalizer, "normalize", counting)
+        above, below = mgr.check_organisms_split(rows)
+        assert above == [] and below == []
+        assert calls["n"] <= 15 * 500 + 8 * 5000, calls["n"]

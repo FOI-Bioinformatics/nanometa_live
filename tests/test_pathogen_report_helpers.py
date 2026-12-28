@@ -8,9 +8,15 @@ the 2026-06-03 report audit:
   GTDB only when a resolved link exists, and the Federal Select Agent Program
   link always (the live successor to CDC's retired bioterrorism page).
 - ``compute_detection_confidence`` reflects read support, not a placeholder.
-- ``build_detection_meta`` surfaces reported-at, taxonomy-ID validation status,
-  and lineage without conflating taxonomy validation with the confirmatory
-  Validation tab.
+
+The detection-details rows were built by ``build_detection_meta``, removed
+when the dialog came to render the report view (plan 3b, Task 11); their
+words are tested on the view: ``tests/test_viewmodels_pathogen_report.py``
+(``test_taxid_validation_is_labelled_taxonomy_id``,
+``test_generated_at_is_labelled_as_such``,
+``test_more_than_five_samples_are_summarised_as_dash_does``,
+``test_a_gtdb_taxonomy_is_the_lineage_without_one``) and
+``tests/test_dashboard_dual_rendering.py`` (the 17 outputs, row for row).
 """
 
 import json
@@ -20,7 +26,6 @@ import pytest
 from nanometa_live.app.tabs.dashboard_helpers import (
     build_reference_links,
     compute_detection_confidence,
-    build_detection_meta,
     SELECT_AGENTS_URL,
 )
 from nanometa_live.core.utils.genome_manager import _PSEUDO_TAXID_MIN
@@ -88,101 +93,6 @@ class TestConfidence:
         assert compute_detection_confidence(reads) == expected
 
 
-class TestDetectionMeta:
-    """The name check must not read as corroboration of the detection.
-
-    A green "Taxonomy ID: Validated" row sat directly beneath a detection's
-    read counts. It records only that the organism's NAME was found in
-    NCBI/GTDB -- it says nothing about whether the organism is in the loaded
-    Kraken2 database, let alone whether this detection is real. Detection
-    evidence is the read counts and the Validation tab's BLAST/minimap2
-    results (2026-08-19 taxid-verification audit).
-    """
-
-    def test_name_check_is_neutral_not_a_validation_claim(self):
-        rendered = _render(build_detection_meta(
-            detected_at="2026-06-03 17:00",
-            taxonomy_validated=True,
-            validation_date="2026-05-01T12:00:00",
-            lineage=["Bacteria", "Bacillota", "Bacillus anthracis"],
-        ))
-        assert "Reported" in rendered
-        assert "2026-06-03 17:00" in rendered
-        assert "Name check" in rendered
-        assert "NCBI/GTDB" in rendered
-        assert "2026-05-01" in rendered  # date trimmed to 10 chars
-        assert "Bacteria > Bacillota > Bacillus anthracis" in rendered
-        assert "Validated" not in rendered, (
-            "a bare 'Validated' beside a detection reads as confirmation of "
-            "the detection itself"
-        )
-        assert 'color="success"' not in rendered and "success" not in rendered, (
-            "the name check must not carry a green/success badge"
-        )
-
-    def test_on_watchlist_without_lookup_is_neutral(self):
-        rendered = _render(build_detection_meta(
-            detected_at="2026-06-03 17:00", on_watchlist=True,
-        ))
-        assert "Not looked up" in rendered
-        assert "Not yet validated" not in rendered, (
-            "'not yet' implies a pending required step; the lookup is "
-            "optional and impossible on an offline machine"
-        )
-
-    def test_gtdb_taxonomy_fallback_when_no_lineage(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", gtdb_taxonomy="d__Bacteria;p__Bacillota",
-        ))
-        assert "GTDB lineage" in rendered
-        assert "d__Bacteria;p__Bacillota" in rendered
-
-    def test_off_watchlist_no_validation_row(self):
-        rendered = _render(build_detection_meta(
-            detected_at="2026-06-03 17:00", on_watchlist=False,
-        ))
-        assert "Not yet validated" not in rendered
-        assert "Reported" in rendered
-
-
-class TestDetectionMetaSampleBreakdown:
-    """The card that opens this modal is computed over All Samples while the
-    modal's read count follows the selected sample. Without a breakdown the
-    operator sees two numbers that disagree and no explanation."""
-
-    def _breakdown(self, n):
-        return [
-            {"sample": f"barcode{i:02d}", "reads": 100 * (n - i),
-             "abundance": 1.0}
-            for i in range(n)
-        ]
-
-    def test_names_each_sample_with_reads(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", sample_breakdown=self._breakdown(2),
-        ))
-        assert "Detected in" in rendered
-        assert "barcode00" in rendered
-        assert "barcode01" in rendered
-
-    def test_reports_the_cross_sample_total(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", sample_breakdown=self._breakdown(2),
-        ))
-        # 200 + 100 reads across two samples.
-        assert "300 reads in 2 samples" in rendered
-
-    def test_beyond_five_samples_summarised(self):
-        rendered = _render(build_detection_meta(
-            detected_at="t", sample_breakdown=self._breakdown(8),
-        ))
-        assert "+3 more" in rendered
-
-    def test_no_row_without_a_breakdown(self):
-        rendered = _render(build_detection_meta(detected_at="t"))
-        assert "Detected in" not in rendered
-
-
 class TestReportCallback:
     """Wiring-level tests for handle_view_report and the Validation jump.
 
@@ -198,27 +108,37 @@ class TestReportCallback:
         register_dashboard_callbacks(app)
         return app
 
-    def test_view_report_builds_dynamic_links_and_meta(self):
+    def test_view_report_builds_dynamic_links_and_meta(self, tmp_path,
+                                                       monkeypatch):
+        """Opened from an Organisms row of 1392 on an NCBI database. (An
+        alert click on a taxid no card or entry shows opens no report since
+        the dialog renders the report view, whose alert gate refuses it.)"""
         from unittest.mock import MagicMock, patch
         from dash_test_utils import get_callback_fn
+        from nanometa_live.core.utils.loader_utils import (
+            clear_all_loader_caches)
+        from tests.organism_trees import WatchedTaxon, write_results_tree
 
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(tmp_path / "data"))
+        monkeypatch.setattr(
+            "nanometa_live.core.taxonomy.database_profile."
+            "loaded_database_taxids_are_ncbi", lambda: True)
+        results = write_results_tree(
+            tmp_path, ["barcode01"], 20, 5, 2,
+            watched=[WatchedTaxon(1392, "Bacillus anthracis", 50)])
+        clear_all_loader_caches()
         app = self._register()
         fn = get_callback_fn(app, "pathogen-modal-references")
 
-        empty_mgr = MagicMock()
-        empty_mgr.get_active_entries.return_value = {}
-
         with patch(
             "nanometa_live.app.tabs.dashboard_tab.ctx",
-            MagicMock(triggered_id={"type": "pathogen-view-report", "taxid": 1392}),
-        ), patch(
-            "nanometa_live.app.tabs.dashboard_tab.get_watchlist_manager",
-            return_value=empty_mgr,
-        ), patch(
-            "nanometa_live.core.utils.pathogen_database.get_pathogen_by_taxid",
-            return_value=None,  # exercise the Kraken-only (not-found) path
+            MagicMock(triggered_id={"type": "organism-view-report",
+                                    "taxid": 1392},
+                      triggered=[{"value": 1}]),
         ):
-            out = fn([1], [], None, None, False, {}, {}, "All Samples")
+            out = fn([], [1], None,
+                     {"results_output_directory": str(results)}, "barcode01")
+        clear_all_loader_caches()
 
         assert len(out) == 17
         assert out[0] is True  # modal opens

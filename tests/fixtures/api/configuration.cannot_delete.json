@@ -1,0 +1,12 @@
+{
+  "epoch": 7,
+  "notice": null,
+  "refusal": {
+    "fields": {},
+    "level": "warning",
+    "message": "The auto-save configuration cannot be deleted.",
+    "title": "Cannot Delete"
+  },
+  "stale": null,
+  "view": null
+}

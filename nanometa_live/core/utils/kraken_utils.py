@@ -2,125 +2,19 @@
 Kraken utilities for Nanometa Live.
 
 This module provides utility functions for working with Kraken2, including:
-- Downloading and managing Kraken2 databases
+- Checking Kraken2 databases
 - Parsing Kraken2 reports and output files
 - Extracting taxonomic information from Kraken2 results
 """
 
+import contextlib
 import os
 import logging
 import subprocess
-import tarfile
 import shutil
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
-import requests
-
-
-def download_kraken_database(
-    db_info: Dict[str, str], dest_dir: str, offline_mode: bool = False
-) -> Tuple[bool, str, Optional[str]]:
-    """
-    Download a Kraken2 database from the specified URL.
-
-    Args:
-        db_info: Dictionary containing database information (name, url, etc.)
-        dest_dir: Directory to download the database to
-
-    Returns:
-        Tuple of (success, message, extract_path). extract_path is the
-        absolute path of the extracted database directory on success
-        and None on any failure path. Callers (the preparation wizard)
-        use it to write the resolved path back to config["kraken_db"]
-        so the operator does not have to re-type the location they
-        just downloaded -- closes the "I just downloaded a DB but
-        launch says directory not found" gap (DB-6).
-    """
-    db_name = db_info.get("name", "unknown")
-    db_url = db_info.get("database_url")
-
-    if not db_url:
-        return False, f"No download URL provided for database {db_name}", None
-
-    # Guard the capability, not just the caller. This function had no offline
-    # awareness at all and relied on `preparation_tab` checking `offline_mode`
-    # before invoking it -- so any other route here (a CLI path, a new
-    # callback, a retry, a script) reached the network on an air-gapped
-    # machine and the operator waited out a 60 s timeout instead of getting an
-    # accurate refusal. Measured in the C4 sinkhole run: this reached
-    # genome-idx.s3.amazonaws.com identically with offline_mode on and off.
-    if offline_mode:
-        return (
-            False,
-            f"Offline mode is enabled, so database {db_name} cannot be "
-            "downloaded. Transfer the Kraken2 database to this machine "
-            "separately (it is deliberately excluded from deployment bundles "
-            "because of its size) and set its path in the Configuration tab.",
-            None,
-        )
-
-    try:
-        # Create destination directory if it doesn't exist
-        os.makedirs(dest_dir, exist_ok=True)
-
-        # Download to a temporary file first
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".tar.gz") as temp_file:
-            temp_path = temp_file.name
-            logging.info(f"Downloading Kraken2 database {db_name} to {temp_path}")
-
-            # Stream the download to avoid loading the whole file into memory
-            with requests.get(db_url, stream=True, timeout=60) as response:
-                response.raise_for_status()
-                total_size = int(response.headers.get("content-length", 0))
-
-                # Use a small chunk size to show progress
-                chunk_size = 8192
-                downloaded = 0
-
-                for chunk in response.iter_content(chunk_size=chunk_size):
-                    temp_file.write(chunk)
-                    downloaded += len(chunk)
-
-                    # Log progress
-                    if total_size > 0:
-                        percent = downloaded / total_size * 100
-                        if downloaded % (20 * chunk_size) == 0:
-                            logging.info(
-                                f"Downloaded {downloaded / (1024*1024):.1f} MB ({percent:.1f}%)"
-                            )
-
-        # Extract the database
-        extract_dir = os.path.join(dest_dir, db_name)
-        os.makedirs(extract_dir, exist_ok=True)
-
-        logging.info(f"Extracting Kraken2 database to {extract_dir}")
-        with tarfile.open(temp_path, "r:gz") as tar:
-            tar.extractall(path=extract_dir, filter="data")
-
-        # Remove the temporary file
-        os.unlink(temp_path)
-
-        # Validate the extracted database
-        if verify_kraken_db(extract_dir):
-            return (
-                True,
-                f"Successfully downloaded and extracted {db_name} to {extract_dir}",
-                os.path.abspath(extract_dir),
-            )
-        else:
-            return (
-                False,
-                f"Database extraction succeeded but verification failed for {db_name}",
-                None,
-            )
-
-    except requests.exceptions.RequestException as e:
-        return False, f"Error downloading database: {str(e)}", None
-    except tarfile.TarError as e:
-        return False, f"Error extracting database: {str(e)}", None
-    except (FileNotFoundError, PermissionError, OSError) as e:
-        return False, f"I/O error preparing database: {str(e)}", None
 
 
 # Canonical list of files every Kraken2 database is expected to contain.
@@ -211,13 +105,12 @@ def inspect_kraken_db(db_path: str, output_path: str = None) -> Tuple[bool, str]
         # Build the command
         cmd = ["kraken2-inspect", "--db", db_path]
 
-        # If output path is provided, redirect output to a file
+        # If output path is provided, stream into a temporary file in the
+        # same folder and rename it on success: every later index build
+        # trusts an existing inspect.txt, so a failed or timed-out run must
+        # leave no partial file behind.
         if output_path:
-            with open(output_path, "w") as f:
-                result = subprocess.run(
-                    cmd, stdout=f, stderr=subprocess.PIPE, check=True, text=True,
-                    timeout=300,
-                )
+            _inspect_to_file(cmd, output_path)
             return True, f"Inspection report saved to {output_path}"
         else:
             # Otherwise, capture and return the output
@@ -237,6 +130,31 @@ def inspect_kraken_db(db_path: str, output_path: str = None) -> Tuple[bool, str]
         return False, f"kraken2-inspect timed out after {e.timeout}s"
     except (FileNotFoundError, PermissionError, OSError) as e:
         return False, f"Cannot launch kraken2-inspect: {str(e)}"
+
+
+def _inspect_to_file(cmd: List[str], output_path: str) -> None:
+    """Run *cmd* with stdout in a temporary file, then rename it to *output_path*.
+
+    On any failure the temporary file is removed and the exception re-raised,
+    so *output_path* is either the complete output or left as it was.
+    """
+    folder = os.path.dirname(os.path.abspath(output_path))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{os.path.basename(output_path)}.", suffix=".tmp", dir=folder
+    )
+    try:
+        with os.fdopen(fd, "w") as f:
+            subprocess.run(
+                cmd, stdout=f, stderr=subprocess.PIPE, check=True, text=True,
+                timeout=300,
+            )
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_name, output_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def ensure_inspect_file(db_path: str) -> Optional[str]:

@@ -42,3 +42,12 @@ def test_run_server_is_silent_on_loopback(capsys):
     app = type("App", (), {"run": staticmethod(lambda **kw: None)})()
     _run_server(app, host="127.0.0.1", port=8050, debug=False)
     assert capsys.readouterr().err == ""
+
+
+def test_the_reverse_proxy_advice_says_host_and_origin_must_pass_through():
+    # Dash refuses a POST whose Origin is not the page's own Host (R11), so
+    # a proxy that rewrites either header leaves the dashboard unable to
+    # change anything (final fix wave of plan 4a, S-I1).
+    text = exposure_warning("0.0.0.0")
+    assert "reverse proxy" in text
+    assert "Host and Origin" in text

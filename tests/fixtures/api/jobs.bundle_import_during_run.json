@@ -1,0 +1,10 @@
+{
+  "cancellable": true,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "bundle_import",
+  "outcome_text": "A bundle cannot be imported while an analysis is running: the import replaces the reference genomes, BLAST databases, conda environments, pipeline source and container images the run reads. Stop the run or wait for it to finish.",
+  "progress_text": null,
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "failed"
+}

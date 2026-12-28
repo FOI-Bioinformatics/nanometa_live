@@ -7,13 +7,11 @@ on exactly that: the interval-backstop guards in update_main_results and
 update_qc_stats, and update_readiness_state's TTL around its docker/nextflow
 subprocess probes. None of them ever fired.
 
-These tests pin the replacement contract -- the memo round-trips through a
-dcc.Store read as State -- and, in test_module_memo_does_not_cross_process,
-demonstrate the underlying process-boundary fact so the reasoning is not just
-asserted in a comment.
+These tests pin the replacement contract: the memo round-trips through a
+dcc.Store read as State. Since 2026-12-15 every results-driven callback keeps
+its memo that way, background or not, because a process-wide memo also
+recorded renders the browser never applied.
 """
-
-import multiprocessing as mp
 
 import pytest
 
@@ -23,7 +21,7 @@ from nanometa_live.app.utils.debounce import (
     fp_to_store,
     interval_tick_is_redundant_store,
 )
-from nanometa_live.app.callbacks.readiness import _probe_window_is_fresh, _READINESS_TTL
+from nanometa_live.viewmodels.readiness import probe_window_is_fresh, READINESS_TTL_S
 from dash_test_utils import ctx_with
 
 
@@ -71,19 +69,19 @@ class TestReadinessProbeWindow:
 
     def test_fresh_same_fingerprint_skips(self):
         stamp = {"fingerprint": "fp1", "ts": 1000.0}
-        assert _probe_window_is_fresh(stamp, "fp1", 1000.0 + 1) is True
+        assert probe_window_is_fresh(stamp, "fp1", 1000.0 + 1) is True
 
     def test_expired_window_recomputes(self):
         stamp = {"fingerprint": "fp1", "ts": 1000.0}
-        assert _probe_window_is_fresh(stamp, "fp1", 1000.0 + _READINESS_TTL + 1) is False
+        assert probe_window_is_fresh(stamp, "fp1", 1000.0 + READINESS_TTL_S + 1) is False
 
     def test_changed_fingerprint_recomputes(self):
         """A config/watchlist edit must re-probe immediately, TTL or not."""
         stamp = {"fingerprint": "fp1", "ts": 1000.0}
-        assert _probe_window_is_fresh(stamp, "fp2", 1000.0 + 1) is False
+        assert probe_window_is_fresh(stamp, "fp2", 1000.0 + 1) is False
 
     def test_no_stamp_recomputes(self):
-        assert _probe_window_is_fresh(None, "fp1", 1000.0) is False
+        assert probe_window_is_fresh(None, "fp1", 1000.0) is False
 
     @pytest.mark.parametrize("stamp", [
         {},                                     # never written
@@ -93,34 +91,4 @@ class TestReadinessProbeWindow:
     ])
     def test_malformed_stamp_recomputes(self, stamp):
         """Fail open: a stamp we cannot read must never suppress a probe."""
-        assert _probe_window_is_fresh(stamp, "fp1", 1000.0) is False
-
-
-def _worker(queue):
-    """Read the in-process memo dict, in a child process."""
-    from nanometa_live.app.utils.debounce import _render_fp
-    queue.put(dict(_render_fp))
-
-
-def test_module_memo_does_not_cross_process():
-    """The fact the Store-backed memo exists to work around.
-
-    A module-level memo written in the parent is absent in a spawned child, so
-    the in-process guard could never see what a previous invocation rendered.
-    Uses stdlib multiprocessing with an explicit "spawn" context, matching what
-    app.py forces for DiskcacheManager's workers.
-    """
-    from nanometa_live.app.utils.debounce import mark_rendered, _render_fp
-
-    mark_rendered("cross_process_probe", FP)
-    # Entries are (fingerprint, stamped_at) since the TTL backstop.
-    assert _render_fp.get("cross_process_probe")[0] == "abc123"  # parent sees it
-
-    ctx = mp.get_context("spawn")
-    queue = ctx.Queue()
-    proc = ctx.Process(target=_worker, args=(queue,))
-    proc.start()
-    child_memo = queue.get(timeout=60)
-    proc.join(timeout=60)
-
-    assert "cross_process_probe" not in child_memo
+        assert probe_window_is_fresh(stamp, "fp1", 1000.0) is False

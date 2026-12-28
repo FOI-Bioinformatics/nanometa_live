@@ -1,0 +1,677 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "caption": "1,000 reads \u00b7 10.0% unclassified (not drawn) \u00b7 24 taxa shown",
+    "empty_text": null,
+    "figure": {
+      "data": [
+        {
+          "branchvalues": "total",
+          "customdata": [
+            [
+              "Root",
+              900,
+              90.0,
+              ""
+            ],
+            [
+              "Phylum",
+              620,
+              62.0,
+              ""
+            ],
+            [
+              "Phylum",
+              260,
+              26.0,
+              ""
+            ],
+            [
+              "Phylum",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Class",
+              620,
+              62.0,
+              ""
+            ],
+            [
+              "Class",
+              260,
+              26.0,
+              ""
+            ],
+            [
+              "Class",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Order",
+              600,
+              60.0,
+              ""
+            ],
+            [
+              "Order",
+              260,
+              26.0,
+              ""
+            ],
+            [
+              "Order",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Order",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Family",
+              600,
+              60.0,
+              ""
+            ],
+            [
+              "Family",
+              260,
+              26.0,
+              ""
+            ],
+            [
+              "Family",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Family",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Genus",
+              500,
+              50.0,
+              ""
+            ],
+            [
+              "Genus",
+              260,
+              26.0,
+              ""
+            ],
+            [
+              "Genus",
+              100,
+              10.0,
+              ""
+            ],
+            [
+              "Genus",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Genus",
+              20,
+              2.0,
+              ""
+            ],
+            [
+              "Species",
+              500,
+              50.0,
+              ""
+            ],
+            [
+              "Species",
+              260,
+              26.0,
+              ""
+            ],
+            [
+              "Species",
+              100,
+              10.0,
+              ""
+            ],
+            [
+              "Species",
+              20,
+              2.0,
+              "<br><b style='color:#B42318'>On the watchlist</b>: Francisella tularensis (critical)"
+            ],
+            [
+              "Species",
+              20,
+              2.0,
+              ""
+            ]
+          ],
+          "hovertemplate": "<b>%{label}</b><br><span style='color:#9CA3AF'>Level: %{customdata[0]}</span><br>DNA sequences: <b>%{customdata[1]:,.0f}</b><br>Of all reads: <b>%{customdata[2]:.1f}%</b><br>Of parent: <b>%{percentParent:.1%}</b>%{customdata[3]}<extra></extra>",
+          "ids": [
+            "root",
+            "P_Pseudomonadota",
+            "P_Bacillota",
+            "P_Chordata",
+            "C_Gammaproteobacteria",
+            "C_Bacilli",
+            "C_Mammalia",
+            "O_Enterobacterales",
+            "O_Bacillales",
+            "O_Thiotrichales",
+            "O_Primates",
+            "F_Enterobacteriaceae",
+            "F_Bacillaceae",
+            "F_Francisellaceae",
+            "F_Hominidae",
+            "G_Escherichia",
+            "G_Bacillus",
+            "G_Klebsiella",
+            "G_Francisella",
+            "G_Homo",
+            "S_Escherichia coli",
+            "S_Bacillus subtilis",
+            "S_Klebsiella pneumoniae",
+            "S_Francisella tularensis",
+            "S_Homo sapiens"
+          ],
+          "insidetextfont": {
+            "color": [
+              "#1F2937",
+              "#FFFFFF",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937",
+              "#1F2937"
+            ],
+            "family": "Arial, sans-serif",
+            "size": 11
+          },
+          "insidetextorientation": "auto",
+          "labels": [
+            "Classified reads",
+            "Pseudomonadota",
+            "Bacillota",
+            "Chordata",
+            "Gammaproteobacteria",
+            "Bacilli",
+            "Mammalia",
+            "Enterobacterales",
+            "Bacillales",
+            "Thiotrichales",
+            "Primates",
+            "Enterobacteriaceae",
+            "Bacillaceae",
+            "Francisellaceae",
+            "Hominidae",
+            "Escherichia",
+            "Bacillus",
+            "Klebsiella",
+            "Francisella",
+            "Homo",
+            "Escherichia coli",
+            "Bacillus subtilis",
+            "Klebsiella pneumoniae",
+            "\u26a0 Francisella tularensis",
+            "Homo sapiens"
+          ],
+          "marker": {
+            "colors": [
+              "#E5E7EB",
+              "#2a78d6",
+              "#eb6834",
+              "#1baf7a",
+              "#4a8cdc",
+              "#ee7f52",
+              "#3dbb8e",
+              "#6aa0e2",
+              "#f19571",
+              "#6aa0e2",
+              "#5fc7a2",
+              "#8ab5e8",
+              "#f4ac8f",
+              "#8ab5e8",
+              "#82d3b6",
+              "#8ab5e8",
+              "#f4ac8f",
+              "#8ab5e8",
+              "#8ab5e8",
+              "#82d3b6",
+              "#8ab5e8",
+              "#f4ac8f",
+              "#8ab5e8",
+              "#8ab5e8",
+              "#82d3b6"
+            ],
+            "line": {
+              "color": [
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "white",
+                "#B42318",
+                "white"
+              ],
+              "width": [
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                1.5,
+                3,
+                1.5
+              ]
+            }
+          },
+          "maxdepth": 7,
+          "parents": [
+            "",
+            "root",
+            "root",
+            "root",
+            "P_Pseudomonadota",
+            "P_Bacillota",
+            "P_Chordata",
+            "C_Gammaproteobacteria",
+            "C_Bacilli",
+            "C_Gammaproteobacteria",
+            "C_Mammalia",
+            "O_Enterobacterales",
+            "O_Bacillales",
+            "O_Thiotrichales",
+            "O_Primates",
+            "F_Enterobacteriaceae",
+            "F_Bacillaceae",
+            "F_Enterobacteriaceae",
+            "F_Francisellaceae",
+            "F_Hominidae",
+            "G_Escherichia",
+            "G_Bacillus",
+            "G_Klebsiella",
+            "G_Francisella",
+            "G_Homo"
+          ],
+          "type": "sunburst",
+          "values": [
+            900,
+            620,
+            260,
+            20,
+            620,
+            260,
+            20,
+            600,
+            260,
+            20,
+            20,
+            600,
+            260,
+            20,
+            20,
+            500,
+            260,
+            100,
+            20,
+            20,
+            500,
+            260,
+            100,
+            20,
+            20
+          ]
+        }
+      ],
+      "layout": {
+        "font": {
+          "family": "Arial, sans-serif"
+        },
+        "height": 720,
+        "margin": {
+          "b": 55,
+          "l": 20,
+          "r": 20,
+          "t": 80
+        },
+        "paper_bgcolor": "white",
+        "plot_bgcolor": "white",
+        "template": {
+          "data": {
+            "bar": [
+              {
+                "marker": {
+                  "line": {
+                    "color": "#343a40",
+                    "width": 0.5
+                  }
+                },
+                "opacity": 0.9,
+                "type": "bar"
+              }
+            ],
+            "indicator": [
+              {
+                "number": {
+                  "font": {
+                    "color": "#343a40",
+                    "size": 36
+                  }
+                },
+                "title": {
+                  "font": {
+                    "color": "#6c757d",
+                    "size": 14
+                  }
+                },
+                "type": "indicator"
+              }
+            ],
+            "pie": [
+              {
+                "marker": {
+                  "line": {
+                    "color": "#ffffff",
+                    "width": 2
+                  }
+                },
+                "textfont": {
+                  "size": 11
+                },
+                "type": "pie"
+              }
+            ],
+            "scatter": [
+              {
+                "marker": {
+                  "line": {
+                    "color": "#ffffff",
+                    "width": 1
+                  }
+                },
+                "type": "scatter"
+              }
+            ]
+          },
+          "layout": {
+            "annotationdefaults": {
+              "font": {
+                "color": "#495057",
+                "size": 11
+              },
+              "showarrow": false
+            },
+            "colorway": [
+              "#007bff",
+              "#28a745",
+              "#dc3545",
+              "#ffc107",
+              "#17a2b8",
+              "#6f42c1",
+              "#fd7e14",
+              "#20c997",
+              "#e83e8c",
+              "#6c757d"
+            ],
+            "font": {
+              "color": "#495057",
+              "family": "Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+              "size": 13
+            },
+            "hoverlabel": {
+              "bgcolor": "#ffffff",
+              "bordercolor": "#ced4da",
+              "font": {
+                "color": "#495057",
+                "family": "Inter, system-ui, sans-serif",
+                "size": 12
+              },
+              "namelength": -1
+            },
+            "hovermode": "closest",
+            "legend": {
+              "bgcolor": "rgba(255, 255, 255, 0.8)",
+              "bordercolor": "#dee2e6",
+              "borderwidth": 1,
+              "font": {
+                "color": "#495057",
+                "size": 11
+              },
+              "orientation": "h",
+              "x": 0.5,
+              "xanchor": "center",
+              "y": -0.2,
+              "yanchor": "bottom"
+            },
+            "margin": {
+              "b": 60,
+              "l": 60,
+              "r": 40,
+              "t": 60
+            },
+            "paper_bgcolor": "#ffffff",
+            "plot_bgcolor": "#ffffff",
+            "title": {
+              "font": {
+                "color": "#343a40",
+                "family": "Inter, system-ui, sans-serif",
+                "size": 20
+              },
+              "x": 0.5,
+              "xanchor": "center",
+              "yanchor": "top"
+            },
+            "transition": {
+              "duration": 300,
+              "easing": "cubic-in-out"
+            },
+            "uirevision": "nanometa",
+            "xaxis": {
+              "gridcolor": "#e9ecef",
+              "gridwidth": 1,
+              "linecolor": "#ced4da",
+              "linewidth": 1,
+              "showgrid": true,
+              "tickfont": {
+                "color": "#6c757d",
+                "size": 12
+              },
+              "title": {
+                "font": {
+                  "color": "#495057",
+                  "size": 13
+                }
+              },
+              "zeroline": true,
+              "zerolinecolor": "#ced4da",
+              "zerolinewidth": 1
+            },
+            "yaxis": {
+              "gridcolor": "#e9ecef",
+              "gridwidth": 1,
+              "linecolor": "#ced4da",
+              "linewidth": 1,
+              "showgrid": true,
+              "tickfont": {
+                "color": "#6c757d",
+                "size": 12
+              },
+              "title": {
+                "font": {
+                  "color": "#495057",
+                  "size": 13
+                }
+              },
+              "zeroline": true,
+              "zerolinecolor": "#ced4da",
+              "zerolinewidth": 1
+            }
+          }
+        },
+        "uniformtext": {
+          "minsize": 9,
+          "mode": "hide"
+        }
+      }
+    },
+    "legend": [
+      {
+        "color": "#2a78d6",
+        "label": "Pseudomonadota",
+        "watched": false
+      },
+      {
+        "color": "#eb6834",
+        "label": "Bacillota",
+        "watched": false
+      },
+      {
+        "color": "#1baf7a",
+        "label": "Chordata",
+        "watched": false
+      },
+      {
+        "color": "#B42318",
+        "label": "\u26a0 outlined = on the watchlist",
+        "watched": true
+      }
+    ],
+    "legend_title": "Colour = phylum lineage",
+    "message": "",
+    "min_reads_hint": "min reads (10 default)",
+    "node_count": 24,
+    "notes": [],
+    "presets": {
+      "clinical": [
+        "F",
+        "G",
+        "S"
+      ],
+      "full": [
+        "D",
+        "K",
+        "P",
+        "C",
+        "O",
+        "F",
+        "G",
+        "S"
+      ],
+      "overview": [
+        "D",
+        "K",
+        "P",
+        "C"
+      ],
+      "species_focus": [
+        "F",
+        "G",
+        "S"
+      ],
+      "standard": [
+        "P",
+        "C",
+        "O",
+        "F",
+        "G",
+        "S"
+      ],
+      "subspecies_focus": [
+        "G",
+        "S",
+        "S1"
+      ]
+    },
+    "sample": "barcode01",
+    "settings": {
+      "color": "lineage",
+      "domains": [
+        "Bacteria",
+        "Archaea",
+        "Eukaryota",
+        "Viruses"
+      ],
+      "height": "auto",
+      "levels": [
+        "P",
+        "C",
+        "O",
+        "F",
+        "G",
+        "S"
+      ],
+      "max_taxa": 10,
+      "min_reads": 10,
+      "preset": "standard",
+      "view": "sunburst"
+    },
+    "state": "ok"
+  }
+}

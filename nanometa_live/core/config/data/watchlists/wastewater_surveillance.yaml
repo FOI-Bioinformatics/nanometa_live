@@ -29,7 +29,7 @@ pathogens:
     notes: "Wastewater surveillance for SARS-CoV-2 has been established as a reliable indicator of community prevalence. Viral RNA shedding in feces permits detection several days before clinical case reporting."
 
   - name: "Poliovirus"
-    names_alt: ["Enterovirus C", "Poliovirus 1", "Poliovirus 2", "Poliovirus 3"]
+    names_alt: ["Enterovirus C", "Enterovirus coxsackiepol", "Poliovirus 1", "Poliovirus 2", "Poliovirus 3"]
     taxid_ncbi: 12080
     common_name: "Polio"
     threat_level: "critical"

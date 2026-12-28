@@ -12,6 +12,8 @@ from datetime import datetime
 from dash import html
 import dash_bootstrap_components as dbc
 
+from nanometa_live.core.utils.time_text import moment
+
 
 def ActionRow(buttons, align: str = "end", gap: int = 2, className: str = "") -> html.Div:
     """A horizontal row of action buttons with consistent alignment and spacing.
@@ -553,28 +555,23 @@ def QualityScoreBadge(
         badge_id: Optional ID for the badge
 
     Returns:
-        dbc.Badge with color based on Q-score thresholds:
-        - Q20+: Excellent (green/success)
-        - Q15-19: Good (info/blue)
-        - Q10-14: Fair (warning/amber)
-        - <Q10: Poor (danger/red)
-
-    Example:
-        >>> QualityScoreBadge(q_score=13.5)
-        # Returns amber badge with "Q13.5" text
+        dbc.Badge reading "Q<score> - <word>", coloured by its level. The
+        levels and words are ``MEAN_Q_LEVELS`` and ``QUALITY_LEVEL_LABELS``
+        in ``nanometa_live.viewmodels.dashboard`` (excellent: success, good:
+        info, fair: warning, poor: danger).
     """
-    if q_score >= 20:
-        color = "success"
-        label = "Excellent"
-    elif q_score >= 15:
-        color = "info"
-        label = "Good"
-    elif q_score >= 10:
-        color = "warning"
-        label = "Fair"
-    else:
-        color = "danger"
-        label = "Poor"
+    # The levels and words are the view model's (one definition, shared
+    # with the Dashboard's Sample Quality card). Imported here, not at the
+    # top, because a module-level import closes the cycle
+    # modern_components -> viewmodels.dashboard -> app.tabs.dashboard_helpers
+    # -> modern_components (ImportError: LastUpdatedBadge from a partially
+    # initialised module).
+    from nanometa_live.viewmodels.dashboard import (
+        QUALITY_LEVEL_LABELS, mean_q_level)
+    level = mean_q_level(q_score)
+    color = {"excellent": "success", "good": "info", "fair": "warning",
+             "poor": "danger"}[level]
+    label = QUALITY_LEVEL_LABELS[level]
 
     badge_props = {
         "children": f"Q{q_score:.1f} - {label}",
@@ -822,7 +819,7 @@ def LastUpdatedBadge(
 
     try:
         dt = datetime.fromisoformat(timestamp)
-        time_str = dt.strftime("%H:%M:%S")
+        time_str = moment(dt.timestamp())
     except (ValueError, TypeError):
         time_str = str(timestamp)
 

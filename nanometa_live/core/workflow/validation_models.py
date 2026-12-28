@@ -1,72 +1,73 @@
-"""
-Data models for on-demand BLAST/minimap2 validation.
+"""What an on-demand validation is asked for and what it answers.
 
-Split out of ``OnDemandValidator`` (core/workflow/on_demand_validator.py,
-2026-08-16 code-size remediation): these are plain data carriers with no
-behaviour of their own. Re-exported from ``on_demand_validator`` so existing
-``from nanometa_live.core.workflow.on_demand_validator import ValidationJob,
-ValidationResult, ValidationStatus`` imports keep working unchanged.
+Plain data, imported by the engine (``on_demand_validator``), by the genome
+lookup (``on_demand_genomes``) and by both interfaces. No sentence names a
+path: an outcome can be read from another computer.
 """
 
-from dataclasses import dataclass, field
-from datetime import datetime
-from enum import Enum
-from pathlib import Path
-from typing import Optional
+from dataclasses import dataclass
+from typing import Any, Literal, Mapping, Optional, Tuple
+
+Method = Literal["blast", "minimap2", "both"]
 
 
-class ValidationStatus(Enum):
-    """Status of an on-demand validation job."""
-    PENDING = "pending"
-    DOWNLOADING_GENOME = "downloading_genome"
-    BUILDING_BLAST_DB = "building_blast_db"
-    EXTRACTING_READS = "extracting_reads"
-    RUNNING_BLAST = "running_blast"
-    COMPLETED = "completed"
-    FAILED = "failed"
+@dataclass(frozen=True)
+class ValidationTarget:
+    """The organism to validate.
 
-
-@dataclass
-class ValidationJob:
-    """Represents an on-demand validation job."""
+    ``taxid`` is the taxid its reads are counted under, which on a database
+    with numbers of its own is not an NCBI taxid. ``entry`` is the watchlist
+    entry the row is (its snapshot), None for an organism that is not
+    watched. ``sample`` is the sample in view; a validation covers every
+    sample whatever it says.
+    """
     taxid: int
     name: str
+    method: Method
+    sample: Optional[str] = None
+    entry: Optional[Mapping[str, Any]] = None
+
+
+@dataclass(frozen=True)
+class ResultLine:
+    """One sample's result of one method, as the Validation page reads it.
+    ``total`` and ``identity`` are None when the files did not carry them."""
     sample: str
-    status: ValidationStatus = ValidationStatus.PENDING
-    progress_percent: int = 0
-    status_message: str = ""
-    created_at: datetime = field(default_factory=datetime.now)
-    completed_at: Optional[datetime] = None
-
-    # Results
-    total_reads: int = 0
-    extracted_reads: int = 0
-    validated_reads: int = 0
-    validation_rate: float = 0.0
-    avg_identity: float = 0.0
-
-    # Paths
-    genome_path: Optional[Path] = None
-    blast_db_path: Optional[Path] = None
-    extracted_fasta: Optional[Path] = None
-    blast_results: Optional[Path] = None
-
-    error_message: Optional[str] = None
+    method: str
+    status: str
+    validated: int
+    total: Optional[int]
+    identity: Optional[float]
 
 
-@dataclass
-class ValidationResult:
-    """Result of BLAST validation."""
+@dataclass(frozen=True)
+class FailedPart:
+    """One sample's check by one method ("blast" or "minimap2") that the
+    pipeline failed and went on without."""
+    sample: str
+    method: str
+
+
+@dataclass(frozen=True)
+class ValidationOutcome:
+    """A validation that ran to its end. ``results`` is empty when the
+    pipeline gave no result for the organism. A pair in ``failed`` has no
+    line in ``results``: what is on disk for it is an earlier check's."""
     taxid: int
     name: str
-    sample: str
-    total_classified_reads: int
-    extracted_reads: int
-    validated_reads: int
-    validation_rate: float
-    avg_identity: float
-    min_identity: float
-    max_identity: float
-    success: bool
-    error_message: Optional[str] = None
-    blast_output_file: Optional[Path] = None
+    method: str
+    results: Tuple[ResultLine, ...]
+    failed: Tuple[FailedPart, ...] = ()
+
+
+class ValidationCancelled(Exception):
+    """The validation stopped because a cancel was asked for."""
+
+
+class ValidationFailed(Exception):
+    """The validation could not be done; ``sentence`` says why and names no
+    path."""
+
+    def __init__(self, sentence: str) -> None:
+        self.sentence = sentence
+        super().__init__(sentence)

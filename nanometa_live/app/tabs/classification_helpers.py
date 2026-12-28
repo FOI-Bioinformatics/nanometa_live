@@ -4,11 +4,18 @@ Pure visualization helpers for the Classification tab.
 Builds the Sankey and Sunburst figures from a parsed Kraken2 dataframe. These
 functions perform no Dash callback wiring and no file I/O, so they can be unit
 tested directly (see the *_tab.py -> *_helpers.py split used across the
-dashboard, main, qc, and validation tabs). The callback wiring lives in
-``classification_tab.py``.
+dashboard, main, qc, and validation tabs). ``build_sankey`` and
+``build_sunburst`` return a ``ChartBuild``: the figure without its title and
+legend annotation, and the caption and legend as data, which the Taxonomy
+view (``viewmodels/taxonomy.py``) sends and ``taxonomy_render`` draws into
+Dash's figure. ``create_sankey_data`` / ``create_sunburst_data`` return that
+Dash figure.
 """
 
 import logging
+import math
+from dataclasses import dataclass
+from typing import Optional, Tuple
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -56,6 +63,37 @@ WATCHED_COLOR = "#B42318"
 WATCHED_LABEL_PREFIX = "\u26a0 "
 #: One title for both views; the caption under it says what is drawn.
 CHART_TITLE = "How the reads are classified"
+#: Said when the filters leave nothing to draw.
+NO_MATCH_TEXT = "No data matches the selected filters"
+SANKEY_RANK_LEGEND = "Colour = rank, broad to specific"
+SUNBURST_RANK_LEGEND = "Rings, centre to edge"
+
+
+@dataclass(frozen=True)
+class LegendItem:
+    """One legend entry: a swatch of ``color`` and its label."""
+    label: str
+    color: str
+    watched: bool = False
+
+
+WATCHED_SANKEY_ITEM = LegendItem(f"{WATCHED_LABEL_PREFIX}on the watchlist", WATCHED_COLOR, True)
+WATCHED_SUNBURST_ITEM = LegendItem(f"{WATCHED_LABEL_PREFIX}outlined = on the watchlist",
+                                   WATCHED_COLOR, True)
+
+
+@dataclass(frozen=True)
+class ChartBuild:
+    """A chart as built: ``figure`` has no title and no annotations (None:
+    nothing to draw, ``empty_text`` says why, lines separated by newlines);
+    ``caption`` and the legend are plain text and data."""
+    figure: Optional[go.Figure]
+    caption: str = ""
+    legend_title: str = ""
+    legend: Tuple[LegendItem, ...] = ()
+    node_count: int = 0
+    view: str = "sankey"
+    empty_text: Optional[str] = None
 
 _RANKS_ABOVE_LINEAGE = {"R", "R1", "D", "K"}
 
@@ -138,18 +176,29 @@ def _tint(hex_color, amount):
 
 
 def _lineage_legend(keys, rank_of, reads_of, colors, tax_levels):
-    """'Colour = <rank> lineage: [sq] A [sq] B ... [sq] Other' for the caption line."""
+    """('Colour = <rank> lineage', one item per lineage then 'Other'); ("", ()) for none."""
     anchor = _lineage_level(tax_levels, {rank_of[k] for k in keys})
     anchors = sorted((k for k in keys if rank_of[k] == anchor),
                      key=lambda k: -reads_of.get(k, 0))
-    items = [
-        f"<span style='color:{colors[k]}'>&#9632;</span> {k.split('_', 1)[1]}"
-        for k in anchors[:len(LINEAGE_PALETTE)]
-    ]
+    items = [LegendItem(k.split("_", 1)[1], colors[k]) for k in anchors[:len(LINEAGE_PALETTE)]]
     if len(anchors) > len(LINEAGE_PALETTE):
-        items.append(f"<span style='color:{LINEAGE_OTHER_COLOR}'>&#9632;</span> Other")
+        items.append(LegendItem("Other", LINEAGE_OTHER_COLOR))
     rank_name = RANK_NAMES.get(anchor, anchor or "")
-    return f"Colour = {rank_name.lower()} lineage: " + "  ".join(items) if items else ""
+    return (f"Colour = {rank_name.lower()} lineage", tuple(items)) if items else ("", ())
+
+
+def _taxid_maps(kraken_df):
+    """(taxid -> parent taxid, taxid -> 'rank_name' key) of the frame."""
+    taxid_to_parent = dict(zip(
+        kraken_df["taxid"].astype(int), kraken_df["parent_taxid"].astype(int)))
+    # .tolist() before zip: iterating the arrow-backed rank/name Series
+    # directly hits arrow __iter__ per element on every rebuild (cProfile,
+    # GTDB scale); native lists zip in C.
+    _tids = kraken_df["taxid"].astype(int).tolist()
+    _ranks = kraken_df["rank"].tolist()
+    _names = kraken_df["name"].tolist()
+    return taxid_to_parent, {tid: f"{rank}_{name.strip()}"
+                             for tid, rank, name in zip(_tids, _ranks, _names)}
 
 
 def _nearest_displayed_ancestor(taxid, displayed, taxid_to_parent, taxid_to_key):
@@ -344,14 +393,17 @@ def _calculate_hierarchical_y_positions(nodes, node_ids, tax_levels, nodes_per_l
             val = node_values.get(name, 1)
             values.append(max(val, 1))  # Ensure positive
 
-        total_value = sum(values)
+        # math.fsum, not sum: Python 3.12 made sum() of floats compensated,
+        # so the positions differed in the last digit between 3.11 and 3.12
+        # (the API fixtures on CI, 2026-12-14). fsum is the same everywhere.
+        total_value = math.fsum(values)
 
         # Calculate raw fractions
         raw_fractions = [v / total_value for v in values]
 
         # Apply minimum fraction and normalize
         adjusted_fractions = [max(f, MIN_FRACTION) for f in raw_fractions]
-        total_adjusted = sum(adjusted_fractions)
+        total_adjusted = math.fsum(adjusted_fractions)
         normalized_fractions = [f / total_adjusted for f in adjusted_fractions]
 
         # Calculate positions by stacking proportionally
@@ -514,19 +566,7 @@ def _build_sankey_frames(kraken_df, domains, tax_levels, min_reads=0, protected_
 
     # taxid-based parent lookup. parent_taxid is derived from indentation
     # during Kraken2 parsing, so it survives aggregation reordering.
-    taxid_to_parent = dict(zip(
-        kraken_df["taxid"].astype(int), kraken_df["parent_taxid"].astype(int)
-    ))
-    # Materialise the string columns with .tolist() before zipping: iterating
-    # the arrow-backed rank/name Series directly goes through arrow __iter__
-    # per element, a hot-path cost on every rebuild (cProfile, GTDB scale).
-    _tids = kraken_df["taxid"].astype(int).tolist()
-    _ranks = kraken_df["rank"].tolist()
-    _names = kraken_df["name"].tolist()
-    taxid_to_key = {
-        tid: f"{rank}_{name.strip()}"
-        for tid, rank, name in zip(_tids, _ranks, _names)
-    }
+    taxid_to_parent, taxid_to_key = _taxid_maps(kraken_df)
 
     domain_taxids_set = _domain_taxid_set(kraken_df, taxid_to_parent, domains)
     domain_df = kraken_df[kraken_df["taxid"].isin(domain_taxids_set)].copy()
@@ -686,7 +726,7 @@ def _build_sankey_node_colors(nodes, node_ranks, colors):
 
 def _build_sankey_link_colors(links, values, node_colors):
     """Colour links by their target node with opacity scaled to read share."""
-    total_value = sum(values) if values else 1
+    total_value = math.fsum(values) if values else 1
     link_colors = []
     for i, (source_idx, target_idx) in enumerate(links):
         # Use target node colour for visual continuity into the next level.
@@ -807,75 +847,35 @@ def _resolve_sankey_height(chart_height, nodes_per_level):
 
 
 def _build_sankey_legend(tax_levels, colors):
-    """Build the rank colour legend shown beneath the Sankey."""
-    items = []
-    for level in tax_levels:
-        color = colors.get(level, "#94A3B8")
-        name = RANK_NAMES.get(level, level)
-        items.append(f"<span style='color:{color}'>&#9632;</span> {name}")
-    return " (broad) " + "  ".join(items) + " (specific)"
+    """The rank colour legend of the Sankey, broadest rank first."""
+    return SANKEY_RANK_LEGEND, tuple(
+        LegendItem(RANK_NAMES.get(level, level), colors.get(level, "#94A3B8"))
+        for level in tax_levels)
 
 
-def create_sankey_data(kraken_df, domains, tax_levels, min_reads, max_taxa_per_level,
-                       chart_height="auto", color_palette=None, color_mode="lineage",
-                       protected_taxa=None):
+def _sankey_levels(kraken_df, tax_levels):
+    """(the selected levels the data has, None), or ([], why nothing is drawn).
+
+    Sub-ranks (S1, S2, F3, ...) are drawn only when selected: their
+    cumulative reads are already in the parent rank's total.
     """
-    Create Sankey plot data from Kraken report.
-
-    Args:
-        kraken_df: DataFrame containing Kraken report
-        domains: List of domains to include
-        tax_levels: List of taxonomy levels to include
-        min_reads: Minimum number of reads for filtering
-        max_taxa_per_level: Maximum number of taxa to show at each level
-        chart_height: Chart height - "auto" for adaptive, or pixel value as string
-        color_palette: Dictionary mapping taxonomy ranks to colors (used when
-            ``color_mode`` is "rank")
-        color_mode: "lineage" (default) colours each node by the lineage it
-            belongs to; "rank" colours by rank with ``color_palette``.
-        protected_taxa: {kraken taxid: note} for watched organisms. They are
-            drawn whatever the cap and minimum-reads filter, outlined in
-            ``WATCHED_COLOR`` and named in the hover.
-
-    Returns:
-        A Go.Figure object with the Sankey plot
-    """
-    colors = color_palette or TAXONOMY_COLORS
-    max_taxa_per_level = max_taxa_per_level or None  # 0 = no cap
-
-    # Ensure clean integer index to prevent duplicate-index issues with .loc[]
-    kraken_df = kraken_df.reset_index(drop=True)
-
     if kraken_df.empty:
-        return _sankey_info_figure(
-            "No organism classification data available for this sample."
-        )
-
-    # Filter to standard taxonomy ranks present in the data. Sub-ranks (S1, S2,
-    # F3, ...) are excluded because their cumulative reads are already counted
-    # in the parent rank's total, and including them would double-count.
+        return [], "No organism classification data available for this sample."
     available_ranks = kraken_df["rank"].unique().tolist()
-    tax_levels = [level for level in tax_levels if level in available_ranks]
-    logging.debug(f"Sankey: Available ranks in data: {available_ranks}")
-    logging.debug(f"Sankey: Using tax_levels: {tax_levels}")
+    levels = [level for level in tax_levels if level in available_ranks]
+    if not levels:
+        return [], ("No matching classification levels in data.\n"
+                    "Try adjusting filter settings or selecting a different preset view.")
+    if len(levels) < 2:  # a flow needs a parent and a child column
+        names = [RANK_NAMES.get(r, r) for r in available_ranks]
+        return [], ("The flow diagram needs at least 2 classification levels to show "
+                    f"relationships.\nCurrently available: {', '.join(names)}\n"
+                    "Try the Ring View (Sunburst) or select more levels in Advanced Settings.")
+    return levels, None
 
-    if not tax_levels:
-        logging.debug("Sankey: No matching tax levels found in data")
-        return _sankey_info_figure(
-            "No matching classification levels in data.<br>"
-            "Try adjusting filter settings or selecting a different preset view."
-        )
 
-    # Sankey requires at least 2 levels to show parent-child relationships.
-    if len(tax_levels) < 2:
-        logging.debug(f"Sankey: Need at least 2 taxonomy levels, only have {len(tax_levels)}: {tax_levels}")
-        available_names = [RANK_NAMES.get(r, r) for r in available_ranks]
-        return _sankey_info_figure(
-            "The flow diagram needs at least 2 classification levels to show relationships.<br>"
-            f"Currently available: {', '.join(available_names)}<br>"
-            "Try the Ring View (Sunburst) or select more levels in Advanced Settings."
-        )
-
+def _sankey_structure(kraken_df, domains, tax_levels, min_reads, max_taxa, protected_taxa):
+    """Nodes and links of the Sankey as a dict, or None when nothing is left."""
     keep_taxa = None
     if protected_taxa and {"taxid", "parent_taxid"} <= set(kraken_df.columns):
         keep_taxa = _with_ancestors(protected_taxa, dict(zip(
@@ -884,146 +884,152 @@ def create_sankey_data(kraken_df, domains, tax_levels, min_reads, max_taxa_per_l
     if frames is None:
         return None
     tax_df, domain_df, total_reads, taxid_to_parent, taxid_to_key = frames
-
     nodes, node_ids, node_values, node_pcts, node_ranks, node_taxids = _build_sankey_nodes(
-        tax_df, tax_levels, max_taxa_per_level, keep_taxa
-    )
-    logging.debug(f"Sankey: Created {len(nodes)} nodes across {len(tax_levels)} levels")
-
+        tax_df, tax_levels, max_taxa, keep_taxa)
     links, values, parent_outgoing_sum, parent_link_indices, parent_map = _build_sankey_links(
         nodes, node_ids, node_values, node_ranks, node_taxids, tax_levels,
-        taxid_to_parent, taxid_to_key
-    )
+        taxid_to_parent, taxid_to_key)
     _scale_oversized_parent_links(values, node_values, parent_outgoing_sum, parent_link_indices)
-
     # Drop orphan nodes (no incident links) so they do not float disconnected.
     nodes, node_ids, links, node_values, node_pcts, node_ranks = _prune_orphan_sankey_nodes(
-        nodes, node_ids, links, node_values, node_pcts, node_ranks
-    )
-
-    logging.debug(f"Sankey: Created {len(links)} links with values sum={sum(values) if values else 0}")
+        nodes, node_ids, links, node_values, node_pcts, node_ranks)
     if not links:
-        logging.debug("Sankey: No links created, returning None")
         return None
+    return dict(nodes=nodes, node_ids=node_ids, links=links, values=values,
+                node_values=node_values, node_pcts=node_pcts, node_ranks=node_ranks,
+                node_taxids=node_taxids, parent_map=parent_map, domain_df=domain_df,
+                total_reads=total_reads)
 
+
+def _sankey_trace(s, tax_levels, colors, color_mode, protected_taxa):
+    """(the go.Sankey trace, nodes per level, lineage colours, watched flags).
+
+    The labels take no colour of their own (``textfont`` has none): the
+    figure's font colour applies, which each interface sets for its theme.
+    """
+    nodes, node_ranks, node_values = s["nodes"], s["node_ranks"], s["node_values"]
     # Count nodes per level - drives adaptive height and Y positioning.
-    nodes_per_level = {
-        level: sum(1 for name in nodes if node_ranks.get(name) == level)
-        for level in tax_levels
-    }
+    nodes_per_level = {level: sum(1 for name in nodes if node_ranks.get(name) == level)
+                       for level in tax_levels}
+    lineage = None
     if color_mode == "lineage":
-        lineage = _lineage_colors(nodes, node_ranks, node_values, parent_map, tax_levels)
+        lineage = _lineage_colors(nodes, node_ranks, node_values, s["parent_map"], tax_levels)
         node_colors = [lineage[name] for name in nodes]
     else:
         node_colors = _build_sankey_node_colors(nodes, node_ranks, colors)
-    watched = [bool(_watch_note(protected_taxa, node_taxids.get(n))) for n in nodes]
+    watched = [bool(_watch_note(protected_taxa, s["node_taxids"].get(n))) for n in nodes]
     node_colors = [WATCHED_COLOR if w else c for w, c in zip(watched, node_colors)]
-    link_colors = _build_sankey_link_colors(links, values, node_colors)
-
-    source_indices = [link[0] for link in links]
-    target_indices = [link[1] for link in links]
-
-    node_x = _build_sankey_node_x(nodes, node_ranks, tax_levels)
-    node_y = _calculate_hierarchical_y_positions(
-        nodes, node_ids, tax_levels, nodes_per_level, parent_map, node_values, node_ranks
-    )
-
+    links, values = s["links"], s["values"]
     node_labels, node_customdata = _build_sankey_customdata(
-        nodes, node_values, node_pcts, node_ranks,
-        parent_map=parent_map, node_taxids=node_taxids, protected_taxa=protected_taxa,
-    )
-
+        nodes, node_values, s["node_pcts"], node_ranks, parent_map=s["parent_map"],
+        node_taxids=s["node_taxids"], protected_taxa=protected_taxa)
     # Floor link render values so sub-0.5% nodes stay visible (Plotly would
     # otherwise render them nearly invisibly thin).
-    max_value = max(values) if values else 1
-    min_visible = max_value * 0.005
-    display_values = [max(v, min_visible) if v > 0 else v for v in values]
-
-    # Create the Sankey figure with enhanced hover information
-    figure = go.Figure(
-        go.Sankey(
-            arrangement="fixed",
-            textfont=dict(size=11, color="#1F2937", family="Arial, sans-serif"),
-            domain=dict(
-                x=[0.0, 1.0],
-                y=[0.02, 0.98]
-            ),
-            node=dict(
-                pad=30,
-                thickness=22,
-                label=node_labels,
-                color=node_colors,
-                customdata=node_customdata,
-                x=node_x,
-                y=node_y,
-                line=dict(color="#FFFFFF", width=0.5),
-                hovertemplate=(
-                    "<b>%{customdata[3]}</b><br>"
-                    "Level: <i>%{customdata[2]}</i><br>"
-                    "DNA sequences: <b>%{customdata[0]:,.0f}</b><br>"
-                    "Of all reads: <b>%{customdata[1]:.2f}%</b><br>"
-                    "Of parent: <b>%{customdata[4]:.1f}%</b>"
-                    "%{customdata[5]}"
-                    "<extra></extra>"
-                ),
-            ),
-            link=dict(
-                source=source_indices,
-                target=target_indices,
-                value=display_values,
-                color=link_colors,
-                hovertemplate=(
-                    "<b>%{source.customdata[3]}</b> (%{source.customdata[2]})"
-                    " contains "
-                    "<b>%{target.customdata[3]}</b> (%{target.customdata[2]})<br>"
-                    "DNA sequences: %{value:,.0f}"
-                    "<extra></extra>"
-                ),
-            ),
-        )
-    )
-
-    final_height = _resolve_sankey_height(chart_height, nodes_per_level)
-    if color_mode == "lineage":
-        sankey_legend_text = _lineage_legend(nodes, node_ranks, node_values, lineage, tax_levels)
-    else:
-        sankey_legend_text = _build_sankey_legend(tax_levels, colors)
-    if any(watched):
-        sankey_legend_text += (f"   <span style='color:{WATCHED_COLOR}'>&#9632; "
-                               f"{WATCHED_LABEL_PREFIX}on the watchlist</span>")
-    candidates = domain_df[domain_df["rank"].isin(tax_levels) & (domain_df["recalc_cumul"] > 0)]
-    hidden = max(0, candidates["taxid"].nunique() - len(nodes))
-    caption = _chart_caption(kraken_df, total_reads, len(nodes), hidden)
-
-    # Layout with dynamic height and balanced margins for labels
-    figure.update_layout(
-        height=final_height,
-        title=dict(
-            text=(f"<b>{CHART_TITLE}</b><br>"
-                  f"<span style='font-size:12px;color:#4B5563'>{caption}</span>"),
-            font=dict(size=18, color="#1F2937", family="Arial, sans-serif"),
-            x=0.5,
-            xanchor="center",
+    min_visible = (max(values) if values else 1) * 0.005
+    trace = go.Sankey(
+        arrangement="fixed",
+        textfont=dict(size=11, family="Arial, sans-serif"),
+        domain=dict(x=[0.0, 1.0], y=[0.02, 0.98]),
+        node=dict(
+            pad=30, thickness=22, label=node_labels, color=node_colors,
+            customdata=node_customdata,
+            x=_build_sankey_node_x(nodes, node_ranks, tax_levels),
+            y=_calculate_hierarchical_y_positions(
+                nodes, s["node_ids"], tax_levels, nodes_per_level, s["parent_map"],
+                node_values, node_ranks),
+            line=dict(color="#FFFFFF", width=0.5),
+            hovertemplate=(
+                "<b>%{customdata[3]}</b><br>"
+                "Level: <i>%{customdata[2]}</i><br>"
+                "DNA sequences: <b>%{customdata[0]:,.0f}</b><br>"
+                "Of all reads: <b>%{customdata[1]:.2f}%</b><br>"
+                "Of parent: <b>%{customdata[4]:.1f}%</b>"
+                "%{customdata[5]}"
+                "<extra></extra>"),
         ),
+        link=dict(
+            source=[link[0] for link in links], target=[link[1] for link in links],
+            value=[max(v, min_visible) if v > 0 else v for v in values],
+            color=_build_sankey_link_colors(links, values, node_colors),
+            hovertemplate=(
+                "<b>%{source.customdata[3]}</b> (%{source.customdata[2]})"
+                " contains "
+                "<b>%{target.customdata[3]}</b> (%{target.customdata[2]})<br>"
+                "DNA sequences: %{value:,.0f}"
+                "<extra></extra>"),
+        ),
+    )
+    return trace, nodes_per_level, lineage, watched
+
+
+def build_sankey(kraken_df, domains, tax_levels, min_reads, max_taxa_per_level,
+                 chart_height="auto", color_palette=None, color_mode="lineage",
+                 protected_taxa=None) -> ChartBuild:
+    """The Sankey of a Kraken2 report, without title and legend annotation.
+
+    Args:
+        kraken_df: DataFrame containing Kraken report
+        domains: List of domains to include
+        tax_levels: List of taxonomy levels to include
+        min_reads: Minimum number of cumulative reads for a taxon to be drawn
+        max_taxa_per_level: Maximum number of taxa at each level (0: no cap)
+        chart_height: "auto" for adaptive, or a pixel value as text
+        color_palette: rank -> colour, used when ``color_mode`` is "rank"
+        color_mode: "lineage" (default) colours each node by its lineage;
+            "rank" colours by rank with ``color_palette``.
+        protected_taxa: {kraken taxid: note} for watched organisms. They are
+            drawn whatever the cap and minimum-reads filter, filled with
+            ``WATCHED_COLOR`` and named in the hover.
+
+    Returns a ``ChartBuild``; its figure is None with ``empty_text`` when
+    nothing can be drawn.
+    """
+    colors = color_palette or TAXONOMY_COLORS
+    # Ensure clean integer index to prevent duplicate-index issues with .loc[]
+    kraken_df = kraken_df.reset_index(drop=True)
+    tax_levels, info = _sankey_levels(kraken_df, tax_levels)
+    if info:
+        return ChartBuild(None, view="sankey", empty_text=info)
+    s = _sankey_structure(kraken_df, domains, tax_levels, min_reads,
+                          max_taxa_per_level or None, protected_taxa)
+    if s is None:
+        return ChartBuild(None, view="sankey", empty_text=NO_MATCH_TEXT)
+    trace, nodes_per_level, lineage, watched = _sankey_trace(
+        s, tax_levels, colors, color_mode, protected_taxa)
+    nodes = s["nodes"]
+    figure = go.Figure(trace)
+    figure.update_layout(
+        height=_resolve_sankey_height(chart_height, nodes_per_level),
         paper_bgcolor="white",
         plot_bgcolor="white",
         margin=dict(l=20, r=20, t=80, b=50),
         font=dict(family="Arial, sans-serif"),
-        annotations=[
-            dict(
-                text=sankey_legend_text,
-                x=0.5,
-                y=-0.03,
-                xref="paper",
-                yref="paper",
-                showarrow=False,
-                font=dict(size=11, color="#6B7280"),
-                xanchor="center",
-            )
-        ],
     )
+    if color_mode == "lineage":
+        legend_title, legend = _lineage_legend(nodes, s["node_ranks"], s["node_values"],
+                                               lineage, tax_levels)
+    else:
+        legend_title, legend = _build_sankey_legend(tax_levels, colors)
+    if any(watched):
+        legend += (WATCHED_SANKEY_ITEM,)
+    domain_df = s["domain_df"]
+    candidates = domain_df[domain_df["rank"].isin(tax_levels) & (domain_df["recalc_cumul"] > 0)]
+    hidden = max(0, candidates["taxid"].nunique() - len(nodes))
+    return ChartBuild(
+        figure=apply_theme_to_figure(figure),
+        caption=_chart_caption(kraken_df, s["total_reads"], len(nodes), hidden),
+        legend_title=legend_title, legend=legend, node_count=len(nodes), view="sankey")
 
-    return apply_theme_to_figure(figure)
+
+def create_sankey_data(*args, **kwargs):
+    """The Sankey as Dash draws it (``build_sankey``'s arguments): the figure
+    with its title, caption and legend, an information figure when nothing
+    can be drawn, None when the filters leave nothing."""
+    build = build_sankey(*args, **kwargs)
+    if build.figure is None and build.empty_text == NO_MATCH_TEXT:
+        return None
+    from nanometa_live.app.tabs.taxonomy_render import decorate_figure
+    return decorate_figure(build)
 
 
 # ============================================================================
@@ -1233,72 +1239,19 @@ def _make_values_consistent(ids, parents, values):
     return values
 
 
-def create_sunburst_data(kraken_df, domains, tax_levels, min_reads, config,
-                         color_palette=None, max_taxa_per_level=0,
-                         chart_height="auto", color_mode="lineage",
-                         protected_taxa=None):
-    """
-    Create a modern, well-styled Sunburst chart from Kraken report.
-
-    Features:
-    - Color-coded by taxonomy level for clear hierarchy visualization
-    - Professional color palette designed for scientific data
-    - Enhanced hover information with full context
-    - Clean segment boundaries for readability
-    - Optimized text display
-
-    Args:
-        kraken_df: DataFrame containing Kraken report
-        domains: List of domains to include
-        tax_levels: List of taxonomy levels (e.g., ["D", "P", "C", "O", "F", "G", "S"])
-        min_reads: Minimum reads for inclusion
-        config: Application configuration
-        color_palette: Dictionary mapping taxonomy ranks to colors (optional)
-        max_taxa_per_level: Keep only the top-N taxa by reads at each rank
-            (0 = no cap). Mirrors create_sankey_data; bounds the plotly node
-            count so a dense report stays both fast to render and readable.
-        chart_height: "auto" (720 px) or a pixel value, shared with the Sankey.
-        color_mode: "lineage" (default) or "rank", as for the Sankey.
-        protected_taxa: {kraken taxid: note} for watched organisms, kept past
-            the cap and minimum-reads filter and outlined, as for the Sankey.
-
-    Returns:
-        A go.Figure with the styled Sunburst chart
-    """
-    # Ensure clean integer index to prevent duplicate-index issues with .loc[]
-    kraken_df = kraken_df.reset_index(drop=True)
-
-    # Sub-ranks (S1, S2, F3, etc.) are excluded by the tax_levels filter below.
-    # No rank normalization needed — their cumulative reads are already counted
-    # in the parent rank, so normalizing would double-count.
-
-    palette = color_palette or TAXONOMY_COLORS
-    if not tax_levels:
-        tax_levels = config.get(
-            "taxonomic_hierarchy_letters", ["D", "K", "P", "C", "O", "F", "G", "S"]
-        )
-        logging.debug(f"Sunburst: No tax_levels provided, using config: {tax_levels}")
-    else:
-        logging.debug(f"Sunburst: Using provided tax_levels: {tax_levels}")
-
+def _sunburst_rows(kraken_df, domains, tax_levels, min_reads, protected_taxa):
+    """(rows to draw, candidate rows, watched taxa with ancestors, levels)."""
     # Check available ranks BEFORE min_reads filtering.
     available_ranks = kraken_df["rank"].unique().tolist()
     tax_levels = [level for level in tax_levels if level in available_ranks]
-    logging.debug(f"Sunburst: Available ranks: {available_ranks}")
-    logging.debug(f"Sunburst: Selected levels: {tax_levels}")
-
     # Filter by tax_levels, then by the selected domains (taxid subtree, as
     # in the Sankey; skipped when the frame has no parent links to walk).
     filtered_df = kraken_df[kraken_df["rank"].isin(tax_levels)].copy()
-    if domains and {"taxid", "parent_taxid"} <= set(kraken_df.columns):
-        in_domains = _domain_taxid_set(
-            kraken_df,
-            dict(zip(kraken_df["taxid"].astype(int),
-                     kraken_df["parent_taxid"].astype(int))),
-            domains,
-        )
+    has_parents = {"taxid", "parent_taxid"} <= set(kraken_df.columns)
+    if domains and has_parents:
+        in_domains = _domain_taxid_set(kraken_df, dict(zip(
+            kraken_df["taxid"].astype(int), kraken_df["parent_taxid"].astype(int))), domains)
         filtered_df = filtered_df[filtered_df["taxid"].astype(int).isin(in_domains)]
-
     # Recalculate cumulative reads bottom-up so parent >= children even when
     # aggregating across multiple samples. Composite key f"{rank}_{name}"
     # matches recalculate_cumulative_reads' output.
@@ -1306,119 +1259,52 @@ def create_sunburst_data(kraken_df, domains, tax_levels, min_reads, config,
     filtered_df["recalc_cumul"] = (
         filtered_df["rank"] + "_" + filtered_df["name"].str.strip()
     ).map(recalc_cumul).fillna(0).astype(int)
-
     # "Minimum DNA Sequences" on CUMULATIVE reads at every level, as in the
     # Sankey. It used to apply to species only and on the direct column, so
     # a species whose reads all sit in its subspecies was dropped.
     keep_taxa = None
-    if protected_taxa and {"taxid", "parent_taxid"} <= set(kraken_df.columns):
+    if protected_taxa and has_parents:
         keep_taxa = _with_ancestors(protected_taxa, dict(zip(
             kraken_df["taxid"].astype(int), kraken_df["parent_taxid"].astype(int))))
     candidates = filtered_df[filtered_df["recalc_cumul"] > 0]
-    filtered_df = _keep_rows(filtered_df, min_reads, keep_taxa).copy()
-    logging.debug(f"Sunburst: {len(filtered_df)} rows after filtering")
+    return _keep_rows(filtered_df, min_reads, keep_taxa).copy(), candidates, keep_taxa, tax_levels
 
-    if filtered_df.empty or not tax_levels:
-        logging.debug("Sunburst: No data after filtering")
-        return create_empty_sunburst("No data matches the selected filters")
 
-    # Percentage base: all reads in the sample, as for the Sankey and
-    # Kraken2's own %, so "Of total" and the Sankey's "Proportion" give one
-    # taxon one number. (It was the displayed first level's sum, which
-    # excludes unclassified reads and unselected domains.)
-    total_reads = _total_read_count(kraken_df) or 1
-
-    # Authoritative parent lookup, same as the Sankey: walk the taxid parent
-    # chain when those columns exist, else fall back to indentation.
-    use_taxid_parents = (
-        "taxid" in kraken_df.columns and "parent_taxid" in kraken_df.columns
-    )
-    taxid_to_parent = {}
-    taxid_to_key = {}
-    if use_taxid_parents:
-        taxid_to_parent = dict(zip(
-            kraken_df["taxid"].astype(int), kraken_df["parent_taxid"].astype(int)
-        ))
-        # .tolist() before zip: iterating the arrow-backed rank/name Series
-        # directly hits arrow __iter__ per element on every rebuild (cProfile,
-        # GTDB scale); native lists zip in C.
-        _tids = kraken_df["taxid"].astype(int).tolist()
-        _ranks = kraken_df["rank"].tolist()
-        _names = kraken_df["name"].tolist()
-        taxid_to_key = {
-            tid: f"{rank}_{name.strip()}"
-            for tid, rank, name in zip(_tids, _ranks, _names)
-        }
-
-    ids, labels, parents, values, colors, custom_data = _build_sunburst_nodes(
-        filtered_df, tax_levels, total_reads, palette,
-        use_taxid_parents, taxid_to_parent, taxid_to_key,
-        max_taxa_per_level=max_taxa_per_level,
-        keep_taxa=keep_taxa, protected_taxa=protected_taxa,
-    )
-
-    # The root is the classified reads; its share is of ALL reads. It was
-    # "All Taxa" with the filter-dependent sum of what was drawn.
-    classified, _unclassified = _classified_unclassified(kraken_df)
-    labels[0] = "Classified reads"
-    if classified:
-        custom_data[0] = ["Root", classified, classified / total_reads * 100, ""]
-
+def _sunburst_legend(ids, values, parents, colors, tax_levels, color_mode, palette):
+    """(sector colours, legend title, legend items) for the sunburst's nodes."""
     node_keys = ids[1:]
     rank_of = {k: k.split("_", 1)[0] for k in node_keys}
     reads_of = dict(zip(ids, values))
     parent_of = {k: (p if p != "root" else None) for k, p in zip(ids, parents)}
-    if color_mode == "lineage":
-        lineage = _lineage_colors(node_keys, rank_of, reads_of, parent_of, tax_levels,
-                                  tint_by_depth=True)
-        colors = [colors[0]] + [lineage[k] for k in node_keys]
-        legend_text = _lineage_legend(node_keys, rank_of, reads_of,
-                                      _lineage_colors(node_keys, rank_of, reads_of,
-                                                      parent_of, tax_levels),
-                                      tax_levels)
-    else:
-        legend_text = "Rings, centre to edge: " + " | ".join(
-            f"<span style='color:{palette.get(lvl, '#94A3B8')}'>\u25CF</span> "
-            f"{RANK_NAMES.get(lvl, lvl)}" for lvl in tax_levels)
+    if color_mode != "lineage":
+        return colors, SUNBURST_RANK_LEGEND, tuple(
+            LegendItem(RANK_NAMES.get(lvl, lvl), palette.get(lvl, "#94A3B8"))
+            for lvl in tax_levels)
+    lineage = _lineage_colors(node_keys, rank_of, reads_of, parent_of, tax_levels,
+                              tint_by_depth=True)
+    title, items = _lineage_legend(
+        node_keys, rank_of, reads_of,
+        _lineage_colors(node_keys, rank_of, reads_of, parent_of, tax_levels), tax_levels)
+    return [colors[0]] + [lineage[k] for k in node_keys], title, items
+
+
+def _sunburst_trace(ids, labels, parents, values, colors, custom_data, tax_levels):
+    """The go.Sunburst trace; watched sectors (hover note set) are outlined."""
     watched = [bool(cd[3]) for cd in custom_data]
-    if any(watched):
-        legend_text += (f"   <span style='color:{WATCHED_COLOR}'>"
-                        f"{WATCHED_LABEL_PREFIX}outlined = on the watchlist</span>")
-    hidden = max(0, candidates["taxid"].nunique() - len(node_keys))
-    caption = _chart_caption(kraken_df, total_reads, len(node_keys), hidden)
-
-    # Detect orphan parents (referenced but never added).
-    orphan_parents = (set(parents) - {""}) - set(ids)
-    if orphan_parents:
-        logging.warning(f"Sunburst: Found {len(orphan_parents)} orphan parents: {list(orphan_parents)[:5]}...")
-    logging.debug(f"Sunburst: Built {len(ids)} nodes, {len(set(parents))} unique parents")
-
-    # Create the sunburst figure using go.Sunburst for full control
     # Values are cumulative (clade) reads, so a parent already contains its
     # children: branchvalues="total". Under "remainder" plotly adds a parent's
     # value on top of its children's, counting each read once per level --
     # deeper branches outweighed shallower ones and "Of parent group" was
     # wrong. _make_values_consistent guarantees parent >= sum(children).
-    fig = go.Figure(go.Sunburst(
-        ids=ids,
-        labels=labels,
-        parents=parents,
-        values=values,
-        branchvalues="total",
-        marker=dict(
-            colors=colors,
-            line=dict(
-                color=[WATCHED_COLOR if w else "white" for w in watched],
-                width=[3 if w else 1.5 for w in watched],
-            ),
-        ),
+    return go.Sunburst(
+        ids=ids, labels=labels, parents=parents, values=values, branchvalues="total",
+        marker=dict(colors=colors, line=dict(
+            color=[WATCHED_COLOR if w else "white" for w in watched],
+            width=[3 if w else 1.5 for w in watched])),
         # Text colour per sector from the fill's lightness: white on the
         # dark neutral and saturated rings, dark ink on the pale tints.
-        insidetextfont=dict(
-            size=11,
-            color=[_text_on(c) for c in colors],
-            family="Arial, sans-serif",
-        ),
+        insidetextfont=dict(size=11, color=[_text_on(c) for c in colors],
+                            family="Arial, sans-serif"),
         insidetextorientation="auto",
         hovertemplate=(
             "<b>%{label}</b><br>"
@@ -1427,46 +1313,80 @@ def create_sunburst_data(kraken_df, domains, tax_levels, min_reads, config,
             "Of all reads: <b>%{customdata[2]:.1f}%</b><br>"
             "Of parent: <b>%{percentParent:.1%}</b>"
             "%{customdata[3]}"
-            "<extra></extra>"
-        ),
+            "<extra></extra>"),
         customdata=custom_data,
         maxdepth=len(tax_levels) + 1,
-    ))
+    )
 
+
+def build_sunburst(kraken_df, domains, tax_levels, min_reads, config,
+                   color_palette=None, max_taxa_per_level=0,
+                   chart_height="auto", color_mode="lineage",
+                   protected_taxa=None) -> ChartBuild:
+    """The Sunburst of a Kraken2 report, without title and legend annotation.
+
+    Arguments as ``build_sankey``; ``config`` gives the levels when none are
+    selected, ``max_taxa_per_level`` keeps the top-N taxa by reads at each
+    rank (0 = no cap) and ``chart_height`` "auto" is 720 px. Watched taxa
+    are kept past the cap and minimum-reads filter and outlined.
+    """
+    # Ensure clean integer index to prevent duplicate-index issues with .loc[]
+    kraken_df = kraken_df.reset_index(drop=True)
+    palette = color_palette or TAXONOMY_COLORS
+    if not tax_levels:
+        tax_levels = config.get("taxonomic_hierarchy_letters",
+                                ["D", "K", "P", "C", "O", "F", "G", "S"])
+    filtered_df, candidates, keep_taxa, tax_levels = _sunburst_rows(
+        kraken_df, domains, tax_levels, min_reads, protected_taxa)
+    if filtered_df.empty or not tax_levels:
+        return ChartBuild(None, view="sunburst", empty_text=NO_MATCH_TEXT)
+    # Percentage base: all reads in the sample, as for the Sankey and
+    # Kraken2's own %, so "Of total" and the Sankey's "Proportion" give one
+    # taxon one number.
+    total_reads = _total_read_count(kraken_df) or 1
+    # Authoritative parent lookup, same as the Sankey: walk the taxid parent
+    # chain when those columns exist, else fall back to indentation.
+    use_taxid_parents = "taxid" in kraken_df.columns and "parent_taxid" in kraken_df.columns
+    taxid_to_parent, taxid_to_key = _taxid_maps(kraken_df) if use_taxid_parents else ({}, {})
+    ids, labels, parents, values, colors, custom_data = _build_sunburst_nodes(
+        filtered_df, tax_levels, total_reads, palette,
+        use_taxid_parents, taxid_to_parent, taxid_to_key,
+        max_taxa_per_level=max_taxa_per_level,
+        keep_taxa=keep_taxa, protected_taxa=protected_taxa,
+    )
+    # The root is the classified reads; its share is of ALL reads.
+    classified, _unclassified = _classified_unclassified(kraken_df)
+    labels[0] = "Classified reads"
+    if classified:
+        custom_data[0] = ["Root", classified, classified / total_reads * 100, ""]
+    colors, legend_title, legend = _sunburst_legend(ids, values, parents, colors,
+                                                    tax_levels, color_mode, palette)
+    if any(cd[3] for cd in custom_data):
+        legend += (WATCHED_SUNBURST_ITEM,)
+    hidden = max(0, candidates["taxid"].nunique() - (len(ids) - 1))
+    orphan_parents = (set(parents) - {""}) - set(ids)
+    if orphan_parents:
+        logging.warning(f"Sunburst: Found {len(orphan_parents)} orphan parents: "
+                        f"{list(orphan_parents)[:5]}...")
+    fig = go.Figure(_sunburst_trace(ids, labels, parents, values, colors, custom_data,
+                                    tax_levels))
     try:
         height = int(chart_height) if chart_height not in (None, "", "auto") else 720
     except (TypeError, ValueError):
         height = 720
+    fig.update_layout(height=height, margin=dict(l=20, r=20, t=80, b=55),
+                      paper_bgcolor="white", plot_bgcolor="white",
+                      font=dict(family="Arial, sans-serif"),
+                      uniformtext=dict(minsize=9, mode="hide"))
+    return ChartBuild(
+        figure=apply_theme_to_figure(fig),
+        caption=_chart_caption(kraken_df, total_reads, len(ids) - 1, hidden),
+        legend_title=legend_title, legend=legend, node_count=len(ids) - 1, view="sunburst")
 
-    # Update layout with refined styling
-    fig.update_layout(
-        height=height,
-        margin=dict(l=20, r=20, t=80, b=55),
-        title=dict(
-            text=(f"<b>{CHART_TITLE}</b><br>"
-                  f"<span style='font-size:12px;color:#4B5563'>{caption}</span>"),
-            font=dict(size=18, color="#1F2937", family="Arial, sans-serif"),
-            x=0.5,
-            xanchor="center",
-            y=0.97
-        ),
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-        font=dict(family="Arial, sans-serif"),
-        annotations=[
-            dict(
-                text=legend_text,
-                x=0.5,
-                y=-0.05,
-                xref="paper",
-                yref="paper",
-                showarrow=False,
-                font=dict(size=12, color="#4B5563"),
-                xanchor="center"
-            )
-        ],
-        uniformtext=dict(minsize=9, mode="hide"),
-    )
 
-    logging.debug(f"Sunburst: Created chart with {len(ids)} nodes")
-    return apply_theme_to_figure(fig)
+def create_sunburst_data(*args, **kwargs):
+    """The Sunburst as Dash draws it (``build_sunburst``'s arguments): the
+    figure with its title, caption and legend, or the empty sunburst saying
+    that nothing matches the filters."""
+    from nanometa_live.app.tabs.taxonomy_render import decorate_figure
+    return decorate_figure(build_sunburst(*args, **kwargs))

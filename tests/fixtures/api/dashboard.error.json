@@ -1,0 +1,21 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "data_changed_at": 1789999940.0,
+    "message": "the report of barcode02 could not be read",
+    "organisms_found": null,
+    "quality": {
+      "label": "Good",
+      "level": "good",
+      "mean_q": 17.3,
+      "mean_q_text": "Q17.3"
+    },
+    "sample": "barcode02",
+    "sequences_analysed": null,
+    "state": "error",
+    "title": "Dashboard data could not be read",
+    "waiting": null,
+    "waiting_until": null
+  }
+}

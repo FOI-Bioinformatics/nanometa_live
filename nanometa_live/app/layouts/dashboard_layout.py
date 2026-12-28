@@ -65,6 +65,13 @@ def create_dashboard_layout():
         dcc.Store(id='dashboard-data-cache', data={}),
         dcc.Store(id='dashboard-last-updated', data=None),
         dcc.Store(id='dashboard-overall-status-cache', data=None),
+        # The results fingerprint this tab's verdict banner, alert panel,
+        # status cache and two tiles last put on screen, written with each
+        # render (interval_tick_is_redundant_store).
+        dcc.Store(id='dashboard-verdict-rendered-fp'),
+        dcc.Store(id='dashboard-alert-rendered-fp'),
+        dcc.Store(id='dashboard-status-rendered-fp'),
+        dcc.Store(id='dashboard-metrics-rendered-fp'),
 
         # Help modal
         dbc.Modal([
@@ -142,7 +149,11 @@ def create_dashboard_layout():
                     className="mb-3 on-light-surface",
                     role="status",
                     **{"aria-live": "polite"}
-                )
+                ),
+                # How many of the verdict's alerts are acknowledged: beside
+                # the verdict, never part of it. Empty without an alert.
+                html.Div(id="dashboard-acknowledgement-line",
+                         className="small mb-3", **{"aria-live": "polite"}),
             ], width=12)
         ]),
 
@@ -534,114 +545,11 @@ def _standby_verdict_content():
     ], className="align-items-center g-0")
 
 
-def create_alerts_list(alerts_data: list) -> dbc.ListGroup:
-    """
-    Create the alerts list component.
-
-    Args:
-        alerts_data: List of dicts with alert information
-
-    Returns:
-        dbc.ListGroup with alert items sorted by severity
-    """
-    if not alerts_data:
-        return html.Div([
-            html.I(className="bi bi-check-circle text-success", style={"fontSize": "48px"}),
-            html.H5("No Active Alerts", className="mt-3 mb-2"),
-            html.P("System is operating normally", className="text-muted mb-0")
-        ], className="text-center py-4")
-
-    # Severity icons and colors
-    severity_config = {
-        "critical": {"icon": "bi-exclamation-octagon-fill", "color": "danger"},
-        "danger": {"icon": "bi-exclamation-octagon-fill", "color": "danger"},
-        "warning": {"icon": "bi-exclamation-circle-fill", "color": "warning"},
-        "info": {"icon": "bi-info-circle-fill", "color": "info"},
-        "success": {"icon": "bi-check-circle-fill", "color": "success"}
-    }
-
-    def _icon_element(icon_str, color):
-        """Render a Bootstrap Icon class."""
-        if icon_str.startswith("bi-"):
-            return html.I(className=f"bi {icon_str} me-2",
-                          style={"color": f"var(--bs-{color})"})
-        return html.Span(icon_str, className="me-2",
-                         style={"fontSize": "1.5em", "color": f"var(--bs-{color})"})
-
-    # Sort by severity (critical/danger > warning > info > success)
-    severity_order = {"critical": 0, "danger": 0, "warning": 1, "info": 2, "success": 3}
-    sorted_alerts = sorted(
-        alerts_data,
-        key=lambda x: severity_order.get(x.get("severity", "info"), 2)
-    )
-
-    # Group by category
-    category_map = {
-        "pathogen": "Pathogen Alerts",
-        "quality": "Quality Alerts",
-        "pipeline": "Pipeline Alerts",
-    }
-    categories = {}
-    for alert in sorted_alerts:
-        cat = alert.get("category", "pipeline")
-        categories.setdefault(cat, []).append(alert)
-
-    alert_items = []
-    for cat_key in ["pathogen", "quality", "pipeline"]:
-        cat_alerts = categories.pop(cat_key, [])
-        if not cat_alerts:
-            continue
-        cat_label = category_map.get(cat_key, cat_key.title() + " Alerts")
-        alert_items.append(
-            dbc.ListGroupItem(
-                html.Small(cat_label, className="fw-bold text-uppercase"),
-                className="py-1 bg-light",
-                style={"letterSpacing": "0.05em"}
-            )
-        )
-        for alert in cat_alerts:
-            severity = alert.get("severity", "info")
-            cfg = severity_config.get(severity, severity_config["info"])
-            is_critical = severity in ("critical", "danger")
-            is_resolved = alert.get("resolved", False)
-
-            item_class = "py-2"
-            if is_critical:
-                item_class += " critical-alert-item"
-            if is_resolved:
-                item_class += " resolved-alert-item"
-
-            alert_items.append(
-                dbc.ListGroupItem([
-                    html.Div([
-                        _icon_element(cfg["icon"], cfg["color"]),
-                        html.Span(alert.get("message", "Unknown alert")),
-                    ]),
-                    html.Small(alert.get("timestamp", ""), className="text-muted d-block mt-1")
-                ], className=item_class)
-            )
-
-    # Any remaining uncategorized alerts
-    for cat_key, cat_alerts in categories.items():
-        cat_label = cat_key.title() + " Alerts"
-        alert_items.append(
-            dbc.ListGroupItem(
-                html.Small(cat_label, className="fw-bold text-uppercase"),
-                className="py-1 bg-light",
-                style={"letterSpacing": "0.05em"}
-            )
-        )
-        for alert in cat_alerts:
-            severity = alert.get("severity", "info")
-            cfg = severity_config.get(severity, severity_config["info"])
-            alert_items.append(
-                dbc.ListGroupItem([
-                    html.Div([
-                        _icon_element(cfg["icon"], cfg["color"]),
-                        html.Span(alert.get("message", "Unknown alert")),
-                    ]),
-                    html.Small(alert.get("timestamp", ""), className="text-muted d-block mt-1")
-                ], className="py-2")
-            )
-
-    return dbc.ListGroup(alert_items, flush=True)
+def no_active_alerts() -> html.Div:
+    """The general alerts list without a notice. The list itself is rendered
+    from the notices view (``dashboard_render.notice_list_component``)."""
+    return html.Div([
+        html.I(className="bi bi-check-circle text-success", style={"fontSize": "48px"}),
+        html.H5("No Active Alerts", className="mt-3 mb-2"),
+        html.P("System is operating normally", className="text-muted mb-0")
+    ], className="text-center py-4")

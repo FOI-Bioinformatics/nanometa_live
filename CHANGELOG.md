@@ -7,10 +7,282 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 Fixes from the feedback on the October 2026 Barcelona exercise (run on
-v0.18.0).
+v0.18.0), the typed HTTP API, and a preview of a new interface at `/v2`
+(its shell, Dashboard, Organisms, Reports, Quality Control, Taxonomy and
+Validation pages, run control: Start, Stop and Continue, the Configuration,
+Watchlist, Preparation and Deployment pages, the report export, Acknowledge
+and on-demand validation).
+
+### Changed
+
+- **Nextflow 26.10.8 and nanometanf 1.12.1 are required** (were 26.04.0 and
+  1.12.0). The readiness row "Nextflow Version" now compares the patch
+  number too.
+- **An on-demand check validates the organism asked for, and no other.** It
+  named every organism of the run as well, and in a batch run their earlier
+  results could not be reused, so a check ran every confirmation of the run
+  again (64 on a real run, one of them a 1 h 38 min BLAST) and stopped at
+  the 30-minute limit. The check hands the run's validation results to the
+  pipeline, which keeps the other organisms' results unchanged.
+- **BLAST checks at most 500 reads per organism and sample** (nanometanf's
+  `blast_max_reads`), a random subsample when there are more; the reads
+  checked are the denominator of the share. The Validation page and the
+  Organisms badges say so: "450 of 500, a random subsample of 7,843".
+  minimap2 still aligns every read.
+- **dash is held below 4.2 and plotly at 6.7.** With dash 4.2, seven
+  browser tests in which a Dash tab follows a change or shows an answer
+  fail, which pass with 4.1.0; dash 4.3 imports pydantic for every app,
+  which the server without the API must start without; with 4.4 and 4.5
+  the tests of ending a background job and of refusing a job started from
+  another computer fail. The frontend's plotly.js is the one plotly 6.7
+  bundles.
 
 ### Fixed
 
+- **A new report reaches the screen sooner at 96 barcodes.** After a
+  barcode's report arrived, the server checked every barcode's files again,
+  although its walk of the results folder had just read them all. It now
+  uses what that walk saw: on a generated real-time run of 96 barcodes the
+  check after one report took 89 ms instead of 253 ms. A check that comes
+  while a new report is still inside its 1 s stability window cannot read
+  it, and the next check came about 3 s later at 96 barcodes; it now comes
+  1 s later. Measured in a browser (40 arrivals, one barcode every 3 to 7 s,
+  129 watched organisms): from a report to the screen at 96 barcodes
+  median 1.30 s, at most 1.96 s, none over 3 s (with the first change
+  only: median 2.17 s, 16 of 40 over 3 s, at most 6.84 s); at 24
+  barcodes median 1.36 s, at most 2.00 s (was 1.80 s, at most 3.70 s).
+
+- **`/v2`'s Export Plots saves all four QC images in Safari's engine.** The
+  four PNG files were handed to the browser in one go, and WebKit (the
+  engine of Safari) kept only the last, so one file of four was saved. They
+  are now handed over 300 ms apart; all four arrive in WebKit, Firefox and
+  Chromium.
+- **`/v2`'s report download works in WebKit on Linux.** The Export dialog's
+  "Download report.html" link carried no `download` attribute, and WebKit on
+  Linux (GNOME Web) does not save an HTML attachment from such a link; it
+  now carries it, as every other download link of `/v2` does.
+- **The page buttons of `/v2`'s tables are readable in the dark theme in
+  every engine.** They had no colours of their own, and WebKit on Linux drew
+  them as white text on light grey (contrast about 1.8:1); they now use the
+  interface's text, surface and border colours.
+- **On Linux, a barcode, a batch report or a taxpasta profile that appears
+  just after a read is no longer missed.** Linux stamps files from a clock
+  that advances once per millisecond, so a change made in the same
+  millisecond as a cached read left the cache's key unchanged, and the
+  sample list, the batch progress and the taxpasta table could keep the
+  earlier answer until the next change in that folder (until a restart when
+  it was the last). These caches now read again when the read that stored
+  them came within 50 ms of the folder's time stamp. The analysis folder
+  chosen among folders of equal time is now the one with the later name.
+- **A Dash tab no longer keeps stale content after an answer is lost.**
+  When the browser discarded a callback's answer (a newer request of the
+  same callback had been sent), later polling ticks were taken as already
+  shown, and the tab could stay that way for up to two minutes: an empty
+  alert panel, the STANDBY banner, the previous reports, QC figures,
+  Taxonomy chart, Dashboard tiles or sample list. Each tab now records
+  what it has shown itself, and the next polling tick draws a lost answer
+  again.
+- **/v2 Deployment keeps a folder, file name or Kraken2 folder typed before
+  the page's defaults arrive.** They replaced the typed values, so a bundle
+  could be written to the home folder under the default name.
+- **An edit typed in the Dash Configuration tab just after an Apply is
+  marked Modified.** It was kept, but the Modified badge stayed off, so the
+  edit looked applied.
+- **Watchlist > Download as YAML writes with libyaml's emitter** when
+  PyYAML has it (the same text, about 6 times faster: 39 to 7 ms for 133
+  entries).
+- **Validation results, the per-read detail and the watchlist lists are
+  read in the same order on every machine.** Result files and watchlist
+  files were taken in the order the file system listed them, and of a
+  read's BLAST hits with equal scores an arbitrary one was kept, so the
+  read histograms could differ between machines.
+- **An open Dash Configuration tab follows a change made elsewhere without
+  falling one change behind.** It could keep the previous
+  change's values as unsaved edits, marked stale, until the next change.
+- **"BLAST Verified" on an organism's card now means what the Validation page
+  calls Confirmed (plan 4g): some organisms that read "BLAST Verified" before
+  now read "Partial Match".** The card asked only for 80% of the reads; the
+  Validation page also asks for 90% mean identity and 10 validated reads. Card,
+  alert, report and Validation page now state one status.
+- **Acknowledge leaves a record (plan 4g).** It wrote one line to the
+  application's log and nothing on any page. It is now a line of
+  `<results>/logs/alert_acknowledgements.tsv` with the time and the number of
+  reads, is stated on the alert card and beside the verdict in every open page,
+  says when more reads have come since, survives a restart, and is listed in
+  the exported report, which also names the alerts that were not acknowledged.
+  High-risk alerts can be acknowledged as well as critical ones. It changes no
+  verdict, count or card, and records no name. **Dismiss was removed**: it
+  changed nothing on the page.
+- **On-demand validation (plan 4g), in Dash as in `/v2`.** Cancel ends the
+  pipeline (it closed the dialog, and the pipeline went on for up to 30
+  minutes). An analysis and a validation refuse each other, and one validation
+  runs at a time (two could share one working folder). A second check of an
+  organism states its own result (it repeated the first one's), and a check
+  that failed does not state an earlier result. The result is shown on the
+  organism's card. A watched organism can be validated too. The reference
+  genome is looked up by the organism's name when it is not on the watchlist (a
+  number of the database could name another organism at NCBI). Failures before
+  the launch say what was missing.
+- **A validated select agent on a grafted database no longer stays
+  "Pending"** on its alert card and in its report (plan 4g): the result is
+  looked up under the organism's number in the database.
+- **After a Continue, the Validation page shows a pair's newer result** (plan
+  4g) and not the one in the summary file of the run before.
+- **The star on an organism's card (plan 4g)** switches a switched-off entry of
+  the organism on instead of adding a second one, gives an added species the
+  threat level of the watched organism it belongs to (it was always moderate),
+  and is not offered for a genus or family that no watchlist entry names.
+  Before it switches off an organism behind ACTION REQUIRED it asks, in both
+  interfaces, and the message then says that the alert is no longer raised; one
+  press ended the alarm, and Dash said nothing. Where the results cannot be read
+  for such an alert, it asks as well.
+- **An on-demand validation uses the settings of its run (plan 4g).** It ran
+  with the pipeline's defaults (for example mapping quality 10 where the run
+  used 30), and every other organism of the run was checked again with them and
+  its result replaced. The run's own settings are used, and the dialog says so
+  when the configuration has changed since.
+- **A failed confirmation check is no longer said to take reads out of the
+  counts** (plan 4g). The report listed it as lost input and, with every other
+  failed task, as reads absent from every count; the verdict banner said the
+  same. The report now names such a task on its own and says that the counts are
+  not affected.
+- **`/v2` no longer sends you to the Dash interface for what it has itself**
+  (plan 4g): the readiness panel links to the Preparation page, the Watchlist
+  page names its two stages for a missing taxonomy index, and the line "More of
+  the dashboard is in the current interface" is gone.
+- **A run lock left behind no longer blocks a results folder** when it belongs
+  to another user's application that is gone, or when the number of its
+  pipeline has been given to another program since (plan 4g).
+- **Dash's verdict banner no longer says "pending confirmatory validation"
+  above a validated alert** (plan 4g).
+- **Dash's header says "Checking..." with Start disabled until the first
+  readiness answer** (plan 4g). It said "Ready".
+- **Opening a Dash page starts no background work that changes something (plan
+  4g).** The "Validating Entries" dialog could open by itself.
+- **A watchlist change made elsewhere reaches an open Dash Organisms tab**
+  (plan 4g).
+- **One configuration for the whole application (plan 4b).** Two Dash tabs,
+  or a Dash tab and the API, held separate copies of the configuration and
+  the last one sent won: a Start could launch settings another tab had
+  applied, and the readiness check could describe a third. The server now
+  holds one configuration with a version; Apply, Reset and Load from a page
+  based on an older version are refused with "The configuration was
+  changed elsewhere since this page loaded it. Review the current values
+  and apply again.", and every open tab follows a change made elsewhere.
+  Dash's Start and the readiness check use that configuration.
+- **Configuration corrections (plan 4b), in Dash as in `/v2`.** Every
+  number field is bounded and parsed on the server, with a sentence that
+  names it by its label (hit groups above 10, read lengths above 50,000 and
+  out-of-range assembly values were accepted; a non-numeric port raised).
+  A configured 0 for "Minimum depth to assemble" and "Re-assemble every
+  (files)" reaches the pipeline (it was replaced by 30 and 10). Load keeps
+  this machine's data and project folders and offline mode. Save for Later
+  sanitises the name, refuses "last-session", and no longer renames the
+  live configuration's run. Reset keeps the derived results folder (the
+  Dashboard left the current folder). Open Results during a run is refused
+  (the message said the dashboard moved while every page stayed on the
+  run). A mid-run Apply keeps all of the run's folders and says which
+  settings wait for the next Start. The offline branch list offers master
+  and dev (it offered "main"). A repository-URL pipeline source in a
+  configuration file is kept and named as such. The "Minimum reads to offer
+  validation", Update Interval and Dashboard Port texts state the default
+  and behaviour the code has.
+- **Dash's controls refuse a page opened from another machine** (Start,
+  Stop, Apply, Reset, Load, Save, Delete, the offline switch and Open
+  Results), with "Changes can be made only on the machine running Nanometa
+  Live."
+- **A bundle import states how to keep its configuration**: after a
+  restart, Nanometa Live uses the imported configuration only when started
+  with `--config <home>/config.yaml`.
+- **Run control (plan 4a), in Dash as in `/v2`.** Continue is no longer
+  offered over a different input (input folder, sample handling,
+  processing mode or Kraken2 database), which mixed two datasets in one
+  cumulative report. Continue and "Move existing & start fresh" ask the
+  readiness check again, and Continue reads the run record from disk at the
+  decision. A start in visualization-only mode is refused by the server,
+  not only by the disabled button. Start reads the readiness service's
+  result and opens only when that result describes the configuration being
+  launched (it read the tab's copy, up to one poll old). The archive and
+  the start run in one backend transition, and nothing is archived while
+  another pipeline writes the folder (two decisions in flight could each
+  archive, and an archive over a live run split its results). A Continue
+  that finds no earlier work directory says the run started fresh. A
+  collision decision whose folder or description changed since the dialog
+  opened shows the new description instead of acting.
+- **Run announcements in Dash.** A Stop made in another tab, through the
+  API or by the inactivity backstop was announced as "has finished. Results
+  are up to date."; the announcement now follows the run's recorded stop
+  reason. One of the two announcements at a run's end was often lost
+  (one renderer took two toast channels, and dash-renderer keeps only the
+  newest execution of a callback); each channel now has its own renderer.
+  A run that ends in error is announced once, as "Analysis error", and no
+  longer also as finished. After an Apply, the Start button could stay
+  disabled until a reload; it now follows the readiness service's result.
+- **Dash's POST routes refuse a request from another origin.** A web page
+  in the same browser could start or stop a run through Dash; a request
+  whose `Origin` does not name the request's own `Host`, or whose `Host` is
+  neither a loopback name nor the `--host` value, is now refused with 403.
+- **`POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS` on `/v2`** answer 405
+  with the interface's content security policy; they reached the Dash app
+  without it.
+
+- **Ten taxids of the built-in pathogen list were wrong.**
+  `core/config/data/pathogens.yaml`, which the Dashboard's built-in
+  pathogen check and the Pathogen Report read, named Serratia marcescens
+  (615) as *Burkholderia mallei*, *B. mallei* (13373) as *B. pseudomallei*,
+  any *E. coli* (562) as O157:H7, *Rickettsia prowazekii* (782) as
+  *Brucella melitensis*, the genus *Rickettsia* (780) as *Brucella abortus*,
+  the genus *Salmonella* (590) as *S. enterica*, Dengue virus (12637) as
+  Lassa virus, the family *Filoviridae* (11266) as Ebolavirus, the
+  pre-2023 Marburg taxid (11269), and rabies virus (11292) as Variola virus,
+  threat level critical. Each now carries the shipped watchlists' NCBI
+  taxid, and a test cross-checks every entry a watchlist names
+  (`tests/test_pathogen_database_taxids.py`).
+- **A database whose taxids are not NCBI's no longer borrows an NCBI
+  taxid.** On a GTDB or grafted database a report row whose number equals a
+  watched entry's NCBI taxid had opened that entry's Pathogen Report
+  (B. anthracis, critical, for an unrelated organism at 1392), shown the
+  watched card as detected with that row's reads, named that row's samples
+  for the detection, and its star switched the select agent's entry off. A
+  raw taxid is now trusted only where the database profile says taxids are
+  NCBI's. With no profile loaded (before the Preparation scan) the GTDB
+  name variants are generated, so a grafted select agent is no longer read
+  as ALL CLEAR, and the Organisms page no longer reads "not detected" for
+  what the banner announces.
+- **The star of a watched card toggles its own entry.** It had added a
+  second, "moderate" entry for the card's row, which took the row and
+  turned ACTION REQUIRED into MONITORING at the same reads. Watched cards
+  key their controls by their entry, so not-detected cards without a taxid
+  no longer share control ids (a duplicate id had broken the Dash renderer
+  before, 2026-08-19).
+- **Each fork of a watchlist entry opens its own report.** The three
+  *E. coli* fork cards (one NCBI taxid, 562) opened the first fork's
+  report, and their Acknowledge and Dismiss controls shared one id;
+  Dismiss now names the organism ("Alert for TaxID 562 dismissed" did not
+  say which). On a GTDB database two cards could share a number; each card
+  now has one report key, unique across the shown cards, and a card
+  without one offers no report control.
+- **Under NanoPlot QC each sample's statistics were read twice**, so the
+  Dashboard's sample table, the QC tab's summary and the exported report's
+  per-sample QC showed a doubled Data Size and no N50.
+- **The Dashboard's general alerts.** When the alerts could not be
+  computed the list said "System is operating normally"; it now says the
+  alerts could not be computed and why. The overall quality figure, an
+  estimate, read "Overall quality is 80% (target >55%)" as if measured; it
+  now says "estimated" and names its source. The pathogen group lists at
+  most 30 organisms and states the rest, as the alert panel does.
+- **The Pathogen Report.** The time it showed as "Reported" is when the
+  dialog was opened; it reads "Report generated". The dialog is red only
+  for an entry behind ACTION REQUIRED (it was red for every critical
+  record, including an organism not detected), and the watched entry
+  decides its threat level and action.
+- **The Reports tab.** A failed assembly hides no declined target; a
+  produced assembly keeps its low-depth "fragments" note; only the latest
+  attempt of a target is listed; the Live Performance alerts beyond 25 and
+  unreadable entries are counted; the reads-per-batch chart numbers its
+  batches from the session's count. The taxpasta table is computed once
+  per change of the profiles (each render re-read and pivoted all of them,
+  about 75 ms at 96 profiles).
 - **The Reports tab labels the pipeline's read figure as an estimate.**
   nanometanf estimates each batch's reads from its file size, and the
   Live Performance panel showed that figure as "Total reads" and
@@ -65,8 +337,266 @@ v0.18.0).
   unclassified) differs by more than 1% (and 10 reads),
   say that the two describe different sets of reads
   (`qc_tab_helpers.read_set_note`).
+- **A high-risk alert card states the read support of its own reads.** The
+  Dash card was never given a read-support level and fell back to "high",
+  so a high-risk hit with 12 reads read "12 DNA matches | 0.50% of sample |
+  high read support". High-risk cards now take the level from their reads
+  as critical cards do: 12 reads read "low read support", 50 "moderate",
+  500 "high". Found while the card was ported to the new interface.
+- **Organisms tab, grafted watched organisms.** On a database with grafted
+  nodes (flextaxd builds such as Bioshield), a watched organism whose node
+  differs from its NCBI taxid (B. anthracis at 4005020) was missing from the
+  Organisms banner and from the watched badge's count when the tab's
+  callback ran in a background worker, and its BLAST badge never resolved,
+  because the validation lookup did not carry the database taxid. Both
+  resolve now, and a forked entry (one of several sharing an NCBI taxid)
+  whose report row carries another name reaches the banner.
+- **Organisms tab, counts and states.** The watched badge's first number
+  is the number of detected watched cards (a watched genus with reads read
+  "0/1" beside "Detected (1)"). Rows tied in reads at the Show Top cut are
+  listed in report order; the order was undefined. The tab reads the
+  results folder the verdict reads. A sample without output reads "This
+  sample has produced no output.", a sample whose report cannot be read yet
+  "No report could be read for this sample yet." (both read "Select a
+  sample or start an analysis..."), and a failed load "Organism data could
+  not be read" with the reason. A subspecies card reads "Identified at
+  Subspecies level", not "Identified at S1 level".
+- **Quality Control tab: figures it stated without measuring them**
+  (found while the tab was ported to the new interface; the Dash tab now
+  renders the same view models as `/v2/qc`). Base pairs drawn as reads
+  times 1500 when only Kraken2 reports existed are not measured, and the
+  charts say why. "Raw reads (before filtering)" no longer shows the batch
+  statistics' estimate; it is fastp's or chopper's count, else "not
+  recorded". A sample without a Kraken2 report, QC output or batch reads
+  "--", not 0 or 0%, and a newest batch report that cannot be read is not
+  stated as the cumulative figures. "Files awaiting processing" counts the
+  sample folders of a by_barcode run (it read 0). The share removed and the
+  pass rate are stated against the filter's own kept count, the "After
+  filtering" heading and the strip's subtitle name the tool that produced
+  the number, a card states one tool's values, the N50 word follows the
+  band its colour follows in amplicon mode, "Last updated" is when the
+  results changed rather than the render time, the help dialog states what
+  the charts measure, and the CSV states the page's numbers. The charts'
+  Kraken2 fallback reads each sample through the loaders (a sample on a
+  standard report beside cumulative ones, and a real-time sample with only
+  batch reports, were left out), and a sample without a file time is no
+  longer placed at the time of the request. The checklist is
+  `docs/parity/qc.md` (corrections C1 to C15).
+- **Taxonomy tab: a watched label from another organism, and silent empty
+  and failed charts** (found while the tab was ported; the Dash tab now
+  renders the same view as `/v2/taxonomy`). On a database whose taxids are
+  not NCBI's a row could be labelled with another watched entry by its raw
+  report taxid: a *Bacillus subtilis* row at report taxid 263 was marked
+  "Francisella tularensis (critical)". The raw taxid is now used only where
+  the database profile says taxids are NCBI's. Each cause of an empty chart
+  has its own message (no results folder, a sample without output, no
+  report readable yet or unreadable reports, every read unclassified) where
+  all read "No Classification Data Yet ... Check that a sample is
+  selected". A report that could not be read is stated beside the chart, a
+  failure to identify the watched organisms is stated (they may then be
+  hidden by the cap or the minimum), and a failure to build the chart is a
+  message logged once rather than an "Error: ..." label on an empty figure
+  logged on every render. An empty minimum-reads box takes the scaled
+  default for many barcodes, as the placeholder states, rather than 10.
+  The checklist is `docs/parity/taxonomy.md` (corrections C1 to C6).
+  The notes beside the chart state each watched organism whose rank the
+  selected levels do not draw, whose reads are then in an unmarked
+  ancestor (a subspecies under the default levels, a serovar such as
+  *S.* Typhi under any levels, a species under Overview).
+- **Validation tab: statements that were not what it measured** (found
+  while the tab's shared view and sequence-matching sub-tab were ported;
+  the Dash sub-tab now renders the same view as `/v2/validation`). On a
+  database whose taxids are not NCBI's a result without a name could be
+  labelled through the NCBI taxid of another organism (a result at node
+  1392 read "Bacillus anthracis"); the NCBI taxid now names a result only
+  where the database profile says taxids are NCBI's. A check whose read
+  total was not recorded read "40 of 0 (0.0%)" and "Weak match", with a
+  summary of "no validation data" beside validated reads; it reads "40 of
+  --" and says the total was not recorded. "Species checked" counted
+  results; the summary states checks (sample and organism pairs) and
+  species. The status filter's percentage labels omitted the identity,
+  read and breadth rules and offered no Failed; it offers the status words
+  and Failed. A sample without results read as the run-level diagnosis
+  ("Waiting for validation results"); it states the sample and how many
+  results other samples hold. A folder opened in visualization-only mode
+  with validation off read "No validation results in this results folder"
+  over results on disk. The per-read confidence call weighed per-read
+  query coverage as if it were the share of the reference covered; it
+  weighs the genome breadth minimap2 measured, or leaves that part out and
+  says so. The per-read export holds every read's best hit, not the 5,000
+  shown, and the batch-id memo is cleared at a run boundary. The
+  checklist is `docs/parity/validation.md` (corrections V1 to V12).
+- **Validation tab, Genome Coverage and Consensus: statements that were
+  not what they measured** (found while the two sub-tabs were ported; the
+  Dash sub-tabs now render the same views as `/v2/validation`). The
+  coverage summary counted a "both" check twice, so its status counts could
+  exceed its checks; each check is counted once, also in the `minimap2`
+  summary of `GET /validation`. A "both" result in the coverage tab showed
+  BLAST's "Read Alignment %"; a coverage card shows Mapping Confidence and
+  the measured genome breadth, and a result whose source carried no MAPQ
+  reads "--" rather than "0 / 60". Coverage cards were sorted by per-read
+  query coverage under a "coverage" heading; they are sorted by status, then
+  measured genome breadth. The depth histogram stopped at the 99th
+  percentile without saying so; it states how many positions lie deeper.
+  The Consensus sub-tab had one empty text for every cause; it names the
+  cause. The coverage CSV wrote 0 for values not measured; it writes an
+  empty cell. The "Masked (N)" badge computed a warning above 10% and
+  ignored it; the caution is shown with a sentence. The FASTA download
+  opened the path the statistics implied without confining it; it opens
+  only a regular file inside `validation/consensus/` of the results folder.
+  The checklist is `docs/parity/validation.md` (corrections V13 to V21).
+- **A validation result file added with an older modification time is
+  read.** The validation parser's cache was fingerprinted by the newest
+  modification time in the validation folders, so a pair file published
+  with an older time than one already present (an mtime-preserving copy,
+  or tasks finishing out of order), a removed file other than the newest,
+  and any on-demand result were not read until something newer changed.
+  The fingerprint now also folds the entry count and the sums of the
+  entries' times, sizes and names.
 
 ### Added
+
+- **Acknowledge, on-demand validation and the star in the `/v2` preview**
+  (plan 4g): Acknowledge on alert cards and in the Pathogen Report, Validate on
+  organism cards with a dialog that shows the progress, can be closed while the
+  validation runs and links to the result, the star on organism cards, and
+  View in Validation in the report. HTTP API additions: `POST
+  /alerts/acknowledge`, `GET /validation/on-demand`, `POST
+  /organisms/{taxid}/validate`, `GET /validation/on-demand/jobs/{job_id}`, `PUT
+  /organisms/{taxid}/watched`, the event `alerts.acknowledged` and the job kind
+  `on_demand_validation`.
+- **A Configuration page in the `/v2` preview** (`/v2/configuration`, plan
+  4b): every field with Dash's words and Python's feedback for each path, a
+  folder dialog, Apply, Reset, Load, Save for Later and Delete, and the
+  offline switch in the shell header. HTTP API additions: `GET /config`,
+  `PUT /config`, `POST /config/reset`, `GET /config/presets`, `POST
+  /config/presets`, `POST /config/presets/{name}/load`, `DELETE
+  /config/presets/{name}`, `PUT /config/offline`, `GET /config/path-check`,
+  `GET /config/folders` (the reads only on the machine running Nanometa
+  Live), the field `offline` of `GET /run/status`, and `version` in the
+  data of `config.changed`.
+- **Run control in the `/v2` preview** (plan 4a): Start and Stop in the
+  shell header, the Stop confirmation, the dialog for a results folder that
+  already holds results (Continue, "Move existing & start fresh", Cancel),
+  and a notice region below the header that shows each start's or stop's
+  progress and outcome. Whether Start is available, and why not, every
+  refusal and every sentence of the dialog are decided by one function for
+  Dash and the API (`viewmodels/run_control.py`). HTTP API additions:
+  `POST /run/start`, `POST /run/stop`, `GET /jobs`, `GET /jobs/{job_id}`,
+  the field `controls` of `GET /run/status`, and the events `job.progress`
+  and `job.done`.
+- **A write guard for the API** (decision record 0014): every write route
+  needs a per-launch token held in an HttpOnly cookie that the `/v2` page
+  sets (named per port), an `Origin` naming the page's own origin, a
+  loopback `Host` and a loopback client address. Writes through the API are
+  therefore possible only on the machine running Nanometa Live; after a
+  server restart an open page's write is refused with a sentence and the
+  page offers Reload.
+
+- **A Validation page in the `/v2` preview** (`/v2/validation`, read-only):
+  the shared view (heading, scope and criteria lines, help card, the
+  cumulative or single-batch view, every diagnosis) and the sequence-
+  matching (BLAST) sub-tab: the summary, the result cards with their status
+  filter, sort and Show all, and, in sections opened on request, the
+  match-quality chart (at most the 100 lowest mean identities), the
+  results table and the per-read detail of one result (confidence call,
+  three histograms binned on the server, reference subjects and one page
+  of reads), with the CSV and per-read TSV exports; the Genome Coverage
+  sub-tab (summary, cards, the MAPQ filter and depth threshold, the depth
+  plot with the stretches below the threshold, the cumulative curve, the
+  depth histogram, the statistics and interpretation of one result, and
+  the CSV export) and the Consensus sub-tab (statistics of each consensus
+  and the FASTA download). HTTP API additions: `GET /validation`,
+  `GET /samples/{sample}/validation`, their CSV exports,
+  `GET /samples/{sample}/validation/{taxid}/reads` and its TSV export;
+  `GET /validation/coverage` and `GET /samples/{sample}/validation/coverage`
+  with their CSV exports, `GET /samples/{sample}/validation/{taxid}/coverage`,
+  `GET /validation/consensus`, `GET /samples/{sample}/validation/consensus`
+  and `GET /samples/{sample}/validation/{taxid}/consensus.fasta`.
+- **A Taxonomy page in the `/v2` preview** (`/v2/taxonomy`, read-only): the
+  Flow View (Sankey) and Ring View (Sunburst) with Dash's controls (colour,
+  minimum DNA sequences with Apply, organisms per level, height, domains,
+  presets and levels), the caption, the legend, watched organisms marked by
+  a red fill or outline and a warning glyph, and the help section. The
+  figures are built in Python and drawn with a plotly.js 3.5.0 partial
+  bundle (Sankey and Sunburst only, the version Python's plotly bundles),
+  loaded only by this page; the controls show the settings the server
+  applied. The Export button is not on it yet. HTTP API additions:
+  `GET /taxonomy` and `GET /samples/{sample}/taxonomy`.
+- **A Quality Control page in the `/v2` preview** (`/v2/qc`, read-only):
+  the stage strip, the guidance banner, the Base Quality and Read
+  Statistics cards, the Export QC Report link (CSV), the Sample Breakdown
+  (sorted and paged in the browser), the four processing charts (plain SVG
+  with a table of their numbers; no zoom or image download), the technical
+  statistics and the help card and dialog. Bands, statuses and guidance are
+  shown by word and icon, not in green or red. Export Plots is not on it
+  yet. HTTP API additions: `GET /qc`, `GET /samples/{sample}/qc`,
+  `GET /qc/samples`, `GET /qc/charts`, `GET /qc/export` and
+  `GET /samples/{sample}/qc/export`.
+- **The rest of the Dashboard, the Pathogen Report and a Reports page in
+  the `/v2` preview** (read-only): the figures with the run time, the
+  Sample Quality card, the sample table, the general alerts, the waiting
+  banner, the freshness badge, the help dialog and the header's throughput
+  tile; the Pathogen Report dialog, opened from an alert card, an Organisms
+  card ("Details") or a watched card, with print; and `/v2/reports` with
+  the live performance figures, the abundance table, the assembly card,
+  the pipeline reports and the embedded MultiQC report. Acknowledge,
+  Dismiss, Refresh and Export Results are not on them yet. Parity with the
+  Dash tabs is recorded in `docs/parity/dashboard.md` and `reports.md`.
+- **HTTP API additions for those pages:** `GET /dashboard`,
+  `GET /samples/{sample}/dashboard`, `GET /dashboard/samples`,
+  `GET /run/notices`, `GET /alerts/{taxid}/report`,
+  `GET /organisms/{taxid}/report`, `GET /watched/{entry_key}/report`,
+  `GET /reports` and `GET /reports/files/{key}`; `throughput` and
+  `server_time` on `/run/status`, the run's `started_at` and `ended_at`,
+  `report_key` on each alert card, and `counted_taxid` and `entry_key` on
+  each watched entry, whose `taxid` may now be null.
+- **A preview of a new interface at `/v2`** (React, read-only), served by
+  the same server when the package was built with its frontend; the Dash
+  header links to it only then. It shows the run state, header status,
+  verdict strip, readiness and sample selector, and on its Dashboard the
+  verdict banner with attribution, the pathogen alert panel and the sample
+  list, worded on the Python side (only the marks for a sample's yes/no
+  properties are composed in the browser). It makes no request outside the
+  server and sends a content security policy that forbids one. It does not
+  replace the Dash interface, which covers everything else. The release
+  builds the frontend into the wheel and the sdist, so an installed package
+  needs no Node; without a build `/v2` names the command that makes one and
+  `nanometa-prepare doctor` reports it.
+- **HTTP API additions** (read-only, under `/api/v1`): `GET /alerts`, the
+  pathogen alert panel built from the same matching as the verdict;
+  `GET /alerts/{taxid}/samples`, every sample row of one card;
+  `GET /run/readiness`, the readiness checklist with the Start gate's
+  answer and the header badge's label; the header status line on
+  `/run/status` and the verdict's tone and attribution wording on
+  `/verdict`; the event `readiness.changed`. The schema is at
+  `/api/v1/openapi.json` (`docs/api-reference.md`).
+- **The event `config.changed`.** The state hub publishes it when the
+  configuration or the active watchlist changed, so that an open `/v2`
+  page refreshes what depends on them (the verdict, the alert panel, the
+  sample list's negative-control marks, readiness and the organisms
+  lists) when the verdict itself is unchanged: for example a watchlist
+  entry that is not detected, enabled or disabled under BELOW ALERT
+  THRESHOLD, or a declared negative control. Dash tabs relay it to other
+  tabs of the browser and do not refresh for it.
+- **An Organisms page in the `/v2` preview** (`/v2/organisms`, read-only):
+  the summary, the watched organisms with their detected and not-detected
+  cards, the top organisms, filters, a sortable table, export and each
+  sample's age since its last data. It reads one sample's view and filters
+  the loaded rows in the browser by a rule defined once in Python, with the
+  filters in the URL. The Watch and Validate buttons, the on-demand
+  validation dialog, the Details action, the help card and the operator
+  guide are not on it yet. Its parity with the Dash tab is recorded in
+  `docs/parity/organisms.md`.
+- **HTTP API additions for that page:** `GET /organisms` and
+  `GET /samples/{sample}/organisms` (the view the Dash tab now renders
+  from; a sample name not in the current sample list is 404), and
+  `GET /organisms/export` and `GET /samples/{sample}/organisms/export` (the
+  file Dash's export writes for the same rows); `last_data_at` on each
+  sample and `server_time` on `GET /samples`.
+- The typed HTTP API, the state hub and the event stream of the previous
+  phase (decision records 0011 and 0012 in `docs/decisions/`) are also
+  unreleased and ship with this release.
 
 - `scripts/field_run_triage.py RESULTS_DIR [--json]`: every per-sample read
   count the GUI could show (Kraken2, SeqKit merged and per batch, chopper's
@@ -74,6 +604,55 @@ v0.18.0).
   different reads, and the run's outcome, failed tasks, lost-input markers
   and the pipeline's file-size read estimate. For reading a results folder
   brought back from the field.
+
+### Changed
+
+- **The Dash Validation tab's sequence-matching sub-tab renders from the
+  same view as the API** (`viewmodels/validation.py`,
+  `viewmodels/validation_reads.py`); the Validation store holds that view
+  with one copy of each result. The Genome Coverage and Consensus sub-tabs
+  render from the coverage and consensus views as well
+  (`viewmodels/validation_coverage.py`, `validation_coverage_detail.py`,
+  `validation_consensus.py`); the coverage plots keep the derived numbers
+  per PAF version, so a change of the depth threshold no longer parses the
+  PAF again (the parse was 174 ms of a 5 Mbp reference's 1.3 s per change in
+  Dash, the rest the figures), and a
+  malformed PAF line is logged once per file version rather than once per
+  line and parse.
+- **The Dash Taxonomy tab renders from the same view as the API**
+  (`viewmodels/taxonomy.py`), so the two interfaces draw the same figure;
+  the chart builders return the figure with its caption and legend as data
+  and Dash puts them back into the figure as before.
+- **The `/v2` build checks each page's chunks against a size budget**
+  (Quality Control 20 kB, Taxonomy 425 kB, Validation 20 kB gzip) and
+  fails when plotly.js could reach the first load. `maplibre-gl`, a dependency of plotly.js, is
+  overridden to 6.20.0, which carries no known advisory.
+- **The Dash Dashboard, Pathogen Report and Reports tab render from the
+  same view models as the API** (`viewmodels/dashboard.py`, `notices.py`,
+  `throughput.py`, `pathogen_report.py`, `reports.py`), so the two
+  interfaces state the same figures and words. The general alerts are
+  computed once per results folder and change, for every tab and the API
+  together, so the alert engine's history no longer advances once per
+  reader. A figure that was not measured shows "--" where it showed "0".
+  The throughput tile's rate is averaged over 40 s whatever the polling
+  cadence.
+- **Pipeline report files are served from the session's results folder,
+  sandboxed.** A report opens in a unique origin with a content security
+  policy that allows no external request, from the folder's own handle
+  without following a symbolic link; a trace beyond 5 MiB is cut with a
+  stated last line. The Dash tab's report links name their folder in a
+  signed parameter, so a link opened in one tab no longer serves the
+  folder another tab rendered last.
+- **The BLAST badge thresholds (80 and 50 percent) have one definition**
+  (`core/utils/validation_levels.py`), which the Organisms tooltip, its
+  help line, the validation results card and the badges read. No wording
+  changed. The Organisms tab renders from the same view model as the API
+  (`viewmodels/organisms.py`).
+- **The readiness checklist is computed by one service in the app
+  process**, which the dashboard and the API both read; the state hub never
+  runs a check. Under the default server its probes start with the server,
+  so `docker info` and `nextflow -version` run once a minute from start-up,
+  not only after a first browser tab has opened.
 
 ## [0.20.0] - 2026-11-24
 

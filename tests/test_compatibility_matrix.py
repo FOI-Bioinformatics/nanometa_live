@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 import nanometa_live
+from nanometa_live.core.workflow.bundle_manager import _NEXTFLOW_MIN_VERSION
 from nanometa_live.core.workflow.pipeline_compat import NANOMETANF_MIN_VERSION
 
 pytestmark = pytest.mark.unit
@@ -30,10 +31,18 @@ def test_readme_matrix_names_the_current_minor_and_the_floor():
     row = [ln for ln in section.splitlines() if ln.startswith(f"| {_current_minor()}.x")]
     assert row, f"no matrix row for {_current_minor()}.x"
     assert NANOMETANF_MIN_VERSION in row[0]
+    assert f">= {_NEXTFLOW_MIN_VERSION}" in row[0]
 
 
 def test_user_guide_prerequisites_match_pyproject():
     text = (ROOT / "docs" / "user-guide.md").read_text()
     assert "Python 3.9" not in text
     assert "Python 3.11" in text
-    assert "26.04" in text
+    assert f"Nextflow {_NEXTFLOW_MIN_VERSION} or newer" in text
+
+
+def test_the_environment_carries_the_nextflow_floor():
+    """The documented install route must not install a Nextflow the
+    readiness check then refuses."""
+    text = (ROOT / "nanometa_live_env.yml").read_text()
+    assert f"nextflow >={_NEXTFLOW_MIN_VERSION}" in text

@@ -1,0 +1,10 @@
+{
+  "epoch": 7,
+  "job": null,
+  "refusal": {
+    "code": "not_running",
+    "level": "info",
+    "message": "No analysis is running.",
+    "title": "Nothing to stop"
+  }
+}

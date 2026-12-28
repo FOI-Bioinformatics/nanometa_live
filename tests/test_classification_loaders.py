@@ -1146,3 +1146,22 @@ class TestLatestBatchUnreadableWinnerDoesNotFallThrough:
         _write_batch_report(kraken_dir / "barcode01.kraken2.report.txt", 999, 562, "E")
         df = load_kraken_latest_batch(str(tmp_path), "barcode01")
         assert int(df[df["taxid"] == 1].iloc[0]["cumul_reads"]) == 999
+
+
+def test_sample_has_report_file_looks_at_the_sample_paths_only(tmp_path):
+    """Used after a load answered no rows: a report on disk, read or not,
+    means the sample has output; per-read output alone is not a report."""
+    from nanometa_live.core.utils.classification_loaders import (
+        sample_has_report_file)
+    kraken = tmp_path / "kraken2"
+    (kraken / "s2" / "batches").mkdir(parents=True)
+    (kraken / "s2" / "batches" / "batch_0.kraken2.output.txt").write_text("x")
+    (kraken / "s10.kraken2.report.txt").write_text("x")
+    assert not sample_has_report_file(str(tmp_path), "s1")
+    assert not sample_has_report_file(str(tmp_path), "s2")
+    assert sample_has_report_file(str(tmp_path), "s10")
+    (kraken / "s1_batch3.kraken2.report.txt").write_text("x")
+    assert sample_has_report_file(str(tmp_path), "s1")
+    (kraken / "s2" / "batch_reports").mkdir()
+    (kraken / "s2" / "batch_reports" / "batch_0.kraken2.report.txt").write_text("x")
+    assert sample_has_report_file(str(tmp_path), "s2")

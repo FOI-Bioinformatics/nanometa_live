@@ -120,6 +120,10 @@ class TestReportCarriesActionGuidance:
         outdir = _populated_results(tmp_path)
         manager = WatchlistManager()
         manager.enable_watchlist("cdc_bioterrorism")
+        # A manager that holds a watchlist is a loaded one: an unloaded
+        # manager is loaded from the project's state file (plan 4d), which
+        # would replace the list enabled here.
+        manager._loaded = True
         with patch(
             "nanometa_live.core.watchlist.watchlist_manager"
             ".get_watchlist_manager",

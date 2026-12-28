@@ -15,6 +15,7 @@ import threading
 from typing import List, Dict, Optional, Set, Tuple
 
 from nanometa_live.core.utils.canonical_loaders import load_manifest
+from nanometa_live.core.utils.racy_stamps import read_started_ns, stored_too_close
 
 
 def set_cache_capacity(n_samples: int) -> None:
@@ -24,11 +25,13 @@ def set_cache_capacity(n_samples: int) -> None:
     loader_utils.set_cache_capacity(n_samples)
 
 # Module-level cache for sample detection.
-# Stores (dir_mtimes_fingerprint, cached_sample_list) keyed by main_dir.
+# Stores (dir_mtimes_fingerprint, cached_sample_list, read start in ns)
+# keyed by main_dir. An entry whose read started within the racy window of a
+# folder's mtime is read again on the next lookup (``racy_stamps``).
 _sample_cache_lock = threading.Lock()
-_sample_cache: Dict[str, Tuple[Tuple[Tuple[str, float], ...], List[str]]] = {}
+_sample_cache: Dict[str, Tuple[Tuple[Tuple[str, Optional[int]], ...], List[str], int]] = {}
 # get_sample_file_mapping's mtime cache, same key discipline as above.
-_file_mapping_cache: Dict[str, Tuple[Tuple[Tuple[str, float], ...], Dict]] = {}
+_file_mapping_cache: Dict[str, Tuple[Tuple[Tuple[str, Optional[int]], ...], Dict, int]] = {}
 
 # Output subdirectories whose mtime we monitor for cache invalidation.
 #
@@ -91,17 +94,25 @@ def _samples_from_manifest(main_dir: str) -> Optional[List[str]]:
     return ["All Samples"] + sorted(manifest_samples)
 
 
-def _get_dir_mtimes(main_dir: str) -> Tuple[Tuple[str, float], ...]:
-    """Return a hashable fingerprint of top-level output directory mtimes."""
-    mtimes = []
+def _get_dir_mtimes(main_dir: str) -> Tuple[Tuple[str, Optional[int]], ...]:
+    """Return a hashable fingerprint of top-level output directory mtimes
+    (``st_mtime_ns``; None for a folder that does not exist)."""
+    mtimes: List[Tuple[str, Optional[int]]] = []
     for subdir in _WATCHED_SUBDIRS:
         path = os.path.join(main_dir, subdir)
         try:
-            st = os.stat(path)
-            mtimes.append((subdir, st.st_mtime))
+            mtimes.append((subdir, os.stat(path).st_mtime_ns))
         except OSError:
-            mtimes.append((subdir, 0.0))
+            mtimes.append((subdir, None))
     return tuple(mtimes)
+
+
+def _trusted(cached, current_mtimes) -> bool:
+    """A cached entry answers when its folder stamps are unchanged and were
+    not written within the racy window of its read (``racy_stamps``)."""
+    if cached is None or cached[0] != current_mtimes:
+        return False
+    return not stored_too_close((m for _d, m in current_mtimes), cached[2])
 
 
 def invalidate_sample_cache():
@@ -146,10 +157,13 @@ def resolve_analysis_directory(main_dir: str) -> str:
     if not analysis_dirs:
         return main_dir
 
-    # Sort by modification time to get the most recent
+    # Sort by modification time to get the most recent; between folders of
+    # equal mtime the later name wins (the names carry the start time).
+    # Without the name the tie was decided by the filesystem's listing
+    # order, which differs between APFS and Linux.
     analysis_dirs_sorted = sorted(
         analysis_dirs,
-        key=lambda x: os.path.getmtime(x),
+        key=lambda x: (os.path.getmtime(x), os.path.basename(x)),
         reverse=True
     )
 
@@ -475,15 +489,15 @@ def get_available_samples(main_dir: str) -> List[str]:
     # placing it first meant a run that has a manifest never reached the
     # cache and paid a json.load per call -- and get_available_samples is
     # called several times per poll.
+    started = read_started_ns()
     current_mtimes = _get_dir_mtimes(main_dir)
     with _sample_cache_lock:
         cached = _sample_cache.get(main_dir)
-        if cached is not None:
-            stored_mtimes, stored_result = cached
-            if stored_mtimes == current_mtimes:
-                logging.debug("Sample detection cache hit for %s", main_dir)
-                set_cache_capacity(len(stored_result))
-                return stored_result
+        if _trusted(cached, current_mtimes):
+            stored_result = cached[1]
+            logging.debug("Sample detection cache hit for %s", main_dir)
+            set_cache_capacity(len(stored_result))
+            return stored_result
 
     # The manifest is UNIONED with disk discovery, never a replacement. It is
     # written once, at session end, so on a Continue into a populated outdir
@@ -502,7 +516,7 @@ def get_available_samples(main_dir: str) -> List[str]:
 
     # Store in mtime cache
     with _sample_cache_lock:
-        _sample_cache[main_dir] = (current_mtimes, result)
+        _sample_cache[main_dir] = (current_mtimes, result, started)
 
     # Size the loader caches for this sample population; a fixed cap
     # thrashed above ~33 samples (round-2 audit, 2026-08-22).
@@ -616,10 +630,11 @@ def get_sample_file_mapping(main_dir: str) -> Dict[str, Dict[str, List[str]]]:
     # Mtime cache, same idiom as get_available_samples above: the function
     # runs 6 globs per sample per call, and the sample callbacks invoke it
     # every tick (round-2 audit, 2026-08-22).
+    started = read_started_ns()
     current_mtimes = _get_dir_mtimes(main_dir)
     with _sample_cache_lock:
         cached = _file_mapping_cache.get(main_dir)
-        if cached is not None and cached[0] == current_mtimes:
+        if _trusted(cached, current_mtimes):
             return cached[1]
 
     mapping = {}
@@ -633,7 +648,7 @@ def get_sample_file_mapping(main_dir: str) -> Dict[str, Dict[str, List[str]]]:
             mapping[sample] = sample_files
 
     with _sample_cache_lock:
-        _file_mapping_cache[main_dir] = (current_mtimes, mapping)
+        _file_mapping_cache[main_dir] = (current_mtimes, mapping, started)
 
     return mapping
 

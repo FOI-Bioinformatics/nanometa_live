@@ -1,0 +1,53 @@
+{
+  "candidates": [
+    {
+      "lineage": [
+        "Bacteria",
+        "Pseudomonadota",
+        "Gammaproteobacteria"
+      ],
+      "link": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=263",
+      "name": "Francisella tularensis",
+      "rank": "species",
+      "source": "ncbi",
+      "taxid": 263
+    },
+    {
+      "lineage": [
+        "d__Bacteria",
+        "p__Pseudomonadota",
+        "c__Gammaproteobacteria",
+        "s__Francisella tularensis"
+      ],
+      "link": "https://gtdb.ecogenomic.org/searches?s=Francisella%20tularensis",
+      "name": "s__Francisella tularensis",
+      "rank": null,
+      "source": "gtdb",
+      "taxid": null
+    }
+  ],
+  "job_id": "0123456789abcdef0123456789abcdef",
+  "lookup": {
+    "gtdb": {
+      "gtdb_link": "https://gtdb.ecogenomic.org/searches?s=Francisella%20tularensis",
+      "gtdb_taxonomy": "d__Bacteria;p__Pseudomonadota;c__Gammaproteobacteria;s__Francisella tularensis",
+      "species": "s__Francisella tularensis"
+    },
+    "ncbi": {
+      "commonname": "tularemia",
+      "lineage": [
+        "Bacteria",
+        "Pseudomonadota",
+        "Gammaproteobacteria"
+      ],
+      "ncbi_link": "https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=263",
+      "rank": "species",
+      "sciname": "Francisella tularensis",
+      "taxid": 263
+    }
+  },
+  "name": "Francisella tularensis",
+  "offline": false,
+  "sentence": "Found in NCBI and GTDB. APIs: NCBI, GTDB",
+  "state": "done"
+}

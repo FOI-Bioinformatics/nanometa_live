@@ -32,11 +32,19 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import requests
 
+from nanometa_live.core.taxonomy.species_names import rows_of_species
 from nanometa_live.core.taxonomy.taxonomy_api import get_ncbi_client
+from nanometa_live.core.utils.genome_files import (
+    blast_build_folder,
+    install_blast_set,
+    place_copy,
+    place_zip_member,
+    sweep_leftovers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -296,13 +304,18 @@ class GenomeDownloadManager:
     def _circuit_record_success(cls, host: str) -> None:
         cls._host_failures[host] = 0
 
-    def __init__(self, cache_dir: Optional[str] = None, offline_mode: bool = False):
+    def __init__(self, cache_dir: Optional[str] = None, offline_mode: bool = False,
+                 scan: bool = True):
         """
         Initialize the genome download manager.
 
         Args:
             cache_dir: Base cache directory. Defaults to ~/.nanometa
             offline_mode: If True, refuse all genome downloads
+            scan: False loads the metadata file only: no folder is made, no
+                leftover swept, no orphan FASTA discovered and no BLAST
+                database built. For a delete that must not do a
+                preparation's work inside a request (plan 4e).
         """
         if cache_dir is None:
             # Resolve from NANOMETA_DATA_DIR (set by the CLI entry
@@ -319,8 +332,10 @@ class GenomeDownloadManager:
         self.offline_mode = offline_mode
 
         # Create directories
-        self.genomes_dir.mkdir(parents=True, exist_ok=True)
-        self.blast_dir.mkdir(parents=True, exist_ok=True)
+        if scan:
+            self.genomes_dir.mkdir(parents=True, exist_ok=True)
+            self.blast_dir.mkdir(parents=True, exist_ok=True)
+            sweep_leftovers(self.genomes_dir, self.blast_dir)
 
         # Per-taxid BLAST-build locks. Two paths build BLAST DBs and can run
         # concurrently: the auto-build on every _scan_existing_genomes (main
@@ -334,11 +349,23 @@ class GenomeDownloadManager:
 
         # Load existing metadata
         self._metadata: Dict[int, GenomeMetadata] = {}
+        # Taxids deleted since the last save: the save merges the file's
+        # entries with this manager's, so a deletion must be named to it.
+        self._removed: set = set()
         self._last_errors: Dict[int, str] = {}  # taxid -> error message
         self._load_metadata()
 
         # Scan for existing genome files without metadata
-        self._scan_existing_genomes()
+        if scan:
+            self._scan_existing_genomes()
+
+    def in_folder(self, folder: Path) -> "GenomeDownloadManager":
+        """A manager with this one's offline mode that keeps its genomes and
+        metadata under ``folder``: for a genome that must not enter the
+        shared cache."""
+        (Path(folder) / "genomes").mkdir(parents=True, exist_ok=True)
+        return type(self)(cache_dir=str(folder), scan=False,
+                          offline_mode=self.offline_mode)
 
     def _resolve_species_name(self, taxid: int) -> Tuple[str, str]:
         """
@@ -475,13 +502,17 @@ class GenomeDownloadManager:
         # Build BLAST databases for genomes that don't have them
         self._build_missing_blast_dbs()
 
-    def _build_missing_blast_dbs(self) -> None:
+    def _build_missing_blast_dbs(
+        self, cancelled: Callable[[], bool] = lambda: False,
+    ) -> None:
         """
         Build BLAST databases for any genomes that don't have them yet.
 
         This runs automatically after loading/scanning genomes to ensure
         all downloaded genomes have corresponding BLAST databases.
         Also syncs metadata for existing BLAST DBs that lack blast_db_path.
+        ``cancelled`` is asked before each build; no build starts after it
+        returns True.
         """
         # Check if makeblastdb is available
         has_makeblastdb = bool(shutil.which("makeblastdb"))
@@ -504,7 +535,7 @@ class GenomeDownloadManager:
                     synced += 1
                 continue
 
-            if not has_makeblastdb:
+            if not has_makeblastdb or cancelled():
                 continue
 
             # Build BLAST database
@@ -539,9 +570,26 @@ class GenomeDownloadManager:
         ``genome_metadata.json`` to disk, while this (main-process) singleton
         keeps a stale in-memory copy. Clearing and reloading lets the live app
         see the newly imported genomes without a restart.
+
+        A genome held in memory that the file does not list yet is kept while
+        its FASTA is on disk: a batch download in this process saves the file
+        once, at its end, and a reload in between (a Dash tab following a
+        change, a readiness check) dropped the genomes it had fetched, so the
+        BLAST stage never built their databases (final review of plan 4e,
+        A-I1). A genome another process deleted has no FASTA and is dropped.
         """
+        held = self._metadata
         self._metadata = {}
         self._load_metadata()
+        for taxid, meta in held.items():
+            if taxid in self._metadata or taxid in self._removed:
+                continue
+            fasta = getattr(meta, "fasta_path", None)
+            try:
+                if fasta and Path(fasta).is_file():
+                    self._metadata[taxid] = meta
+            except OSError:
+                continue
 
     def _save_metadata(self) -> None:
         """Save genome metadata to cache.
@@ -567,9 +615,14 @@ class GenomeDownloadManager:
                     except (json.JSONDecodeError, OSError):
                         disk_data = {}
                 merged = dict(disk_data)
+                # A genome this manager deleted leaves the file too; merging
+                # alone kept its entry, so Delete All's count never fell.
+                for k in self._removed - set(self._metadata):
+                    merged.pop(str(k), None)
                 for k, v in self._metadata.items():
                     merged[str(k)] = v.to_dict()
                 atomic_write_json(self.metadata_file, merged)
+                self._removed.clear()
         except (PermissionError, OSError, TypeError, ValueError) as e:
             logger.exception(f"Failed to save genome metadata: {e}")
 
@@ -730,19 +783,25 @@ class GenomeDownloadManager:
 
     def fetch_gtdb_accession(
         self,
-        species_name: str
+        species_name: str,
+        same_species: bool = True,
     ) -> Optional[Tuple[str, Dict[str, Any]]]:
         """
         Get GTDB representative genome accession for a species.
 
         Args:
             species_name: Species name (e.g., "Escherichia coli")
+            same_species: Use only a row whose species is ``species_name``,
+                GTDB's letter suffixes disregarded. False takes the first
+                representative whatever it is called, which no caller does
+                (plan 4g question 3, answered 2026-12-19: confirmation
+                testing would align against another species).
 
         Returns:
             Tuple of (accession, metadata_dict) or None if not found
         """
         if self.offline_mode:
-            logger.debug(f"Offline mode: skipping GTDB lookup for '{species_name}'")
+            logger.debug("Offline: no GTDB lookup for '%s'", species_name)
             return None
         if self._circuit_is_open("gtdb"):
             return None
@@ -751,13 +810,8 @@ class GenomeDownloadManager:
             search_term = f"s__{species_name.replace(' ', '_')}"
 
             url = f"{GTDB_API_BASE}/search/gtdb"
-            params = {
-                "search": search_term,
-                "page": 1,
-                "itemsPerPage": 10,
-                "searchField": "gtdb_tax",
-                "gtdbSpeciesRepOnly": True
-            }
+            params = {"search": search_term, "page": 1, "itemsPerPage": 10,
+                      "searchField": "gtdb_tax", "gtdbSpeciesRepOnly": True}
 
             response = requests.get(
                 url,
@@ -770,6 +824,8 @@ class GenomeDownloadManager:
 
             data = response.json()
             rows = data.get("rows", [])
+            if same_species:
+                rows = rows_of_species(rows, species_name)
 
             if not rows:
                 # Try without species prefix
@@ -777,6 +833,8 @@ class GenomeDownloadManager:
                 response = requests.get(url, params=params, timeout=30)
                 data = response.json()
                 rows = data.get("rows", [])
+                if same_species:
+                    rows = rows_of_species(rows, species_name)
 
             # Find exact match with representative status
             for row in rows:
@@ -927,7 +985,8 @@ class GenomeDownloadManager:
         # Viruses: use dedicated virus download path (NCBI genome API
         # does not index viral genomes - they are nucleotide records)
         if kingdom == "Viruses":
-            fasta_path, virus_accession = self._download_virus_genome(taxid, species_name)
+            fasta_path, virus_accession = self._download_virus_genome(
+                taxid, species_name, query_taxid=taxid if real_ncbi else 0)
             if fasta_path:
                 self._metadata[taxid] = GenomeMetadata(
                     taxid=taxid,
@@ -1015,7 +1074,10 @@ class GenomeDownloadManager:
         self._last_errors[taxid] = f"NCBI datasets download failed for accession {accession}"
         return None
 
-    def _download_virus_genome(self, taxid: int, species_name: str) -> Tuple[Optional[Path], Optional[str]]:
+    def _download_virus_genome(
+        self, taxid: int, species_name: str,
+        query_taxid: Optional[int] = None,
+    ) -> Tuple[Optional[Path], Optional[str]]:
         """
         Download a viral genome using the NCBI datasets virus subcommand.
 
@@ -1024,8 +1086,11 @@ class GenomeDownloadManager:
         The datasets CLI provides a dedicated `download virus genome` command.
 
         Args:
-            taxid: NCBI taxonomy ID
-            species_name: Species name (for logging)
+            taxid: The taxid the genome is cached under (the output name).
+            species_name: Species name (the fallback query, and for logging)
+            query_taxid: The taxid NCBI is asked about (``genome_fetch_taxid``;
+                a database graft id names another organism at NCBI). None
+                asks ``taxid``; 0 makes no taxid attempt, only the name ones.
 
         Returns:
             Tuple of (path to FASTA, accession) or (None, None) on failure
@@ -1051,8 +1116,9 @@ class GenomeDownloadManager:
         # FASTA wins. (e.g. Poliovirus resolves by name+refseq+complete-only; RSV
         # only resolves by name with no filter, where its RefSeq lives under a
         # reclassified child taxon the parent-name+refseq query does not return.)
+        query = taxid if query_taxid is None else query_taxid
         attempts = [
-            (str(taxid), ["--refseq", "--complete-only"]),
+            (str(query) if query else "", ["--refseq", "--complete-only"]),
             (species_name, ["--refseq", "--complete-only"]),
             (species_name, ["--refseq"]),
             (species_name, []),
@@ -1114,17 +1180,14 @@ class GenomeDownloadManager:
                     if not fasta_files:
                         # exit-0 empty archive: no genome at this taxon/filter.
                         return None
-                    temp_fasta = Path(tmpdir) / "virus_genome.fasta"
-                    with zf.open(fasta_files[0]) as src, open(temp_fasta, "wb") as dst:
-                        dst.write(src.read())
-                    shutil.move(str(temp_fasta), str(output_file))
-
-                if not _validate_fasta(output_file):
-                    logger.debug(
-                        f"virus FASTA failed validation (taxon='{taxon}'); discarding"
-                    )
-                    output_file.unlink(missing_ok=True)
-                    return None
+                    # Written under a temporary name and renamed only when
+                    # complete and valid (plan 4e, D4).
+                    if not place_zip_member(zf, fasta_files[0], output_file,
+                                            _validate_fasta):
+                        logger.debug(
+                            f"virus FASTA failed validation (taxon='{taxon}'); discarding"
+                        )
+                        return None
                 return _extract_fasta_accession(output_file) or ""
 
         except subprocess.TimeoutExpired:
@@ -1197,20 +1260,12 @@ class GenomeDownloadManager:
                         logger.error("No FASTA file found in downloaded archive")
                         return None
 
-                    # Extract to temp, then rename
-                    fasta_name = fasta_files[0]
-                    temp_fasta = Path(tmpdir) / "genome.fasta"
-
-                    with zf.open(fasta_name) as src, open(temp_fasta, 'wb') as dst:
-                        dst.write(src.read())
-
-                    # Move to final location
-                    shutil.move(str(temp_fasta), str(output_file))
-
-                if not _validate_fasta(output_file):
-                    logger.error(f"Downloaded genome failed FASTA validation: {output_file}")
-                    output_file.unlink(missing_ok=True)
-                    return None
+                    # Written under a temporary name in the genomes folder
+                    # and renamed only when complete and valid (plan 4e, D4).
+                    if not place_zip_member(zf, fasta_files[0], output_file,
+                                            _validate_fasta):
+                        logger.error(f"Downloaded genome failed FASTA validation: {output_file}")
+                        return None
 
                 logger.info(f"Downloaded genome to {output_file}")
                 return output_file
@@ -1326,18 +1381,10 @@ class GenomeDownloadManager:
                         logger.error("No FASTA file found in downloaded archive")
                         return None, None
 
-                    fasta_name = fasta_files[0]
-                    temp_fasta = Path(tmpdir) / "genome.fasta"
-
-                    with zf.open(fasta_name) as src, open(temp_fasta, 'wb') as dst:
-                        dst.write(src.read())
-
-                    shutil.move(str(temp_fasta), str(output_file))
-
-                if not _validate_fasta(output_file):
-                    logger.error(f"Downloaded genome failed FASTA validation: {output_file}")
-                    output_file.unlink(missing_ok=True)
-                    return None, None
+                    if not place_zip_member(zf, fasta_files[0], output_file,
+                                            _validate_fasta):
+                        logger.error(f"Downloaded genome failed FASTA validation: {output_file}")
+                        return None, None
 
                 accession = _extract_fasta_accession(output_file)
                 logger.info(
@@ -1483,26 +1530,34 @@ class GenomeDownloadManager:
         logger.info(f"Building BLAST database for taxid {taxid} (genome size: {genome_size_mb:.1f} MB)...")
 
         try:
-            cmd = [
-                "makeblastdb",
-                "-in", str(genome_path),
-                "-dbtype", "nucl",
-                "-out", str(output_db)
-            ]
+            # Built in a hidden folder inside the BLAST folder and renamed
+            # into place only when makeblastdb succeeded, so a failed or
+            # interrupted build leaves no partial set (plan 4e, D4).
+            with blast_build_folder(self.blast_dir, taxid) as build_folder:
+                cmd = [
+                    "makeblastdb",
+                    "-in", str(genome_path),
+                    "-dbtype", "nucl",
+                    "-out", str(build_folder / output_db.name)
+                ]
 
-            logger.debug(f"Running: {' '.join(cmd)}")
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=300
-            )
+                logger.debug(f"Running: {' '.join(cmd)}")
+                result = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=300
+                )
 
-            if result.returncode != 0:
-                reason = (result.stderr or "").strip().splitlines()
-                reason = reason[-1] if reason else f"exit code {result.returncode}"
-                logger.error(f"makeblastdb failed for taxid {taxid}: {result.stderr}")
-                return False, reason
+                if result.returncode != 0:
+                    reason = (result.stderr or "").strip().splitlines()
+                    reason = reason[-1] if reason else f"exit code {result.returncode}"
+                    logger.error(f"makeblastdb failed for taxid {taxid}: {result.stderr}")
+                    return False, reason
+
+                if not install_blast_set(build_folder, output_db.name, self.blast_dir):
+                    logger.error(f"makeblastdb wrote no database header for taxid {taxid}")
+                    return False, "makeblastdb wrote no database header file"
 
             # Update metadata
             if taxid in self._metadata:
@@ -1524,22 +1579,25 @@ class GenomeDownloadManager:
 
     def generate_pathogen_genomes_json(
         self,
-        taxids: List[int],
+        species: List[Dict[str, Any]],
         output_path: Optional[Path] = None,
-        taxid_mapping: Optional[Dict[int, int]] = None
     ) -> Optional[Path]:
         """
         Generate a pathogen_genomes.json file for nanometanf validation.
 
-        Creates a JSON file mapping taxids to genome FASTA paths, suitable
-        for passing to the nanometanf VALIDATION subworkflow.
+        Creates a JSON file mapping each database taxid the reads are
+        extracted for to the reference genome they are checked against,
+        suitable for passing to the nanometanf VALIDATION subworkflow.
 
         Args:
-            taxids: List of NCBI taxids to include (for looking up downloaded genomes)
-            output_path: Where to write the JSON file. Defaults to cache_dir/pathogen_genomes.json
-            taxid_mapping: Optional mapping of NCBI taxid -> Kraken2 database taxid.
-                          If provided, the JSON keys will use the Kraken2 taxids
-                          (for GTDB databases), while file lookup uses NCBI taxids.
+            species: One dict per watched entry, as
+                ``get_validation_species_from_watchlist`` gives it: ``taxid``
+                (the entry's NCBI or pseudo taxid), ``kraken_taxid`` (the
+                database node the reads are extracted for, the JSON key) and
+                ``genome_taxid`` (the taxid the entry's genome is cached
+                under: its own database taxid, else its NCBI taxid; rule F4).
+            output_path: Where to write the JSON file. Defaults to
+                cache_dir/pathogen_genomes.json
 
         Returns:
             Path to the generated JSON file, or None if no genomes available
@@ -1547,25 +1605,37 @@ class GenomeDownloadManager:
         if output_path is None:
             output_path = self.cache_dir / "pathogen_genomes.json"
 
-        # Key is kraken_taxid (what the pipeline filters on). The FILE is
-        # normally cached under the NCBI taxid, but an entry with no NCBI
-        # identity carries a synthetic pseudo-taxid and its genome is cached
-        # under the database node instead -- so try the NCBI taxid first and
-        # fall back to the kraken taxid. Looking up only by the NCBI taxid
-        # returned None here, and the launch disabled validation with "no
-        # pathogen genomes downloaded" while the genome sat in the cache
-        # (2026-08-18 Bioshield exercise run).
-        genome_mapping = {}
-        for ncbi_taxid in taxids:
-            if taxid_mapping and ncbi_taxid in taxid_mapping:
-                key_taxid = taxid_mapping[ncbi_taxid]
-            else:
-                key_taxid = ncbi_taxid
-            genome_path = self.get_genome_path(ncbi_taxid)
-            if (not genome_path or not genome_path.exists()) and key_taxid != ncbi_taxid:
-                genome_path = self.get_genome_path(key_taxid)
-            if genome_path and genome_path.exists():
-                genome_mapping[str(key_taxid)] = str(genome_path)
+        # Built per entry, never through an NCBI taxid -> node map: entries
+        # that share an NCBI taxid (the E. coli forks at 562, the B. mallei
+        # and Brucella subspecies) collapsed to the last one, and the genome
+        # was looked up by the NCBI taxid first, so a fork was checked against
+        # the NCBI genome instead of its own (2026-12-13 rehearsal: 120 of 129
+        # entries, E. coli never confirmation-tested). The genome is the one
+        # the entry's genome is cached under, then the one cached under the
+        # node (an entry with only a pseudo-taxid, 2026-08-18). When several
+        # entries share a node, the node's own entry decides, since the reads
+        # extracted are the node's.
+        genome_mapping: Dict[str, str] = {}
+        owner: Dict[str, bool] = {}
+        for item in species or []:
+            key_taxid = item.get("kraken_taxid") or item.get("taxid")
+            if not key_taxid:
+                continue
+            key = str(key_taxid)
+            own_node = str(item.get("genome_taxid") or "") == key
+            if key in genome_mapping and (owner[key] or not own_node):
+                continue
+            genome_path = None
+            for candidate in (item.get("genome_taxid"), key_taxid, item.get("taxid")):
+                if not candidate:
+                    continue
+                path = self.get_genome_path(candidate)
+                if path and path.exists():
+                    genome_path = path
+                    break
+            if genome_path:
+                genome_mapping[key] = str(genome_path)
+                owner[key] = own_node
 
         if not genome_mapping:
             logger.warning("No downloaded genomes found for provided taxids")
@@ -1642,7 +1712,12 @@ class GenomeDownloadManager:
         """
         return self.build_missing_blast_dbs_detailed()["built"]
 
-    def build_missing_blast_dbs_detailed(self, retry: bool = True) -> Dict[str, Any]:
+    def build_missing_blast_dbs_detailed(
+        self,
+        retry: bool = True,
+        taxids: Optional[Iterable[int]] = None,
+        cancelled: Callable[[], bool] = lambda: False,
+    ) -> Dict[str, Any]:
         """Build missing BLAST DBs and report an honest breakdown.
 
         Returns a dict ``{built, already_present, failed}`` where ``failed`` is a
@@ -1652,12 +1727,24 @@ class GenomeDownloadManager:
         ``failed`` (genuine build errors, e.g. a bad FASTA or makeblastdb
         missing). With ``retry`` set, each failure is attempted once more before
         being recorded, since transient causes (brief disk pressure) often clear.
+
+        ``taxids`` limits the work to those genomes (the switched-on
+        watchlist's); None means every genome in the cache. ``cancelled`` is
+        asked before each build: once it returns True no new build starts and
+        ``not_attempted`` counts the databases left unbuilt.
         """
-        report: Dict[str, Any] = {"built": 0, "already_present": 0, "failed": []}
+        report: Dict[str, Any] = {
+            "built": 0, "already_present": 0, "failed": [], "not_attempted": 0,
+        }
+        wanted = None if taxids is None else set(taxids)
+        genomes = [
+            (taxid, meta) for taxid, meta in list(self._metadata.items())
+            if wanted is None or taxid in wanted
+        ]
 
         if not shutil.which("makeblastdb"):
             logger.error("makeblastdb not found. Install BLAST+ toolkit.")
-            for taxid, meta in self._metadata.items():
+            for taxid, meta in genomes:
                 if Path(meta.fasta_path).exists():
                     report["failed"].append({
                         "taxid": taxid,
@@ -1666,13 +1753,17 @@ class GenomeDownloadManager:
                     })
             return report
 
-        for taxid, meta in self._metadata.items():
+        for taxid, meta in genomes:
             genome_path = Path(meta.fasta_path)
             if not genome_path.exists():
                 continue
 
             if self.has_blast_db(taxid):
                 report["already_present"] += 1
+                continue
+
+            if cancelled():
+                report["not_attempted"] += 1
                 continue
 
             logger.info(f"Building BLAST database for taxid {taxid} ({meta.species_name})")
@@ -1885,6 +1976,8 @@ class GenomeDownloadManager:
         max_workers: Optional[int] = None,
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         kingdom_hint: Optional[str] = None,
+        cancelled: Callable[[], bool] = lambda: False,
+        same_species: bool = True,
     ) -> Dict[int, Optional[Path]]:
         """
         Download genomes for multiple watchlist entries concurrently.
@@ -1900,9 +1993,17 @@ class GenomeDownloadManager:
                 _default_download_workers() (network-bound, capped at 16).
             progress_callback: Optional callback(completed, total, name)
                 invoked after each download finishes.
+            cancelled: Asked before each fetch starts. Once it returns True
+                no new fetch starts; fetches already in progress finish.
+            same_species: Take a GTDB genome only when its species is the
+                entry's (see fetch_gtdb_accession). A subspecies entry is
+                therefore not given the species' representative; its own
+                number is asked of NCBI instead, which is the closer
+                reference.
 
         Returns:
-            Dict mapping taxid to Path (success) or None (failure).
+            Dict mapping taxid to Path (success) or None (failure). A genome
+            whose fetch never started because of a cancel has no key.
         """
         if max_workers is None:
             max_workers = _default_download_workers()
@@ -1949,13 +2050,18 @@ class GenomeDownloadManager:
         if not to_download:
             logger.info("All genomes already downloaded")
             return results
+        if cancelled():
+            return results
 
         total = len(to_download)
         logger.info(f"Batch download: {total} genomes to download")
 
-        # Step 1: Batch kingdom lookup
-        all_taxids = [e["taxid"] for e in to_download]
-        kingdoms = self.get_kingdoms_batch(all_taxids)
+        # Step 1: Batch kingdom lookup, asked by the taxid NCBI can answer
+        # (a database graft id names another organism there) and read back
+        # per entry by the same fetch taxid.
+        fetch_taxids = list(dict.fromkeys(
+            e["_fetch_taxid"] for e in to_download if e.get("_fetch_taxid")))
+        kingdoms = self.get_kingdoms_batch(fetch_taxids)
 
         # Step 2: Group entries by download strategy
         virus_entries: List[Dict[str, Any]] = []
@@ -1966,13 +2072,15 @@ class GenomeDownloadManager:
             taxid = entry["taxid"]
             # Resolve kingdom without requiring a live NCBI lookup: the batch
             # probe, then the entry's own GTDB taxonomy, then a caller hint,
-            # then default a name-only/pseudo-taxid entry to Bacteria so it
-            # takes the GTDB-by-name path instead of failing.
+            # then default an entry with no NCBI identity (a name-only or
+            # pseudo-taxid entry, or a database graft without taxid_ncbi) to
+            # Bacteria so it takes the GTDB-by-name path instead of failing.
+            fetch_taxid = entry.get("_fetch_taxid") or 0
             kingdom = (
-                kingdoms.get(taxid)
+                kingdoms.get(fetch_taxid)
                 or _kingdom_from_gtdb_taxonomy(entry.get("gtdb_taxonomy"))
                 or kingdom_hint
-                or (None if _is_real_ncbi_taxid(taxid) else "Bacteria")
+                or (None if fetch_taxid else "Bacteria")
             )
             entry["_kingdom"] = kingdom  # stash for worker
             if kingdom == "Viruses":
@@ -1991,16 +2099,20 @@ class GenomeDownloadManager:
             and e.get("_fetch_taxid")
         ]
         ncbi_accessions: Dict[int, Tuple[str, Dict[str, Any]]] = {}
-        if ncbi_lookup_taxids:
+        if ncbi_lookup_taxids and not cancelled():
             ncbi_accessions = self.fetch_ncbi_accessions_batch(ncbi_lookup_taxids)
 
         completed = 0
         lock = __import__("threading").Lock()
+        not_started = object()
 
-        def _download_single(entry: Dict[str, Any]) -> Tuple[int, Optional[Path]]:
+        def _download_single(entry: Dict[str, Any]) -> Tuple[int, Any]:
             """Worker function for a single genome download."""
             nonlocal completed
             taxid = entry["taxid"]
+            # A cancel starts no new fetch; one already running finishes.
+            if cancelled():
+                return taxid, not_started
             name = entry.get("name", f"taxid {taxid}")
             kingdom = entry.get("_kingdom")
 
@@ -2010,7 +2122,9 @@ class GenomeDownloadManager:
 
             try:
                 if kingdom == "Viruses":
-                    virus_path, virus_accession = self._download_virus_genome(taxid, name)
+                    virus_path, virus_accession = self._download_virus_genome(
+                        taxid, name,
+                        query_taxid=entry.get("_fetch_taxid") or 0)
                     if virus_path:
                         self._metadata[taxid] = GenomeMetadata(
                             taxid=taxid,
@@ -2029,7 +2143,8 @@ class GenomeDownloadManager:
 
                     # Bacteria/archaea: try GTDB first
                     if kingdom in ("Bacteria", "Archaea"):
-                        gtdb_result = self.fetch_gtdb_accession(name)
+                        gtdb_result = self.fetch_gtdb_accession(
+                            name, same_species=same_species)
                         if gtdb_result:
                             accession, meta_dict = gtdb_result
                             source = "gtdb"
@@ -2129,6 +2244,8 @@ class GenomeDownloadManager:
             }
             for future in as_completed(futures):
                 taxid, path = future.result()
+                if path is not_started:
+                    continue
                 results[taxid] = path
 
         # Save metadata once at the end
@@ -2143,6 +2260,7 @@ class GenomeDownloadManager:
     def build_blast_dbs_batch(
         self, taxids: List[int], max_workers: Optional[int] = None,
         on_progress=None,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> int:
         """
         Build BLAST databases for multiple genomes concurrently.
@@ -2157,6 +2275,8 @@ class GenomeDownloadManager:
                 build, so a GUI caller can show per-item progress (the
                 batch used to be a silent plateau at 90%; round-2 audit).
                 Callback failures never fail the build.
+            cancelled: Asked before each build starts. Once it returns True
+                no new build starts; builds in progress finish or time out.
 
         Returns:
             Number of databases successfully built.
@@ -2180,16 +2300,23 @@ class GenomeDownloadManager:
         logger.info(f"Building {len(to_build)} BLAST databases (workers={max_workers})")
         built = 0
 
+        def _build_one(taxid: int) -> Optional[bool]:
+            # A cancel starts no new build (None); one running finishes.
+            return None if cancelled() else self.build_blast_db(taxid)
+
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
             futures = {
-                executor.submit(self.build_blast_db, taxid): taxid
+                executor.submit(_build_one, taxid): taxid
                 for taxid in to_build
             }
             done = 0
             for future in as_completed(futures):
                 taxid = futures[future]
                 try:
-                    if future.result():
+                    outcome = future.result()
+                    if outcome is None:
+                        continue
+                    if outcome:
                         built += 1
                 except (subprocess.CalledProcessError, subprocess.TimeoutExpired,
                         FileNotFoundError, PermissionError, OSError) as e:
@@ -2215,48 +2342,75 @@ class GenomeDownloadManager:
         Returns:
             True if deleted, False otherwise
         """
+        if not self._delete_files(taxid):
+            return False
+        self._forget([taxid])
+        logger.info(f"Deleted genome for taxid {taxid}")
+        return True
+
+    def _blast_files(self) -> Dict[str, List[Path]]:
+        """The BLAST folder's files by database name ("<taxid>.fasta"), read
+        in one listing."""
+        found: Dict[str, List[Path]] = {}
+        if not self.blast_dir.is_dir():
+            return found
+        with os.scandir(self.blast_dir) as entries:
+            for entry in entries:
+                base, dot, _ext = entry.name.rpartition(".")
+                if dot and not entry.is_dir(follow_symlinks=False):
+                    found.setdefault(base, []).append(Path(entry.path))
+        return found
+
+    def _delete_files(self, taxid: int,
+                      blast_files: Optional[Dict[str, List[Path]]] = None
+                      ) -> bool:
+        """Remove a genome's FASTA and every file of its BLAST database
+        (makeblastdb writes .nhr/.nin/.nsq and, from BLAST+ 2.10,
+        .ndb/.njs/.not/.ntf/.nto, and .nos/.nog with parsed ids, all named
+        "<taxid>.fasta.<ext>"). ``blast_files`` is ``_blast_files()`` when
+        many genomes are deleted at once. True when nothing of it is left."""
         try:
-            # Delete genome file
             genome_path = self.get_genome_path(taxid)
             if genome_path and genome_path.exists():
                 genome_path.unlink()
-
-            # Delete BLAST database files
-            blast_db = self.blast_dir / f"{taxid}.fasta"
-            for ext in [".nhr", ".nin", ".nsq", ".ndb", ".not", ".ntf", ".nto"]:
-                db_file = Path(f"{blast_db}{ext}")
-                if db_file.exists():
-                    db_file.unlink()
-
-            # Remove from metadata
-            if taxid in self._metadata:
-                del self._metadata[taxid]
-                self._save_metadata()
-
-            logger.info(f"Deleted genome for taxid {taxid}")
+            files = (self._blast_files() if blast_files is None
+                     else blast_files).get(f"{int(taxid)}.fasta", [])
+            for db_file in files:
+                db_file.unlink(missing_ok=True)
             return True
-
         except (FileNotFoundError, PermissionError, OSError) as e:
             logger.exception(f"Failed to delete genome for taxid {taxid}: {e}")
             return False
+
+    def _forget(self, taxids: Iterable[int]) -> None:
+        """Remove ``taxids`` from the metadata, here and in the file, with
+        one save."""
+        for taxid in taxids:
+            self._metadata.pop(taxid, None)
+            self._removed.add(taxid)
+        self._save_metadata()
 
     def delete_all_genomes(self) -> int:
         """
         Delete all downloaded genomes and their BLAST databases.
 
+        The files go one genome at a time; the metadata is saved once (each
+        save is a locked read-merge-write with fsync).
+
         Returns:
             Number of genomes deleted.
         """
         taxids = list(self._metadata.keys())
-        deleted = 0
-        for taxid in taxids:
-            if self.delete_genome(taxid):
-                deleted += 1
-        logger.info(f"Deleted {deleted}/{len(taxids)} genomes")
-        return deleted
+        blast_files = self._blast_files()
+        deleted = [taxid for taxid in taxids
+                   if self._delete_files(taxid, blast_files)]
+        if deleted:
+            self._forget(deleted)
+        logger.info(f"Deleted {len(deleted)}/{len(taxids)} genomes")
+        return len(deleted)
 
     def import_genomes_from_directory(
-        self, source_dir: str
+        self, source_dir: str, cancelled: Callable[[], bool] = lambda: False,
     ) -> Tuple[int, List[Dict[str, str]]]:
         """
         Import genome FASTA files from a local directory.
@@ -2267,6 +2421,9 @@ class GenomeDownloadManager:
 
         Args:
             source_dir: Path to directory containing FASTA files.
+            cancelled: Asked before each file (and before each BLAST build
+                that follows); once it returns True no further file is
+                imported. A file already copied is kept.
 
         Returns:
             Tuple of (number imported, list of unrecognized file dicts).
@@ -2276,58 +2433,31 @@ class GenomeDownloadManager:
         if not src.is_dir():
             raise ValueError(f"Source directory does not exist: {source_dir}")
 
-        fasta_extensions = {".fasta", ".fna", ".fa"}
         imported = 0
         unrecognized: List[Dict[str, str]] = []
 
         for fpath in sorted(src.iterdir()):
             if not fpath.is_file():
                 continue
-
-            # Determine if it's a FASTA file (optionally gzipped)
-            name_lower = fpath.name.lower()
-            is_gz = name_lower.endswith(".gz")
-            check_name = name_lower[:-3] if is_gz else name_lower
-            ext = Path(check_name).suffix
-
-            if ext not in fasta_extensions:
-                continue
-
-            # Try to extract taxid from filename
-            stem = Path(check_name).stem
-            try:
-                taxid = int(stem)
-            except ValueError:
+            taxid = _fasta_file_taxid(fpath)
+            if taxid is False:
+                continue            # not a FASTA file
+            if taxid is None:
                 unrecognized.append({
                     "filename": fpath.name,
                     "path": str(fpath),
                 })
                 continue
-
-            # Copy to genomes directory
-            dst = self.genomes_dir / fpath.name
-            if not dst.exists():
-                shutil.copy2(fpath, dst)
-
-            # Create metadata
-            species_name, kingdom = self._resolve_species_name(taxid)
-            self._metadata[taxid] = GenomeMetadata(
-                taxid=taxid,
-                species_name=species_name,
-                accession="manual_import",
-                source="manual",
-                kingdom=kingdom,
-                fasta_path=str(dst),
-                file_size=dst.stat().st_size,
-                is_representative=False,
-            )
+            if cancelled():
+                break
+            self._import_fasta_as(fpath, self.genomes_dir / fpath.name, taxid)
             imported += 1
             logger.info(f"Imported genome: {fpath.name} (taxid {taxid})")
 
         if imported > 0:
             self._save_metadata()
             # Build BLAST databases for newly imported genomes
-            self._build_missing_blast_dbs()
+            self._build_missing_blast_dbs(cancelled)
 
         logger.info(
             f"Imported {imported} genome(s), "
@@ -2335,50 +2465,41 @@ class GenomeDownloadManager:
         )
         return imported, unrecognized
 
+    def _import_fasta_as(self, src: Path, dst: Path, taxid: int) -> None:
+        """Copy ``src`` to ``dst`` (written under a temporary name first)
+        and record it as a manual import of ``taxid``."""
+        if not dst.exists():
+            place_copy(src, dst)
+        species_name, kingdom = self._resolve_species_name(taxid)
+        self._metadata[taxid] = GenomeMetadata(
+            taxid=taxid,
+            species_name=species_name,
+            accession="manual_import",
+            source="manual",
+            kingdom=kingdom,
+            fasta_path=str(dst),
+            file_size=dst.stat().st_size,
+            is_representative=False,
+        )
+
     def import_genomes_from_archive(
-        self, archive_path: str
+        self, archive_path: str, cancelled: Callable[[], bool] = lambda: False,
     ) -> Tuple[int, List[Dict[str, str]]]:
         """
-        Import genome FASTA files from a tar.gz or zip archive.
+        Import genome FASTA files from a ``.tar.gz``, ``.tgz``, ``.tar`` or
+        ``.zip`` archive.
 
-        Extracts to a temporary directory and delegates to
-        ``import_genomes_from_directory``.
-
-        Args:
-            archive_path: Path to ``.tar.gz`` or ``.zip`` archive.
+        Extracts to a temporary directory (``extract_genome_archive``) and
+        delegates to ``import_genomes_from_directory``. The unrecognised
+        files' paths are gone when this returns: a caller that maps them
+        extracts the archive itself into a folder it keeps.
 
         Returns:
             Tuple of (number imported, list of unrecognized file dicts).
         """
-        archive = Path(archive_path)
-        if not archive.exists():
-            raise ValueError(f"Archive not found: {archive_path}")
-
         with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = Path(tmpdir)
-
-            if archive.name.endswith(".tar.gz") or archive.name.endswith(".tgz"):
-                import tarfile as _tarfile
-                with _tarfile.open(str(archive), "r:gz") as tar:
-                    tar.extractall(path=str(tmp))
-            elif archive.name.endswith(".zip"):
-                with zipfile.ZipFile(str(archive), "r") as zf:
-                    zf.extractall(str(tmp))
-            else:
-                raise ValueError(
-                    f"Unsupported archive format: {archive.name}. "
-                    "Use .tar.gz, .tgz, or .zip."
-                )
-
-            # The archive may contain files at the top level or in a subdirectory
-            # Check if there's a single subdirectory containing the files
-            entries = list(tmp.iterdir())
-            if len(entries) == 1 and entries[0].is_dir():
-                extract_dir = entries[0]
-            else:
-                extract_dir = tmp
-
-            return self.import_genomes_from_directory(str(extract_dir))
+            folder = extract_genome_archive(archive_path, Path(tmpdir))
+            return self.import_genomes_from_directory(str(folder), cancelled)
 
     def import_genome_with_taxid(self, fasta_path: str, taxid: int) -> bool:
         """
@@ -2401,27 +2522,70 @@ class GenomeDownloadManager:
 
         # Copy with taxid-based naming
         suffix = ".fasta.gz" if src.name.endswith(".gz") else ".fasta"
-        dst = self.genomes_dir / f"{taxid}{suffix}"
-        if not dst.exists():
-            shutil.copy2(src, dst)
-
-        species_name, kingdom = self._resolve_species_name(taxid)
-        self._metadata[taxid] = GenomeMetadata(
-            taxid=taxid,
-            species_name=species_name,
-            accession="manual_import",
-            source="manual",
-            kingdom=kingdom,
-            fasta_path=str(dst),
-            file_size=dst.stat().st_size,
-            is_representative=False,
-        )
+        self._import_fasta_as(src, self.genomes_dir / f"{taxid}{suffix}", taxid)
         self._save_metadata()
 
         # Build BLAST DB
         self.build_blast_db(taxid)
         logger.info(f"Imported genome {src.name} as taxid {taxid}")
         return True
+
+
+#: The FASTA suffixes an import recognises (each optionally gzipped).
+FASTA_SUFFIXES = (".fasta", ".fna", ".fa")
+#: The archive names an import accepts.
+ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".zip")
+
+
+def _fasta_file_taxid(path: Path):
+    """The taxid a FASTA file's name states (``<taxid>.fasta`` and the like,
+    optionally gzipped), None for a FASTA file named otherwise, False for a
+    file that is not FASTA."""
+    name = path.name.lower()
+    check = name[:-3] if name.endswith(".gz") else name
+    if Path(check).suffix not in FASTA_SUFFIXES:
+        return False
+    try:
+        return int(Path(check).stem)
+    except ValueError:
+        return None
+
+
+def is_genome_archive_name(name: str) -> bool:
+    """Whether ``name`` ends with an archive suffix an import accepts."""
+    return name.lower().endswith(ARCHIVE_SUFFIXES)
+
+
+def extract_genome_archive(archive_path: str, dest: Path) -> Path:
+    """Extract a ``.tar.gz``, ``.tgz``, ``.tar`` or ``.zip`` archive into
+    ``dest`` and return the folder holding its files: the archive's single
+    top-level folder when it has one, else ``dest``. A tar archive is
+    extracted with the ``data`` filter where Python has it (no absolute
+    names, no links out of ``dest``)."""
+    archive = Path(archive_path)
+    if not archive.is_file():
+        raise ValueError(f"Archive not found: {archive_path}")
+    name = archive.name.lower()
+    dest.mkdir(parents=True, exist_ok=True)
+    if name.endswith((".tar.gz", ".tgz", ".tar")):
+        import tarfile as _tarfile
+        with _tarfile.open(str(archive), "r:*") as tar:
+            if hasattr(_tarfile, "data_filter"):
+                tar.extractall(path=str(dest), filter="data")
+            else:  # pragma: no cover - Python without extraction filters
+                tar.extractall(path=str(dest))
+    elif name.endswith(".zip"):
+        with zipfile.ZipFile(str(archive), "r") as zf:
+            zf.extractall(str(dest))
+    else:
+        raise ValueError(
+            f"Unsupported archive format: {archive.name}. "
+            "Use .tar.gz, .tgz, .tar or .zip."
+        )
+    entries = list(dest.iterdir())
+    if len(entries) == 1 and entries[0].is_dir():
+        return entries[0]
+    return dest
 
 
 # Module-level singleton instance with thread-safe initialization and

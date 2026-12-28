@@ -316,74 +316,569 @@ class TestBuiltinWatchlistResolution:
         )
 
 
-class TestWatchlistToggleStateRoundTrip:
-    """GAP-3: per-entry enable/disable state must survive export and import.
+# --------------------------------------------------------------------------- #
+# The watchlist travels as its state file (plan 4d, design goal 5)
+# --------------------------------------------------------------------------- #
 
-    The watchlist_toggle_state.yaml file at ~/.nanometa records which
-    individual pathogen entries the operator enabled. Without it the
-    field machine sees default toggle state for every entry.
-    """
+FICTIVA_LIST = {
+    "version": "2.0",
+    "metadata": {"name": "Gamma list"},
+    "pathogens": [{"name": "Examplea fictiva", "taxid_ncbi": 999_991,
+                   "threat_level": "critical", "alert_threshold": 5}],
+}
 
-    def _make_export_home(self, tmp_path, toggle_payload):
-        home = tmp_path / "build_home"
-        home.mkdir()
-        (home / "genomes").mkdir()
-        (home / "genomes" / "1.fasta").write_text(">x\nA\n")
-        toggle = home / "watchlist_toggle_state.yaml"
-        toggle.write_text(toggle_payload)
-        return home
 
-    def test_toggle_state_round_trips(self, tmp_path):
-        toggle_yaml = (
-            "version: 1\n"
-            "entries:\n"
-            "  '1639': enabled\n"
-            "  '562': disabled\n"
-        )
-        build_home = self._make_export_home(tmp_path, toggle_yaml)
-        bundle_path = tmp_path / "bundle.tar.gz"
+@pytest.fixture
+def watchlist_machine(monkeypatch):
+    """Switch the process to a machine: its data folder, its project (or
+    none), and a watchlist manager, service and loader cache of its own."""
+    from nanometa_live.core.watchlist.service import reset_watchlist_service
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        _get_watchlist_loader,
+        reset_watchlist_manager,
+    )
 
-        mgr = BundleManager()
-        mgr.export_bundle(
-            str(bundle_path),
-            config={"kraken_db": "", "results_output_directory": str(tmp_path / "results")},
-            nanometa_home=str(build_home),
-        )
+    loader = _get_watchlist_loader()
 
-        # Confirm the bundle archive carries the file at the top level.
-        with tarfile.open(str(bundle_path), "r:gz") as tar:
+    def use(data_dir, project=None):
+        monkeypatch.setenv("NANOMETA_DATA_DIR", str(data_dir))
+        if project is not None:
+            monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(project))
+        else:
+            monkeypatch.delenv("NANOMETA_PROJECT_DIR", raising=False)
+        reset_watchlist_service()
+        reset_watchlist_manager()
+        loader.set_project_dir(None)
+        loader.invalidate_cache()
+
+    yield use
+    reset_watchlist_service()
+    reset_watchlist_manager()
+    loader.set_project_dir(None)
+    loader.invalidate_cache()
+
+
+def _build_machine_bundle(tmp_path, use):
+    """Export a bundle from a project whose watchlist has a built-in list
+    and a custom list switched on, a custom species and an edit of a
+    built-in entry. Returns (bundle path, what to look for)."""
+    import yaml
+    from nanometa_live.core.watchlist.service import (
+        entry_values,
+        install_watchlist_service,
+    )
+    from nanometa_live.core.watchlist.state_file import stable_entry_id
+    from nanometa_live.core.watchlist.watchlist_manager import (
+        _get_watchlist_loader,
+    )
+
+    build_home = tmp_path / "build_home"
+    project = tmp_path / "build_project"
+    (build_home / "genomes").mkdir(parents=True)
+    (build_home / "genomes" / "1.fasta").write_text(">x\nA\n")
+    uploads = project / ".nanometa" / "watchlists"
+    uploads.mkdir(parents=True)
+    (uploads / "gamma.yaml").write_text(yaml.safe_dump(FICTIVA_LIST))
+    # The retired toggle file is neither read nor carried.
+    (build_home / "watchlist_toggle_state.yaml").write_text("version: 1\n")
+    use(build_home, project)
+
+    config = {"data_dir": str(build_home), "project_dir": str(project),
+              "kraken_db": "", "results_output_directory": str(tmp_path / "results")}
+    service = install_watchlist_service(config)
+    builtin = sorted(meta.id for meta in _get_watchlist_loader().discover_watchlists()
+                     if meta.source == "builtin")[0]
+    assert service.set_list_enabled(builtin, True).ok
+    assert service.set_list_enabled("gamma", True).ok
+    assert service.add_custom({"name": "Examplea secunda", "taxid": 999_992,
+                               "threat_level": "high", "alert_threshold": 7}).ok
+    edited_id, (_key, entry) = next(
+        (eid, pair) for eid, pair in sorted(service.manager.entries_by_id().items())
+        if pair[1].watchlist_id == builtin)
+    assert service.update_entry(edited_id, {"alert_threshold": 77},
+                                entry_values(entry)).ok
+
+    bundle = tmp_path / "bundle.tar.gz"
+    BundleManager().export_bundle(str(bundle), config=config,
+                                  nanometa_home=str(build_home))
+    return bundle, {
+        "builtin": builtin,
+        "edited": edited_id,
+        "fictiva": stable_entry_id(999_991, None, "Examplea fictiva"),
+        "secunda": stable_entry_id(999_992, None, "Examplea secunda"),
+    }
+
+
+def _watchlist_alert(rendered):
+    """The import result's watchlist sentence (the alert that starts with
+    the service's adoption sentence) and its colour."""
+    found = []
+
+    def walk(node):
+        children = getattr(node, "children", None)
+        if isinstance(children, str) and children.startswith(
+                "The watchlist of the bundle"):
+            found.append((children, getattr(node, "color", None)))
+        elif isinstance(children, (list, tuple)):
+            for child in children:
+                walk(child)
+        elif children is not None and not isinstance(children, str):
+            walk(children)
+
+    walk(rendered)
+    assert len(found) == 1, found
+    return found[0]
+
+
+def _holds(service, ids):
+    by_id = service.manager.entries_by_id()
+    return {name: entry_id in by_id for name, entry_id in ids.items()
+            if name != "builtin"}
+
+
+class TestWatchlistStateTravelsInTheBundle:
+    def test_a_bundle_carries_the_watchlist_state(self, tmp_path, watchlist_machine):
+        from nanometa_live.core.watchlist.service import install_watchlist_service
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+        with tarfile.open(str(bundle), "r:gz") as tar:
             names = tar.getnames()
-        assert "watchlist_toggle_state.yaml" in names
+            readme = tar.extractfile("README_FIELD.md").read().decode()
+        assert "watchlist_state.yaml" in names
+        assert "watchlist_toggle_state.yaml" not in names
+        assert "watchlist_state.yaml" in readme
+        assert "watchlist_toggle_state" not in readme
+        assert "names the import folder as its project" in readme
 
-        # Import on a fresh field-machine home and verify content.
+        # A fresh field machine: the imported configuration names the import
+        # folder as its project; the state file and the operator's own
+        # watchlist files are restored where that configuration resolves
+        # them, and a launch with --config <home>/config.yaml reads them.
+        from nanometa_live.core.utils.paths import (
+            NanometaPaths,
+            resolve_project_dir,
+        )
+
         field_home = tmp_path / "field_home"
         field_home.mkdir()
-        result = mgr.import_bundle(
-            str(bundle_path),
-            kraken_db_path="",
-            nanometa_home=str(field_home),
-        )
-        assert result["success"] is True
-        restored = field_home / "watchlist_toggle_state.yaml"
-        assert restored.exists(), (
-            "import_bundle must restore watchlist_toggle_state.yaml"
-        )
-        assert restored.read_text() == toggle_yaml
+        watchlist_machine(field_home)
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        imported = result["imported_config"]
+        assert imported["project_dir"] == str(field_home)
+        assert imported["data_dir"] == str(field_home)
+        paths = NanometaPaths.from_config(imported)
+        restored = paths.watchlist_state
+        assert restored == field_home / ".nanometa" / "watchlist_state.yaml"
+        assert result["watchlist_state_path"] == str(restored)
+        assert restored.exists()
+        assert (paths.watchlists / "gamma.yaml").exists()
+        assert result["operator_watchlists"] == ["gamma.yaml"]
+        assert result["operator_watchlists_dir"] == str(paths.watchlists)
+        # The built-in copies the export adds are not made operator lists.
+        assert sorted(p.name for p in paths.watchlists.iterdir()) == ["gamma.yaml"]
 
-    def test_import_silently_tolerates_missing_toggle_state(self, tmp_path):
+        # The launch: no --project, no environment, the file names the home.
+        project = resolve_project_dir(None, config_path=field_home / "config.yaml")
+        assert project == str(field_home)
+        watchlist_machine(field_home, project)
+        service = install_watchlist_service({**imported, "project_dir": project})
+        assert service.path == restored
+        state = service.state()
+        assert ids["builtin"] in state.enabled_lists and "gamma" in state.enabled_lists
+        assert _holds(service, ids) == {"edited": True, "fictiva": True,
+                                        "secunda": True}
+        edited = service.manager.entries_by_id()[ids["edited"]][1]
+        assert edited.alert_threshold == 77
+        assert service.startup_note.sentence is None
+
+    def test_a_bundle_exported_after_an_import_carries_the_live_watchlist(
+            self, tmp_path, watchlist_machine):
+        """After a Preparation-tab import the session keeps its project
+        (``adopt_import``), so a change made afterwards is in the state file
+        the next export ships, not the imported copy at the import folder
+        (Task 6 fix round 1)."""
+        import yaml
+        from dash import Dash
+
+        from nanometa_live.app.tabs import preparation_tab as prep
+        from nanometa_live.core.watchlist.service import install_watchlist_service
+        from tests.dash_test_utils import get_callback_fn, hold_config
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_project = tmp_path / "field_project"
+        field_home.mkdir()
+        field_project.mkdir()
+        watchlist_machine(field_home, field_project)
+        live_config = {"data_dir": str(field_home), "project_dir": str(field_project),
+                       "kraken_db": "", "analysis_name": "Field run"}
+        live = install_watchlist_service(live_config)
+        config_service = hold_config(dict(live_config))
+
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        prep.register_preparation_callbacks(app)
+        finalize = get_callback_fn(app, "import-result.children",
+                                   input_contains="import-bundle-result-store")
+        with patch("nanometa_live.app.app._init_offline_mode"):
+            finalize({"_click": 1, "result": result})
+        held = config_service.config()
+        assert held["project_dir"] == str(field_project)
+        assert held["results_output_directory"].startswith(
+            str(field_project / "results"))
+
+        assert live.add_custom({"name": "Examplea tertia", "taxid": 999_995}).ok
+        again = tmp_path / "again.tar.gz"
+        BundleManager().export_bundle(str(again), config=held,
+                                      nanometa_home=str(field_home))
+        with tarfile.open(str(again), "r:gz") as tar:
+            state = yaml.safe_load(tar.extractfile("watchlist_state.yaml").read())
+        names = {record["name"] for record in state["custom"]}
+        assert {"Examplea secunda", "Examplea tertia"} <= names
+
+    def test_an_import_into_the_sessions_own_project_screens_its_custom_lists(
+            self, tmp_path, watchlist_machine):
+        """A session whose project is the import folder (launched with
+        --config <home>/config.yaml after an earlier import) finds the
+        bundle's own lists at once."""
+        from dash import Dash
+
+        from nanometa_live.app.tabs import preparation_tab as prep
+        from nanometa_live.core.watchlist.service import install_watchlist_service
+        from tests.dash_test_utils import get_callback_fn, hold_config
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home, field_home)
+        live_config = {"data_dir": str(field_home), "project_dir": str(field_home)}
+        live = install_watchlist_service(live_config)
+        hold_config(dict(live_config))
+
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        prep.register_preparation_callbacks(app)
+        finalize = get_callback_fn(app, "import-result.children",
+                                   input_contains="import-bundle-result-store")
+        with patch("nanometa_live.app.app._init_offline_mode"):
+            rendered, _config, _held = finalize({"_click": 1, "result": result})
+
+        assert _holds(live, ids) == {"edited": True, "fictiva": True,
+                                     "secunda": True}
+        assert "gamma" in live.state().enabled_lists
+        assert _watchlist_alert(rendered) == (
+            "The watchlist of the bundle is used.", "info")
+
+    def test_an_unreadable_state_in_the_bundle_is_stated(self, tmp_path):
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"watchlist_state.yaml": "version: 99\n"})
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True
+        assert "watchlist_state_path" not in result
+        assert not list(field_home.rglob("watchlist_state.yaml"))
+        assert any("watchlist state in the bundle could not be read" in w
+                   for w in result["warnings"])
+
+    def test_import_silently_tolerates_a_bundle_without_watchlist_state(
+            self, tmp_path):
         """Older bundles do not carry this file -- import must not warn or fail."""
         bundle_path, _ = _make_minimal_bundle(tmp_path)
         field_home = tmp_path / "field_home"
         field_home.mkdir()
 
-        mgr = BundleManager()
-        result = mgr.import_bundle(
-            str(bundle_path),
-            kraken_db_path="",
-            nanometa_home=str(field_home),
-        )
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="", nanometa_home=str(field_home))
         assert result["success"] is True
-        assert not (field_home / "watchlist_toggle_state.yaml").exists()
+        assert "watchlist_state_path" not in result
+        assert not list(field_home.rglob("watchlist_state.yaml"))
+
+    def test_a_bundle_import_changes_the_live_watchlist(
+            self, tmp_path, watchlist_machine):
+        """The Preparation tab's import on a running field machine: the live
+        service (on the session's own project) adopts the bundle's state
+        through ``adopt_state_file``, saves it in that project's state file,
+        and the manager the verdict screens with holds it."""
+        from dash import Dash
+
+        from nanometa_live.app.tabs import preparation_tab as prep
+        from nanometa_live.core.watchlist.service import (
+            get_watchlist_service,
+            install_watchlist_service,
+        )
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            get_watchlist_manager,
+        )
+        from tests.dash_test_utils import get_callback_fn, hold_config
+
+        bundle, ids = _build_machine_bundle(tmp_path, watchlist_machine)
+
+        field_home = tmp_path / "field_home"
+        field_project = tmp_path / "field_project"
+        field_home.mkdir()
+        field_project.mkdir()
+        watchlist_machine(field_home, field_project)
+        live_config = {"data_dir": str(field_home), "project_dir": str(field_project)}
+        live = install_watchlist_service(live_config)
+        assert live.state().enabled_lists == []
+        before = live.version
+        hold_config(dict(live_config))
+
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+
+        app = Dash(__name__, suppress_callback_exceptions=True)
+        prep.register_preparation_callbacks(app)
+        finalize = get_callback_fn(app, "import-result.children",
+                                   input_contains="import-bundle-result-store")
+        with patch.object(live, "adopt_state_file",
+                          wraps=live.adopt_state_file) as op, \
+                patch("nanometa_live.app.app._init_offline_mode"):
+            rendered, _config, _held = finalize({"_click": 1, "result": result})
+        op.assert_called_once_with(Path(result["watchlist_state_path"]))
+
+        assert get_watchlist_service() is live and live.version != before
+        assert live.path == field_project / ".nanometa" / "watchlist_state.yaml"
+        assert ids["builtin"] in live.state().enabled_lists
+        manager = get_watchlist_manager()
+        by_id = manager.entries_by_id()
+        assert ids["secunda"] in by_id and ids["edited"] in by_id
+        assert by_id[ids["edited"]][1].alert_threshold == 77
+        assert any(e.watchlist_id == ids["builtin"]
+                   for e in manager.get_active_entries().values())
+        # The bundle's own list file was restored in the imported project,
+        # not in this session's: where it is and how it is screened is
+        # stated, and nothing is copied into this session's project.
+        text, color = _watchlist_alert(rendered)
+        assert text.startswith("The watchlist of the bundle is used.")
+        assert "gamma" in text and "could not be found" in text
+        assert color == "warning"
+        operator_dir = field_home / ".nanometa" / "watchlists"
+        assert str(operator_dir) in text
+        assert f"--config {field_home / 'config.yaml'}" in text
+        assert not (field_project / ".nanometa" / "watchlists").exists()
+
+        # A restart on the same project keeps it.
+        watchlist_machine(field_home, field_project)
+        again = install_watchlist_service(live_config)
+        assert ids["builtin"] in again.state().enabled_lists
+        assert ids["secunda"] in again.manager.entries_by_id()
+
+
+class TestMappingsTravelWithTheProject:
+    """The taxid mappings and the database index are read and written in
+    the project's folder (``NanometaPaths.mappings``,
+    ``<project>/.nanometa/mappings``) whenever a project is set, which the
+    app always does. Export read ``<data_dir>/mappings`` and import wrote
+    ``<home>/mappings``, so a bundle made from the GUI carried none of the
+    mappings built there, and an imported installation launched with
+    ``--config <home>/config.yaml`` looked in ``<home>/.nanometa/mappings``
+    and found nothing."""
+
+    def _machine(self, tmp_path, use):
+        build_home = tmp_path / "build_home"
+        project = tmp_path / "build_project"
+        (build_home / "mappings").mkdir(parents=True)
+        (build_home / "mappings" / "STALE_mappings.json").write_text("{}")
+        built = project / ".nanometa" / "mappings"
+        built.mkdir(parents=True)
+        (built / "H1_mappings.json").write_text('{"version": "1.0"}')
+        (built / "H1_index.json").write_text('{"index": 1}')
+        use(build_home, project)
+        config = {"data_dir": str(build_home), "project_dir": str(project),
+                  "kraken_db": "",
+                  "results_output_directory": str(tmp_path / "results")}
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(str(bundle), config=config,
+                                      nanometa_home=str(build_home))
+        return bundle
+
+    def test_the_export_carries_the_projects_mappings(
+            self, tmp_path, watchlist_machine):
+        bundle = self._machine(tmp_path, watchlist_machine)
+        with tarfile.open(str(bundle), "r:gz") as tar:
+            names = tar.getnames()
+        assert "mappings/H1_mappings.json" in names
+        assert "mappings/H1_index.json" in names
+        assert "mappings/STALE_mappings.json" not in names
+
+    def test_an_export_without_a_project_carries_the_data_folders(self, tmp_path):
+        home = tmp_path / "home"
+        (home / "mappings").mkdir(parents=True)
+        (home / "mappings" / "H2_mappings.json").write_text("{}")
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(
+            str(bundle), config={"kraken_db": ""}, nanometa_home=str(home))
+        with tarfile.open(str(bundle), "r:gz") as tar:
+            assert "mappings/H2_mappings.json" in tar.getnames()
+
+    def test_the_import_restores_them_where_the_launch_reads_them(
+            self, tmp_path, watchlist_machine, monkeypatch):
+        from nanometa_live.core.utils.paths import (
+            NanometaPaths,
+            get_mappings_dir_from_env,
+            resolve_project_dir,
+        )
+
+        bundle = self._machine(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home)
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        assert not result.get("checksum_mismatches")
+        restored = NanometaPaths.from_config(result["imported_config"]).mappings
+        assert restored == field_home / ".nanometa" / "mappings"
+        assert result["mappings_path"] == str(restored)
+        assert (restored / "H1_mappings.json").read_text() == '{"version": "1.0"}'
+        assert (restored / "H1_index.json").exists()
+        assert not (field_home / "mappings").exists()
+
+        # The launch with --config <home>/config.yaml reads that folder.
+        project = resolve_project_dir(None, config_path=field_home / "config.yaml")
+        monkeypatch.setenv("NANOMETA_PROJECT_DIR", project)
+        assert Path(get_mappings_dir_from_env()) == restored
+
+    def test_an_interrupted_copy_of_the_mappings_is_detected(
+            self, tmp_path, watchlist_machine):
+        """The post-copy check reads the mappings where they were restored."""
+        import nanometa_live.core.workflow.bundle_manager as bm
+
+        bundle = self._machine(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home)
+        real_copy = bm.BundleManager._restore_mappings
+
+        def truncating(self, src, dest, result):
+            real_copy(self, src, dest, result)
+            (dest / "H1_index.json").write_text("cut")
+
+        with patch.object(bm.BundleManager, "_restore_mappings", truncating):
+            result = BundleManager().import_bundle(
+                str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is False
+        assert any("H1_index.json" in w for w in result["warnings"])
+
+    def test_a_reimport_keeps_this_machines_files_and_names_them(
+            self, tmp_path, watchlist_machine):
+        """A second import into the same home (the session's own project
+        after a relaunch with ``--config <home>/config.yaml``) must not
+        replace this machine's mapping files, which can hold its own
+        verifications and profile override: the bundle's copy is put beside
+        them and both are named."""
+        bundle = self._machine(tmp_path, watchlist_machine)
+        field_home = tmp_path / "field_home"
+        field_home.mkdir()
+        watchlist_machine(field_home)
+        own = field_home / ".nanometa" / "mappings"
+        own.mkdir(parents=True)
+        (own / "H1_mappings.json").write_text("this machine's checks")
+        (own / "H1_index.json").write_text('{"index": 1}')
+        result = BundleManager().import_bundle(
+            str(bundle), kraken_db_path="", nanometa_home=str(field_home))
+        assert result["success"] is True, result["warnings"]
+        assert (own / "H1_mappings.json").read_text() == "this machine's checks"
+        assert (own / "H1_mappings.json.from-bundle").read_text() == \
+            '{"version": "1.0"}'
+        assert result["mappings_kept"] == ["H1_mappings.json"]
+        assert result["mappings_copied"] == []
+        assert any("H1_mappings.json" in w and "from-bundle" in w
+                   for w in result["warnings"])
+
+    def test_an_export_with_a_database_and_no_mappings_says_so(
+            self, tmp_path, watchlist_machine):
+        build_home = tmp_path / "build_home"
+        project = tmp_path / "build_project"
+        build_home.mkdir()
+        watchlist_machine(build_home, project)
+        db = tmp_path / "db"
+        db.mkdir()
+        for name in ("hash.k2d", "opts.k2d", "taxo.k2d"):
+            (db / name).write_bytes(b"x")
+        config = {"data_dir": str(build_home), "project_dir": str(project),
+                  "kraken_db": str(db),
+                  "results_output_directory": str(tmp_path / "results")}
+        result = BundleManager().export_bundle(
+            str(tmp_path / "b.tar.gz"), config=config,
+            nanometa_home=str(build_home))
+        assert any("taxid mappings" in w.lower() for w in result.warnings)
+
+    def test_the_size_estimate_counts_the_projects_mappings(self, tmp_path):
+        from nanometa_live.core.workflow.bundle_manager import (
+            estimate_bundle_size,
+        )
+
+        home = tmp_path / "home"
+        home.mkdir()
+        project = tmp_path / "project"
+        mappings = project / ".nanometa" / "mappings"
+        mappings.mkdir(parents=True)
+        (mappings / "H_index.json").write_bytes(b"x" * 100_000)
+        config = {"project_dir": str(project)}
+        assert estimate_bundle_size(str(home), config=config) >= 100_000
+
+    def test_without_a_configuration_they_go_to_the_data_folder(self, tmp_path):
+        home = tmp_path / "home"
+        (home / "mappings").mkdir(parents=True)
+        (home / "mappings" / "H3_mappings.json").write_text("{}")
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(
+            str(bundle), config={"kraken_db": ""}, nanometa_home=str(home))
+        stripped = tmp_path / "stripped.tar.gz"
+        with tarfile.open(str(bundle), "r:gz") as src, \
+                tarfile.open(str(stripped), "w:gz") as dst:
+            for member in src.getmembers():
+                if member.name == "config.yaml":
+                    continue
+                fileobj = src.extractfile(member) if member.isfile() else None
+                dst.addfile(member, fileobj)
+        field = tmp_path / "field"
+        result = BundleManager().import_bundle(
+            str(stripped), kraken_db_path="", nanometa_home=str(field),
+            force=True)
+        assert (field / "mappings" / "H3_mappings.json").exists()
+        assert result["mappings_path"] == str(field / "mappings")
+
+
+class TestTheCallbackCacheStaysBehind:
+    """The running app keeps its background-callback cache in
+    ``<data_dir>/cache/run-<pid>-<unix time>/`` (``app.py``,
+    ``_per_run_cache_dir``): SQLite databases its workers write while the
+    app runs. The export copied them with the rest of ``cache/``. They are
+    of no use on another machine, and a copy made in the app's own process
+    (the ``/v2`` export job) opens and closes the database files beside
+    SQLite's connections, which releases the process's POSIX locks on them
+    (SQLite's documented hazard): the browser test of plan 4f Task 10 then
+    read "database disk image is malformed" in later Dash callbacks."""
+
+    def test_the_export_skips_the_apps_callback_caches(self, tmp_path):
+        home = tmp_path / "home"
+        run_cache = home / "cache" / "run-4242-1796859515" / "000"
+        run_cache.mkdir(parents=True)
+        (run_cache / "cache.db").write_bytes(b"SQLite format 3\x00")
+        (home / "cache" / "ncbi").mkdir()
+        (home / "cache" / "ncbi" / "562.json").write_text("{}")
+        (home / "cache" / "run-notes").mkdir()       # not a callback cache
+        (home / "cache" / "run-notes" / "a.txt").write_text("kept")
+        bundle = tmp_path / "bundle.tar.gz"
+        BundleManager().export_bundle(
+            str(bundle), config={"kraken_db": ""}, nanometa_home=str(home))
+        with tarfile.open(str(bundle), "r:gz") as tar:
+            names = tar.getnames()
+        assert "cache/ncbi/562.json" in names
+        assert "cache/run-notes/a.txt" in names
+        assert not [n for n in names if n.startswith("cache/run-4242-")], names
 
 
 class TestReadmeFieldGuidance:
@@ -576,7 +1071,7 @@ class TestPreWarmCondaEnvs:
 
         # Mock the per-scenario stub run so it "creates" two env dirs
         # in the cache the same way Nextflow's CondaCache would.
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             cache_root = Path(env["NXF_CONDA_CACHEDIR"])
             for env_md5 in (
                 "env-aaaa1111bbbb2222cccc3333dddd4444",
@@ -715,7 +1210,7 @@ class TestPreWarmCondaEnvs:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-deadbeef")
             return True, "ok"
 
@@ -755,7 +1250,7 @@ class TestPreWarmCondaEnvs:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-feedface")
             return True, "ok"
 
@@ -902,7 +1397,7 @@ class TestExtendedPreWarmScenarios:
 
         attempted: list = []
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             attempted.append(scenario["name"])
             _make_complete_env(
                 Path(env["NXF_CONDA_CACHEDIR"]), f"env-{scenario['name']}"
@@ -962,7 +1457,7 @@ class TestExtendedPreWarmScenarios:
         staging.mkdir()
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        with patch("subprocess.run", side_effect=fake_subprocess_run):
+        with patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_subprocess_run):
             ok, msg = BundleManager._run_pre_warm_scenario(
                 scenario=scenario,
                 pipeline_dir=pipeline_dir,
@@ -1014,7 +1509,7 @@ class TestExtendedPreWarmScenarios:
         staging.mkdir()
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        with patch("subprocess.run", side_effect=fake_subprocess_run):
+        with patch("nanometa_live.core.workflow.bundle_manager.run_child", side_effect=fake_subprocess_run):
             ok, _ = BundleManager._run_pre_warm_scenario(
                 scenario=scenario,
                 pipeline_dir=pipeline_dir,
@@ -1101,7 +1596,7 @@ class TestActivateOfflineEnvsScript:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-deadbeef")
             return True, "ok"
 
@@ -1168,7 +1663,7 @@ class TestActivateOfflineEnvsScript:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-feedface")
             return True, "ok"
 
@@ -1221,7 +1716,7 @@ class TestActivateOfflineEnvsScript:
 
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_run_scenario(scenario, pipeline_dir, staging, env):
+        def fake_run_scenario(scenario, pipeline_dir, staging, env, cancelled=None):
             _make_complete_env(Path(env["NXF_CONDA_CACHEDIR"]), "env-marker")
             return True, "ok"
 
@@ -1746,7 +2241,7 @@ class TestContainerizationModes:
                 stderr = b""
             return _Done()
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             fake_run,
         )
 
@@ -1811,7 +2306,7 @@ class TestContainerizationModes:
                 stderr = b""
             return _Done()
         monkeypatch.setattr(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             fake_run,
         )
 
@@ -2194,7 +2689,7 @@ class TestSingularityBundleWiring:
             return MagicMock(returncode=0)
 
         with patch(
-            "nanometa_live.core.workflow.bundle_manager.subprocess.run",
+            "nanometa_live.core.workflow.bundle_manager.run_child",
             side_effect=fake_run,
         ):
             mgr._pull_one_singularity_image(
@@ -2214,7 +2709,8 @@ class TestSingularityBundleWiring:
 
         img_name = "quay.io-biocontainers-foo-1.0.img"
 
-        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None):
+        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None,
+                      cancelled=None):
             images = staging / "pipeline_containers"
             images.mkdir(parents=True, exist_ok=True)
             (images / img_name).write_bytes(b"SIF\x00fake-image")
@@ -2283,7 +2779,8 @@ class TestContainerImageCompleteness:
         (home / "genomes" / "1.fasta").write_text(">x\nA\n")
         pipeline_dir = _make_fake_pipeline_checkout(tmp_path)
 
-        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None):
+        def fake_pull(engine, staging, config, pipeline_path, target_platform=None, progress_cb=None,
+                      cancelled=None):
             # Report two images pulled, but only stage one -- models a
             # single failed `docker save` / `apptainer pull` that was
             # caught and warned about rather than aborting the export.
@@ -2769,6 +3266,18 @@ class TestVerifyBundleDryRun:
         assert result["success"] is False
         assert any("tar archive" in w for w in result["warnings"])
 
+    def test_a_truncated_bundle_asks_for_a_re_transfer(self, tmp_path):
+        """A gzip cut off in transfer raises EOFError inside tarfile; the
+        dry run states it with the import's re-transfer sentence instead of
+        failing (plan 4f final review, M4)."""
+        bundle = _make_config_bundle(tmp_path)
+        data = bundle.read_bytes()
+        bundle.write_bytes(data[: len(data) // 2])
+        result = BundleManager().verify_bundle(str(bundle))
+        assert result["success"] is False
+        assert any("re-transfer it and retry" in w
+                   for w in result["warnings"]), result["warnings"]
+
     def test_export_warnings_surfaced_in_dry_run(self, tmp_path):
         bundle = _make_config_bundle(
             tmp_path, export_warnings=["something was not portable"])
@@ -2823,6 +3332,59 @@ class TestImportRebasesInstallationRoot:
         )
         for key in ("nanometa_home", "data_dir", "genome_cache_dir"):
             assert cfg[key] == str(home), (key, cfg[key])
+
+    def test_the_import_warns_about_no_path_it_rebases(self, tmp_path,
+                                                       caplog):
+        """The bundle's configuration names the build machine's root and
+        the ``${KRAKEN_DB}`` placeholder; both are rewritten by the import.
+        Loading it reported them as missing locations first, which a field
+        operator read as a broken import (air-gapped rig, 2026-12-18)."""
+        import logging
+        caplog.set_level(logging.WARNING)
+        db = tmp_path / "db"
+        db.mkdir()
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"config.yaml": (
+                "genome_cache_dir: /home/builder/.nanometa\n"
+                "kraken_db: ${KRAKEN_DB}\n")})
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path=str(db),
+            nanometa_home=str(tmp_path / "field_home"))
+        assert result["success"], result
+        assert "points to a missing location" not in caplog.text
+
+    def test_an_input_folder_of_the_build_machine_is_stated(self, tmp_path):
+        """The input folder is the one per-machine path the import keeps
+        (the operator may mount the same path); when it does not exist here
+        the import says so, with an action item that names no path
+        (air-gapped rig, 2026-12-18: it was kept in silence)."""
+        from nanometa_live.viewmodels.deployment_texts import (
+            import_action_items)
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"config.yaml": (
+                "nanopore_output_directory: /home/builder/fastq\n"
+                "kraken_db: ''\n")})
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="",
+            nanometa_home=str(tmp_path / "field_home"))
+        assert result["success"], result
+        assert result["input_folder_missing"] is True
+        assert any("/home/builder/fastq" in w for w in result["warnings"])
+        items = import_action_items(result)
+        assert any(i.startswith("Set the input folder") for i in items)
+        assert not any("/home/builder" in i for i in items)
+
+    def test_an_input_folder_that_exists_here_is_not_stated(self, tmp_path):
+        fastq = tmp_path / "fastq"
+        fastq.mkdir()
+        bundle_path, _ = _make_minimal_bundle(
+            tmp_path, extra_files={"config.yaml": (
+                f"nanopore_output_directory: {fastq}\nkraken_db: ''\n")})
+        result = BundleManager().import_bundle(
+            str(bundle_path), kraken_db_path="",
+            nanometa_home=str(tmp_path / "field_home"))
+        assert result["success"], result
+        assert "input_folder_missing" not in result
 
     def test_absent_nanometa_home_is_not_invented(self, tmp_path):
         home, cfg = self._import(tmp_path, "kraken_db: ''\n")

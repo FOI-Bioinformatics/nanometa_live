@@ -123,40 +123,148 @@ class TestEquivalence:
 
 
 class TestCost:
+    """Counted where the loader looks the function up. (These two tests
+    used to patch ``ra._accumulate``, which every call overwrites, so they
+    counted nothing and could not fail.)"""
+
     def test_one_new_batch_reaccumulates_one_sample(self, tmp_path):
         _incremental_tree(tmp_path, samples=4, batches=5)
         _aggregate(tmp_path)
         _write(tmp_path / "kraken2" / "barcode02" / "batch_reports"
                / "batch_9.kraken2.report.txt", age=60)
 
-        calls = {"n": 0}
-        orig = cl._accumulate_kraken_df
-
-        def counting(*a, **kw):
-            calls["n"] += 1
-            return orig(*a, **kw)
-
-        with patch.object(ra, "_accumulate", counting):
-            _aggregate(tmp_path)
-        assert calls["n"] <= 6, (
+        _df, accumulated = _count_accumulations(lambda: _aggregate(tmp_path))
+        assert 1 <= accumulated <= 6, (
             "only the changed sample's files may be re-accumulated "
-            f"(got {calls['n']} accumulations for a 1-sample change)"
+            f"(got {accumulated} accumulations for a 1-sample change)"
         )
 
     def test_quiet_rebuild_accumulates_nothing(self, tmp_path):
         _incremental_tree(tmp_path, samples=4, batches=5)
         _aggregate(tmp_path)
 
-        calls = {"n": 0}
-        orig = cl._accumulate_kraken_df
-
-        def counting(*a, **kw):
-            calls["n"] += 1
-            return orig(*a, **kw)
-
         # Force the outer caches to miss so the rebuild path itself runs.
         from nanometa_live.core.utils import loader_utils
         loader_utils.clear_data_cache()
-        with patch.object(ra, "_accumulate", counting):
-            _aggregate(tmp_path)
-        assert calls["n"] == 0
+        _df, accumulated = _count_accumulations(lambda: _aggregate(tmp_path))
+        assert accumulated == 0, (
+            f"an unchanged tree re-accumulated {accumulated} reports")
+
+
+def _count_accumulations(fn):
+    """Run ``fn`` and count how many report frames were accumulated."""
+    calls = {"n": 0}
+    orig = cl._accumulate_kraken_df
+
+    def counting(*a, **kw):
+        calls["n"] += 1
+        return orig(*a, **kw)
+
+    # Patched where the loader looks it up: both the segment cache and the
+    # plain loop receive this function.
+    with patch.object(cl, "_accumulate_kraken_df", counting):
+        out = fn()
+    return out, calls["n"]
+
+
+def _root(df):
+    return int(df.loc[df["taxid"] == 1, "cumul_reads"].iloc[0])
+
+
+class TestOneUnsettledReportDoesNotCostTheWholeTree:
+    """A report inside its stability window made its segment "transient",
+    and a transient segment sent the WHOLE aggregate to the uncached loop
+    over every file of every sample. In real time that is the first tick
+    after most changes. Measured 2026-11-27 on generated trees: 1.4 s per
+    load at 24 samples x 30 batches and 4.5 s at 24 x 100, where the same
+    load took 92 ms and 293 ms once the report had settled."""
+
+    def _tree(self, tmp_path):
+        _incremental_tree(tmp_path, samples=4, batches=5)
+        _aggregate(tmp_path)
+        return (tmp_path / "kraken2" / "barcode02" / "batch_reports"
+                / "batch_9.kraken2.report.txt")
+
+    def test_only_the_changed_sample_is_accumulated(self, tmp_path):
+        new = self._tree(tmp_path)
+        _write(new, age=0)                       # inside the window
+        df, accumulated = _count_accumulations(lambda: _aggregate(tmp_path))
+        assert accumulated <= 5, accumulated     # barcode02's settled batches
+        assert _root(df) == 20 * 1000            # the new batch is not counted yet
+
+    @staticmethod
+    def _time_passes(monkeypatch, seconds=5.0):
+        """Settle a report the way it settles in a run: by the clock alone.
+        No mtime moves, so nothing keyed on the files changes."""
+        from nanometa_live.core.utils import loader_utils
+        real = time.time
+        monkeypatch.setattr(loader_utils.time, "time", lambda: real() + seconds)
+
+    def test_the_answer_is_not_cached(self, tmp_path, monkeypatch):
+        new = self._tree(tmp_path)
+        _write(new, age=0)
+        assert _root(_aggregate(tmp_path)) == 20 * 1000
+        self._time_passes(monkeypatch)
+        assert _root(_aggregate(tmp_path)) == 21 * 1000
+
+    def test_the_answer_equals_the_uncached_loop(self, tmp_path):
+        from nanometa_live.core.utils import loader_utils
+        new = self._tree(tmp_path)
+        _write(new, age=0)
+        through_the_cache = _aggregate(tmp_path)
+        loader_utils.clear_data_cache()
+        with patch.object(ra, "aggregate_with_sample_cache", return_value=None):
+            plain = _aggregate(tmp_path)
+        pd.testing.assert_frame_equal(through_the_cache, plain)
+
+    def test_a_stand_in_is_used_for_the_tick_and_not_cached(self, tmp_path,
+                                                            monkeypatch):
+        self._tree(tmp_path)
+        rewritten = (tmp_path / "kraken2" / "barcode02" / "batch_reports"
+                     / "batch_1.kraken2.report.txt")
+        _write(rewritten, text=REPORT.replace("1000", "5000"), age=0)
+        df, accumulated = _count_accumulations(lambda: _aggregate(tmp_path))
+        assert accumulated <= 5, accumulated
+        assert _root(df) == 20 * 1000            # the last good parse stands in
+        self._time_passes(monkeypatch)
+        assert _root(_aggregate(tmp_path)) == 19 * 1000 + 5000
+
+    def test_the_segments_of_the_other_samples_stay_cached(self, tmp_path,
+                                                           monkeypatch):
+        new = self._tree(tmp_path)
+        _write(new, age=0)
+        _aggregate(tmp_path)
+        self._time_passes(monkeypatch)
+        _df, accumulated = _count_accumulations(lambda: _aggregate(tmp_path))
+        assert accumulated <= 6, accumulated     # barcode02 alone, 6 batches
+
+
+class TestTheFrameCacheHoldsTheTree:
+    """The cap on parsed reports was max(512, 24 x samples). A barcode with
+    more than about 24 batches no longer fitted, and every rebuild of a
+    changed barcode parsed its whole history again (100 parses and 293 ms
+    for one new batch at 24 x 100, 2026-11-27)."""
+
+    def test_every_report_of_the_aggregate_fits(self, tmp_path, monkeypatch):
+        from nanometa_live.core.utils import loader_utils
+        monkeypatch.setattr(cl, "_REPORT_FRAME_CACHE_MAX", 4)
+        _incremental_tree(tmp_path, samples=3, batches=4)      # 12 reports
+        _aggregate(tmp_path)
+        assert len(cl._report_frame_cache) == 12
+        # Rebuild everything: no report may need to be parsed again.
+        loader_utils.clear_data_cache()
+        ra.clear_sample_accum_cache()
+        with patch.object(cl, "_parse_kraken2_report_uncached",
+                          side_effect=AssertionError("parsed again")):
+            assert _root(_aggregate(tmp_path)) == 12 * 1000
+
+    def test_a_rewritten_report_replaces_its_older_parse(self, tmp_path):
+        _incremental_tree(tmp_path, samples=2, batches=3)
+        _aggregate(tmp_path)
+        path = (tmp_path / "kraken2" / "barcode01" / "batch_reports"
+                / "batch_1.kraken2.report.txt")
+        _write(path, text=REPORT.replace("1000", "5000"), age=60)
+        _aggregate(tmp_path)
+        real = os.path.realpath(path)
+        assert len([k for k in cl._report_frame_cache if k[0] == real]) == 1
+        assert len(cl._report_frame_cache) == 6

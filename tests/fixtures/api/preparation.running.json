@@ -1,0 +1,192 @@
+{
+  "database": {
+    "complete": true,
+    "configured": true,
+    "coverage_summary": "3/4 detectable; 1 absent from database",
+    "coverage_warnings": [
+      "Not in this database: Yersinia pestis"
+    ],
+    "detected_by": "19/19 reference taxa match; GTDB rank prefixes",
+    "last_scan_at": "2026-12-04T09:00:00+00:00",
+    "mapped": 3,
+    "mapping_count_text": "3/4 mapped (1 not in database)",
+    "name": "k2_bioshield",
+    "nomenclature": "gtdb",
+    "overridden": false,
+    "profile_label": "GTDB names, NCBI taxids",
+    "taxids_are_ncbi": true,
+    "total": 4,
+    "type_text": "Database taxonomy: GTDB names, NCBI taxids -- 19/19 reference taxa match; GTDB rank prefixes",
+    "unmapped": 1
+  },
+  "delete_all": {
+    "count": 4,
+    "outside_watchlist": 2,
+    "sentence": "4 genomes in the cache will be deleted with their BLAST databases; 2 of them belong to no switched-on watchlist organism."
+  },
+  "delete_refused": "Genomes cannot be deleted while an analysis is running: the pipeline reads the reference genomes and BLAST databases from this cache. Stop the run or wait for it to finish.",
+  "genomes": {
+    "counts": {
+      "missing": 1,
+      "present": 2,
+      "size_bytes": 7340032,
+      "size_text": "7.0 MB",
+      "wanted": 3,
+      "with_blast": 1
+    },
+    "empty_sentence": null,
+    "page": 1,
+    "page_size": 25,
+    "pages": 1,
+    "rows": [
+      {
+        "accession": "GCF_004005020.1",
+        "blast": true,
+        "genome_taxid": 4005020,
+        "kingdom": "Bacteria",
+        "name": "Bacillus anthracis",
+        "size_text": "3.0 MB",
+        "source": "GTDB"
+      },
+      {
+        "accession": "GCF_000000263.1",
+        "blast": false,
+        "genome_taxid": 263,
+        "kingdom": "Bacteria",
+        "name": "Francisella tularensis",
+        "size_text": "4.0 MB",
+        "source": "NCBI"
+      }
+    ],
+    "show": "present",
+    "total_rows": 2
+  },
+  "message": null,
+  "offline": false,
+  "running": {
+    "holder": "v2",
+    "sentence": "A preparation started from the new interface (/v2) is running (Run All). Wait for it to finish or cancel it there.",
+    "what": "Run All"
+  },
+  "stages": [
+    {
+      "fact": "The configured Kraken2 database holds every required file.",
+      "label": "Verifying Kraken2 database",
+      "record": {
+        "counts": {},
+        "details": [],
+        "finished_at": "2026-12-04T09:30:00+00:00",
+        "level": "done",
+        "sentence": "The Kraken2 database holds every required file."
+      },
+      "stage": "verify_db",
+      "status_label": "Done"
+    },
+    {
+      "fact": "A taxonomy index of this database is on disk.",
+      "label": "Building taxonomy index",
+      "record": {
+        "counts": {},
+        "details": [],
+        "finished_at": "2026-12-04T09:30:00+00:00",
+        "level": "done",
+        "sentence": "The taxonomy index was built from the database."
+      },
+      "stage": "build_index",
+      "status_label": "Done"
+    },
+    {
+      "fact": "Taxid mappings of this database are on disk for 4 watchlist entries.",
+      "label": "Generating taxid mappings",
+      "record": {
+        "counts": {
+          "entries": 4
+        },
+        "details": [],
+        "finished_at": "2026-12-04T09:30:00+00:00",
+        "level": "done",
+        "sentence": "Taxid mappings were generated for 4 watchlist entries."
+      },
+      "stage": "generate_mappings",
+      "status_label": "Done"
+    },
+    {
+      "fact": "2 of 3 reference genomes of the switched-on watchlist are present.",
+      "label": "Downloading reference genomes",
+      "record": {
+        "counts": {
+          "failed": 1,
+          "fetched": 1,
+          "present": 1
+        },
+        "details": [
+          "Yersinia pestis"
+        ],
+        "finished_at": "2026-12-04T09:30:00+00:00",
+        "level": "warnings",
+        "sentence": "1 reference genome(s) could not be downloaded: NCBI and GTDB may hold no reference genome for these organisms, or could not be reached. Their detections cannot be confirmed by sequence matching or genome alignment; classification is unaffected. If the cause was the network, run Prepare again once connected."
+      },
+      "stage": "download_genomes",
+      "status_label": "Completed with warnings"
+    },
+    {
+      "fact": "1 of 2 present reference genomes has a BLAST database.",
+      "label": "Building BLAST databases",
+      "record": {
+        "counts": {
+          "built": 1,
+          "failed": 0,
+          "present": 0
+        },
+        "details": [],
+        "finished_at": "2026-12-04T09:30:00+00:00",
+        "level": "done",
+        "sentence": "1 BLAST database was built; 0 already present."
+      },
+      "stage": "build_blast_dbs",
+      "status_label": "Done"
+    },
+    {
+      "fact": "No taxonomy cache snapshot is on disk.",
+      "label": "Caching taxonomy data",
+      "record": null,
+      "stage": "cache_taxonomy",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "2 of 3 tools that preparation runs here were found.",
+      "label": "Checking external tools",
+      "record": null,
+      "stage": "check_tools",
+      "status_label": "Not run"
+    },
+    {
+      "fact": "The readiness checklist states the current result.",
+      "label": "Running readiness check",
+      "record": null,
+      "stage": "readiness_check",
+      "status_label": "Not run"
+    }
+  ],
+  "state": "ok",
+  "tools": [
+    {
+      "found": true,
+      "label": "NCBI datasets CLI",
+      "purpose": "downloading reference genomes",
+      "tool": "datasets"
+    },
+    {
+      "found": true,
+      "label": "BLAST+ toolkit",
+      "purpose": "building BLAST databases",
+      "tool": "makeblastdb"
+    },
+    {
+      "found": false,
+      "label": "kraken2-inspect",
+      "purpose": "building the taxonomy index",
+      "tool": "kraken2-inspect"
+    }
+  ]
+}

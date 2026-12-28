@@ -1,0 +1,27 @@
+{
+  "computed_at": 1790000000.0,
+  "count": 1,
+  "epoch": 7,
+  "groups": [
+    {
+      "heading": "Pipeline Alerts",
+      "hidden_count": 0,
+      "hidden_text": null,
+      "kind": "pipeline",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pipeline",
+          "level": "critical",
+          "message": "The alerts could not be computed: the QC statistics could not be read",
+          "resolved": false,
+          "subject": null
+        }
+      ]
+    }
+  ],
+  "level": "critical",
+  "results_dir": "/results/demo"
+}

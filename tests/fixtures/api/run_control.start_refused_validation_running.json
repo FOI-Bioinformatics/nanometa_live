@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "validation_running",
+    "level": "warning",
+    "message": "An on-demand validation of Francisella tularensis is running; wait for it to end, or cancel it on the Organisms page it was started from.",
+    "title": "On-demand validation running"
+  }
+}

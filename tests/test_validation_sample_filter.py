@@ -7,9 +7,8 @@ cannot tell why species visible on the Dashboard / Organism tab are
 missing from the Validation tab. These tests pin the pure helpers
 that drive the new behaviour:
 
-* ``_filter_results_by_sample`` filters its input list by the
-  selected sample, with ``All Samples`` and empty values acting
-  as no-op.
+* (the sample filter itself is the Validation view's since plan 3e
+  Task 8; tests/test_viewmodels_validation.py covers it)
 * ``_format_scope_text`` produces operator-friendly text that
   reflects the live sample selection.
 * ``_format_criteria_text`` states the fixed thresholds applied by
@@ -22,59 +21,9 @@ from __future__ import annotations
 import pytest
 
 from nanometa_live.app.tabs.validation_tab import (
-    _filter_results_by_sample,
     _format_criteria_text,
     _format_scope_text,
 )
-
-
-# ---------------------------------------------------------------------------
-# _filter_results_by_sample
-# ---------------------------------------------------------------------------
-
-
-def _result(sample_id, taxid=562):
-    return {"sample_id": sample_id, "taxid": taxid, "species": "X"}
-
-
-class TestFilterResultsBySample:
-    def test_all_samples_returns_unfiltered(self):
-        results = [_result("s1"), _result("s2"), _result("s3")]
-        assert _filter_results_by_sample(results, "All Samples") == results
-
-    def test_empty_string_returns_unfiltered(self):
-        results = [_result("s1"), _result("s2")]
-        assert _filter_results_by_sample(results, "") == results
-
-    def test_none_returns_unfiltered(self):
-        results = [_result("s1")]
-        assert _filter_results_by_sample(results, None) == results
-
-    def test_specific_sample_filters_to_match(self):
-        results = [_result("s1"), _result("s2"), _result("s3")]
-        out = _filter_results_by_sample(results, "s2")
-        assert len(out) == 1
-        assert out[0]["sample_id"] == "s2"
-
-    def test_unknown_sample_returns_empty(self):
-        # Selected sample does not match any result -> empty list, not
-        # the full set. This is what makes the operator's bug surface
-        # when validation has not run for a given barcode.
-        results = [_result("barcode01")]
-        assert _filter_results_by_sample(results, "barcodeXX") == []
-
-    def test_empty_input_returns_empty(self):
-        assert _filter_results_by_sample([], "barcode01") == []
-        assert _filter_results_by_sample([], None) == []
-
-    def test_returns_a_list_copy(self):
-        # Callers expect a fresh list so they can mutate without affecting
-        # the original validation-data-store payload.
-        results = [_result("s1")]
-        out = _filter_results_by_sample(results, "All Samples")
-        assert out == results
-        out.append(_result("s2"))
-        assert len(results) == 1
 
 
 # ---------------------------------------------------------------------------

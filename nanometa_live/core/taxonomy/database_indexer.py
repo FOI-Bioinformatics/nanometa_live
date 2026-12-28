@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
+from nanometa_live.core.utils.atomic_write import atomic_write_text
 from nanometa_live.core.taxonomy.database_profile import (
     DatabaseProfile,
     Nomenclature,
@@ -408,8 +409,9 @@ class DatabaseIndexBuilder:
             db_path = Path(database_path)
             inspect_path = db_path / "inspect.txt"
 
-            with open(inspect_path, 'w') as f:
-                f.write(result.stdout)
+            # Written under a temporary name and renamed: a later build
+            # trusts an existing inspect.txt.
+            atomic_write_text(inspect_path, result.stdout)
 
             logger.info(f"Generated inspect.txt at {inspect_path}")
 

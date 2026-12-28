@@ -1,0 +1,10 @@
+{
+  "cancellable": true,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "preparation",
+  "outcome_text": "Preparation complete: 3 of 8 stages ran.",
+  "progress_text": null,
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "done"
+}

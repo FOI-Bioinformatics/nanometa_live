@@ -15,6 +15,8 @@ for the builders).
 from dash import html, dcc
 import dash_bootstrap_components as dbc
 
+from nanometa_live.app.utils.watchlist_follow import FOLLOW_SETTLE_MS
+
 from nanometa_live.app.components.modern_components import WorkflowStepper, ActionRow
 from nanometa_live.app.layouts.watchlist_layout import (
     _create_stats_bar,
@@ -23,6 +25,8 @@ from nanometa_live.app.layouts.watchlist_layout import (
     _create_collapsible_watchlist_files,
     _create_collapsible_add_species,
     _create_entry_edit_modal,
+    _create_remove_custom_modal,
+    _create_startup_note,
     _create_api_details_modal,
     _create_validation_progress_modal,
 )
@@ -38,6 +42,7 @@ from nanometa_live.app.layouts.preparation_layout import (
 def _watchlist_block():
     """Organism-selection section (stats, presets, table, files, add-custom)."""
     return [
+        _create_startup_note(),
         _create_stats_bar(),
         html.Div([
             html.P([
@@ -117,6 +122,14 @@ def create_watchlist_preparation_layout() -> html.Div:
         # hydrated for the background prep/rescan workers.
         dcc.Store(id="watchlist-tab-state", data={}),
         dcc.Store(id="watchlist-table-refresh", data=0),
+        # The watchlist service's version this tab last rendered; the
+        # follow bumps watchlist-tab-state when the service has moved past
+        # it (a change made in /v2, another tab or another instance).
+        dcc.Store(id="watchlist-version-seen", data=None),
+        # Fires once, FOLLOW_SETTLE_MS after the follow noticed a change
+        # made elsewhere (the follow raises max_intervals by one).
+        dcc.Interval(id="watchlist-follow-check", interval=FOLLOW_SETTLE_MS,
+                     n_intervals=0, max_intervals=0, disabled=True),
         dcc.Store(id="api-lookup-result", data=None),
         build_genome_import_store(),
 
@@ -128,6 +141,7 @@ def create_watchlist_preparation_layout() -> html.Div:
 
         # Modals (watchlist + preparation)
         _create_entry_edit_modal(),
+        _create_remove_custom_modal(),
         _create_api_details_modal(),
         _create_validation_progress_modal(),
         *build_prep_modals(),

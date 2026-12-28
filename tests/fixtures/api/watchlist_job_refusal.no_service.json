@@ -1,0 +1,5 @@
+{
+  "code": "no_service",
+  "detail": "The watchlist service is not running in this process; nothing was changed.",
+  "title": "Not started"
+}

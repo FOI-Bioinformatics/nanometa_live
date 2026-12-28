@@ -152,7 +152,7 @@ class TestSummariseValidationForTaxid:
     def test_picks_best_status_across_samples(self):
         from nanometa_live.app.tabs.dashboard_helpers import _summarise_validation_for_taxid
         samples = [{"sample": "s1"}, {"sample": "s2"}, {"sample": "s3"}]
-        result = _summarise_validation_for_taxid(samples, 562, self._lookup())
+        result = _summarise_validation_for_taxid(samples, (562,), self._lookup())
         assert result["status"] == "confirmed"
         # Identity is weighted by validated reads: a plain mean let a
         # 10-read sample pull a 90-read one down as hard as its equal.
@@ -173,7 +173,7 @@ class TestSummariseValidationForTaxid:
             ("s3", 263): {"status": "failed", "identity": 0.0, "validated_reads": 0},
         }
         result = _summarise_validation_for_taxid(
-            [{"sample": "s1"}, {"sample": "s2"}, {"sample": "s3"}], 263, lookup)
+            [{"sample": "s1"}, {"sample": "s2"}, {"sample": "s3"}], (263,), lookup)
         assert result["identity"] == pytest.approx(97.0)
 
     def test_returns_partial_when_no_confirmed(self):
@@ -183,7 +183,7 @@ class TestSummariseValidationForTaxid:
             ("s2", 562): {"status": "low",     "identity": 60.0, "method": "blast", "validated_reads": 10, "total_reads": 100, "percent_validated": 10.0},
         }
         result = _summarise_validation_for_taxid(
-            [{"sample": "s1"}, {"sample": "s2"}], 562, lookup,
+            [{"sample": "s1"}, {"sample": "s2"}], (562,), lookup,
         )
         assert result["status"] == "partial"
 
@@ -191,24 +191,24 @@ class TestSummariseValidationForTaxid:
         from nanometa_live.app.tabs.dashboard_helpers import _summarise_validation_for_taxid
         # taxid 999 not in lookup
         result = _summarise_validation_for_taxid(
-            [{"sample": "s1"}], 999, self._lookup(),
+            [{"sample": "s1"}], (999,), self._lookup(),
         )
         assert result is None
 
     def test_empty_samples_returns_none(self):
         from nanometa_live.app.tabs.dashboard_helpers import _summarise_validation_for_taxid
-        assert _summarise_validation_for_taxid([], 562, self._lookup()) is None
+        assert _summarise_validation_for_taxid([], (562,), self._lookup()) is None
 
     def test_empty_lookup_returns_none(self):
         from nanometa_live.app.tabs.dashboard_helpers import _summarise_validation_for_taxid
         assert _summarise_validation_for_taxid(
-            [{"sample": "s1"}], 562, {},
+            [{"sample": "s1"}], (562,), {},
         ) is None
 
-    def test_taxid_none_returns_none(self):
+    def test_no_taxid_returns_none(self):
         from nanometa_live.app.tabs.dashboard_helpers import _summarise_validation_for_taxid
         assert _summarise_validation_for_taxid(
-            [{"sample": "s1"}], None, self._lookup(),
+            [{"sample": "s1"}], (), self._lookup(),
         ) is None
 
 

@@ -1,0 +1,11 @@
+{
+  "engines": [],
+  "export_during_run": null,
+  "import_refused": null,
+  "interrupted": null,
+  "message": "The deployment state could not be read (OSError).",
+  "offline": false,
+  "running": null,
+  "state": "error",
+  "target_platforms": []
+}

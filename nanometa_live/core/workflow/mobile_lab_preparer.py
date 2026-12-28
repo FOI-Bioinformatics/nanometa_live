@@ -7,37 +7,48 @@ BLAST database construction, and taxonomy cache population.
 """
 
 import logging
-import os
 from dataclasses import dataclass, field
-from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+
+from nanometa_live.core.workflow import preparation_records as records
+from nanometa_live.core.workflow.preparation_records import (
+    STAGE_LABELS,
+    PrepStage,
+    StageFailure,
+    StageRecord,
+)
 
 logger = logging.getLogger(__name__)
 
-
-class PrepStage(str, Enum):
-    """Preparation stages in execution order."""
-    VERIFY_DB = "verify_db"
-    BUILD_INDEX = "build_index"
-    GENERATE_MAPPINGS = "generate_mappings"
-    DOWNLOAD_GENOMES = "download_genomes"
-    BUILD_BLAST_DBS = "build_blast_dbs"
-    CACHE_TAXONOMY = "cache_taxonomy"
-    CHECK_TOOLS = "check_tools"
-    READINESS_CHECK = "readiness_check"
+_STAGES = list(PrepStage)
+# A failure of these stops Run All: nothing after them can work.
+_CRITICAL_STAGES = records.CRITICAL_STAGES
+# Genomes fetched at once (design decision D4).
+GENOME_FETCH_WORKERS = 3
 
 
-STAGE_LABELS = {
-    PrepStage.VERIFY_DB: "Verifying Kraken2 database",
-    PrepStage.BUILD_INDEX: "Building taxonomy index",
-    PrepStage.GENERATE_MAPPINGS: "Generating taxid mappings",
-    PrepStage.DOWNLOAD_GENOMES: "Downloading reference genomes",
-    PrepStage.BUILD_BLAST_DBS: "Building BLAST databases",
-    PrepStage.CACHE_TAXONOMY: "Caching taxonomy data",
-    PrepStage.CHECK_TOOLS: "Checking external tools",
-    PrepStage.READINESS_CHECK: "Running readiness check",
-}
+def _never() -> bool:
+    return False
+
+
+def genome_taxid_for_entry(entry: Mapping[str, Any]) -> Optional[int]:
+    """Taxid a watchlist entry's reference genome is cached under, or None.
+
+    The database taxid when the entry carries one (every bacterial Bioshield
+    agent: its own ``taxid`` is a synthetic pseudo-taxid), else the entry
+    taxid. Counting, fetching, the one-row download and deleting all name a
+    genome by this rule (F4); looking genomes up by the entry taxid alone
+    made 8 prepared references invisible and reported "0 downloaded / 129
+    missing" on a Bioshield deployment (2026-08-19).
+    """
+    from nanometa_live.core.utils.genome_manager import genome_cache_taxid
+    return genome_cache_taxid(entry) or None
+
+
+def _switched_on(entry: Mapping[str, Any]) -> bool:
+    """An entry without an ``enabled`` flag counts as switched on."""
+    return entry.get("enabled") is not False
 
 
 @dataclass
@@ -72,8 +83,9 @@ class PreparationResult:
     errors: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     genomes_downloaded: int = 0
-    # Genomes that were attempted but failed to download (usually NCBI/GTDB
-    # unreachable). Explains a low genome/BLAST-DB count to the operator.
+    # Genomes that were attempted but failed to download (no reference genome
+    # at NCBI/GTDB, or the services not reached). Explains a low genome/BLAST-DB
+    # count to the operator.
     genomes_failed: int = 0
     blast_dbs_built: int = 0
     # Honest breakdown so "N genomes, M BLAST DBs" is explainable: DBs already
@@ -96,6 +108,28 @@ class PreparationResult:
         }
 
 
+def _fold(result: PreparationResult, record: StageRecord) -> StageRecord:
+    """Carry a record's warnings and counts into the command line's summary.
+
+    Used per stage (Dash's direct callers read the summary they pass in) and
+    by ``prepare()`` for the whole run (planning ruling P1). Returns the
+    record.
+    """
+    if record.level == "warnings":
+        result.warnings.append(record.sentence)
+    if record.level in ("warnings", "cancelled"):
+        result.warnings.extend(record.details)
+    counts = record.counts
+    if record.stage == PrepStage.DOWNLOAD_GENOMES.value:
+        result.genomes_downloaded = counts.get("fetched", 0)
+        result.genomes_failed = counts.get("failed", 0)
+    elif record.stage == PrepStage.BUILD_BLAST_DBS.value:
+        result.blast_dbs_built = counts.get("built", 0)
+        result.blast_dbs_present = counts.get("present", 0)
+        result.blast_dbs_failed = [{"detail": d} for d in record.details]
+    return record
+
+
 # Type alias for progress callback
 ProgressCallback = Callable[[PrepProgress], None]
 
@@ -104,8 +138,10 @@ class MobileLabPreparer:
     """
     Orchestrates all preparation steps for offline field operation.
 
-    Calls existing components (TaxidMapper, GenomeDownloadManager, etc.)
-    in the correct order and reports progress.
+    One public entry point per stage (``run_stage``) and one for the whole
+    sequence (``run_all``); each stage run returns a ``StageRecord`` whose
+    level and sentence say what happened. ``prepare()`` is the command
+    line's summary of ``run_all``.
     """
 
     def __init__(
@@ -126,15 +162,20 @@ class MobileLabPreparer:
         self.home.mkdir(parents=True, exist_ok=True)
         self._progress_cb = progress_callback or (lambda p: None)
         self._cancelled = False
+        # The caller's cancel question for the stage being run.
+        self._cancel_check: Callable[[], bool] = _never
         # Watchlist entries injected from the main process via the
-        # ``watchlist-entries-snapshot`` store. Required when prepare() runs
+        # ``watchlist-entries-snapshot`` store. Required when a stage runs
         # in a DiskcacheManager background worker, where the WatchlistManager
-        # singleton is empty. Each entry: {name, taxid, names_alt, ...}.
+        # singleton is empty. Each entry: {name, taxid, db_taxid, enabled, ...}.
         self._injected_entries = watchlist_entries
 
     def cancel(self):
         """Signal cancellation."""
         self._cancelled = True
+
+    def _is_cancelled(self) -> bool:
+        return self._cancelled or bool(self._cancel_check())
 
     def _report(self, stage: PrepStage, index: int, detail: str = "",
                 stage_pct: float = 0.0):
@@ -151,62 +192,122 @@ class MobileLabPreparer:
         )
         self._progress_cb(progress)
 
+    # -- Public entry points --
+
+    def run_stage(
+        self,
+        stage: PrepStage,
+        *,
+        skip_existing: bool = False,
+        cancelled: Callable[[], bool] = _never,
+    ) -> StageRecord:
+        """Run one stage and return its record; never raises for its work.
+
+        Run alone (``skip_existing`` False), every stage redoes its work,
+        except that the genome stage never fetches a present genome and the
+        BLAST stage never rebuilds a complete database (D1). ``cancelled`` is
+        asked between items (genomes, BLAST builds).
+        """
+        stage = PrepStage(stage)
+        idx = _STAGES.index(stage)
+        self._cancel_check = cancelled
+        try:
+            if self._is_cancelled():
+                return records.cancelled_before_start(stage)
+            self._report(stage, idx, "Starting...")
+            try:
+                method = getattr(self, f"_run_{stage.value}")
+                record = method(idx, PreparationResult(success=True),
+                                skip_existing)
+            except StageFailure as exc:
+                logger.warning("Stage %s failed: %s", stage.value, exc)
+                record = records.failed(stage, exc.sentence)
+            except Exception as exc:
+                # Top-level stage dispatcher: each _run_<stage> method runs a
+                # different mix of subprocess / network / file I/O work, so
+                # any failure becomes the stage's record (its type only; the
+                # text, which may hold a path, is logged).
+                logger.exception("Stage %s failed: %s", stage.value, exc)
+                record = records.failed_by_exception(stage, exc)
+            if record is None:
+                record = records.done_without_detail(stage)
+            self._report(stage, idx, "Complete", 100.0)
+            return record
+        finally:
+            self._cancel_check = _never
+
+    def run_all(
+        self,
+        *,
+        skip_existing: bool = True,
+        cancelled: Callable[[], bool] = _never,
+        on_record: Callable[[StageRecord], None] = lambda r: None,
+    ) -> List[StageRecord]:
+        """Run the stages in order; return the records of those that ran.
+
+        With ``skip_existing`` the index, the mappings and the taxonomy cache
+        are skipped when their output exists. A failed database check or
+        index stops the run; so does a cancel, which is asked between stages
+        (a stage not started leaves no record).
+        """
+        done: List[StageRecord] = []
+        for stage in _STAGES:
+            if self._cancelled or cancelled():
+                break
+            record = self.run_stage(stage, skip_existing=skip_existing,
+                                    cancelled=cancelled)
+            done.append(record)
+            on_record(record)
+            if record.level == "cancelled":
+                break
+            if record.level == "failed" and stage in _CRITICAL_STAGES:
+                break
+        return done
+
     def prepare(
         self,
         skip_existing: bool = True,
     ) -> PreparationResult:
-        """
-        Run all preparation steps.
-
-        Args:
-            skip_existing: Skip steps that are already complete.
-
-        Returns:
-            PreparationResult with outcome details.
-        """
+        """Run all preparation steps; the command line's summary (P1)."""
         result = PreparationResult(success=True)
-        stages = list(PrepStage)
-
-        for idx, stage in enumerate(stages):
-            if self._cancelled:
-                result.errors.append("Preparation cancelled by user")
-                result.success = False
-                break
-
-            self._report(stage, idx, "Starting...")
-            try:
-                method = getattr(self, f"_run_{stage.value}")
-                method(idx, result, skip_existing)
-                result.stages_completed.append(stage.value)
-            except Exception as e:
-                # Top-level stage dispatcher: each _run_<stage> method runs a
-                # different mix of subprocess / network / file I/O work, so
-                # any failure must be captured here and reported to the
-                # operator without aborting non-critical follow-on stages.
-                logger.exception(f"Stage {stage.value} failed: {e}")
-                result.stages_failed.append(stage.value)
-                result.errors.append(f"{STAGE_LABELS[stage]}: {e}")
-                # Critical stages abort; non-critical continue
-                if stage in (PrepStage.VERIFY_DB, PrepStage.BUILD_INDEX):
+        ran = self.run_all(skip_existing=skip_existing)
+        for record in ran:
+            stage = PrepStage(record.stage)
+            if record.level == "failed":
+                result.stages_failed.append(record.stage)
+                result.errors.append(record.sentence)
+                if stage in _CRITICAL_STAGES:
                     result.success = False
-                    break
-
-            self._report(stage, idx, "Complete", 100.0)
-
+            elif record.level == "cancelled":
+                result.errors.append(record.sentence)
+            else:
+                result.stages_completed.append(record.stage)
+            _fold(result, record)
+        if self._cancelled and len(ran) < len(_STAGES):
+            result.success = False
+            result.errors.append("Preparation cancelled by user")
         return result
 
-    # -- Individual stage implementations --
+    # -- Stage bodies (Dash calls some directly until plan 4e Task 6) --
 
-    def _run_verify_db(self, idx: int, result: PreparationResult, skip_existing: bool):
-        from nanometa_live.core.utils.kraken_utils import verify_kraken_db
+    def _run_verify_db(self, idx: int, result: PreparationResult,
+                       skip_existing: bool) -> StageRecord:
+        from nanometa_live.core.utils.kraken_utils import (
+            check_kraken_db, verify_kraken_db,
+        )
         db_path = self.config.get("kraken_db", "")
         if not db_path:
-            raise ValueError("No kraken_db configured")
-        self._report(PrepStage.VERIFY_DB, idx, f"Checking {db_path}", 50.0)
+            raise StageFailure("No kraken_db configured",
+                               records.NO_DATABASE_SENTENCE)
+        self._report(PrepStage.VERIFY_DB, idx, "Checking the database", 50.0)
         if not verify_kraken_db(db_path):
-            raise ValueError(f"Invalid Kraken2 database at {db_path}")
+            _, missing = check_kraken_db(db_path)
+            raise StageFailure(
+                f"Invalid Kraken2 database at {db_path}",
+                records.database_incomplete_sentence(missing))
         # Ensure inspect file exists
         self._ensure_inspect_file(db_path)
+        return _fold(result, records.database_verified())
 
     def _ensure_inspect_file(self, db_path: str):
         """Generate inspect.txt if missing."""
@@ -221,7 +322,8 @@ class MobileLabPreparer:
             if not success:
                 logger.warning(f"Could not generate inspect.txt: {msg}")
 
-    def _run_build_index(self, idx: int, result: PreparationResult, skip_existing: bool):
+    def _run_build_index(self, idx: int, result: PreparationResult,
+                         skip_existing: bool) -> StageRecord:
         from nanometa_live.core.taxonomy.taxid_mapping import (
             TaxidMapper, get_database_hash
         )
@@ -230,20 +332,29 @@ class MobileLabPreparer:
         # TaxidMapper writes ``{db_hash}_index.json`` (and deletes a legacy
         # pickle), so the pickle probe never found an index and skip_existing
         # rebuilt on every preparation (audit 2026-11-06, finding 37).
-        index_file = self.home / "mappings" / f"{db_hash}_index.json"
+        # The folder TaxidMapper writes (the project's when a project is
+        # set), not ``<home>/mappings``, which nothing writes since projects.
+        from nanometa_live.core.utils.paths import get_mappings_dir_from_env
+        index_file = Path(get_mappings_dir_from_env()) / f"{db_hash}_index.json"
 
         if skip_existing and index_file.exists():
             self._report(PrepStage.BUILD_INDEX, idx, "Index already exists", 100.0)
-            return
+            return _fold(result, records.index_skipped())
 
         self._report(PrepStage.BUILD_INDEX, idx, "Loading database taxonomy", 30.0)
         mapper = TaxidMapper()
-        mapper.load_database(db_path)
+        # load_database answers False when no index can be built (no
+        # inspect.txt and no kraken2-inspect); that is not a built index.
+        if mapper.load_database(db_path) is False:
+            raise StageFailure(f"Could not load the database at {db_path}",
+                               records.INDEX_NOT_BUILT_SENTENCE)
         self._report(PrepStage.BUILD_INDEX, idx, "Index built", 100.0)
+        return _fold(result, records.index_built())
 
-    def _run_generate_mappings(self, idx: int, result: PreparationResult, skip_existing: bool):
+    def _run_generate_mappings(self, idx: int, result: PreparationResult,
+                               skip_existing: bool) -> StageRecord:
         from nanometa_live.core.taxonomy.taxid_mapping import (
-            TaxidMapper, get_database_hash, get_mapping_cache_path
+            TaxidMapper, get_mapping_cache_path
         )
         db_path = self.config.get("kraken_db", "")
         cache_path = get_mapping_cache_path(db_path)
@@ -251,140 +362,156 @@ class MobileLabPreparer:
         if skip_existing and cache_path.exists():
             self._report(PrepStage.GENERATE_MAPPINGS, idx,
                          "Mappings already exist", 100.0)
-            return
+            return _fold(result, records.mappings_skipped())
 
-        # Get watchlist entries
+        # Every entry, switched on or off (F5): an organism switched on
+        # later must already have its mapping, because on a GTDB or flextaxd
+        # database the grafted select agents are found through it.
         entries = self._get_watchlist_entries()
         if not entries:
             self._report(PrepStage.GENERATE_MAPPINGS, idx,
                          "No watchlist entries to map", 100.0)
-            result.warnings.append("No watchlist entries found for mapping")
-            return
+            return _fold(result, records.mappings_without_entries())
 
         self._report(PrepStage.GENERATE_MAPPINGS, idx,
-                      f"Mapping {len(entries)} entries", 30.0)
+                     f"Mapping {len(entries)} entries", 30.0)
         mapper = TaxidMapper()
         mapper.load_database(db_path)
         mapper.generate_mappings(entries)
+        return _fold(result, records.mappings_generated(len(entries)))
 
-    def _run_download_genomes(self, idx: int, result: PreparationResult, skip_existing: bool):
+    def _genome_targets(self) -> List[Tuple[int, Dict[str, Any]]]:
+        """(genome taxid, entry) of the switched-on watchlist, one per genome."""
+        targets: List[Tuple[int, Dict[str, Any]]] = []
+        seen = set()
+        for entry in self._get_watchlist_entries():
+            if not _switched_on(entry):
+                continue
+            taxid = genome_taxid_for_entry(entry)
+            if not taxid or taxid in seen:
+                continue
+            seen.add(taxid)
+            targets.append((taxid, entry))
+        return targets
+
+    def _genome_manager(self):
         from nanometa_live.core.utils.genome_manager import get_genome_manager
-        offline = bool(self.config.get("offline_mode", False))
-        # Pass offline_mode explicitly: prepare() runs in a DiskcacheManager
+        # Pass offline_mode explicitly: a stage may run in a DiskcacheManager
         # worker where the genome-manager singleton starts fresh (offline_mode
         # defaults False), so without this an imported/offline system would
         # still reach out to NCBI.
-        manager = get_genome_manager(
+        return get_genome_manager(
             self.config.get("genome_cache_dir") or str(self.home),
-            offline_mode=offline,
+            offline_mode=bool(self.config.get("offline_mode", False)),
         )
-        entries = self._get_watchlist_entries()
-        if not entries:
-            return
 
-        if offline:
+    def _run_download_genomes(self, idx: int, result: PreparationResult,
+                              skip_existing: bool) -> StageRecord:
+        # skip_existing does not apply: a present genome is never fetched
+        # again, whether the stage runs alone or in Run All (D1).
+        manager = self._genome_manager()
+        targets = self._genome_targets()
+        if not targets:
+            return _fold(result, records.genomes_none_switched_on())
+
+        present, missing = [], []
+        for taxid, entry in targets:
+            (present if manager.has_genome(taxid) else missing).append(
+                (taxid, entry))
+
+        def name_of(taxid: int, entry: Mapping[str, Any]) -> str:
+            return entry.get("name") or f"taxid {taxid}"
+
+        if self.config.get("offline_mode", False):
             # Imported/offline system: rely on the genomes shipped in the
-            # bundle; never download. Report any watchlist organism whose
-            # genome was not included so the operator knows confirmation
-            # testing will be incomplete for it.
-            missing = [
-                e.get("name", f"taxid {e.get('taxid')}")
-                for e in entries
-                if not manager.has_genome(e.get("taxid", 0))
-            ]
+            # bundle; never download (D7).
             self._report(PrepStage.DOWNLOAD_GENOMES, idx,
                          "Offline mode: using bundled genomes", 100.0)
-            if missing:
-                shown = ", ".join(missing[:5]) + ("..." if len(missing) > 5 else "")
-                result.warnings.append(
-                    f"Offline mode: skipped genome download; {len(missing)} "
-                    f"watchlist genome(s) not present in the bundle: {shown}"
-                )
-            return
+            return _fold(result, records.genomes_offline(
+                len(present), [name_of(t, e) for t, e in missing]))
+        if not missing:
+            return _fold(result, records.genomes_fetched(0, len(present)))
+        if self._is_cancelled():
+            return _fold(result, records.genomes_cancelled(
+                0, len(present), [], len(missing)))
 
         from nanometa_live.core.taxonomy.database_profile import (
             kingdom_hint_for_database,
         )
-        kingdom_hint = kingdom_hint_for_database(self.config)
+        total = len(missing)
 
-        total = len(entries)
-        downloaded = 0
-        failed = 0
-        for i, entry in enumerate(entries):
-            if self._cancelled:
-                return
-            taxid = entry.get("taxid", 0)
-            name = entry.get("name", f"taxid {taxid}")
-            pct = (i / total) * 100.0
+        def progress(done: int, _total: int, name: str) -> None:
             self._report(PrepStage.DOWNLOAD_GENOMES, idx,
-                         f"({i+1}/{total}) {name}", pct)
+                         f"({done}/{total}) {name}", done / total * 100.0)
 
-            if skip_existing and manager.has_genome(taxid):
-                continue
-            if taxid:
-                path = manager.download_genome(
-                    taxid, name, kingdom=kingdom_hint,
-                    gtdb_taxonomy=entry.get("gtdb_taxonomy"),
-                )
-                if path:
-                    downloaded += 1
-                else:
-                    failed += 1
-
-        result.genomes_downloaded = downloaded
-        result.genomes_failed = failed
-        if failed:
+        got = manager.download_genomes_batch(
+            [download_entry(entry) for _, entry in missing],
+            max_workers=GENOME_FETCH_WORKERS,
+            progress_callback=progress,
+            kingdom_hint=kingdom_hint_for_database(self.config),
+            cancelled=self._is_cancelled,
+        )
+        fetched, not_attempted, failed_names = 0, 0, []
+        for taxid, entry in missing:
+            if taxid not in got:
+                not_attempted += 1
+            elif got[taxid]:
+                fetched += 1
+            else:
+                failed_names.append(name_of(taxid, entry))
+        if not_attempted:
+            record = records.genomes_cancelled(
+                fetched, len(present), failed_names, not_attempted)
+        elif failed_names:
             # A failed download is almost always the NCBI/GTDB endpoint being
             # unreachable (the circuit breaker then short-circuits the rest).
-            # Surface it so the operator understands why the genome -- and
-            # therefore the BLAST DB and BLAST result -- count is lower than the
-            # number of enabled species. makeblastdb is local and unaffected.
-            result.warnings.append(
-                f"{failed} reference genome(s) could not be downloaded -- this is "
-                "usually NCBI/GTDB being unreachable. BLAST will be limited to the "
-                "genomes already present; minimap2 and classification are unaffected. "
-                "Re-run Prepare once connectivity is restored."
-            )
+            record = records.genomes_with_failures(
+                fetched, len(present), failed_names)
+        else:
+            record = records.genomes_fetched(fetched, len(present))
+        return _fold(result, record)
 
-    def _run_build_blast_dbs(self, idx: int, result: PreparationResult, skip_existing: bool):
-        from nanometa_live.core.utils.genome_manager import get_genome_manager
+    def _run_build_blast_dbs(self, idx: int, result: PreparationResult,
+                             skip_existing: bool) -> StageRecord:
         # makeblastdb is local, but keep the manager offline-consistent so it
         # never lazily fetches anything on an imported/offline system.
-        manager = get_genome_manager(
-            self.config.get("genome_cache_dir") or str(self.home),
-            offline_mode=bool(self.config.get("offline_mode", False)),
-        )
+        manager = self._genome_manager()
+        taxids = [taxid for taxid, _ in self._genome_targets()]
         self._report(PrepStage.BUILD_BLAST_DBS, idx,
                      "Building missing BLAST databases", 30.0)
-        report = manager.build_missing_blast_dbs_detailed(retry=True)
-        result.blast_dbs_built = report["built"]
-        result.blast_dbs_present = report["already_present"]
-        result.blast_dbs_failed = report["failed"]
-        if report["failed"]:
-            # Surface failures so the operator understands why the BLAST-DB
-            # count is below the genome count (and why BLAST validation may be
-            # empty for those species while minimap2 still works).
-            names = ", ".join(
-                f"{f.get('species') or f['taxid']} ({f['reason']})"
-                for f in report["failed"]
-            )
-            result.warnings.append(
-                f"{len(report['failed'])} BLAST database(s) failed to build: {names}"
-            )
+        # Only missing databases are built, and failed ones retried; a
+        # complete database is never rebuilt (D1).
+        report = manager.build_missing_blast_dbs_detailed(
+            retry=True, taxids=taxids, cancelled=self._is_cancelled)
+        species = [f.get("species") or f"taxid {f.get('taxid')}"
+                   for f in report["failed"]]
+        failures = [
+            records.blast_failure_detail(name, f.get("reason", ""))
+            for name, f in zip(species, report["failed"])
+        ]
+        return _fold(result, records.blast_record(
+            report["built"], report["already_present"], failures,
+            report.get("not_attempted", 0), failed_species=species))
 
-    def _run_cache_taxonomy(self, idx: int, result: PreparationResult, skip_existing: bool):
+    def _run_cache_taxonomy(self, idx: int, result: PreparationResult,
+                            skip_existing: bool) -> StageRecord:
+        snapshot_path = self.home / "cache" / "taxonomy_snapshot.json"
+        if skip_existing and snapshot_path.exists():
+            return _fold(result, records.taxonomy_skipped())
         self._report(PrepStage.CACHE_TAXONOMY, idx,
                      "Exporting taxonomy cache snapshot", 50.0)
         try:
             from nanometa_live.core.utils.offline_cache import OfflineTaxonomyCache
             cache = OfflineTaxonomyCache()
-            snapshot_path = str(self.home / "cache" / "taxonomy_snapshot.json")
-            count = cache.export_snapshot(snapshot_path)
+            count = int(cache.export_snapshot(str(snapshot_path)) or 0)
             logger.info(f"Exported {count} taxonomy cache entries")
         except (ImportError, AttributeError, FileNotFoundError, PermissionError, OSError, TypeError, ValueError) as e:
-            result.warnings.append(f"Taxonomy cache export: {e}")
+            logger.warning("Taxonomy cache export failed: %s", e)
+            return _fold(result, records.taxonomy_failed(e))
+        return _fold(result, records.taxonomy_cached(count))
 
-    def _run_check_tools(self, idx: int, result: PreparationResult, skip_existing: bool):
+    def _run_check_tools(self, idx: int, result: PreparationResult,
+                         skip_existing: bool) -> StageRecord:
         import shutil
         # Tools that run locally (not inside pipeline containers).
         # kraken2 and fastp run inside Nextflow containers, not checked here.
@@ -401,6 +528,7 @@ class MobileLabPreparer:
         if blast_enabled:
             tools["blastn"] = "on-demand read validation"
 
+        missing: List[str] = []
         # Check container runtime matching profile
         profile = self.config.get("pipeline_profile", "docker")
         if profile == "conda":
@@ -408,7 +536,7 @@ class MobileLabPreparer:
         elif profile in ("singularity", "apptainer"):
             # Accept either
             if not (shutil.which("singularity") or shutil.which("apptainer")):
-                result.warnings.append(
+                missing.append(
                     f"Neither singularity nor apptainer found "
                     f"(required by pipeline_profile: {profile})"
                 )
@@ -420,69 +548,83 @@ class MobileLabPreparer:
             pct = (i / len(tool_list)) * 100.0
             self._report(PrepStage.CHECK_TOOLS, idx, f"Checking {tool}", pct)
             if not shutil.which(tool):
-                result.warnings.append(f"Tool not found: {tool} (needed for {purpose})")
+                missing.append(f"Tool not found: {tool} (needed for {purpose})")
+        return _fold(result, records.tools_record(missing))
 
-    def _run_readiness_check(self, idx: int, result: PreparationResult, skip_existing: bool):
+    def _run_readiness_check(self, idx: int, result: PreparationResult,
+                             skip_existing: bool) -> StageRecord:
         from nanometa_live.core.workflow.readiness_checker import ReadinessChecker
         self._report(PrepStage.READINESS_CHECK, idx,
                      "Running final readiness check", 50.0)
         checker = ReadinessChecker()
-        report = checker.check_readiness(self.config, str(self.home))
-        if not report.ready:
-            for fail in report.critical_failures:
-                result.warnings.append(f"Readiness: {fail.name} - {fail.message}")
+        # The injected snapshot: in a background worker the watchlist
+        # singleton is empty (CLAUDE.md, background callback isolation).
+        report = checker.check_readiness(
+            self.config, str(self.home),
+            watchlist_entries=self._injected_entries)
+        failures = []
+        for fail in ([] if report.ready else report.critical_failures):
+            detail = records.readiness_failure_detail(fail.name, fail.message)
+            if fail.message and detail == f"Readiness: {fail.name}":
+                # The reason names a path: the log keeps it, the record not.
+                logger.warning("Readiness check %s failed: %s", fail.name,
+                               fail.message)
+            failures.append(detail)
+        return _fold(result, records.readiness_record(failures))
 
     def _get_watchlist_entries(self) -> List[Dict[str, Any]]:
         """Return watchlist entries for mapping / genome download.
 
+        Every entry, with its ``enabled`` flag and its own ``db_taxid``.
         Prefers entries injected from the main process (the
         ``watchlist-entries-snapshot`` store) so this works inside a
         background worker where the WatchlistManager singleton is empty;
-        falls back to the singleton for in-process callers.
+        otherwise the same snapshot is read from the live watchlist.
         """
         try:
             from nanometa_live.core.taxonomy.taxid_mapping import get_mapping_collection
             mc = get_mapping_collection()
-
-            if self._injected_entries:
-                # Snapshot shape: {name, taxid, rank, names_alt}.
-                result = []
-                for e in self._injected_entries:
-                    taxid = e.get("taxid")
-                    if not taxid:
-                        continue
-                    # Operator db_taxid wins outright, mirroring
-                    # parameter_mapping.build_species_list -- prep and the
-                    # launch-time species list must agree on the node
-                    # (2026-08-17 reaudit, G2).
-                    kraken_taxid = e.get("db_taxid") or (
-                        mc.get_db_taxid(taxid) if mc else None
-                    )
-                    result.append({
-                        "taxid": taxid,
-                        "name": e.get("name", ""),
-                        "kraken_taxid": kraken_taxid or taxid,
-                        "names_alt": e.get("names_alt", []),
-                    })
-                return result
-
-            from nanometa_live.core.watchlist.watchlist_manager import (
-                get_watchlist_manager,
-            )
-            wm = get_watchlist_manager()
-            entries = wm.get_all_entries()
-
+            raw = self._injected_entries
+            if not raw:
+                from nanometa_live.core.watchlist.snapshot import (
+                    watchlist_entries_snapshot,
+                )
+                raw = watchlist_entries_snapshot(self.config)
             result = []
-            for e in entries:
-                kraken_taxid = getattr(e, "db_taxid", None)
-                if not kraken_taxid and mc and e.taxid:
-                    kraken_taxid = mc.get_db_taxid(e.taxid)
+            for e in raw:
+                taxid = e.get("taxid")
+                if not taxid:
+                    continue
+                db_taxid = e.get("db_taxid")
+                # Operator db_taxid wins outright, mirroring
+                # parameter_mapping.build_species_list -- prep and the
+                # launch-time species list must agree on the node
+                # (2026-08-17 reaudit, G2).
+                kraken_taxid = db_taxid or (
+                    mc.get_db_taxid(taxid) if mc else None
+                )
                 result.append({
-                    "taxid": e.taxid,
-                    "name": e.name,
-                    "kraken_taxid": kraken_taxid or e.taxid,
-                    "names_alt": e.names_alt,
+                    "taxid": taxid,
+                    "name": e.get("name", ""),
+                    "db_taxid": db_taxid,
+                    "kraken_taxid": kraken_taxid or taxid,
+                    "names_alt": e.get("names_alt") or [],
+                    "enabled": e.get("enabled", True),
+                    "taxid_ncbi": e.get("taxid_ncbi"),
+                    "gtdb_taxonomy": e.get("gtdb_taxonomy"),
                 })
             return result
-        except (ImportError, AttributeError):
+        except (ImportError, AttributeError, OSError, TypeError, ValueError) as exc:
+            logger.warning("Watchlist entries could not be read: %s", exc)
             return []
+
+
+def download_entry(entry: Mapping[str, Any]) -> Dict[str, Any]:
+    """What the batch download needs: both taxids, the name, GTDB lineage."""
+    return {
+        "taxid": entry.get("taxid"),
+        "db_taxid": entry.get("db_taxid"),
+        "taxid_ncbi": entry.get("taxid_ncbi"),
+        "name": entry.get("name", ""),
+        "gtdb_taxonomy": entry.get("gtdb_taxonomy"),
+    }

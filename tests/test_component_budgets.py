@@ -16,6 +16,7 @@ from unittest.mock import patch
 import pytest
 from dash.development.base_component import Component
 
+from nanometa_live.core.workflow.acknowledgements import EMPTY_LOG
 from nanometa_live.core.watchlist.watchlist_manager import (
     WatchlistManager,
     get_watchlist_manager,
@@ -137,19 +138,17 @@ class TestPathogensTablePagination:
 
     @pytest.fixture
     def manager(self):
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            mgr = get_watchlist_manager()
-            mgr._entries.clear()
-            mgr._name_index.clear()
-            for i in range(129):
-                mgr.add_custom_entry({
-                    "taxid": 91000 + i, "name": f"Fillerus organismus{i}",
-                    "threat_level": "high", "enabled": True,
-                    "alert_threshold": 10,
-                })
-            mgr._loaded = True
-            yield mgr
+        mgr = get_watchlist_manager()
+        mgr._entries.clear()
+        mgr._name_index.clear()
+        for i in range(129):
+            mgr.add_custom_entry({
+                "taxid": 91000 + i, "name": f"Fillerus organismus{i}",
+                "threat_level": "high", "enabled": True,
+                "alert_threshold": 10,
+            })
+        mgr._loaded = True
+        yield mgr
 
     def _table_fn(self, app):
         from tests.dash_test_utils import get_callback_fn
@@ -259,7 +258,7 @@ class TestWatchedCardsOverflowCap:
         the paired store and are built on the Show-more click."""
         import dash_bootstrap_components as dbc
         from dash import html
-        from nanometa_live.app.tabs.main_tab import (
+        from nanometa_live.app.tabs.organisms_render import (
             MAX_VISIBLE_CARDS, wrap_cards_with_overflow,
         )
         cards = [dbc.Col(html.Div(f"card{i}"))
@@ -300,7 +299,7 @@ class TestWatchedCardsOverflowCap:
     def test_few_cards_get_no_overflow_machinery(self):
         import dash_bootstrap_components as dbc
         from dash import html
-        from nanometa_live.app.tabs.main_tab import wrap_cards_with_overflow
+        from nanometa_live.app.tabs.organisms_render import wrap_cards_with_overflow
         cards = [dbc.Col(html.Div(f"card{i}")) for i in range(3)]
         container = wrap_cards_with_overflow(
             cards, collapse_id="watched-cards-overflow",
@@ -336,19 +335,13 @@ class TestAlertPanelBudget:
 
     def _panel(self, n_detections, n_samples):
         from nanometa_live.app.tabs.dashboard_helpers import (
-            _create_pathogen_alert_panel,
+            render_alert_panel,
         )
+        from nanometa_live.viewmodels.alerts import build_alert_panel
         detections = self._detections(n_detections)
-        with patch(
-            "nanometa_live.app.tabs.dashboard_helpers."
-            "_check_pathogens_with_mapping",
-            return_value=detections,
-        ):
-            panel, style = _create_pathogen_alert_panel(
-                detections, [], {}, self._samples_map(detections, n_samples),
-                main_dir=None,
-            )
-        return panel, style
+        return render_alert_panel(build_alert_panel(
+            detections, self._samples_map(detections, n_samples), None),
+            EMPTY_LOG)
 
     def test_panel_stays_under_budget_at_scale(self):
         panel, _style = self._panel(129, 96)
@@ -422,7 +415,7 @@ class TestGenomeStatsTabGate:
         with patch.object(preparation_tab, "ctx") as mock_ctx:
             mock_ctx.triggered_id = "tabs"
             with pytest.raises(PreventUpdate):
-                fn(None, None, "qc-tab", {})
+                fn(None, None, "qc-tab", None, None, {})
 
 
 class TestNestedToggleSpuriousFire:
@@ -451,23 +444,21 @@ class TestNestedToggleSpuriousFire:
         from dash.exceptions import PreventUpdate
         from nanometa_live.app.tabs import watchlist_tab
 
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            mgr = get_watchlist_manager()
-            mgr._entries.clear()
-            mgr._name_index.clear()
-            mgr.add_custom_entry({
-                "taxid": 4242, "name": "Testus organismus",
-                "threat_level": "high", "enabled": True,
-                "alert_threshold": 10,
-            })
-            trig = {"type": "watchlist-nested-pathogen-toggle",
-                    "index": 4242, "watchlist": "custom_list"}
-            with patch.object(watchlist_tab, "ctx") as mock_ctx:
-                mock_ctx.triggered_id = trig
-                with pytest.raises(PreventUpdate):
-                    self._fn(app)([True], [trig], {})
-            assert mgr._entries[4242].enabled is True
+        mgr = get_watchlist_manager()
+        mgr._entries.clear()
+        mgr._name_index.clear()
+        mgr.add_custom_entry({
+            "taxid": 4242, "name": "Testus organismus",
+            "threat_level": "high", "enabled": True,
+            "alert_threshold": 10,
+        })
+        trig = {"type": "watchlist-nested-pathogen-toggle",
+                "index": 4242, "watchlist": "custom_list"}
+        with patch.object(watchlist_tab, "ctx") as mock_ctx:
+            mock_ctx.triggered_id = trig
+            with pytest.raises(PreventUpdate):
+                self._fn(app)([True], [trig])
+        assert mgr._entries[4242].enabled is True
 
     def test_unresolvable_taxid_is_a_noop(self, app):
         """Entries from a db_taxid-keyed watchlist are stored under the
@@ -478,40 +469,44 @@ class TestNestedToggleSpuriousFire:
         from dash.exceptions import PreventUpdate
         from nanometa_live.app.tabs import watchlist_tab
 
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None):
-            mgr = get_watchlist_manager()
-            mgr._entries.clear()
-            mgr._name_index.clear()
-            trig = {"type": "watchlist-nested-pathogen-toggle",
-                    "index": 99999, "watchlist": "bioshield"}
-            with patch.object(watchlist_tab, "ctx") as mock_ctx:
-                mock_ctx.triggered_id = trig
-                with pytest.raises(PreventUpdate):
-                    self._fn(app)([True], [trig], {})
+        mgr = get_watchlist_manager()
+        mgr._entries.clear()
+        mgr._name_index.clear()
+        trig = {"type": "watchlist-nested-pathogen-toggle",
+                "index": 99999, "watchlist": "bioshield"}
+        with patch.object(watchlist_tab, "ctx") as mock_ctx:
+            mock_ctx.triggered_id = trig
+            with pytest.raises(PreventUpdate):
+                self._fn(app)([True], [trig])
 
-    def test_a_genuine_change_still_applies(self, app):
+    def test_a_genuine_change_still_applies(self, app, tmp_path):
+        # The change goes through the watchlist service (plan 4d), which
+        # saves it to the project's state file.
         from nanometa_live.app.tabs import watchlist_tab
+        from nanometa_live.core.watchlist.service import (
+            install_watchlist_service, reset_watchlist_service)
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            reset_watchlist_manager)
 
-        with patch.object(WatchlistManager, "_save_toggle_state",
-                          lambda self: None), \
-             patch.object(watchlist_tab, "_save_last_session",
-                          lambda cfg: None):
-            mgr = get_watchlist_manager()
-            mgr._entries.clear()
-            mgr._name_index.clear()
-            mgr.add_custom_entry({
+        reset_watchlist_manager()
+        try:
+            service = install_watchlist_service(
+                {"project_dir": str(tmp_path), "data_dir": str(tmp_path / "data")})
+            assert service.add_custom({
                 "taxid": 4242, "name": "Testus organismus",
-                "threat_level": "high", "enabled": True,
-                "alert_threshold": 10,
-            })
+                "threat_level": "high", "alert_threshold": 10,
+            }).ok
+            mgr = get_watchlist_manager()
             trig = {"type": "watchlist-nested-pathogen-toggle",
                     "index": 4242, "watchlist": "custom_list"}
             with patch.object(watchlist_tab, "ctx") as mock_ctx:
                 mock_ctx.triggered_id = trig
-                state, _config = self._fn(app)([False], [trig], {})
+                state, _toast = self._fn(app)([False], [trig])
             assert mgr._entries[4242].enabled is False
             assert "4242" in state["last_update"]
+        finally:
+            reset_watchlist_service()
+            reset_watchlist_manager()
 
 
 class TestWatchlistFilesCallback:

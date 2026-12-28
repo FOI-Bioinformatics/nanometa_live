@@ -371,6 +371,10 @@ class OfflineTaxonomyCache:
 
         Returns:
             Number of entries exported
+
+        Raises:
+            OSError: the snapshot could not be written; an earlier snapshot
+            at ``output_path`` is left as it was.
         """
         output_path = Path(output_path).expanduser()
 
@@ -403,13 +407,13 @@ class OfflineTaxonomyCache:
                 except (json.JSONDecodeError, IOError) as e:
                     logger.warning(f"Error reading {cache_file}: {e}")
 
-        try:
-            output_path.write_text(json.dumps(snapshot, indent=2))
-            logger.info(f"Exported {export_count} entries to {output_path}")
-            return export_count
-        except IOError as e:
-            logger.error(f"Error writing snapshot: {e}")
-            return 0
+        # Written under a temporary name and renamed: a snapshot is complete
+        # or absent, and a write that fails raises (OSError) rather than
+        # answering 0, which reads like an empty cache.
+        from nanometa_live.core.utils.atomic_write import atomic_write_text
+        atomic_write_text(output_path, json.dumps(snapshot, indent=2))
+        logger.info(f"Exported {export_count} entries to {output_path}")
+        return export_count
 
     def clear_expired(self) -> int:
         """

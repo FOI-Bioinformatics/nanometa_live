@@ -49,7 +49,11 @@ SINGLETON_ACCESSORS = {"get_watchlist_manager"}
 #: the main process hydrates a Store and the worker reads it (the pattern
 #: documented in CLAUDE.md), or the worker takes the config and loads the
 #: manager from it itself. Both cross the boundary; what fails is calling the
-#: singleton accessor with neither, which yields an empty manager.
+#: singleton accessor with neither, which yields an empty manager. The report
+#: export (``generate_export``) used the second pattern inside the report
+#: generator until plan 4c; its main-process gate now writes the live
+#: manager's snapshot into the request Store the worker takes, and the
+#: generator loads no watchlist of its own (a failed load is stated).
 WATCHLIST_SNAPSHOT_STORE = "watchlist-entries-snapshot"
 APP_CONFIG_STORE = "app-config"
 WATCHLIST_STATE_SOURCES = (WATCHLIST_SNAPSHOT_STORE, APP_CONFIG_STORE)
@@ -62,8 +66,8 @@ WATCHLIST_STATE_SOURCES = (WATCHLIST_SNAPSHOT_STORE, APP_CONFIG_STORE)
 #:
 #: Most entries are defensible -- polling and recompute callbacks are bounded
 #: and idempotent, so cancelling buys the operator nothing. Several are not
-#: obviously so and are worth revisiting: ``download_kraken_database`` fetches
-#: several GB, ``export_bundle`` / ``import_bundle_worker`` move a whole
+#: obviously so and are worth revisiting: ``export_bundle`` /
+#: ``import_bundle_worker`` move a whole
 #: installation, and the genome import workers walk arbitrary directories. An
 #: operator who starts one of those on a field laptop cannot stop it.
 #:
@@ -81,7 +85,6 @@ FEEDBACK_NOT_DECLARED = {
 
 CANCEL_NOT_DECLARED = {
     "check_internet_on_startup",
-    "download_kraken_database",
     "download_single_genome",
     # export_bundle / force_export_bundle / import_bundle_worker now declare
     # cancel= (2026-08-27) and are deliberately NOT in this set.
@@ -102,10 +105,6 @@ CANCEL_NOT_DECLARED = {
     "browse_export_directory",
     "browse_import_bundle",
     "browse_import_kraken_db",
-    # The report export writes into the operator-chosen output dir;
-    # killing it mid-copy strands a half-written export, and both
-    # modal buttons are disabled while it runs.
-    "generate_export",
     # Local file validation + copy of one YAML, a few seconds even at 500
     # entries; there is no long-running phase for a cancel to interrupt,
     # and an interrupted copy would strand a half-imported file.

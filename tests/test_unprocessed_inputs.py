@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from nanometa_live.app.callbacks.status import _unprocessed_input_note
+from nanometa_live.viewmodels.run import _unprocessed_input_note
 from nanometa_live.core.export.run_status import count_unprocessed_inputs
 
 pytestmark = pytest.mark.unit

@@ -12,11 +12,12 @@ import dash_bootstrap_components as dbc
 
 from nanometa_live.app.tabs.config_tab_helpers import (
     _build_config_list_items,
-    build_config_from_form,
     config_form_dirty,
+    form_config_values,
     _pipeline_source_from_form,
-    _validate_nanopore_dir,
 )
+from nanometa_live.viewmodels.configuration_apply import input_folder_errors
+from tests.dash_test_utils import build_config_from_form
 
 pytestmark = pytest.mark.unit
 
@@ -29,23 +30,23 @@ class TestValidateNanoporeDir:
     def test_realtime_empty_dir_no_error(self, tmp_path):
         empty = tmp_path / "watched"
         empty.mkdir()
-        assert _validate_nanopore_dir(str(empty), "by_barcode", "realtime") == []
+        assert input_folder_errors(str(empty), "by_barcode", "realtime") == []
 
     def test_realtime_single_sample_empty_dir_no_error(self, tmp_path):
         empty = tmp_path / "watched"
         empty.mkdir()
-        assert _validate_nanopore_dir(str(empty), "single_sample", "realtime") == []
+        assert input_folder_errors(str(empty), "single_sample", "realtime") == []
 
     def test_batch_by_barcode_empty_dir_still_errors(self, tmp_path):
         empty = tmp_path / "in"
         empty.mkdir()
-        errors = _validate_nanopore_dir(str(empty), "by_barcode", "batch")
+        errors = input_folder_errors(str(empty), "by_barcode", "batch")
         assert errors and "by-barcode" in errors[0].lower()
 
     def test_missing_dir_errors_in_any_mode(self, tmp_path):
         missing = str(tmp_path / "nope")
-        assert _validate_nanopore_dir(missing, "by_barcode", "realtime")
-        assert _validate_nanopore_dir(missing, "by_barcode", "batch")
+        assert input_folder_errors(missing, "by_barcode", "realtime")
+        assert input_folder_errors(missing, "by_barcode", "batch")
 
 
 class TestConfigFormDirty:
@@ -144,10 +145,7 @@ class TestPipelineSourceFromForm:
 
 def _build(**overrides):
     """Call build_config_from_form with every form field None except overrides."""
-    params = [
-        p for p in inspect.signature(build_config_from_form).parameters
-        if p != "current_config"
-    ]
+    params = list(inspect.signature(form_config_values).parameters)
     kwargs = {p: None for p in params}
     kwargs.update(overrides)
     return build_config_from_form({"data_dir": "/tmp/nm_cfg_helper_test"}, **kwargs)
@@ -159,13 +157,16 @@ class TestBuildConfigFromForm:
         assert config is None
         joined = "\n".join(errors)
         assert "Nanopore Sequence Data Folder (input) is required" in joined
-        assert "Kraken2 Database is required" in joined
+        # Plan 4b, C8: the sentence names the field by its label.
+        assert "Species Identification Database is required" in joined
 
     def test_numeric_bound_violation_reported(self):
         # gui_port below the 1024 floor is rejected even though the required
         # path fields are also missing -- errors accumulate into one list.
         _config, errors = _build(gui_port=80)
-        assert any("GUI Port must be between 1024-65535" in e for e in errors)
+        # Plan 4b, C8: the sentence names the field by its label.
+        assert any("Dashboard Port must be a whole number from 1024 to 65535." in e
+                   for e in errors)
 
     def test_returns_two_tuple_shape(self):
         result = _build()
@@ -212,46 +213,3 @@ class TestBuildConfigListItems:
         assert '"index": 1' in str(items[1]) or "'index': 1" in str(items[1])
 
 
-class TestPinRunningRunPaths:
-    """A mid-run Apply keeps the live run's folders (round-4 H11) -- and the
-    results-folder OVERRIDE with them.
-
-    The override was not pinned, so changing the results folder mid-run left
-    the running run intact and silently redirected the NEXT Start to the new
-    folder, where no collision modal appears and Continue is not offered.
-    The toast promises the run keeps its folders; the operator has no way to
-    see that the next one has moved (round-5 drills, RT4).
-    """
-
-    LIVE = {
-        "results_output_directory": "/runs/live",
-        "results_dir_override": "/runs/live",
-        "nanopore_output_directory": "/inbox/live",
-    }
-
-    def _apply(self, new, running=True):
-        from nanometa_live.app.tabs.config_tab_helpers import pin_running_run_paths
-        cfg = dict(new)
-        pinned = pin_running_run_paths(cfg, dict(self.LIVE), {"running": running})
-        return cfg, pinned
-
-    def test_running_run_keeps_every_folder_key(self):
-        cfg, pinned = self._apply({
-            "results_output_directory": "/runs/elsewhere",
-            "results_dir_override": "/runs/elsewhere",
-            "nanopore_output_directory": "/inbox/elsewhere",
-        })
-        assert pinned is True
-        assert cfg["results_output_directory"] == "/runs/live"
-        assert cfg["nanopore_output_directory"] == "/inbox/live"
-        assert cfg["results_dir_override"] == "/runs/live", (
-            "the results-folder override was not pinned, so the next Start "
-            "silently moves away from the folder being continued"
-        )
-
-    def test_nothing_is_pinned_when_no_run_is_active(self):
-        cfg, pinned = self._apply({
-            "results_dir_override": "/runs/elsewhere",
-        }, running=False)
-        assert pinned is False
-        assert cfg["results_dir_override"] == "/runs/elsewhere"

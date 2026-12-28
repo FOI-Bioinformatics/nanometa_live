@@ -46,6 +46,27 @@ def _sample_suffix(sample_names: List[str], max_named: int = 3) -> str:
 # Maximum number of alerts to keep in history to prevent memory leaks
 MAX_HISTORY_SIZE = 100
 
+#: How an alert's time is written (``Alert.to_dict``'s ``timestamp``).
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+#: The sources of an estimated pass rate. A caller that hands the engine an
+#: estimate rather than a measured share names its source with
+#: ``pass_rate_source`` (on a sample, or in ``qc_stats``), and the quality
+#: message then says the figure is estimated and from what. Without a source
+#: the rate is stated as measured (the exported report passes the QC pass
+#: share of its reads).
+PASS_RATE_FROM_GRADE = "the sample's classification grade"
+PASS_RATE_FROM_QUALITY_SCORE = (
+    "the seqkit Q20 share or the NanoPlot mean quality, adjusted for read "
+    "length (N50) and the unclassified share")
+
+
+def _rate_text(rate: float, source: Optional[str]) -> str:
+    """"25.0%", or "estimated 25.0% from <source>" for an estimate."""
+    if source:
+        return f"estimated {rate:.1f}% from {source}"
+    return f"{rate:.1f}%"
+
 
 class AlertSeverity(Enum):
     """Alert severity levels with priority ordering."""
@@ -76,7 +97,8 @@ class Alert:
         recommendation: Optional[str] = None,
         technical_details: Optional[str] = None,
         timestamp: Optional[datetime] = None,
-        samples: Optional[List[str]] = None
+        samples: Optional[List[str]] = None,
+        subject: Optional[str] = None,
     ):
         self.severity = severity
         self.category = category
@@ -87,6 +109,9 @@ class Alert:
         # per-sample (system, QC aggregate); populated for pathogen alerts so
         # the operator can act on a barcode rather than on a run.
         self.samples = list(samples or [])
+        # The organism a pathogen alert names (None for other alerts), so a
+        # capped list can name the alerts it hides.
+        self.subject = subject
         self.timestamp = timestamp or datetime.now()
         self.id = f"{self.category.value}_{self.timestamp.strftime('%Y%m%d%H%M%S')}"
 
@@ -99,9 +124,10 @@ class Alert:
             "message": self.message,
             "recommendation": self.recommendation,
             "technical_details": self.technical_details,
-            "timestamp": self.timestamp.strftime("%Y-%m-%d %H:%M:%S"),
+            "timestamp": self.timestamp.strftime(TIMESTAMP_FORMAT),
             "priority": self.severity.value,
             "samples": self.samples,
+            "subject": self.subject,
         }
 
 
@@ -122,6 +148,9 @@ class AlertEngine:
         self.alert_history: List[Alert] = []
         self.alert_history_hours = alert_history_hours
         self.alert_rules = self._initialize_alert_rules()
+        # Computations for different results folders may run side by side
+        # (viewmodels/notices.py); the history is one list.
+        self._history_lock = threading.Lock()
         # Last logged "PATHOGEN ALERT" signature so the WARNING is
         # emitted once per state change rather than on every poll.
         self._last_pathogen_log_sig: Optional[tuple] = None
@@ -273,14 +302,17 @@ class AlertEngine:
 
             # Pass rate check
             if pass_rate < self.alert_rules["quality"]["critical_pass_rate"]:
-                low_quality_samples.append((sample_name, pass_rate))
+                low_quality_samples.append(
+                    (sample_name, pass_rate, sample.get("pass_rate_source")))
 
             # Read yield check
             if reads < self.alert_rules["data"]["min_reads_per_sample"]:
                 low_yield_samples.append((sample_name, reads))
 
         if low_quality_samples:
-            sample_list = ", ".join([f"{name} ({rate:.1f}%)" for name, rate in low_quality_samples[:3]])
+            sample_list = ", ".join(
+                f"{name} ({_rate_text(rate, source)})"
+                for name, rate, source in low_quality_samples[:3])
             alerts.append(Alert(
                 severity=AlertSeverity.CRITICAL,
                 category=AlertCategory.QUALITY,
@@ -365,6 +397,7 @@ class AlertEngine:
                         ),
                         recommendation=action,
                         samples=sample_names,
+                        subject=pathogen_name,
                         technical_details=(
                             f"TaxID: {detection.get('taxid')}, "
                             f"Abundance: {abundance:.2f}%, "
@@ -387,6 +420,7 @@ class AlertEngine:
                         ),
                         recommendation=action,
                         samples=sample_names,
+                        subject=pathogen_name,
                         technical_details=(
                             f"TaxID: {detection.get('taxid')}, "
                             f"Abundance: {abundance:.2f}%"
@@ -403,6 +437,7 @@ class AlertEngine:
                         ),
                         recommendation="Monitor and document according to protocols",
                         samples=sample_names,
+                        subject=pathogen_name,
                         technical_details=f"TaxID: {detection.get('taxid')}, Abundance: {abundance:.2f}%"
                     ))
 
@@ -415,7 +450,8 @@ class AlertEngine:
                             f"({reads:,} reads){where}"
                         ),
                         recommendation="No action required - documented for reference",
-                        samples=sample_names
+                        samples=sample_names,
+                        subject=pathogen_name,
                     ))
               except (KeyError, AttributeError, ValueError, TypeError):
                 logger.exception(
@@ -475,10 +511,17 @@ class AlertEngine:
         if pass_rate < self.alert_rules["quality"]["warning_pass_rate"]:
             severity = (AlertSeverity.CRITICAL if pass_rate < self.alert_rules["quality"]["critical_pass_rate"]
                        else AlertSeverity.WARNING)
+            target = f"target: >{self.alert_rules['quality']['warning_pass_rate']}%"
+            source = qc_stats.get("pass_rate_source")
+            if source:
+                message = (f"Overall quality is estimated at {pass_rate:.1f}% "
+                           f"(from {source}; {target})")
+            else:
+                message = f"Overall quality is {pass_rate:.1f}% ({target})"
             alerts.append(Alert(
                 severity=severity,
                 category=AlertCategory.QUALITY,
-                message=f"Overall quality is {pass_rate:.1f}% (target: >{self.alert_rules['quality']['warning_pass_rate']}%)",
+                message=message,
                 recommendation="Review sequencing conditions and flowcell health",
                 technical_details=f"Pass rate: {pass_rate:.1f}%, Total reads: {total_reads}"
             ))
@@ -529,6 +572,10 @@ class AlertEngine:
 
     def _update_alert_history(self, new_alerts: List[Alert]):
         """Add new alerts to history and remove old ones."""
+        with self._history_lock:
+            self._update_alert_history_locked(new_alerts)
+
+    def _update_alert_history_locked(self, new_alerts: List[Alert]):
         # Add new alerts
         self.alert_history.extend(new_alerts)
 
@@ -591,13 +638,14 @@ class AlertEngine:
         Args:
             category: If provided, only clear alerts from this category
         """
-        if category:
-            self.alert_history = [
-                alert for alert in self.alert_history
-                if alert.category != category
-            ]
-        else:
-            self.alert_history.clear()
+        with self._history_lock:
+            if category:
+                self.alert_history = [
+                    alert for alert in self.alert_history
+                    if alert.category != category
+                ]
+            else:
+                self.alert_history.clear()
 
 
 # Global alert engine instance -- protected by lock against concurrent initialization.

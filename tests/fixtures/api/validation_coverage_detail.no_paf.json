@@ -1,0 +1,27 @@
+{
+  "detail": {
+    "applied_depth": 10,
+    "applied_min_mapq": 0,
+    "caveat": null,
+    "cumulative": null,
+    "depth": null,
+    "histogram_counts": [],
+    "histogram_edges": [],
+    "histogram_labels": [],
+    "histogram_mean": null,
+    "histogram_mean_label": "",
+    "histogram_note": null,
+    "horizon_note": null,
+    "interpretation_level": "none",
+    "interpretation_text": "",
+    "key": "barcode04|1773|minimap2",
+    "message": "No PAF file found for this species/sample. Ensure minimap2 validation ran and results are in validation/minimap2/.",
+    "reference_text": "ref_contig",
+    "sample_id": "barcode04",
+    "species": "Mycobacterium tuberculosis",
+    "state": "no_paf",
+    "stats": []
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

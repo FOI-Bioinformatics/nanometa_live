@@ -1,0 +1,142 @@
+{
+  "epoch": 7,
+  "panel": {
+    "cards": [
+      {
+        "abundance_pct": 15.84,
+        "acknowledgement": {
+          "button": null,
+          "can": false,
+          "text": "The acknowledgements could not be read"
+        },
+        "ambiguous_with": [],
+        "attribution_taxid": 100001,
+        "common_name": "Tularemia",
+        "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
+        "counted_note": null,
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100001
+        },
+        "name": "Francisella tularensis",
+        "reads": 5400,
+        "recommendation": "Contact your safety officer immediately",
+        "report_key": 100001,
+        "sample_count": 3,
+        "samples": [
+          {
+            "abundance": 32.5,
+            "display_name": "barcode03",
+            "is_negative_control": false,
+            "reads": 3900,
+            "sample": "barcode03"
+          },
+          {
+            "abundance": 12.5,
+            "display_name": "barcode07",
+            "is_negative_control": false,
+            "reads": 1500,
+            "sample": "barcode07"
+          },
+          {
+            "abundance": 0.05,
+            "display_name": "barcode16",
+            "is_negative_control": true,
+            "reads": 6,
+            "sample": "barcode16"
+          }
+        ],
+        "taxid": 100001,
+        "tier": "critical",
+        "validation": null
+      },
+      {
+        "abundance_pct": 2.35,
+        "acknowledgement": {
+          "button": null,
+          "can": false,
+          "text": "The acknowledgements could not be read"
+        },
+        "ambiguous_with": [
+          "Burkholderia pseudomallei"
+        ],
+        "attribution_taxid": 100002,
+        "common_name": "Glanders",
+        "confidence": "HIGH",
+        "confidence_detail": "100 or more classified reads is high, 20 to 99 moderate, fewer low. This counts reads only; it does not confirm the identification (see the Validation tab).",
+        "confidence_label": "High read support",
+        "counted_note": null,
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100002
+        },
+        "name": "Burkholderia mallei",
+        "reads": 800,
+        "recommendation": "Follow your safety protocols",
+        "report_key": 100002,
+        "sample_count": 1,
+        "samples": [
+          {
+            "abundance": 6.67,
+            "display_name": "barcode05",
+            "is_negative_control": false,
+            "reads": 800,
+            "sample": "barcode05"
+          }
+        ],
+        "taxid": 100002,
+        "tier": "high",
+        "validation": null
+      },
+      {
+        "abundance_pct": 0.91,
+        "acknowledgement": null,
+        "ambiguous_with": [],
+        "attribution_taxid": 100003,
+        "common_name": "E. coli",
+        "confidence": null,
+        "confidence_detail": null,
+        "confidence_label": null,
+        "counted_note": null,
+        "entry": {
+          "db_taxid": null,
+          "taxid": 100003
+        },
+        "name": "Escherichia coli",
+        "reads": 310,
+        "recommendation": null,
+        "report_key": 100003,
+        "sample_count": 2,
+        "samples": [
+          {
+            "abundance": 1.58,
+            "display_name": "barcode01",
+            "is_negative_control": false,
+            "reads": 190,
+            "sample": "barcode01"
+          },
+          {
+            "abundance": 1.0,
+            "display_name": "barcode02",
+            "is_negative_control": false,
+            "reads": 120,
+            "sample": "barcode02"
+          }
+        ],
+        "taxid": 100003,
+        "tier": "watched",
+        "validation": null
+      }
+    ],
+    "critical_count": 1,
+    "error": null,
+    "high_count": 1,
+    "overflow_count": 0,
+    "overflow_names": [],
+    "total": 3,
+    "watched_count": 1
+  },
+  "results_dir": "/results/demo"
+}

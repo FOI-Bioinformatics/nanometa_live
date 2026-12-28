@@ -1,0 +1,6 @@
+{
+  "code": "confirm_alert",
+  "current": null,
+  "detail": "Francisella tularensis has a present alert with 34,096 reads. If it is switched off, its alert is no longer raised and the verdict no longer counts it. The other organisms on the watchlist are still watched.",
+  "title": "Switch off an organism with a present alert?"
+}

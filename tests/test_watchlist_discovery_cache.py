@@ -121,3 +121,54 @@ class TestInvalidSweepCache:
         time.sleep(0.01)
         bad.write_text(VALID_YAML.format(n=7, taxid=1007))
         assert loader.find_invalid_watchlist_files() == []
+
+class TestRestatingTheSameFoldersKeepsTheCache:
+    """The manager restates the loader's project folders before every read
+    (``_apply_watchlist_search_path``); ``set_project_dir`` cleared both
+    caches each time, so the Watchlist page re-parsed every watchlist file
+    on every request (plan 4d, Task 7: 116 ms of a 120 ms page at 133
+    entries). Restating the folders it already holds keeps the caches; the
+    corpus fingerprint is what refreshes them."""
+
+    def _counting(self, monkeypatch):
+        import yaml as yaml_module
+        from nanometa_live.core.watchlist import watchlist_loader as wl_mod
+        calls = {"n": 0}
+        orig = yaml_module.safe_load
+
+        def counting(stream):
+            calls["n"] += 1
+            return orig(stream)
+
+        monkeypatch.setattr(wl_mod.yaml, "safe_load", counting)
+        return calls
+
+    def test_the_same_project_folder_parses_nothing_again(
+            self, loader, tmp_path, monkeypatch):
+        project = tmp_path / "project"
+        (project / "watchlists").mkdir(parents=True)
+        loader.set_project_dir(project, additional_dirs=[tmp_path / "results"])
+        loader.discover_watchlists()
+        loader.load_watchlist("list0")
+        calls = self._counting(monkeypatch)
+        loader.set_project_dir(project, additional_dirs=[tmp_path / "results"])
+        loader.discover_watchlists()
+        loader.load_watchlist("list0")
+        assert calls["n"] == 0
+
+    def test_another_project_folder_is_discovered(self, loader, tmp_path):
+        other = tmp_path / "other"
+        (other / "watchlists").mkdir(parents=True)
+        (other / "watchlists" / "theirs.yaml").write_text(
+            VALID_YAML.format(n=5, taxid=1005))
+        loader.discover_watchlists()
+        loader.set_project_dir(other)
+        assert "theirs" in {m.id for m in loader.discover_watchlists()}
+
+    def test_a_list_edited_in_place_is_loaded_again(self, loader):
+        before = loader.load_watchlist("list0")
+        assert [p.taxid_ncbi for p in before] == [1000]
+        time.sleep(0.01)
+        (loader.user_watchlist_dir / "list0.yaml").write_text(
+            VALID_YAML.format(n=0, taxid=2000))
+        assert [p.taxid_ncbi for p in loader.load_watchlist("list0")] == [2000]

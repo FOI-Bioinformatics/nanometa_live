@@ -110,3 +110,55 @@ class TestNameSanitising:
         assert Path(got).parent == HOME_DEFAULT, (
             "a crafted analysis name escaped the projects directory"
         )
+
+
+class TestTheConfigurationFileNamesItsProject:
+    """A configuration file that names its own folder as the project is
+    booted on it when neither ``--project`` nor the environment names one:
+    an imported bundle writes ``<home>/config.yaml`` naming ``<home>``,
+    where the import restored the watchlist state (plan 4d, Ruling H). Any
+    other ``project_dir`` a file carries (every GUI-saved preset and
+    ``last-session.yaml`` carry the session's) is not used: such a launch
+    keeps the default project named after the file (fix round 1)."""
+
+    def _config(self, folder, project, name="config.yaml"):
+        import yaml
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / name
+        path.write_text(yaml.safe_dump({"project_dir": str(project),
+                                        "analysis_name": "Field"}))
+        return path
+
+    def test_a_file_that_names_its_own_folder_is_booted_on_it(self, tmp_path):
+        home = tmp_path / "home"
+        got = resolve_project_dir(None, config_path=self._config(home, home))
+        assert got == str(home.resolve())
+
+    def test_a_preset_naming_another_existing_project_keeps_the_stem_project(
+            self, tmp_path):
+        saved_from = tmp_path / "session-project"
+        saved_from.mkdir()
+        preset = self._config(tmp_path / "configs", saved_from, "mp02.yaml")
+        got = resolve_project_dir(None, config_path=preset)
+        assert got == str(HOME_DEFAULT / "mp02")
+
+    def test_a_folder_that_does_not_exist_here_is_not_used(self, tmp_path):
+        missing = tmp_path / "build-machine-project"
+        got = resolve_project_dir(None, config_path=self._config(tmp_path, missing))
+        assert got == str(HOME_DEFAULT / "config")
+        assert not missing.exists()
+
+    def test_the_flag_and_the_environment_outrank_the_file(self, tmp_path, monkeypatch):
+        home = tmp_path / "home"
+        config = self._config(home, home)
+        flag = tmp_path / "flag"
+        assert resolve_project_dir(str(flag), config_path=config) == str(flag.resolve())
+        monkeypatch.setenv("NANOMETA_PROJECT_DIR", str(tmp_path / "env"))
+        assert resolve_project_dir(None, config_path=config) == str(
+            (tmp_path / "env").resolve())
+
+    def test_an_unreadable_file_falls_back_to_the_default(self, tmp_path):
+        bad = tmp_path / "broken.yaml"
+        bad.write_text("project_dir: [unclosed\n")
+        assert resolve_project_dir(None, config_path=bad) == str(
+            HOME_DEFAULT / "broken")

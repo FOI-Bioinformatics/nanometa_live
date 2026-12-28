@@ -1,0 +1,305 @@
+{
+  "consensus": {
+    "consensus_message": null,
+    "consensus_state": "results",
+    "consensus_title": null,
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "default_key": "barcode01|1773",
+    "diagnosis": null,
+    "groups": [
+      {
+        "count": 1,
+        "header": "-- barcode01 (1 species) --",
+        "label": "barcode01 (1 species)",
+        "sample": "barcode01"
+      },
+      {
+        "count": 2,
+        "header": "-- barcode02 (2 species) --",
+        "label": "barcode02 (2 species)",
+        "sample": "barcode02"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode03 (1 species) --",
+        "label": "barcode03 (1 species)",
+        "sample": "barcode03"
+      },
+      {
+        "count": 2,
+        "header": "-- barcode04 (2 species) --",
+        "label": "barcode04 (2 species)",
+        "sample": "barcode04"
+      },
+      {
+        "count": 1,
+        "header": "-- barcode05 (1 species) --",
+        "label": "barcode05 (1 species)",
+        "sample": "barcode05"
+      }
+    ],
+    "horizon_note": null,
+    "message": "",
+    "rows": [
+      {
+        "badges": [
+          {
+            "label": "Consensus length",
+            "level": "neutral",
+            "text": "2,601 bp"
+          },
+          {
+            "label": "Covered region",
+            "level": "neutral",
+            "text": "1,200-3,800"
+          },
+          {
+            "label": "Mean depth",
+            "level": "neutral",
+            "text": "42x"
+          },
+          {
+            "label": "Masked (N)",
+            "level": "neutral",
+            "text": "2.3%"
+          },
+          {
+            "label": "Mapped reads",
+            "level": "neutral",
+            "text": "3,650"
+          }
+        ],
+        "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
+        "caution_text": null,
+        "fasta_available": true,
+        "fasta_note": null,
+        "has_sequence": true,
+        "key": "barcode01|1773",
+        "label": "Mycobacterium tuberculosis (taxid 1773)",
+        "sample_id": "barcode01",
+        "species": "Mycobacterium tuberculosis",
+        "taxid": 1773,
+        "warning": null
+      },
+      {
+        "badges": [
+          {
+            "label": "Consensus length",
+            "level": "neutral",
+            "text": "2,001 bp"
+          },
+          {
+            "label": "Covered region",
+            "level": "neutral",
+            "text": "1,000-3,000"
+          },
+          {
+            "label": "Mean depth",
+            "level": "neutral",
+            "text": "40x"
+          },
+          {
+            "label": "Masked (N)",
+            "level": "caution",
+            "text": "20.0%"
+          },
+          {
+            "label": "Mapped reads",
+            "level": "neutral",
+            "text": "850"
+          }
+        ],
+        "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
+        "caution_text": "Caution: 20.0% of the consensus is masked N (more than 10%); the read depth was below the threshold at those positions.",
+        "fasta_available": true,
+        "fasta_note": null,
+        "has_sequence": true,
+        "key": "barcode02|1639",
+        "label": "Listeria monocytogenes (taxid 1639)",
+        "sample_id": "barcode02",
+        "species": "Listeria monocytogenes",
+        "taxid": 1639,
+        "warning": null
+      },
+      {
+        "badges": [
+          {
+            "label": "Consensus length",
+            "level": "neutral",
+            "text": "429 bp"
+          },
+          {
+            "label": "Covered region",
+            "level": "neutral",
+            "text": "435-863"
+          },
+          {
+            "label": "Mean depth",
+            "level": "neutral",
+            "text": "40x"
+          },
+          {
+            "label": "Masked (N)",
+            "level": "neutral",
+            "text": "9.3%"
+          },
+          {
+            "label": "Mapped reads",
+            "level": "neutral",
+            "text": "850"
+          }
+        ],
+        "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
+        "caution_text": null,
+        "fasta_available": false,
+        "fasta_note": "This organism has no consensus sequence on disk.",
+        "has_sequence": true,
+        "key": "barcode02|263",
+        "label": "Francisella tularensis (taxid 263)",
+        "sample_id": "barcode02",
+        "species": "Francisella tularensis",
+        "taxid": 263,
+        "warning": null
+      },
+      {
+        "badges": [],
+        "caption": "",
+        "caution_text": null,
+        "fasta_available": false,
+        "fasta_note": null,
+        "has_sequence": false,
+        "key": "barcode03|562",
+        "label": "Escherichia coli (taxid 562) - no consensus",
+        "sample_id": "barcode03",
+        "species": "Escherichia coli",
+        "taxid": 562,
+        "warning": "No consensus could be built for this organism - the read depth did not reach the threshold over any region."
+      },
+      {
+        "badges": [
+          {
+            "label": "Consensus length",
+            "level": "neutral",
+            "text": "701 bp"
+          },
+          {
+            "label": "Covered region",
+            "level": "neutral",
+            "text": "200-900"
+          },
+          {
+            "label": "Mean depth",
+            "level": "neutral",
+            "text": "40x"
+          },
+          {
+            "label": "Masked (N)",
+            "level": "neutral",
+            "text": "0.0%"
+          },
+          {
+            "label": "Mapped reads",
+            "level": "neutral",
+            "text": "850"
+          }
+        ],
+        "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
+        "caution_text": null,
+        "fasta_available": true,
+        "fasta_note": null,
+        "has_sequence": true,
+        "key": "barcode04|1392",
+        "label": "taxid 1392",
+        "sample_id": "barcode04",
+        "species": "taxid 1392",
+        "taxid": 1392,
+        "warning": null
+      },
+      {
+        "badges": [
+          {
+            "label": "Consensus length",
+            "level": "neutral",
+            "text": "1,201 bp"
+          },
+          {
+            "label": "Covered region",
+            "level": "neutral",
+            "text": "500-1,700"
+          },
+          {
+            "label": "Mean depth",
+            "level": "neutral",
+            "text": "40x"
+          },
+          {
+            "label": "Masked (N)",
+            "level": "neutral",
+            "text": "1.0%"
+          },
+          {
+            "label": "Mapped reads",
+            "level": "neutral",
+            "text": "850"
+          }
+        ],
+        "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
+        "caution_text": null,
+        "fasta_available": true,
+        "fasta_note": null,
+        "has_sequence": true,
+        "key": "barcode04|4005020",
+        "label": "taxid 4005020",
+        "sample_id": "barcode04",
+        "species": "taxid 4005020",
+        "taxid": 4005020,
+        "warning": null
+      },
+      {
+        "badges": [
+          {
+            "label": "Consensus length",
+            "level": "neutral",
+            "text": "429 bp"
+          },
+          {
+            "label": "Covered region",
+            "level": "neutral",
+            "text": "435-863"
+          },
+          {
+            "label": "Mean depth",
+            "level": "neutral",
+            "text": "56x"
+          },
+          {
+            "label": "Masked (N)",
+            "level": "neutral",
+            "text": "0.7%"
+          },
+          {
+            "label": "Mapped reads",
+            "level": "neutral",
+            "text": "3,650"
+          }
+        ],
+        "caption": "Aligned to ref_contig. The consensus is trimmed to the covered span; interior positions below the depth threshold are masked N.",
+        "caution_text": null,
+        "fasta_available": true,
+        "fasta_note": null,
+        "has_sequence": true,
+        "key": "barcode05|263",
+        "label": "Francisella tularensis (taxid 263)",
+        "sample_id": "barcode05",
+        "species": "Francisella tularensis",
+        "taxid": 263,
+        "warning": null
+      }
+    ],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "state": "ok"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

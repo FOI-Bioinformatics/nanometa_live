@@ -131,3 +131,14 @@ class TestReportMissingPaths:
             assert report_missing_paths(config) == {}
         finally:
             os.chdir(cwd)
+
+
+def test_a_bundle_placeholder_is_kept_and_not_reported_missing():
+    """``${KRAKEN_DB}`` in a bundle's configuration is replaced at import;
+    resolved against the working directory it read as a missing path."""
+    from nanometa_live.core.utils.path_utils import (
+        normalise_path,
+        report_missing_paths,
+    )
+    assert normalise_path("${KRAKEN_DB}") == "${KRAKEN_DB}"
+    assert report_missing_paths({"kraken_db": "${KRAKEN_DB}"}) == {}

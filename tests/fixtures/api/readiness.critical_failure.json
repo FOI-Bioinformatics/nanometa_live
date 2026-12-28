@@ -1,0 +1,49 @@
+{
+  "badge": {
+    "label": "2 blocking",
+    "level": "blocking",
+    "note": null
+  },
+  "blocks_start": [
+    "Kraken2 Database: Database directory not found: /nonexistent/kraken2_demo",
+    "Database Memory: The Kraken2 database (20.0 GB) is larger than this machine's memory (16 GB). The classifier cannot hold it and the run fails at its first task."
+  ],
+  "checked": true,
+  "checks": [
+    {
+      "message": "Database directory not found: /nonexistent/kraken2_demo",
+      "name": "Kraken2 Database",
+      "passed": false,
+      "severity": "critical"
+    },
+    {
+      "message": "The Kraken2 database (20.0 GB) is larger than this machine's memory (16 GB). The classifier cannot hold it and the run fails at its first task.",
+      "name": "Database Memory",
+      "passed": false,
+      "severity": "critical"
+    },
+    {
+      "message": "Found 1 FASTQ file(s) in fastq_pass",
+      "name": "Input Directory",
+      "passed": true,
+      "severity": "warning"
+    },
+    {
+      "message": "Cannot create output directory (parent does not exist): /nonexistent/results_demo",
+      "name": "Output Directory",
+      "passed": false,
+      "severity": "warning"
+    }
+  ],
+  "computed_at": 1790000000.0,
+  "epoch": 7,
+  "error": null,
+  "ready": false,
+  "summary": {
+    "critical_failures": 2,
+    "failed": 3,
+    "passed": 1,
+    "total": 4,
+    "warnings": 1
+  }
+}

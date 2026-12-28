@@ -1,0 +1,18 @@
+{
+  "acknowledgements": null,
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": null,
+    "attribution_note": null,
+    "state": "RESULTS_UNAVAILABLE",
+    "subtitle": "The results directory can no longer be read -- check that the volume is still mounted. Screening verdicts are suspended until it returns",
+    "title": "RESULTS UNAVAILABLE",
+    "tone": "caution",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

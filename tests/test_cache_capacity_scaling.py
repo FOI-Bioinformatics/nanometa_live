@@ -25,6 +25,11 @@ def _restore_caps():
     lu_cap = loader_utils.CACHE_MAX_ENTRIES
     cl_cap = classification_loaders._REPORT_FRAME_CACHE_MAX
     cleanup_stamp = loader_utils._last_cache_cleanup
+    # Start from the floors: the caps only grow within a process, and an
+    # earlier test in the same worker that detected 96 samples leaves them
+    # raised (plan 3c, Task 6: an order-dependent failure under xdist).
+    loader_utils.CACHE_MAX_ENTRIES = 100
+    classification_loaders._REPORT_FRAME_CACHE_MAX = 512
     yield
     loader_utils.CACHE_MAX_ENTRIES = lu_cap
     classification_loaders._REPORT_FRAME_CACHE_MAX = cl_cap
@@ -38,7 +43,7 @@ def _restore_caps():
 class TestSetCacheCapacity:
     def test_scales_with_sample_count(self):
         loader_utils.set_cache_capacity(96)
-        assert loader_utils.CACHE_MAX_ENTRIES == 4 * 96 + 50
+        assert loader_utils.CACHE_MAX_ENTRIES == 5 * 96 + 50
         assert classification_loaders._REPORT_FRAME_CACHE_MAX == 24 * 96
 
     def test_floors_hold_for_small_runs(self):
@@ -51,7 +56,7 @@ class TestSetCacheCapacity:
         # collapse the cap under a fuller population seen earlier.
         loader_utils.set_cache_capacity(96)
         loader_utils.set_cache_capacity(3)
-        assert loader_utils.CACHE_MAX_ENTRIES == 4 * 96 + 50
+        assert loader_utils.CACHE_MAX_ENTRIES == 5 * 96 + 50
 
     def test_cleanup_keeps_all_live_keys_at_96_samples(self):
         """The defect: 96 samples x 3 loaders = ~300 fresh keys against a
@@ -90,5 +95,5 @@ class TestSampleDetectionWiresCapacity:
         )
         samples = get_available_samples(str(tmp_path))
         assert len(samples) >= 40  # includes "All Samples"
-        assert loader_utils.CACHE_MAX_ENTRIES >= 4 * 40 + 50
+        assert loader_utils.CACHE_MAX_ENTRIES >= 5 * 40 + 50
         assert classification_loaders._REPORT_FRAME_CACHE_MAX >= 512

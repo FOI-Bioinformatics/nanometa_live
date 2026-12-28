@@ -1,0 +1,200 @@
+/* The run control in the top bar, its two dialogs, and the notice region
+   under the header. Sizes follow the shell (8 px grid; 12, 14, 18 px text). */
+
+.nm-run-group,
+.nm-run-control {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* A long refusal (a readiness refusal lists its failing checks) scrolls
+   instead of pushing the page below the fold at 390 px. */
+.nm-run-notices {
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.nm-run-notices:has(> div:not(:empty)) {
+  padding: 0 16px 8px;
+}
+
+.nm-run-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-run-notice-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-run-notice-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+/* A refusal's message keeps the lines the server sent (a readiness refusal
+   lists its failing checks one per line). */
+.nm-run-message {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.nm-run-dialog-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-run-dialog-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.nm-run-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.nm-run-section {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-run-section svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.nm-run-rows {
+  margin: 0 0 16px;
+  padding-left: 24px;
+  font-size: 12px;
+}
+
+.nm-run-path {
+  overflow-wrap: anywhere;
+}
+
+.nm-run-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-run-rule {
+  border: 0;
+  border-top: 1px solid var(--nm-border);
+  margin: 16px 0;
+}
+
+.nm-run-options {
+  margin: 0;
+  padding-left: 24px;
+  font-size: 14px;
+}
+
+.nm-run-options li + li {
+  margin-top: 8px;
+}
+
+/* The offline switch in the top bar: a native checkbox (role switch) drawn
+   as a track, and the OFFLINE badge while it is on. Its notices are in the
+   banner's flow (OfflineNotices, the .nm-run-notices rules above). */
+.nm-offline {
+  display: inline-flex;
+  align-items: center;
+}
+
+.nm-offline-control,
+.nm-offline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.nm-offline-label {
+  cursor: pointer;
+}
+
+.nm-offline-switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border: 1px solid var(--nm-border);
+  border-radius: 9px;
+  background: var(--nm-surface);
+  cursor: pointer;
+}
+
+.nm-offline-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--nm-text-muted);
+  transition: transform 120ms ease;
+}
+
+.nm-offline-switch:checked {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-filled);
+}
+
+.nm-offline-switch:checked::before {
+  transform: translateX(14px);
+  background: var(--mantine-primary-color-contrast);
+}
+
+.nm-offline-switch:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.nm-offline-switch:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.nm-offline-tip {
+  display: inline-flex;
+  color: var(--nm-text-muted);
+  cursor: help;
+}
+
+.nm-offline-badge {
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+}

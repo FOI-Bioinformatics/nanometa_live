@@ -300,7 +300,7 @@ class TestKingdomRouting:
 
         monkeypatch.setattr(mgr, "get_kingdom", lambda t: "Viruses")
 
-        def fake_virus(taxid, name):
+        def fake_virus(taxid, name, query_taxid=None):
             calls["virus"] += 1
             out = mgr.genomes_dir / f"{taxid}.fasta"
             out.write_text(">seq\nACGT\n")

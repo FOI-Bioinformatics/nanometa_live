@@ -1,0 +1,5 @@
+{
+  "code": "not_understood",
+  "detail": "The request was not understood: it must name a folder as text, and may set include_raw to true or false.",
+  "title": "Request not understood"
+}

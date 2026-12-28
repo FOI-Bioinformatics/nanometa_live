@@ -1,0 +1,18 @@
+{
+  "acknowledgements": null,
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "verdict": {
+    "attribution": [],
+    "attribution_failed": false,
+    "attribution_failed_note": null,
+    "attribution_label": null,
+    "attribution_note": null,
+    "state": "RESULTS_UNREADABLE",
+    "subtitle": "Results could not be read -- the screening verdict is suspended until they can be (the report of barcode03 is empty)",
+    "title": "RESULTS UNREADABLE",
+    "tone": "caution",
+    "total_sample_count": null,
+    "triggering_pathogens": []
+  }
+}

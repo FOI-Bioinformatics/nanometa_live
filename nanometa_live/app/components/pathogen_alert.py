@@ -5,8 +5,10 @@ Provides prominent, unmissable alert banners for dangerous pathogen detection.
 Designed for non-expert operators who need immediate visual feedback on threats.
 """
 
+from __future__ import annotations
+
 import hashlib
-from typing import Optional, List, Dict, Any
+from typing import TYPE_CHECKING, Optional, List, Dict, Any
 from dash import html
 import dash_bootstrap_components as dbc
 
@@ -16,6 +18,7 @@ from nanometa_live.core.utils.read_support import (
 )
 
 
+from nanometa_live.app.components.acknowledge import ack_button, ack_text
 from nanometa_live.app.components.attribution import (  # noqa: F401
     _attribution_pill_id,
     _build_attribution_popover,
@@ -23,6 +26,12 @@ from nanometa_live.app.components.attribution import (  # noqa: F401
     _render_sample_attribution,
     attribution_popover_rows,
 )
+
+if TYPE_CHECKING:
+    # Not at run time: viewmodels.alerts imports app.utils, whose package
+    # import reaches this module through app.components.
+    from nanometa_live.viewmodels.acknowledgements import AckState
+    from nanometa_live.viewmodels.alerts import EntryIdentity
 
 # Threat level definitions with visual specifications.
 # Derived from the single threat-level definition in
@@ -50,67 +59,19 @@ THREAT_LEVELS = {
 }
 
 
-# Validation status -> badge appearance.
-# Used by the three pathogen-alert components to show whether the
-# detection has been confirmed by the BLAST/minimap2 validation
-# subworkflow (run inside nanometanf with -resume on the dashboard's
-# Validate flow). Tokens align with the WCAG-AA palette tightened on
+# Validation status -> badge appearance. The words (label and detail line)
+# are decided by ``viewmodels.alerts.validation_badge_text``, which the HTTP
+# API sends as well. Tokens align with the WCAG-AA palette tightened on
 # 2026-04-29 (#155724 dark green, #664d03 dark amber, #721c24 dark red,
 # #6c757d slate-grey for the pending state).
 _VALIDATION_BADGE_STYLES = {
-    "confirmed": {
-        "label": "Validated",
-        "icon": "bi-shield-check",
-        "bg":   "#d4edda",
-        "fg":   "#155724",
-        "tooltip": "Sequences confirmed by reference-genome comparison",
-    },
-    "validated": {  # alias produced by ValidationStatus.status_display
-        "label": "Validated",
-        "icon": "bi-shield-check",
-        "bg":   "#d4edda",
-        "fg":   "#155724",
-        "tooltip": "Sequences confirmed by reference-genome comparison",
-    },
-    "partial": {
-        "label": "Partial",
-        "icon": "bi-shield-exclamation",
-        "bg":   "#fff3cd",
-        "fg":   "#664d03",
-        "tooltip": "Some samples confirmed; review per-sample detail",
-    },
-    "uncertain": {
-        "label": "Partial",
-        "icon": "bi-shield-exclamation",
-        "bg":   "#fff3cd",
-        "fg":   "#664d03",
-        "tooltip": "Mixed validation outcome; review per-sample detail",
-    },
-    "low": {
-        "label": "Not validated",
-        "icon": "bi-shield-x",
-        "bg":   "#f8d7da",
-        "fg":   "#721c24",
-        "tooltip": "Below validation threshold; treat with caution",
-    },
-    "failed": {
-        "label": "Validation failed",
-        "icon": "bi-shield-slash",
-        "bg":   "#f8d7da",
-        "fg":   "#721c24",
-        "tooltip": "Validation pipeline error; check pipeline logs",
-    },
-    "pending": {
-        "label": "Pending",
-        "icon": "bi-hourglass-split",
-        "bg":   "#e9ecef",
-        "fg":   "#495057",
-        "tooltip": (
-            "Validation has run for other detections in this run, but "
-            "this one has not been confirmed yet. Click Validate on the "
-            "Organisms tab to add it."
-        ),
-    },
+    "confirmed": {"icon": "bi-shield-check", "bg": "#d4edda", "fg": "#155724"},
+    "validated": {"icon": "bi-shield-check", "bg": "#d4edda", "fg": "#155724"},
+    "partial": {"icon": "bi-shield-exclamation", "bg": "#fff3cd", "fg": "#664d03"},
+    "uncertain": {"icon": "bi-shield-exclamation", "bg": "#fff3cd", "fg": "#664d03"},
+    "low": {"icon": "bi-shield-x", "bg": "#f8d7da", "fg": "#721c24"},
+    "failed": {"icon": "bi-shield-slash", "bg": "#f8d7da", "fg": "#721c24"},
+    "pending": {"icon": "bi-hourglass-split", "bg": "#e9ecef", "fg": "#495057"},
 }
 
 
@@ -119,6 +80,17 @@ _VALIDATION_BADGE_STYLES = {
 # for callers that still pass it. Testing only for "MEDIUM" drew a MODERATE
 # card's certainty bar as the red 25% of LOW.
 _MID_CONFIDENCE = ("MODERATE", "MEDIUM")
+
+
+def _details_control(report_key: Optional[int]) -> List[Any]:
+    """A watched card's Details control, only for a card with a key
+    (``AlertCard.report_key``)."""
+    if not report_key:
+        return []
+    return [dbc.Button(
+        [html.I(className="bi bi-file-text me-1"), "Details"],
+        color="info", outline=True, size="sm",
+        id={"type": "pathogen-view-report", "taxid": report_key})]
 
 
 def _validation_badge(
@@ -146,38 +118,14 @@ def _validation_badge(
     Returns:
         html.Span containing an icon + status label, or an empty span.
     """
-    if not validation:
+    # Imported here: viewmodels.alerts imports app.utils, whose package
+    # import reaches this module through app.components.
+    from nanometa_live.viewmodels.alerts import validation_badge_text
+    words = validation_badge_text(validation, show_identity=show_identity)
+    if words is None:
         return html.Span()
-
-    status = validation.get("status", "no_data")
-    style = _VALIDATION_BADGE_STYLES.get(status)
-    if style is None:
-        return html.Span()
-
-    label = style["label"]
-    if show_identity and status in ("confirmed", "validated", "partial", "uncertain"):
-        identity = validation.get("identity") or 0.0
-        if identity > 0:
-            # Named: "Validated 97%" read as 97% of reads validated.
-            label = f"{label} \u00b7 {identity:.0f}% identity"
-    n_best, n_samples = validation.get("n_best"), validation.get("n_samples")
-    if n_best and n_samples and n_best < n_samples:
-        label = f"{label} (in {n_best} of {n_samples} samples)"
-
-    n_validated = validation.get("n_validated", 0)
-    n_samples = validation.get("n_samples", 0)
-    method = validation.get("method", "")
-    detail_lines = [style.get("tooltip", "")]
-    if n_samples > 0:
-        if n_validated == n_samples:
-            detail_lines.append(f"{n_validated}/{n_samples} samples have validation results")
-        else:
-            detail_lines.append(
-                f"{n_validated} of {n_samples} samples have validation results"
-            )
-    if method:
-        detail_lines.append(f"Method: {method}")
-    tooltip_text = " . ".join(s for s in detail_lines if s)
+    style = _VALIDATION_BADGE_STYLES[validation["status"]]
+    label, tooltip_text = words.label, words.detail
 
     span_id = badge_id or f"validation-badge-{abs(hash(tooltip_text)) & 0xffff:x}"
     span = html.Span(
@@ -205,6 +153,7 @@ def _validation_badge(
 def CriticalPathogenAlert(
     pathogen_name: str,
     common_name: Optional[str] = None,
+    counted_note: Optional[str] = None,
     read_count: int = 0,
     abundance_pct: float = 0.0,
     confidence: str = "HIGH",
@@ -214,6 +163,9 @@ def CriticalPathogenAlert(
     samples: Optional[List[Dict[str, Any]]] = None,
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
+    report_key: Optional[int] = None,
+    acknowledgement: Optional[AckState] = None,
+    identity: EntryIdentity = (None, None),
 ) -> html.Div:
     """
     Full-width critical pathogen alert banner.
@@ -234,6 +186,9 @@ def CriticalPathogenAlert(
         blast_verified: Whether BLAST validation confirmed identity
         taxid: NCBI taxonomy ID
         recommendation: Custom action recommendation
+        acknowledgement: What the card states of its acknowledgement and
+            whether it offers the button; None below ACTION REQUIRED
+        identity: The watchlist entry's two taxids, which the button names
 
     Returns:
         Dash HTML Div containing the alert banner
@@ -271,6 +226,8 @@ def CriticalPathogenAlert(
             text_color="dark",
             className="me-2"
         ),
+    ] + ([dbc.Badge(counted_note, color="light", text_color="dark",
+                    className="me-2")] if counted_note else []) + [
         html.Span(dbc.Badge(
             read_support_label(confidence),
             color="success" if confidence == "HIGH" else "warning",
@@ -382,26 +339,24 @@ def CriticalPathogenAlert(
                     html.I(className="bi bi-exclamation-diamond me-2"),
                     html.Strong("Recommended Action: "),
                     html.Span(action_text)
-                ], className="alert-recommendation", style={"fontSize": "14px"})
+                ], className="alert-recommendation", style={"fontSize": "14px"}),
+                *ack_text(acknowledgement, identity),
 
             ], className="flex-grow-1 ps-4"),
 
-            # Action buttons
+            # View Report only for a card with a key (AlertCard.report_key);
+            # Acknowledge names the entry and needs none.
             html.Div([
-                dbc.Button(
+                *([dbc.Button(
                     [html.I(className="bi bi-file-medical me-2"), "View Report"],
                     color="danger",
                     className="mb-2 w-100",
                     size="lg",
                     style={"padding": "10px 24px", "fontWeight": "bold"},
-                    id={"type": "pathogen-view-report", "taxid": taxid or 0}
-                ),
-                dbc.Button(
-                    [html.I(className="bi bi-check-lg me-2"), "Acknowledge"],
-                    color="outline-danger",
-                    className="w-100",
-                    id={"type": "pathogen-acknowledge", "taxid": taxid or 0}
-                )
+                    id={"type": "pathogen-view-report", "taxid": report_key}
+                )] if report_key else []),
+                *ack_button(acknowledgement, identity, read_count,
+                            color="danger", outline=True, className="w-100"),
             ], style={"minWidth": "150px"})
 
         ], className="pathogen-alert-critical d-flex align-items-start gap-3 p-4")
@@ -411,6 +366,7 @@ def CriticalPathogenAlert(
 def HighRiskPathogenAlert(
     pathogen_name: str,
     common_name: Optional[str] = None,
+    counted_note: Optional[str] = None,
     read_count: int = 0,
     abundance_pct: float = 0.0,
     confidence: str = "HIGH",
@@ -419,6 +375,9 @@ def HighRiskPathogenAlert(
     samples: Optional[List[Dict[str, Any]]] = None,
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
+    report_key: Optional[int] = None,
+    acknowledgement: Optional[AckState] = None,
+    identity: EntryIdentity = (None, None),
 ) -> html.Div:
     """
     High-risk pathogen alert (less severe than critical).
@@ -434,6 +393,7 @@ def HighRiskPathogenAlert(
         taxid: NCBI taxonomy ID
         recommendation: Action recommendation for operator
         samples: Per-sample attribution list (sorted descending by reads)
+        acknowledgement, identity: As for ``CriticalPathogenAlert``
     """
     threat = THREAT_LEVELS["high"]
     action_text = recommendation or threat["action"]
@@ -474,28 +434,25 @@ def HighRiskPathogenAlert(
                     f"{abundance_pct:.2f}% of sample | ",
                     html.Span(read_support_label(confidence).lower(),
                               title=READ_SUPPORT_TOOLTIP),
-                ], className="text-muted"),
+                ] + ([f" | {counted_note}"] if counted_note else []),
+                    className="text-muted"),
                 # Per-sample attribution row (always visible for high-risk tier)
                 *([attr_row] if attr_row else []),
+                *ack_text(acknowledgement, identity),
             ], className="flex-grow-1"),
 
-            # Action buttons
+            # The same two controls as on a critical card.
             html.Div([
-                dbc.Button(
+                *([dbc.Button(
                     [html.I(className="bi bi-file-medical me-1"), "Report"],
                     color="warning",
                     outline=True,
                     size="sm",
                     className="me-2",
-                    id={"type": "pathogen-view-report", "taxid": taxid or 0}
-                ),
-                dbc.Button(
-                    html.I(className="bi bi-x-lg"),
-                    color="link",
-                    className="text-muted",
-                    id={"type": "pathogen-dismiss", "taxid": taxid or 0},
-                    title="Dismiss alert"
-                )
+                    id={"type": "pathogen-view-report", "taxid": report_key}
+                )] if report_key else []),
+                *ack_button(acknowledgement, identity, read_count,
+                            color="secondary", outline=True, size="sm"),
             ], className="d-flex align-items-center")
 
         ], className="d-flex align-items-center p-3",
@@ -513,12 +470,14 @@ def HighRiskPathogenAlert(
 
 def WatchedSpeciesAlert(
     pathogen_name: str,
+    counted_note: Optional[str] = None,
     read_count: int = 0,
     abundance_pct: float = 0.0,
     taxid: Optional[int] = None,
     samples: Optional[List[Dict[str, Any]]] = None,
     validation: Optional[Dict[str, Any]] = None,
     attribution_taxid: Optional[int] = None,
+    report_key: Optional[int] = None,
 ) -> html.Div:
     """
     Alert for monitored/watched species (informational level).
@@ -556,16 +515,11 @@ def WatchedSpeciesAlert(
             ),
             html.Span(pathogen_name, style={"fontStyle": "italic"}),
             html.Span(f" - {read_count:,} matches", className="text-muted ms-2"),
+            *([html.Span(f" ({counted_note})", className="text-muted ms-1")]
+              if counted_note else []),
             _validation_badge(validation),
         ], className="flex-grow-1"),
-        dbc.Button(
-            [html.I(className="bi bi-file-text me-1"), "Details"],
-            color="info",
-            outline=True,
-            size="sm",
-            id={"type": "pathogen-view-report", "taxid": taxid or 0}
-        )
-    ]
+    ] + _details_control(report_key)
 
     inner_children = [
         html.Div(main_row_children, className="d-flex align-items-center"),

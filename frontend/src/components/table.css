@@ -1,0 +1,51 @@
+/* The layout shared by the sample tables (the Dashboard's sample table and
+   the QC Sample Breakdown): imported by each, so neither page depends on the
+   other being loaded. Colours are the theme's variables. */
+
+.nm-st-scroll {
+  overflow-x: auto;
+}
+
+.nm-st-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-st-table th,
+.nm-st-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.nm-st-table [data-numeric] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The Sample column stays in view when the table scrolls sideways. */
+.nm-st-sticky {
+  position: sticky;
+  left: 0;
+  background: var(--nm-bg);
+}
+
+.nm-st-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-st-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}

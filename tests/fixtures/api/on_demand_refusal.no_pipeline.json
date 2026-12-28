@@ -1,0 +1,5 @@
+{
+  "code": "no_pipeline",
+  "detail": "Validation runs the nanometanf pipeline, and no pipeline source is set. Set it on the Configuration page and try again.",
+  "title": "No pipeline source"
+}

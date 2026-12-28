@@ -81,6 +81,27 @@ class TestSnapshots:
         assert data["gtdb"]["E._coli"] == {"a": 1}
         assert data["species"]["562"] == {"c": 3}
 
+    def test_a_failed_export_raises_and_keeps_the_previous_snapshot(
+            self, cache, tmp_path, monkeypatch):
+        """The snapshot is written under a temporary name and renamed; a
+        write that fails raises and leaves the earlier snapshot whole (final
+        review of plan 4e, A-m4: it answered 0, which the stage recorded as
+        done, and a cut-off file was kept for good)."""
+        from nanometa_live.core.utils import atomic_write
+
+        cache.set("562", {"b": 2}, cache_type="ncbi")
+        out = tmp_path / "snap.json"
+        out.write_text('{"earlier": true}')
+
+        def fail(_fd):
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(atomic_write.os, "fsync", fail)
+        with pytest.raises(OSError):
+            cache.export_snapshot(str(out))
+        assert out.read_text() == '{"earlier": true}'
+        assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
     def test_missing_snapshot_loads_nothing(self, cache, tmp_path):
         assert cache.load_snapshot(str(tmp_path / "nope.json")) == 0
 

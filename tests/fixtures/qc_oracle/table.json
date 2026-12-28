@@ -1,0 +1,2390 @@
+{
+ "_comment": "Recorded from the Dash QC tab before plan 3c Task 10 made it render the view models (ruling P2). Regenerate never: the code that produced these values was removed.",
+ "rows": {
+  "96": [
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 52345,
+    "reads_latest": 52345,
+    "sample": "barcode01",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 94504,
+    "reads_latest": 94504,
+    "sample": "barcode02",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 74057,
+    "reads_latest": 74057,
+    "sample": "barcode03",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 54949,
+    "reads_latest": 54949,
+    "sample": "barcode04",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 78513,
+    "reads_latest": 78513,
+    "sample": "barcode05",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 57836,
+    "reads_latest": 57836,
+    "sample": "barcode06",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 54978,
+    "reads_latest": 54978,
+    "sample": "barcode07",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 73002,
+    "reads_latest": 73002,
+    "sample": "barcode08",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 68567,
+    "reads_latest": 68567,
+    "sample": "barcode09",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 69180,
+    "reads_latest": 69180,
+    "sample": "barcode10",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 111404,
+    "reads_latest": 111404,
+    "sample": "barcode11",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 52547,
+    "reads_latest": 52547,
+    "sample": "barcode12",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 79435,
+    "reads_latest": 79435,
+    "sample": "barcode13",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 98370,
+    "reads_latest": 98370,
+    "sample": "barcode14",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 71805,
+    "reads_latest": 71805,
+    "sample": "barcode15",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 59644,
+    "reads_latest": 59644,
+    "sample": "barcode16",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 105472,
+    "reads_latest": 105472,
+    "sample": "barcode17",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 102172,
+    "reads_latest": 102172,
+    "sample": "barcode18",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 70852,
+    "reads_latest": 70852,
+    "sample": "barcode19",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 75411,
+    "reads_latest": 75411,
+    "sample": "barcode20",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 114077,
+    "reads_latest": 114077,
+    "sample": "barcode21",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 70561,
+    "reads_latest": 70561,
+    "sample": "barcode22",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 85677,
+    "reads_latest": 85677,
+    "sample": "barcode23",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 51264,
+    "reads_latest": 51264,
+    "sample": "barcode24",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 52455,
+    "reads_latest": 52455,
+    "sample": "barcode25",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 65578,
+    "reads_latest": 65578,
+    "sample": "barcode26",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 70137,
+    "reads_latest": 70137,
+    "sample": "barcode27",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 92333,
+    "reads_latest": 92333,
+    "sample": "barcode28",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 69029,
+    "reads_latest": 69029,
+    "sample": "barcode29",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 63918,
+    "reads_latest": 63918,
+    "sample": "barcode30",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 78847,
+    "reads_latest": 78847,
+    "sample": "barcode31",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 69251,
+    "reads_latest": 69251,
+    "sample": "barcode32",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 47264,
+    "reads_latest": 47264,
+    "sample": "barcode33",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 58915,
+    "reads_latest": 58915,
+    "sample": "barcode34",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 47065,
+    "reads_latest": 47065,
+    "sample": "barcode35",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 43439,
+    "reads_latest": 43439,
+    "sample": "barcode36",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 80934,
+    "reads_latest": 80934,
+    "sample": "barcode37",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 42244,
+    "reads_latest": 42244,
+    "sample": "barcode38",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 44545,
+    "reads_latest": 44545,
+    "sample": "barcode39",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 86658,
+    "reads_latest": 86658,
+    "sample": "barcode40",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 104304,
+    "reads_latest": 104304,
+    "sample": "barcode41",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 104934,
+    "reads_latest": 104934,
+    "sample": "barcode42",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 54553,
+    "reads_latest": 54553,
+    "sample": "barcode43",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 64095,
+    "reads_latest": 64095,
+    "sample": "barcode44",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 48036,
+    "reads_latest": 48036,
+    "sample": "barcode45",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 41981,
+    "reads_latest": 41981,
+    "sample": "barcode46",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 82202,
+    "reads_latest": 82202,
+    "sample": "barcode47",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 111404,
+    "reads_latest": 111404,
+    "sample": "barcode48",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 78161,
+    "reads_latest": 78161,
+    "sample": "barcode49",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 85628,
+    "reads_latest": 85628,
+    "sample": "barcode50",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 46563,
+    "reads_latest": 46563,
+    "sample": "barcode51",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 44052,
+    "reads_latest": 44052,
+    "sample": "barcode52",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 98904,
+    "reads_latest": 98904,
+    "sample": "barcode53",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 93695,
+    "reads_latest": 93695,
+    "sample": "barcode54",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 75243,
+    "reads_latest": 75243,
+    "sample": "barcode55",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 83339,
+    "reads_latest": 83339,
+    "sample": "barcode56",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 100982,
+    "reads_latest": 100982,
+    "sample": "barcode57",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 109325,
+    "reads_latest": 109325,
+    "sample": "barcode58",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 93970,
+    "reads_latest": 93970,
+    "sample": "barcode59",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 55205,
+    "reads_latest": 55205,
+    "sample": "barcode60",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 61579,
+    "reads_latest": 61579,
+    "sample": "barcode61",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 103402,
+    "reads_latest": 103402,
+    "sample": "barcode62",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 96985,
+    "reads_latest": 96985,
+    "sample": "barcode63",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 70195,
+    "reads_latest": 70195,
+    "sample": "barcode64",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 112625,
+    "reads_latest": 112625,
+    "sample": "barcode65",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 62297,
+    "reads_latest": 62297,
+    "sample": "barcode66",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 75769,
+    "reads_latest": 75769,
+    "sample": "barcode67",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 84193,
+    "reads_latest": 84193,
+    "sample": "barcode68",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 77456,
+    "reads_latest": 77456,
+    "sample": "barcode69",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 107232,
+    "reads_latest": 107232,
+    "sample": "barcode70",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 59042,
+    "reads_latest": 59042,
+    "sample": "barcode71",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 90918,
+    "reads_latest": 90918,
+    "sample": "barcode72",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 109075,
+    "reads_latest": 109075,
+    "sample": "barcode73",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 79119,
+    "reads_latest": 79119,
+    "sample": "barcode74",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 40915,
+    "reads_latest": 40915,
+    "sample": "barcode75",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 79921,
+    "reads_latest": 79921,
+    "sample": "barcode76",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 107906,
+    "reads_latest": 107906,
+    "sample": "barcode77",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 89749,
+    "reads_latest": 89749,
+    "sample": "barcode78",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 71590,
+    "reads_latest": 71590,
+    "sample": "barcode79",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 43269,
+    "reads_latest": 43269,
+    "sample": "barcode80",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 77532,
+    "reads_latest": 77532,
+    "sample": "barcode81",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 72105,
+    "reads_latest": 72105,
+    "sample": "barcode82",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 44755,
+    "reads_latest": 44755,
+    "sample": "barcode83",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 88482,
+    "reads_latest": 88482,
+    "sample": "barcode84",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 64083,
+    "reads_latest": 64083,
+    "sample": "barcode85",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 89102,
+    "reads_latest": 89102,
+    "sample": "barcode86",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 95487,
+    "reads_latest": 95487,
+    "sample": "barcode87",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 94759,
+    "reads_latest": 94759,
+    "sample": "barcode88",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 117798,
+    "reads_latest": 117798,
+    "sample": "barcode89",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 76887,
+    "reads_latest": 76887,
+    "sample": "barcode90",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 107375,
+    "reads_latest": 107375,
+    "sample": "barcode91",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 55873,
+    "reads_latest": 55873,
+    "sample": "barcode92",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 84123,
+    "reads_latest": 84123,
+    "sample": "barcode93",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 110651,
+    "reads_latest": 110651,
+    "sample": "barcode94",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 105141,
+    "reads_latest": 105141,
+    "sample": "barcode95",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "78.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.0%",
+     "fair"
+    ],
+    "reads_cumul": 68489,
+    "reads_latest": 68489,
+    "sample": "barcode96",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   }
+  ],
+  "batch": [
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "75.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "78.7%",
+     "fair"
+    ],
+    "reads_cumul": 800,
+    "reads_latest": 216,
+    "sample": "barcode01",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "75.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "75.0%",
+     "fair"
+    ],
+    "reads_cumul": 200,
+    "reads_latest": 200,
+    "sample": "barcode02",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "80.0%",
+     "good"
+    ],
+    "rate_latest": [
+     "80.0%",
+     "good"
+    ],
+    "reads_cumul": 500,
+    "reads_latest": 500,
+    "sample": "barcode03",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   }
+  ],
+  "fastp": [
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "85.7%",
+     "good"
+    ],
+    "rate_latest": [
+     "85.7%",
+     "good"
+    ],
+    "reads_cumul": 700,
+    "reads_latest": 700,
+    "sample": "barcode01",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "33.3%",
+     "poor"
+    ],
+    "rate_latest": [
+     "33.3%",
+     "poor"
+    ],
+    "reads_cumul": 900,
+    "reads_latest": 900,
+    "sample": "barcode02",
+    "status": [
+     "✗ Issue",
+     "poor"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "0%",
+     "poor"
+    ],
+    "rate_latest": [
+     "--",
+     "not_measured"
+    ],
+    "reads_cumul": 400,
+    "reads_latest": 0,
+    "sample": "barcode03",
+    "status": [
+     "✗ Issue",
+     "poor"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "55.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "55.0%",
+     "fair"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 100,
+    "sample": "barcode04",
+    "status": [
+     "⚠ Review",
+     "fair"
+    ]
+   }
+  ],
+  "nanoplot": [
+   {
+    "mean_q": [
+     "16.2",
+     "good"
+    ],
+    "rate_cumul": [
+     "75.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "75.0%",
+     "fair"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 100,
+    "sample": "barcode01",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "12",
+     "fair"
+    ],
+    "rate_cumul": [
+     "65.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "65.0%",
+     "fair"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 100,
+    "sample": "barcode02",
+    "status": [
+     "⚠ Review",
+     "fair"
+    ]
+   },
+   {
+    "mean_q": [
+     "8.5",
+     "poor"
+    ],
+    "rate_cumul": [
+     "10.0%",
+     "poor"
+    ],
+    "rate_latest": [
+     "10.0%",
+     "poor"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 100,
+    "sample": "barcode03",
+    "status": [
+     "✗ Issue",
+     "poor"
+    ]
+   },
+   {
+    "mean_q": [
+     "11",
+     "fair"
+    ],
+    "rate_cumul": [
+     "0%",
+     "poor"
+    ],
+    "rate_latest": [
+     "--",
+     "not_measured"
+    ],
+    "reads_cumul": 300,
+    "reads_latest": 0,
+    "sample": "barcode04",
+    "status": [
+     "✗ Issue",
+     "poor"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "0%",
+     "poor"
+    ],
+    "rate_latest": [
+     "--",
+     "not_measured"
+    ],
+    "reads_cumul": 0,
+    "reads_latest": 0,
+    "sample": "barcode05",
+    "status": [
+     "○ No Data",
+     "not_measured"
+    ]
+   }
+  ],
+  "realtime_incremental": [
+   {
+    "mean_q": [
+     "13.5",
+     "fair"
+    ],
+    "rate_cumul": [
+     "55.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "30.0%",
+     "poor"
+    ],
+    "reads_cumul": 200,
+    "reads_latest": 100,
+    "sample": "barcode01",
+    "status": [
+     "⚠ Review",
+     "fair"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "50.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "0.0%",
+     "not_measured"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 40,
+    "sample": "barcode02",
+    "status": [
+     "⚠ Review",
+     "fair"
+    ]
+   },
+   {
+    "mean_q": [
+     "--",
+     "not_measured"
+    ],
+    "rate_cumul": [
+     "70.0%",
+     "fair"
+    ],
+    "rate_latest": [
+     "70.0%",
+     "fair"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 100,
+    "sample": "barcode03",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   }
+  ],
+  "seqkit": [
+   {
+    "mean_q": [
+     "15",
+     "good"
+    ],
+    "rate_cumul": [
+     "95.0%",
+     "good"
+    ],
+    "rate_latest": [
+     "95.0%",
+     "good"
+    ],
+    "reads_cumul": 100,
+    "reads_latest": 100,
+    "sample": "barcode01",
+    "status": [
+     "✓ Complete",
+     "good"
+    ]
+   },
+   {
+    "mean_q": [
+     "9",
+     "poor"
+    ],
+    "rate_cumul": [
+     "0%",
+     "poor"
+    ],
+    "rate_latest": [
+     "--",
+     "not_measured"
+    ],
+    "reads_cumul": 250,
+    "reads_latest": 0,
+    "sample": "barcode02",
+    "status": [
+     "✗ Issue",
+     "poor"
+    ]
+   }
+  ]
+ }
+}

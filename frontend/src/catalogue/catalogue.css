@@ -1,0 +1,248 @@
+/* The component catalogue. Its chrome is plain and muted, so that it does not
+   compete with the components it shows; sizes follow the 8 px grid and the
+   three text sizes (12, 14, 18 px). */
+
+.nm-catalogue {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  color: var(--nm-text);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.nm-cat-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-cat-h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nm-cat-intro {
+  margin: 0;
+  max-width: 80ch;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-theme {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-toc ol {
+  margin: 0;
+  padding-left: 24px;
+  font-size: 14px;
+  columns: 3 240px;
+}
+
+.nm-cat-toc a {
+  color: var(--nm-text);
+}
+
+.nm-cat-count {
+  color: var(--nm-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nm-cat-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--nm-border);
+}
+
+.nm-cat-h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+/* A link to an entry or a group stops below the sticky notice, not under it. */
+.nm-cat-entry,
+.nm-cat-group {
+  scroll-margin-top: 96px;
+}
+
+.nm-cat-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-cat-entry-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-cat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--nm-text-muted);
+}
+
+.nm-cat-caption {
+  margin: 0;
+  max-width: 80ch;
+  font-size: 12px;
+  font-style: italic;
+  color: var(--nm-text-muted);
+}
+
+/* The examples notice: opens the page and stays in view under the shell's
+   banner while the main area scrolls (it is the scroll container). */
+.nm-cat-notice {
+  position: sticky;
+  top: -16px;                    /* the main area's top padding */
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid;
+  border-left-width: 6px;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-cat-notice p {
+  margin: 0;
+}
+
+.nm-cat-notice-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* The copies at the start of each group are for print only. */
+.nm-cat-notice-print {
+  display: none;
+}
+
+/* The frame around a component: a thin plain line, nothing else. */
+.nm-cat-frame {
+  margin-top: 4px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  min-height: 24px;
+  overflow: hidden;
+}
+
+.nm-cat-frame-content {
+  background: var(--nm-bg);
+}
+
+.nm-cat-frame-content > .nm-cat-frame-body {
+  padding: 0 24px 16px;
+}
+
+/* The "Example" tag: catalogue chrome in the frame's top corner, plain. */
+.nm-cat-frame-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+}
+
+.nm-cat-tag {
+  padding: 0 4px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--nm-text-muted);
+}
+
+/* The bar entries sit in the banner, whose own lower edge the frame replaces;
+   the strip and the notice get the top padding the top bar gives them in the
+   shell. */
+.nm-cat-frame-bar > .nm-banner {
+  display: flow-root;
+  border-bottom: 0;
+  padding-top: 8px;
+}
+
+/* The readiness panel, as it reads in its dropdown when the badge is opened. */
+.nm-cat-dropdown {
+  width: 440px;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0 16px 16px auto;
+  padding: 12px 16px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  box-shadow: var(--mantine-shadow-md);
+}
+
+@media print {
+  /* Print the catalogue alone and in full: the live banner and the
+     navigation are left out, and nothing scrolls. */
+  .nm-shell:has(.nm-catalogue) {
+    display: block;
+    height: auto;
+  }
+
+  .nm-shell:has(.nm-catalogue) > .nm-banner,
+  .nm-shell:has(.nm-catalogue) .nm-nav {
+    display: none;
+  }
+
+  .nm-shell:has(.nm-catalogue) .nm-body {
+    display: block;
+  }
+
+  .nm-shell:has(.nm-catalogue) .nm-main {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .nm-cat-toggle {
+    display: none;
+  }
+
+  /* The top notice points to the live bar, which is not printed; on paper
+     the page-margin notice and the copy at the start of each group stand in. */
+  .nm-cat-notice:not(.nm-cat-notice-print) {
+    display: none;
+  }
+
+  .nm-cat-notice-print {
+    display: flex;
+    break-after: avoid;
+  }
+
+  .nm-catalogue .nm-panel,
+  .nm-catalogue .nm-attr-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .nm-cat-entry {
+    break-inside: avoid;
+  }
+
+  .nm-cat-h2 {
+    break-after: avoid;
+  }
+}

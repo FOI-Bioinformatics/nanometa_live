@@ -10,10 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from nanometa_live.app.tabs.reports_helpers import (
-    LOW_COVERAGE_ASSEMBLY,
-    build_assembly_panel,
-)
+from nanometa_live.app.tabs.reports_helpers import build_assembly_panel
+from nanometa_live.viewmodels.assembly import LOW_COVERAGE_ASSEMBLY
 
 
 def _text(component) -> str:
@@ -161,12 +159,22 @@ class TestMiniasmWithdrawnFromTheGui:
     blank, and it has no bioconda build for Apple Silicon."""
 
     def test_the_select_offers_flye_only(self):
-        src = (Path(__file__).resolve().parents[1] / "nanometa_live" / "app" /
-               "components" / "config_form.py").read_text()
-        block = src[src.index('id="assembler-input"'):]
-        block = block[:block.index("dbc.FormText")]
-        assert '"value": "flye"' in block
-        assert '"value": "miniasm"' not in block
+        # The select's choices are the field registry's since plan 4b; the
+        # Dash form draws its options from them.
+        from nanometa_live.app.components.config_form import create_config_form
+        from nanometa_live.viewmodels.configuration_fields import FIELD_BY_WIDGET
+        values = [value for value, _label in FIELD_BY_WIDGET["assembler-input"].choices]
+        assert values == ["flye"]
+
+        def walk(node):
+            yield node
+            kids = getattr(node, "children", None)
+            for child in (kids if isinstance(kids, (list, tuple)) else [kids]):
+                if child is not None and not isinstance(child, (str, int, float)):
+                    yield from walk(child)
+        select = next(n for n in walk(create_config_form())
+                      if getattr(n, "id", None) == "assembler-input")
+        assert [o["value"] for o in select.options] == ["flye"]
 
     def test_a_saved_miniasm_shows_flye(self, tmp_path):
         from unittest.mock import MagicMock

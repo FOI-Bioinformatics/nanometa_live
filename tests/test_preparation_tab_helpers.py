@@ -5,44 +5,50 @@ here; these cover the result-banner builder, the export pre-flight guard, and th
 visibility/offline sync callbacks.
 """
 
-from types import SimpleNamespace
-
 import pytest
 from dash import Dash
 import dash_bootstrap_components as dbc
 
+from nanometa_live.app.tabs.preparation_stage_runs import build_prep_result
 from nanometa_live.app.tabs.preparation_tab import (
-    _build_prep_result,
     _export_preflight,
     register_preparation_callbacks,
 )
 from dash_test_utils import get_callback_fn
 
 
-def _result(**kw):
-    base = dict(
-        success=True, errors=[], warnings=[], stages_failed=[],
-        stages_completed=[], genomes_downloaded=0, blast_dbs_built=0,
-    )
-    base.update(kw)
-    return SimpleNamespace(**base)
+def _records(**levels):
+    """One record per stage, done unless ``levels`` names another level
+    (stage value -> (level, sentence, details))."""
+    from nanometa_live.core.workflow.preparation_records import (
+        STAGE_LABELS, PrepStage, make_record)
+    out = []
+    for stage in PrepStage:
+        level, sentence, details = levels.get(
+            stage.value, ("done", f"{STAGE_LABELS[stage]}: done.", ()))
+        counts = {}
+        if stage is PrepStage.DOWNLOAD_GENOMES:
+            counts = {"fetched": 3, "failed": len(details), "present": 0}
+        if stage is PrepStage.BUILD_BLAST_DBS:
+            counts = {"built": 11, "present": 24, "failed": 0}
+        out.append(make_record(stage, level, sentence, details, counts))
+    return out
 
 
 # --------------------------------------------------------------------------- #
-# _build_prep_result
+# build_prep_result (the records of a run, F7)
 # --------------------------------------------------------------------------- #
 
 def test_build_prep_result_failure_banner():
-    alert = _build_prep_result(_result(success=False, errors=["disk full"]))
+    from nanometa_live.core.workflow import preparation_records as records
+    from nanometa_live.core.workflow.preparation_records import PrepStage
+    alert = build_prep_result([records.failed(PrepStage.VERIFY_DB, "disk full")])
     assert alert.color == "danger"
     assert "disk full" in str(alert)
 
 
 def test_build_prep_result_clean_success():
-    alert = _build_prep_result(_result(
-        success=True, stages_completed=["a", "b"],
-        genomes_downloaded=3, blast_dbs_built=2,
-    ))
+    alert = build_prep_result(_records())
     assert alert.color == "success"
     assert "complete" in str(alert).lower()
     assert "3 genomes" in str(alert)
@@ -53,23 +59,18 @@ def test_build_prep_result_reports_ready_not_just_newly_built():
     # prep most DBs are already present by the time the prep's own batch runs.
     # The banner must report TOTAL ready (built + present), not just this run's
     # builds -- the old message showed "11 built" when all 35 existed.
-    alert = _build_prep_result(_result(
-        success=True, stages_completed=["a"],
-        genomes_downloaded=35, blast_dbs_built=11, blast_dbs_present=24,
-        blast_dbs_failed=[],
-    ))
-    text = str(alert)
+    text = str(build_prep_result(_records()))
     assert "35 BLAST DBs ready" in text
     assert "11 built now" in text and "24 already present" in text
 
 
 def test_build_prep_result_completed_with_warnings():
-    alert = _build_prep_result(_result(
-        success=True, warnings=["genome X missing"],
-        stages_failed=["download_genomes"], stages_completed=["a"],
-    ))
+    alert = build_prep_result(_records(download_genomes=(
+        "warnings", "1 reference genome(s) could not be downloaded",
+        ("genome X",))))
     assert alert.color == "warning"
     assert "warning" in str(alert).lower()
+    assert "genome X" in str(alert)
 
 
 # --------------------------------------------------------------------------- #

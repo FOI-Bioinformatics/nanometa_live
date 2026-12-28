@@ -1,0 +1,12 @@
+{
+  "candidates": [],
+  "job_id": "0123456789abcdef0123456789abcdef",
+  "lookup": {
+    "gtdb": null,
+    "ncbi": null
+  },
+  "name": "Francisella tularensis",
+  "offline": true,
+  "sentence": "No results found in NCBI or GTDB. APIs: NCBI, GTDB | offline mode: cached data only",
+  "state": "done"
+}

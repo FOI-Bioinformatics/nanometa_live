@@ -1,0 +1,80 @@
+{
+  "epoch": 7,
+  "results_dir": "/results/demo",
+  "view": {
+    "caption": "",
+    "empty_text": null,
+    "figure": null,
+    "legend": [],
+    "legend_title": "",
+    "message": "The classification chart could not be built: the view could not be serialised",
+    "min_reads_hint": "min reads (10 default)",
+    "node_count": 0,
+    "notes": [],
+    "presets": {
+      "clinical": [
+        "F",
+        "G",
+        "S"
+      ],
+      "full": [
+        "D",
+        "K",
+        "P",
+        "C",
+        "O",
+        "F",
+        "G",
+        "S"
+      ],
+      "overview": [
+        "D",
+        "K",
+        "P",
+        "C"
+      ],
+      "species_focus": [
+        "F",
+        "G",
+        "S"
+      ],
+      "standard": [
+        "P",
+        "C",
+        "O",
+        "F",
+        "G",
+        "S"
+      ],
+      "subspecies_focus": [
+        "G",
+        "S",
+        "S1"
+      ]
+    },
+    "sample": "barcode01",
+    "settings": {
+      "color": "lineage",
+      "domains": [
+        "Bacteria",
+        "Archaea",
+        "Eukaryota",
+        "Viruses"
+      ],
+      "height": "auto",
+      "levels": [
+        "P",
+        "C",
+        "O",
+        "F",
+        "G",
+        "S"
+      ],
+      "max_taxa": 10,
+      "min_reads": 10,
+      "preset": "standard",
+      "view": "sunburst"
+    },
+    "state": "error"
+  }
+}

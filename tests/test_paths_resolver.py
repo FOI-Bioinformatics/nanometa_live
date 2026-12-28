@@ -25,7 +25,6 @@ def test_resolver_builds_all_subdirs_under_data_dir(tmp_path):
         assert str(sub).startswith(expected_root), f"{prop} escaped data_dir"
 
     assert paths.last_session_yaml.parent == paths.configs
-    assert paths.kraken2_local_registry.parent == tmp_path
     assert paths.watchlist_toggle_state.parent == tmp_path
 
 
@@ -116,8 +115,6 @@ def test_global_properties_stay_under_data_dir_when_project_set(tmp_path):
     assert paths.genomes == data / "genomes"
     assert paths.blast == data / "blast"
     assert paths.logs == data / "logs"
-    assert paths.kraken2_local_registry == data / "kraken2_databases.local.yaml"
-    assert paths.kraken2_databases == data / "kraken2_databases"
 
 
 def test_project_unset_falls_back_to_data_dir(tmp_path):

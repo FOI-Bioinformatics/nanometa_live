@@ -1,0 +1,10 @@
+{
+  "cancellable": true,
+  "ended_at": null,
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "watchlist_verify",
+  "outcome_text": null,
+  "progress_text": "Validating 12/133 (NCBI, GTDB)",
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "running"
+}

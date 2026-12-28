@@ -1,0 +1,8 @@
+{
+  "level": "info",
+  "method": "blast",
+  "result_key": "barcode01|263|blast",
+  "sample": "barcode01",
+  "sentence": "Francisella tularensis in barcode01: 1,180 of 1,200 reads confirmed, mean identity 97.5% (confirmed).",
+  "taxid": 263
+}

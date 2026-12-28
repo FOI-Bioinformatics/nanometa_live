@@ -1,0 +1,353 @@
+{
+  "computed_at": 1790000000.0,
+  "count": 36,
+  "epoch": 7,
+  "groups": [
+    {
+      "heading": "Pathogen Alerts",
+      "hidden_count": 4,
+      "hidden_text": "...and 4 more watched organisms above threshold (Watched organism 023, Watched organism 026, Watched organism 029, ...). The exported report lists every detection.",
+      "kind": "pathogen",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 000 detected (40 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 000"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 003 detected (61 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 003"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 006 detected (82 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 006"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 009 detected (103 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 009"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 012 detected (124 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 012"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 015 detected (145 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 015"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 018 detected (166 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 018"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 021 detected (187 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 021"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 024 detected (208 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 024"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 027 detected (229 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 027"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 030 detected (250 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 030"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-octagon-fill",
+          "kind": "pathogen",
+          "level": "critical",
+          "message": "CRITICAL PATHOGEN: Watched organism 033 detected (271 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 033"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 001 detected (47 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 001"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 004 detected (68 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 004"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 007 detected (89 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 007"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 010 detected (110 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 010"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 013 detected (131 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 013"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 016 detected (152 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 016"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 019 detected (173 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 019"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 022 detected (194 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 022"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 025 detected (215 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 025"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 028 detected (236 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 028"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "HIGH RISK: Watched organism 031 detected (257 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 031"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 002 detected (54 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 002"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 005 detected (75 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 005"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 008 detected (96 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 008"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 011 detected (117 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 011"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 014 detected (138 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 014"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 017 detected (159 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 017"
+        },
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "pathogen",
+          "level": "warning",
+          "message": "Watched species: Watched organism 020 detected (180 reads) in barcode01",
+          "resolved": false,
+          "subject": "Watched organism 020"
+        }
+      ]
+    },
+    {
+      "heading": "Quality Alerts",
+      "hidden_count": 0,
+      "hidden_text": null,
+      "kind": "quality",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-exclamation-circle-fill",
+          "kind": "quality",
+          "level": "warning",
+          "message": "Overall quality is estimated at 50.0% (from the seqkit Q20 share or the NanoPlot mean quality, adjusted for read length (N50) and the unclassified share; target: >55%)",
+          "resolved": false,
+          "subject": null
+        }
+      ]
+    },
+    {
+      "heading": "Completion Alerts",
+      "hidden_count": 0,
+      "hidden_text": null,
+      "kind": "completion",
+      "notices": [
+        {
+          "at": 1790000000.0,
+          "at_text": "2026-09-21 14:13:20",
+          "icon": "bi-check-circle-fill",
+          "kind": "completion",
+          "level": "success",
+          "message": "Analysis completed: 6,287 DNA sequences from 1 sample(s)",
+          "resolved": false,
+          "subject": null
+        }
+      ]
+    }
+  ],
+  "level": "critical",
+  "results_dir": "/results/demo"
+}

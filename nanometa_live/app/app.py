@@ -8,13 +8,17 @@ import os
 import logging
 from typing import Any, Dict, Optional
 
-import yaml
 import dash
 from dash import Dash, html, dcc, Input, Output, State, ClientsideFunction, DiskcacheManager
 from flask import request
 import dash_bootstrap_components as dbc
 import diskcache
 import multiprocess
+
+from nanometa_live.app.utils.background_manager import ReapingDiskcacheManager
+from nanometa_live.app.utils.config_follow import tab_copy
+from nanometa_live.app.utils.report_route import register_report_route
+from nanometa_live.app.utils.same_origin import register_same_origin_check
 
 # Use 'spawn' instead of 'fork' to avoid BrokenPipeError on macOS/Python 3.13
 # when DiskcacheManager forks a process with a closed stderr pipe.
@@ -41,7 +45,9 @@ def _per_run_cache_dir(base_cache_dir: str) -> str:
     with no carry-over of stale callback results.
     """
     import time as _time
-    return os.path.join(base_cache_dir, f"run-{os.getpid()}-{int(_time.time())}")
+    from nanometa_live.core.utils.paths import callback_cache_name
+    return os.path.join(base_cache_dir,
+                        callback_cache_name(os.getpid(), int(_time.time())))
 
 
 def _sweep_dead_run_caches(base_cache_dir: str) -> None:
@@ -54,11 +60,10 @@ def _sweep_dead_run_caches(base_cache_dir: str) -> None:
     """
     if not os.path.isdir(base_cache_dir):
         return
-    import re as _re
     import shutil as _shutil
-    pattern = _re.compile(r"^run-(\d+)-\d+$")
+    from nanometa_live.core.utils.paths import CALLBACK_CACHE_RE
     for entry in os.listdir(base_cache_dir):
-        match = pattern.match(entry)
+        match = CALLBACK_CACHE_RE.match(entry)
         if not match:
             continue
         pid = int(match.group(1))
@@ -103,7 +108,7 @@ def _ensure_background_callback_manager(base_cache_dir: str) -> DiskcacheManager
     run_dir = _per_run_cache_dir(base_cache_dir)
     os.makedirs(run_dir, exist_ok=True)
     _cache = diskcache.FanoutCache(run_dir, shards=8, timeout=1.0)
-    background_callback_manager = DiskcacheManager(_cache, expire=3600)
+    background_callback_manager = ReapingDiskcacheManager(_cache, expire=3600)
 
     # Tear down the per-process cache on graceful exit so the typical
     # ``Ctrl-C`` flow does not leave stale shards around. Crashes are
@@ -172,6 +177,8 @@ def create_app(
     config: Dict[str, Any],
     data_dir: str,
     backend_manager: BackendManager,
+    *,
+    new_interface_link: bool = False,
 ) -> Dash:
     """
     Create and configure the Dash application.
@@ -185,6 +192,8 @@ def create_app(
         config: Application configuration
         data_dir: Per-installation data directory (e.g. ~/.nanometa)
         backend_manager: BackendManager instance
+        new_interface_link: Show the header link to the /v2 interface; the
+            entry points decide it with ``new_interface_link_for``
 
     Returns:
         Configured Dash application
@@ -201,30 +210,6 @@ def create_app(
     # Initialise the background-callback Diskcache lazily so its shards
     # land under ``data_dir/cache`` instead of ``~/.nanometa/cache``.
     _ensure_background_callback_manager(str(paths.cache))
-
-    # Load Kraken2 database registry. The package ships a download
-    # manifest of public DBs (genome-idx URLs); operators can also
-    # drop a "kraken2_databases.local.yaml" under data_dir with
-    # the same schema to register additional entries (e.g. private
-    # mirrors, in-house custom builds). Keys defined locally win over
-    # the bundled defaults so a deployment can override an entry.
-    # Closes DB-7.
-    kraken_databases: dict = {}
-    bundled = os.path.join(
-        os.path.dirname(os.path.dirname(__file__)), "kraken2_databases.yaml"
-    )
-    local = str(paths.kraken2_local_registry)
-    for source in (bundled, local):
-        if not os.path.isfile(source):
-            continue
-        try:
-            with open(source, "r") as f:
-                data = yaml.safe_load(f) or {}
-            entries = data.get("kraken2_databases", {})
-            if isinstance(entries, dict):
-                kraken_databases.update(entries)
-        except Exception as e:
-            logging.error("Error loading Kraken database registry %s: %s", source, e)
 
     # Ensure assets directory exists
     assets_dir = os.path.join(os.path.dirname(__file__), "assets")
@@ -331,20 +316,13 @@ def create_app(
         return response
 
     # Serve pipeline report artifacts (MultiQC, Nextflow execution report /
-    # timeline / trace) from the operator's current results directory so the
-    # Reports tab can link to them. Only the fixed report keys in
-    # reports_loader.REPORT_SPECS resolve, and the resolved file must stay inside
-    # the current results dir (traversal guard in resolve_report_path); the
-    # directory is held server-side (refreshed by the Reports-tab callback), not
-    # taken from the URL.
-    @app.server.route("/reports/<key>")
-    def serve_pipeline_report(key):
-        from flask import abort, send_file
-        from nanometa_live.core.utils.reports_loader import resolve_report_path
-        path = resolve_report_path(key)
-        if path is None:
-            abort(404)
-        return send_file(str(path))
+    # timeline / trace, the Run Report) at /reports/<key>, from the folder the
+    # Reports tab's signed link names; see app/utils/report_route.py.
+    register_report_route(app.server)
+
+    # A POST (every Dash interaction, Start and Stop included) must come
+    # from a page of this server (Correction R11); see same_origin.py.
+    register_same_origin_check(app.server)
 
     # Create app layout with tabs
     app.layout = html.Div([
@@ -356,22 +334,26 @@ def create_app(
         ),
 
         # Store components for app state
-        dcc.Store(id='app-config', data=config),
+        # The tab's copy of the configuration never carries the watchlist:
+        # the watchlist service owns it (plan 4d decision 7).
+        dcc.Store(id='app-config', data=tab_copy(config)),
         dcc.Store(id='backend-status', data={"running": False}),
         dcc.Store(id='app-data-dir', data=data_dir),
-        dcc.Store(id='kraken-databases', data=kraken_databases),
         # Configuration state tracking stores
         dcc.Store(id='config-source', data={
             "type": "file",  # "file", "default", or "unsaved"
             "path": None,    # File path if loaded from file
             "name": "Default Configuration"  # Display name
         }),
-        dcc.Store(id='saved-config-snapshot', data=config),  # Snapshot of last saved state
+        dcc.Store(id='saved-config-snapshot', data=tab_copy(config)),  # Snapshot of last saved state
         dcc.Store(id='config-modified', data=False),  # True if current config differs from saved
 
         # Sample management stores (for multi-sample/barcode support)
         dcc.Store(id='selected-sample', data='All Samples'),
         dcc.Store(id='available-samples', data=['All Samples']),
+        # The results fingerprint the sample list was last scanned for in
+        # this tab (callbacks/samples.py).
+        dcc.Store(id='samples-rendered-fp'),
         dcc.Store(id='sample-file-mapping', data={}),
         # Rolling buffer for the header throughput tile (U1, 2026-05-09 UX
         # spec). Keeps at most BUFFER_LIMIT (5) ticks of cumulative reads
@@ -386,6 +368,9 @@ def create_app(
         # data is computed in update_sample_freshness; consumers map it to
         # the green/amber/red pill via freshness_pill().
         dcc.Store(id='sample-freshness', data={}),
+        # The selector signature this tab last rendered (callbacks/samples.py);
+        # per tab, because the callback serves every tab of the process.
+        dcc.Store(id='sample-selector-signature', data=None),
         dcc.Store(id='notification-trigger', data={}),
         dcc.Store(id='last-update-time', data=None),
         dcc.Store(id='toast-message', data=None),
@@ -400,13 +385,8 @@ def create_app(
         dcc.Store(id='watchlist-validation-results', data=None),
         dcc.Store(id='theme-preference', data='auto'),  # auto, light, dark
         dcc.Store(id='previous-running-state', data=False),  # For detecting analysis completion
-        # Raised by handle_stop_confirmation on a successful operator stop and
-        # consumed by auto_navigate_on_completion, which otherwise cannot tell
-        # an abort from a natural finish (both are a running -> not-running
-        # transition) and announced a truncated run as "Results are up to date".
-        # A dedicated Store, not a backend-status field: the next status poll
-        # overwrites backend-status wholesale from BackendManager.get_status().
-        dcc.Store(id='user-stop-requested', data=False),
+        # The analysis error text this tab last toasted (callbacks/progress.py).
+        dcc.Store(id='analyze-error-toasted', data=None),
         dcc.Store(id='readiness-state', data={"ready": False, "checks": []}),
         # {fingerprint, ts} of the last ReadinessChecker run. update_readiness_state
         # is a background callback, and DiskcacheManager spawns a fresh process
@@ -417,6 +397,11 @@ def create_app(
         # re-open under the operator; this Store has no renderer and so can be
         # written every recompute, which is what keeps the TTL window renewable.
         dcc.Store(id='readiness-probe-stamp', data=None),
+        # computed_at of the last readiness-state value adopt_checked_readiness
+        # handed to the readiness service (the "Check Everything" worker's
+        # result, which is computed in another process). No renderer reads
+        # it; it exists so that callback has an Output of its own.
+        dcc.Store(id='readiness-adopted', data=None),
 
         # Per-list "show all" toggles for the BLAST + minimap2 result-
         # card containers. Default False renders only the top 30; the
@@ -432,24 +417,60 @@ def create_app(
         # results-fingerprint only fire when the fingerprint actually
         # advances (i.e. when nanometanf wrote a new file).
         dcc.Store(id='results-fingerprint', data={"fp": "", "ts": 0}),
+        # Bumped by assets/sse_client.js when the event stream reports a
+        # change; update_backend_status and compute_results_fingerprint take it
+        # as an extra Input and never read its value.
+        dcc.Store(id='sse-tick', data=0),
+        # The run state (ACTIVE / ERROR / COMPLETE / STOPPED / STANDBY) of
+        # this tab's backend-status, written only when it changes. The
+        # verdict banner and the status cache take it as an Input.
+        dcc.Store(id='run-state'),
         # Resolved results directory, derived from app-config only when the
         # path actually changes. The fingerprint walk keys on THIS, not on
         # app-config: with app-config as its Input, every watchlist toggle
         # re-walked the whole results tree and cascaded into every
         # fingerprint-gated callback (round-2 audit, 2026-08-22).
         dcc.Store(id='results-dir-path', data=None),
-        # Round 3: once-per-page-load guard for the refresh reseed. Memory
-        # storage on purpose -- it resets on page load (re-arming the
-        # reseed) but persists across callbacks, so a deliberate Reset in
-        # the Configuration tab is never overridden.
-        dcc.Store(id='config-reseeded', data=False),
+        # What this tab's app-config was made from: the configuration
+        # service's version, whether a run was active and a digest of the
+        # copy ({"version", "running", "digest"}); follow_config_service
+        # (callbacks/startup.py) compares it with the service on every tick.
+        # Memory storage: a new or reloaded tab starts without one and reads
+        # the service on its first call (plan 4b).
+        dcc.Store(id='config-version', data=None),
+        # Written by sse_client.js on config.changed ({announced: <ms>}): it
+        # brings follow_config_service at once without touching the version
+        # the tab's copy holds (config-version).
+        dcc.Store(id='config-announced', data=None),
+        # The stamp of the acknowledgement log this tab last followed
+        # (dashboard_acknowledge); the alert panel and the report dialog
+        # take it as an Input.
+        dcc.Store(id='acknowledgements-seen', data=None),
+        # The results folder the alert cards on the page were drawn from,
+        # written in the same answer as the cards. An acknowledgement
+        # carries it: results-dir-path can have moved to another run already.
+        dcc.Store(id='alert-panel-dir', data=None),
+        # The Acknowledge clicks without an answer, written in the browser
+        # (assets/acknowledge_client.js), and the time stamp of the last one
+        # the server answered.
+        dcc.Store(id='acknowledge-request', data=None),
+        dcc.Store(id='acknowledge-answered', data=None),
+        # Written by sse_client.js when an alert was acknowledged; the
+        # follow compares the stamp at once instead of at the next tick.
+        dcc.Store(id='acknowledgements-announced', data=None),
         # Round 3: export-watchdog tracking (progress value + since-when).
         dcc.Store(id='export-watchdog-state', data=None),
+        # Written by the main-process gate request_export for a page on this
+        # machine; the Export Results worker starts from it. Without ``data``,
+        # as every Store a background worker starts from: a Store given None
+        # writes it when it mounts, which starts the worker on every page
+        # load (tests/test_no_worker_at_page_load.py).
+        dcc.Store(id='export-request'),
         # Round 3: bumps only when a readiness recompute is genuinely due,
         # so the background worker is not spawned once per tick.
-        dcc.Store(id='readiness-recompute-due', data=None),
-        dcc.Store(id='main-results-due', data=None),
-        dcc.Store(id='qc-stats-due', data=None),
+        dcc.Store(id='readiness-recompute-due'),
+        dcc.Store(id='main-results-due'),
+        dcc.Store(id='qc-stats-due'),
 
         # Shared stores for cross-tab communication (Watchlist <-> Preparation)
         dcc.Store(id='taxmap-collection', data=None),
@@ -474,6 +495,15 @@ def create_app(
         dcc.Store(id='genome-status-data', data=None),
         dcc.Store(id='genome-download-complete', data=None),
         dcc.Store(id='blast-build-complete', data=None),
+        # Written by a preparation worker when it ends; the main process then
+        # follows what the worker wrote (after_preparation).
+        dcc.Store(id='preparation-finished', data=None),
+        # The records and genome metadata stamps this tab last rendered
+        # (preparation_follow): the follow gate compares them on each tick.
+        dcc.Store(id='preparation-seen', data=None),
+        # Written by sse_client.js when a job ends; the preparation follow
+        # gate asks at once instead of at the next polling tick.
+        dcc.Store(id='job-announced', data=None),
 
         # Interval for updating data
         dcc.Interval(
@@ -496,7 +526,8 @@ def create_app(
         dcc.Store(id='visibility-watch-init'),
 
         # Header with title, controls, and status
-        create_header(config.get('analysis_name', 'Nanometa Live Analysis')),
+        create_header(config.get('analysis_name', 'Nanometa Live Analysis'),
+                      new_interface_link=new_interface_link),
 
         # Sample selector bar with live indicator
         html.Div([
@@ -748,17 +779,25 @@ def create_app(
                 html.Div(id="pathogen-modal-references")
             ]),
             dbc.ModalFooter([
+                # The acknowledgement of the alert the report is about, and
+                # its button; empty for any other organism.
+                html.Div([
+                    html.Span(id="pathogen-modal-acknowledgement",
+                              className="small me-auto"),
+                    dbc.Button(
+                        [html.I(className="bi bi-check-lg me-2"),
+                         html.Span(id="pathogen-modal-acknowledge-label")],
+                        id="pathogen-modal-acknowledge",
+                        color="danger",
+                        outline=True,
+                        style={"display": "none"},
+                    ),
+                ], className="d-flex align-items-center w-100"),
                 dbc.Button(
                     [html.I(className="bi bi-shield-check me-2"), "View in Validation"],
                     id="pathogen-modal-goto-validation",
                     color="primary",
                     outline=True,
-                    className="me-2"
-                ),
-                dbc.Button(
-                    [html.I(className="bi bi-check-lg me-2"), "Acknowledge Alert"],
-                    id="pathogen-modal-acknowledge",
-                    color="success",
                     className="me-2"
                 ),
                 dbc.Button(
@@ -860,8 +899,9 @@ def create_app(
         # Output-directory collision modal: warns the operator when the
         # results-output dir already contains nanometanf result subdirs
         # so a new run does not silently mix data from different inputs.
-        # The collision-decision-pending Store carries the detected outdir
-        # and subdir list while the operator picks an action.
+        # The collision-decision-pending Store carries what the dialog showed
+        # (folder, subdirs, the collision's key) while the operator picks an
+        # action; the decision sends the folder and key back to the plan.
         dcc.Store(
             id='collision-decision-pending',
             data={"outdir": "", "found": []},
@@ -924,6 +964,9 @@ def register_callbacks(app: Dash, backend_manager: BackendManager):
     from nanometa_live.app.tabs.main_tab import register_main_callbacks
     from nanometa_live.app.tabs.qc_tab import register_qc_callbacks
     from nanometa_live.app.tabs.classification_tab import register_classification_callbacks
+    from nanometa_live.app.tabs.dashboard_acknowledge import (
+        register_acknowledge_callbacks,
+    )
     from nanometa_live.app.tabs.dashboard_tab import register_dashboard_callbacks
     from nanometa_live.app.tabs.watchlist_tab import register_watchlist_callbacks
     from nanometa_live.app.tabs.validation_tab import register_validation_callbacks
@@ -938,6 +981,7 @@ def register_callbacks(app: Dash, backend_manager: BackendManager):
     register_core_callbacks(app, backend_manager)
     register_worker_watchdog(app)
     register_dashboard_callbacks(app)
+    register_acknowledge_callbacks(app, backend_manager)
     register_config_callbacks(app, backend_manager)
     register_main_callbacks(app)
     register_qc_callbacks(app)
@@ -945,7 +989,7 @@ def register_callbacks(app: Dash, backend_manager: BackendManager):
     register_watchlist_callbacks(app)
     register_validation_callbacks(app)
     register_reports_callbacks(app, backend_manager)
-    register_preparation_callbacks(app)
+    register_preparation_callbacks(app, backend_manager)
 
     # Clientside callback: watchlist collapse toggle (pure UI, no server needed)
     # Clientside callback for countdown timer (smooth, no server round-trips)

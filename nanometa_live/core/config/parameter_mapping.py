@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, List
 
 from nanometa_live.core.config.config_loader import default_config
+from nanometa_live.core.watchlist.service import ensure_manager_loaded
 from nanometa_live.core.watchlist.watchlist_manager import get_watchlist_manager
 from nanometa_live.core.utils.genome_manager import get_genome_manager
 
@@ -130,6 +131,17 @@ def _coerce_quality(value: Any, key: str, default: int = 10) -> int:
     return quality
 
 
+def _or_default(value: Any, default: Any) -> Any:
+    """``value``, or ``default`` when it is missing (None or an empty text).
+
+    A 0 is kept: nanometanf's schema takes an assembly depth floor of 0 and
+    a re-assembly interval of 0 ("0 disables" the periodic re-assemblies; the
+    final attempt at session end still runs), which ``or <default>`` had
+    replaced by 30 and 10 (plan 4b, C2).
+    """
+    return default if value is None or value == "" else value
+
+
 def _coerce_min_length(value: Any, key: str, default: int = 1000) -> int:
     """Clamp a QC minimum-length filter to nanometanf's schema floor of 1.
 
@@ -210,10 +222,10 @@ def get_validation_species_from_watchlist(
         - genome_paths: List of paths to downloaded genome FASTA files
     """
     try:
-        # Initialize watchlist manager with config
+        # The live watchlist: the service's, or in a process without one
+        # the project's state file (never the configuration's block).
+        ensure_manager_loaded(config)
         manager = get_watchlist_manager()
-        if not manager._loaded:
-            manager.load_config(config)
 
         # Get genome manager
         genome_manager = get_genome_manager()
@@ -282,6 +294,9 @@ def get_validation_species_from_watchlist(
                 'taxid': ncbi_taxid,
                 'kraken_taxid': kraken_taxid,
                 'name': getattr(entry, 'name', ''),
+                # The taxid Preparation caches this entry's genome under
+                # (rule F4: its own database taxid, else its taxid).
+                'genome_taxid': explicit_db_taxid or ncbi_taxid,
             }
             species_list.append(species_info)
 
@@ -554,20 +569,9 @@ def _generate_pathogen_genomes_json(config: Dict[str, Any], main_dir: str):
     except AttributeError as e:
         logging.debug(f"Genome manager missing get_statistics: {e}")
 
-    # Build NCBI taxid -> Kraken taxid mapping (for GTDB database compatibility).
+    # One species per watched entry, each with the node its reads are
+    # extracted for and the taxid its genome is cached under.
     species_list_full, _ = get_validation_species_from_watchlist(config)
-    ncbi_to_kraken_mapping = {}
-    ncbi_taxids = []
-    for species in species_list_full:
-        ncbi_taxid = species.get('taxid', 0)
-        kraken_taxid = species.get('kraken_taxid', ncbi_taxid)
-        if ncbi_taxid:
-            ncbi_taxids.append(ncbi_taxid)
-            if kraken_taxid and kraken_taxid != ncbi_taxid:
-                ncbi_to_kraken_mapping[ncbi_taxid] = kraken_taxid
-                logging.debug(
-                    f"Taxid mapping: NCBI {ncbi_taxid} -> Kraken2 db {kraken_taxid}"
-                )
 
     # Both guards must look in the taxid space the GENOMES are keyed by. A
     # watchlist entry with no NCBI identity (every bacterial Bioshield agent)
@@ -593,13 +597,10 @@ def _generate_pathogen_genomes_json(config: Dict[str, Any], main_dir: str):
     json_output_path = os.path.join(main_dir, "pipeline_input", "pathogen_genomes.json")
     os.makedirs(os.path.dirname(json_output_path), exist_ok=True)
     logging.debug(f"Generating pathogen_genomes.json at {json_output_path}")
-    if ncbi_to_kraken_mapping:
-        logging.debug(f"Applying taxid mapping for {len(ncbi_to_kraken_mapping)} species")
 
     pathogen_genomes_path = genome_manager.generate_pathogen_genomes_json(
-        ncbi_taxids,
+        species_list_full,
         output_path=json_output_path,
-        taxid_mapping=ncbi_to_kraken_mapping if ncbi_to_kraken_mapping else None,
     )
 
     _write_validation_taxon_names(species_list_full, main_dir)
@@ -632,20 +633,23 @@ def _write_validation_taxon_names(species_list_full, main_dir):
 
 
 def _genome_lookup_taxids(species_list):
-    """Taxids under which the validation genomes are actually cached.
+    """Taxids under which the validation genomes may be cached.
 
-    Mirrors the resolution order in ``get_validation_species_from_watchlist``:
-    the Kraken2/database taxid when it differs from the entry taxid (the
-    GTDB/flextaxd case, where the entry carries only a pseudo-taxid),
-    otherwise the entry's own NCBI taxid. Order-preserving and deduplicated.
+    The order ``generate_pathogen_genomes_json`` looks a genome up in: the
+    taxid the entry's genome is cached under (its own database taxid, else
+    its taxid; rule F4), then the node its reads are extracted for (an entry
+    with only a pseudo-taxid). Both are offered, so a BLAST database is built
+    for whichever genome the launch will use; a taxid without a genome lands
+    in ``blast_db_status``'s ``no_genome`` and is not built. Order-preserving
+    and deduplicated.
     """
     out = []
     for species in species_list or []:
         taxid = species.get("taxid") or 0
-        kraken_taxid = species.get("kraken_taxid") or taxid
-        chosen = kraken_taxid or taxid
-        if chosen and chosen not in out:
-            out.append(chosen)
+        for chosen in (species.get("genome_taxid"),
+                       species.get("kraken_taxid") or taxid):
+            if chosen and chosen not in out:
+                out.append(chosen)
     return out
 
 
@@ -698,9 +702,12 @@ def _warn_on_reference_mismatch(genome_manager, genome_taxids, species_list_full
     name_by_taxid = {}
     for s in species_list_full or []:
         taxid = s.get('taxid') or 0
-        key = s.get('kraken_taxid') or taxid
-        if key:
-            name_by_taxid.setdefault(key, s.get('name', ''))
+        # The entry's own genome first: a fork's genome is named by its own
+        # database taxid, and the node key alone named a shared node's
+        # genome after whichever entry came first.
+        for key in (s.get('genome_taxid'), s.get('kraken_taxid') or taxid):
+            if key:
+                name_by_taxid.setdefault(key, s.get('name', ''))
     for taxid in genome_taxids:
         has_g = genome_manager.has_genome(taxid)
         logging.debug(f"Taxid {taxid} has_genome={has_g}")
@@ -964,6 +971,19 @@ def _validation_params(config: Dict[str, Any], run_validation_enabled: bool,
     }
 
 
+def confirmation_params(config: Dict[str, Any]) -> Dict[str, Any]:
+    """The settings the pipeline's validation tasks take, as the main launch
+    sends them for ``config``: thresholds, e-value, identity, preset, MAPQ and
+    the consensus. Each is an input of a task, so an on-demand validation has
+    to send the same values with the same types (``confirmation_settings``).
+    Which method is run is the operator's choice there, and is left out.
+    """
+    params = _validation_params(config, True, True)
+    for key in ("run_validation", "blast_validation", "validation_method"):
+        del params[key]
+    return params
+
+
 def _build_base_params(config: Dict[str, Any], main_dir: str, kraken_db: str,
                        analysis_name: str, run_validation_enabled: bool,
                        blast_validation_enabled: bool,
@@ -1005,9 +1025,9 @@ def _build_base_params(config: Dict[str, Any], main_dir: str, kraken_db: str,
                            if config.get("assembly_scope") in
                            ("metagenome", "targeted", "both")
                            else "metagenome"),
-        "assembly_min_depth": float(config.get("assembly_min_depth") or 30),
+        "assembly_min_depth": float(_or_default(config.get("assembly_min_depth"), 30)),
         "assembly_allow_low_depth": bool(config.get("assembly_allow_low_depth", False)),
-        "assembly_batch_interval": int(config.get("assembly_batch_interval") or 10),
+        "assembly_batch_interval": int(_or_default(config.get("assembly_batch_interval"), 10)),
 
         # Read-filter overrides surfaced by the Configuration tab's Advanced
         # Settings -> Read Filtering and Validation card. Defaults match

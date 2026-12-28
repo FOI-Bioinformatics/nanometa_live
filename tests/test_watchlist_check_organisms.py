@@ -2,7 +2,6 @@
 path that turns Kraken2 hits into watchlist alerts. Previously uncovered.
 """
 
-from unittest.mock import patch
 
 import pytest
 
@@ -24,23 +23,22 @@ def _isolate(monkeypatch, tmp_path):
 
 @pytest.fixture
 def manager():
-    with patch.object(WatchlistManager, "_save_toggle_state", lambda self: None):
-        mgr = WatchlistManager()
-        mgr._entries.clear()
-        mgr._name_index.clear()
-        mgr.add_custom_entry({
-            "taxid": 99901, "name": "Testus criticus", "threat_level": "critical",
-            "enabled": True, "alert_threshold": 5,
-        })
-        mgr.add_custom_entry({
-            "taxid": 99903, "name": "Testus moderatus", "threat_level": "moderate",
-            "enabled": True, "alert_threshold": 10,
-        })
-        mgr.add_custom_entry({
-            "taxid": 99902, "name": "Testus disabledus", "threat_level": "high",
-            "enabled": False, "alert_threshold": 1,
-        })
-        yield mgr
+    mgr = WatchlistManager()
+    mgr._entries.clear()
+    mgr._name_index.clear()
+    mgr.add_custom_entry({
+        "taxid": 99901, "name": "Testus criticus", "threat_level": "critical",
+        "enabled": True, "alert_threshold": 5,
+    })
+    mgr.add_custom_entry({
+        "taxid": 99903, "name": "Testus moderatus", "threat_level": "moderate",
+        "enabled": True, "alert_threshold": 10,
+    })
+    mgr.add_custom_entry({
+        "taxid": 99902, "name": "Testus disabledus", "threat_level": "high",
+        "enabled": False, "alert_threshold": 1,
+    })
+    yield mgr
 
 
 def _detect(taxid, name, reads, abundance=0.0):

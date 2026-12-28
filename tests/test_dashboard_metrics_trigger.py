@@ -74,10 +74,38 @@ class TestTriggerSource:
 
 
 class TestRendersFromTheCache:
+    """The tiles render the Dashboard view of the selected sample (plan 3b,
+    Task 11); the view's numbers stand in for the cache's here."""
+
     def _call(self, app, selected, cache):
+        from unittest.mock import MagicMock, patch
+
+        import nanometa_live.app.tabs.dashboard_tab as dt
+        from nanometa_live.viewmodels.dashboard import gather_dashboard
+
+        asked = []
+
+        def view(**kwargs):
+            asked.append(kwargs)
+            real = gather_dashboard(**kwargs)
+            if kwargs["sample"] != "All Samples" or cache is None:
+                return real
+            return real.__class__(**{**real.__dict__, "state": "ok",
+                                     "sequences_analysed": 3985,
+                                     "organisms_found": 85})
+
         fn = get_callback_fn(app, "dashboard-sequences-count")
-        return fn(cache, selected, 3, {"results_output_directory": "/nope"},
-                  ["All Samples", "barcode01"], {})
+        # Fired by the status cache (the tiles' gate reads the context).
+        fired = MagicMock(triggered_id="dashboard-overall-status-cache",
+                          triggered_prop_ids={
+                              "dashboard-overall-status-cache.data":
+                                  "dashboard-overall-status-cache"})
+        with patch.object(dt, "gather_dashboard", view), \
+                patch.object(dt, "ctx", fired):
+            *out, _shown = fn(cache, selected, 3,
+                              {"results_output_directory": "/nope"},
+                              ["All Samples", "barcode01"], {}, None)
+        return out, asked
 
     CACHE = {
         "status": "success",
@@ -85,22 +113,22 @@ class TestRendersFromTheCache:
         "organisms_detected": 85,
         "_main_dir": "/nope",
         "_available_samples": ["All Samples", "barcode01"],
-        "_samples_data": [],
     }
 
     def test_all_samples_uses_the_aggregate_numbers(self, app):
-        seq, org, cache = self._call(app, "All Samples", self.CACHE)
+        (seq, org, cache), _asked = self._call(app, "All Samples", self.CACHE)
         assert seq == "3,985"
         assert org == "85"
         assert cache == {"reads": 3985, "organisms": 85}
 
     def test_empty_selection_is_treated_as_all_samples(self, app):
-        seq, _org, _c = self._call(app, None, self.CACHE)
+        (seq, _org, _c), asked = self._call(app, None, self.CACHE)
         assert seq == "3,985"
+        assert asked[0]["sample"] == "All Samples"
 
-    def test_no_cache_yields_zeroes(self, app):
-        seq, org, _c = self._call(app, "All Samples", None)
-        assert (seq, org) == ("0", "0")
+    def test_no_cache_yields_the_not_available_mark(self, app):
+        (seq, org, _c), _asked = self._call(app, "All Samples", None)
+        assert (seq, org) == ("--", "--")
 
 
 class TestNoOtherDashboardCallbackKeysOnTheComponent:

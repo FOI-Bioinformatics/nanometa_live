@@ -1,110 +1,25 @@
 """
-Debounce utilities for Dash callbacks.
+The idle-tick gate of the results-driven Dash callbacks.
 
-Provides mechanisms to prevent rapid-fire callback execution when multiple
-triggers occur simultaneously (e.g., interval + sample change + tab switch).
+A callback that takes ``update-interval`` as a backstop Input asks
+:func:`interval_tick_is_redundant_store` whether an invocation is an interval
+tick with nothing new for its tab. What the tab last rendered is kept in a
+``dcc.Store`` of that tab, written in the same response that carries the
+render (:func:`fp_to_store`).
+
+Until 2026-12-15 most callbacks kept it in a dict of this module, one value
+per callback for the whole process, stamped before the browser had the
+answer. When dash-renderer discarded that answer (a newer request of the same
+callback superseded it), every later interval tick was judged redundant and
+the tab stayed stale until the results changed or the memo's 120 s expiry
+passed (the Validation tab in the 2026-08-19 field report; on CI the alert
+panel, the verdict banner and the Reports tab of PR #104). A Store written
+with the render cannot record a render the browser never applied. The same
+module held a process-wide time debounce, which could drop the tick that
+replaces a lost answer; no callback uses one.
 """
 
-import time
-import threading
-import logging
-from collections import OrderedDict
-from typing import Dict, Optional
-
-logger = logging.getLogger(__name__)
-
-
-# Global debounce state storage. Bounded by ``_DEBOUNCE_MAX_KEYS`` so
-# pattern-matching callback ids (which embed sample names, taxids, etc.
-# and can therefore generate one debounce key per pathogen-card-button
-# pair) do not grow the dict without limit during long-running 24-barcode
-# sessions. Closes P1-T08 from
-# docs/audit-2026-04-28-throughput-gui.md. OrderedDict preserves
-# insertion order, so when capacity is reached the least-recently-
-# inserted key is evicted.
-_DEBOUNCE_MAX_KEYS = 512
-_debounce_timestamps: "OrderedDict[str, float]" = OrderedDict()
-_debounce_lock = threading.Lock()
-
-
-def should_skip_update(
-    callback_id: str,
-    debounce_ms: int = 500,
-    force_update: bool = False
-) -> bool:
-    """
-    Check if a callback should skip execution due to debounce.
-
-    Use this at the start of callbacks to prevent rapid-fire execution.
-    Returns True if the callback was executed recently and should be skipped.
-
-    Args:
-        callback_id: Unique identifier for this callback
-        debounce_ms: Minimum milliseconds between executions (default: 500ms)
-        force_update: If True, bypass debounce and always execute
-
-    Returns:
-        True if callback should be skipped, False if it should execute
-
-    Example:
-        @app.callback(...)
-        def update_plot(n_intervals, ...):
-            if should_skip_update("update_plot", debounce_ms=1000):
-                raise PreventUpdate
-            # ... actual callback logic
-    """
-    if force_update:
-        return False
-
-    current_time = time.time() * 1000  # Convert to milliseconds
-    debounce_key = callback_id
-
-    with _debounce_lock:
-        last_execution = _debounce_timestamps.get(debounce_key, 0)
-        time_since_last = current_time - last_execution
-
-        if time_since_last < debounce_ms:
-            logger.debug(
-                f"Debounce skip: {callback_id} "
-                f"(last: {time_since_last:.0f}ms ago, threshold: {debounce_ms}ms)"
-            )
-            # Mark as recently used so LRU eviction below does not
-            # discard a key we just consulted.
-            _debounce_timestamps.move_to_end(debounce_key)
-            return True
-
-        # Update timestamp for this callback. If a stale entry already
-        # exists for this key we overwrite it; OrderedDict.__setitem__
-        # places it at the end. When the dict exceeds capacity, drop
-        # the oldest entry.
-        _debounce_timestamps[debounce_key] = current_time
-        _debounce_timestamps.move_to_end(debounce_key)
-        if len(_debounce_timestamps) > _DEBOUNCE_MAX_KEYS:
-            _debounce_timestamps.popitem(last=False)
-        return False
-
-
-# Per-callback memo of the results-fingerprint last rendered, so an
-# interval-driven "backstop" refresh can be skipped when it would only
-# re-render data that is already on screen. Bounded like the debounce dict.
-#
-# Entries are ``(fingerprint, stamped_at)`` and EXPIRE after
-# ``RENDER_MEMO_TTL_SECONDS``. The memo is in-process: it records what the
-# server last BUILT, not what the browser holds. If the browser never
-# applies one response (superseded/discarded request), the memo still says
-# "rendered" and, on a quiet outdir where the fingerprint never changes
-# again, every later interval tick is judged redundant -- the panel is
-# stale for the rest of the session. That is exactly how the Validation
-# tab froze in the 2026-08-19 field report. The TTL converts that into at
-# most one TTL of staleness: the next backstop tick past expiry re-renders
-# and re-stamps. Cost on a quiet outdir: one re-render per callback per
-# TTL, absorbed by the loader mtime caches (a full quiet poll measures
-# ~59 ms). Callbacks that need exact self-healing use the store-backed
-# ``interval_tick_is_redundant_store`` instead, whose memo rides the same
-# response as the data.
-RENDER_MEMO_TTL_SECONDS = 120.0
-_render_fp: "OrderedDict[str, tuple]" = OrderedDict()
-_render_fp_lock = threading.Lock()
+UPDATE_INTERVAL = "update-interval"
 
 
 def _fp_value(fingerprint) -> object:
@@ -114,69 +29,51 @@ def _fp_value(fingerprint) -> object:
     return fingerprint
 
 
-def interval_render_is_redundant(callback_id: str, fingerprint) -> bool:
-    """Return True when an interval tick would re-render unchanged data.
+def fired_by_interval_only(ctx) -> bool:
+    """True when the ``update-interval`` tick, and nothing else, fired the callback.
 
-    The results-fingerprint advances only when the output directory actually
-    changes. On an interval ("backstop") trigger the callback receives the
-    *current* fingerprint; if it equals the one this callback last rendered,
-    the refresh is redundant and should be skipped -- this is what stops the
-    dashboard from rebuilding every poll when no new data has arrived.
-
-    Always pair a non-redundant proceed with :func:`mark_rendered` so the memo
-    tracks what is actually on screen. ``fingerprint`` may be the whole store
-    dict or its ``fp`` string.
+    Any other trigger (the tab's results-fingerprint or run-state Store, a
+    Store the tab wrote, a click, the initial call, any other component
+    whose id happens to contain "interval") carries news for this tab.
+    Deciding from ``ctx.triggered_id`` alone let only the fingerprint
+    through: it names one trigger, and when an interval tick and another
+    Input fire a callback together it can name the interval (review of
+    2026-11-27, final review of 2026-11-28).
     """
-    fp = _fp_value(fingerprint)
-    with _render_fp_lock:
-        entry = _render_fp.get(callback_id)
-    if entry is None:
-        return False
-    stored_fp, stamped_at = entry
-    if stored_fp != fp:
-        return False
-    # TTL backstop: an aged memo may describe a response the browser never
-    # applied, so let the refresh through (see the memo comment above).
-    return (time.time() - stamped_at) <= RENDER_MEMO_TTL_SECONDS
+    prop_ids = getattr(ctx, "triggered_prop_ids", None)
+    if isinstance(prop_ids, dict):
+        return bool(prop_ids) and all(
+            cid == UPDATE_INTERVAL for cid in prop_ids.values())
+    return getattr(ctx, "triggered_id", None) == UPDATE_INTERVAL
 
 
-def interval_tick_is_redundant(ctx, callback_id: str, fingerprint) -> bool:
-    """Return True when the callback was fired by an interval ("backstop") tick
-    AND the data fingerprint is unchanged since it last rendered -- i.e. the
-    refresh is redundant and the callback should ``raise PreventUpdate``.
+def triggered_by(ctx, component_id: str) -> bool:
+    """True when ``component_id`` is among the inputs that fired the callback.
 
-    Collapses the ``get_trigger_type(ctx) == "interval" and
-    interval_render_is_redundant(callback_id, fingerprint)`` predicate that every
-    results-driven tab callback opens with, so the "is this a redundant interval
-    refresh" rule lives in exactly one place. Pair the proceed path with
-    :func:`mark_rendered` as before.
+    ``ctx.triggered_id`` names one trigger. When an interval tick and a Store
+    written further down the same chain fire a callback together, that one
+    may be the interval, and a gate keyed on it alone would call the
+    invocation a redundant tick. This looks at all of them.
     """
-    return (
-        get_trigger_type(ctx) == "interval"
-        and interval_render_is_redundant(callback_id, fingerprint)
-    )
+    prop_ids = getattr(ctx, "triggered_prop_ids", None)
+    if isinstance(prop_ids, dict):
+        return component_id in prop_ids.values()
+    return getattr(ctx, "triggered_id", None) == component_id
 
 
 def interval_tick_is_redundant_store(ctx, rendered_fp, fingerprint) -> bool:
-    """Cross-process variant of :func:`interval_tick_is_redundant`.
+    """True when the interval tick alone fired the callback and the data
+    fingerprint equals the one this tab last rendered, so the callback should
+    ``raise PreventUpdate``.
 
-    Same predicate -- "an interval tick whose data fingerprint is unchanged
-    since this callback last rendered" -- but the memo is supplied by the
-    caller (from a ``dcc.Store`` read as ``State``) rather than read from this
-    module's in-process dict.
-
-    Required for ``background=True`` callbacks. DiskcacheManager starts a NEW
-    OS process for every invocation and app.py forces the "spawn" start method,
-    so ``_render_fp`` is empty on entry every single time: the in-process guard
-    always reported "not redundant" and the backstop tick did the full rebuild
-    it exists to avoid. The Store round-trips through the browser, which is the
-    only channel that survives the process boundary.
-
-    Pair with :func:`fp_to_store`, whose value the callback must return into the
-    companion Store on every render path.
+    ``rendered_fp`` is the value of the callback's own Store, read as a
+    ``State``; the callback writes :func:`fp_to_store` of the fingerprint
+    into it on every render path. Because the Store travels with the
+    browser, the gate also works for ``background=True`` callbacks, whose
+    DiskcacheManager worker starts in a new process for each invocation.
     """
     return (
-        get_trigger_type(ctx) == "interval"
+        fired_by_interval_only(ctx)
         and rendered_fp is not None
         and rendered_fp == _fp_value(fingerprint)
     )
@@ -189,167 +86,3 @@ def fp_to_store(fingerprint) -> object:
     content hash the predicate compares, so the two cannot drift.
     """
     return _fp_value(fingerprint)
-
-
-def mark_rendered(callback_id: str, fingerprint) -> None:
-    """Record the fingerprint a callback just rendered (see
-    :func:`interval_render_is_redundant`). Call on every render path, not only
-    interval ticks, so the interval gate reflects the latest displayed state."""
-    fp = _fp_value(fingerprint)
-    with _render_fp_lock:
-        _render_fp[callback_id] = (fp, time.time())
-        _render_fp.move_to_end(callback_id)
-        if len(_render_fp) > _DEBOUNCE_MAX_KEYS:
-            _render_fp.popitem(last=False)
-
-
-def get_last_update_time(callback_id: str) -> Optional[float]:
-    """
-    Get the timestamp of the last execution for a callback.
-
-    Args:
-        callback_id: Unique identifier for this callback
-
-    Returns:
-        Unix timestamp in seconds, or None if never executed
-    """
-    with _debounce_lock:
-        ts = _debounce_timestamps.get(callback_id)
-        return ts / 1000 if ts else None
-
-
-def reset_debounce(callback_id: Optional[str] = None):
-    """
-    Reset debounce state for one or all callbacks.
-
-    Args:
-        callback_id: Specific callback to reset, or None to reset all
-    """
-    with _debounce_lock:
-        if callback_id:
-            _debounce_timestamps.pop(callback_id, None)
-        else:
-            _debounce_timestamps.clear()
-    with _render_fp_lock:
-        if callback_id:
-            _render_fp.pop(callback_id, None)
-        else:
-            _render_fp.clear()
-
-
-class CallbackThrottler:
-    """
-    Throttle callback execution to prevent overwhelming the server.
-
-    Unlike debounce (which delays until quiet), throttle ensures a maximum
-    rate of execution - callbacks will run at most once per interval.
-    """
-
-    def __init__(self, min_interval_ms: int = 1000):
-        """
-        Initialize throttler.
-
-        Args:
-            min_interval_ms: Minimum milliseconds between executions
-        """
-        self.min_interval_ms = min_interval_ms
-        self._last_calls: Dict[str, float] = {}
-        self._lock = threading.Lock()
-
-    def can_execute(self, callback_id: str) -> bool:
-        """
-        Check if callback can execute based on throttle.
-
-        Args:
-            callback_id: Unique callback identifier
-
-        Returns:
-            True if callback can execute, False if throttled
-        """
-        current_time = time.time() * 1000
-
-        with self._lock:
-            last_call = self._last_calls.get(callback_id, 0)
-
-            if current_time - last_call >= self.min_interval_ms:
-                self._last_calls[callback_id] = current_time
-                return True
-            return False
-
-    def reset(self, callback_id: Optional[str] = None):
-        """Reset throttle state."""
-        with self._lock:
-            if callback_id:
-                self._last_calls.pop(callback_id, None)
-            else:
-                self._last_calls.clear()
-
-
-# Global throttler instance for callbacks (1 second minimum between calls)
-callback_throttler = CallbackThrottler(min_interval_ms=1000)
-
-# Throttler for centralized data-freshness polling (2 second minimum)
-data_update_throttler = CallbackThrottler(min_interval_ms=2000)
-
-
-def is_triggered_by(ctx, trigger_id: str) -> bool:
-    """
-    Check if a specific component triggered the callback.
-
-    Useful for callbacks with multiple inputs to determine which one fired.
-
-    Args:
-        ctx: Dash callback context (dash.ctx)
-        trigger_id: ID of the component to check
-
-    Returns:
-        True if the specified component triggered this callback
-
-    Example:
-        @app.callback(...)
-        def update(n_intervals, sample, config):
-            if is_triggered_by(dash.ctx, "sample-selector"):
-                # Sample changed - force refresh
-                ...
-            elif is_triggered_by(dash.ctx, "update-interval"):
-                # Regular interval - check debounce
-                ...
-    """
-    triggered = ctx.triggered_id
-    if triggered is None:
-        return False
-
-    if isinstance(triggered, str):
-        return triggered == trigger_id
-
-    # Handle pattern-matching callback IDs (dicts)
-    if isinstance(triggered, dict):
-        return triggered.get('index') == trigger_id
-
-    return False
-
-
-def get_trigger_type(ctx) -> str:
-    """
-    Get the type/category of what triggered the callback.
-
-    Args:
-        ctx: Dash callback context
-
-    Returns:
-        One of: "interval", "user_action", "store_update", "initial", "unknown"
-    """
-    triggered_id = ctx.triggered_id
-
-    if triggered_id is None:
-        return "initial"
-
-    if isinstance(triggered_id, str):
-        if "interval" in triggered_id.lower():
-            return "interval"
-        if "selector" in triggered_id.lower() or "button" in triggered_id.lower():
-            return "user_action"
-        if "store" in triggered_id.lower() or "config" in triggered_id.lower():
-            return "store_update"
-
-    return "unknown"

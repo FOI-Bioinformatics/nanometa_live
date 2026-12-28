@@ -45,7 +45,7 @@ requirements:
     - multiprocess >=0.70.0
     - dill >=0.3.0
     - openpyxl >=3.1.0
-    - nextflow >=26.04.0
+    - nextflow >=26.10.8
     - kraken2 >=2.1.4
     - blast >=2.16.0
     - ncbi-datasets-cli >=17.1.0

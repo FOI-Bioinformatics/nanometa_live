@@ -1,0 +1,5 @@
+{
+  "code": "running",
+  "detail": "A bundle cannot be imported while an analysis is running: the import replaces the reference genomes, BLAST databases, conda environments, pipeline source and container images the run reads. Stop the run or wait for it to finish.",
+  "title": "Import refused"
+}

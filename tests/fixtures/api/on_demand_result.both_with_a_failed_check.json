@@ -1,0 +1,8 @@
+{
+  "level": "warning",
+  "method": "both",
+  "result_key": "barcode01|263|blast",
+  "sample": "barcode01",
+  "sentence": "Francisella tularensis in barcode01, BLAST: 1,180 of 1,200 reads confirmed, mean identity 97.5% (confirmed). minimap2: 1,150 of 1,200 reads confirmed, mean identity 96.4% (confirmed). The check itself failed, so there is no new result, for barcode02 (minimap2).",
+  "taxid": 263
+}

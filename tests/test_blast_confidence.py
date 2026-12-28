@@ -60,3 +60,25 @@ def test_zero_reads_is_low():
 def test_reasons_are_populated():
     c = classification_confidence(96.0, 0.5, 0.9, 100)
     assert isinstance(c["reasons"], list) and c["reasons"]
+
+
+def test_unmeasured_breadth_is_left_out_and_stated():
+    """V3 (plan 3e): when the reference coverage was not measured, the
+    breadth component is left out of the score and the reasons say so;
+    the number passed as breadth is not used."""
+    c = classification_confidence(
+        mean_identity=98.0, coverage_breadth=0.95, subject_agreement=0.95,
+        n_reads=400, breadth_measured=False,
+    )
+    assert "Reference coverage was not measured for this result." in c["reasons"]
+    assert not any("reference coverage (" in r for r in c["reasons"])
+    # Identity and agreement only: (1.0 + 1.0) / 2.
+    assert c["score"] == 1.0 and c["level"] == "high"
+    narrow = classification_confidence(98.0, 0.02, 0.95, 400, breadth_measured=False)
+    assert narrow["score"] == c["score"]
+
+
+def test_measured_breadth_is_the_default():
+    c = classification_confidence(98.0, 0.02, 0.95, 400)
+    assert "Narrow reference coverage (2%)." in c["reasons"]
+    assert c["score"] == round((1.0 + 1.0 + 0.3) / 3, 3)

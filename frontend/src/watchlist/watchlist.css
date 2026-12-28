@@ -1,0 +1,608 @@
+/* The Watchlist page: notes, the stats bar, the quick-start lists, the
+   Monitored Pathogens table and the two dialogs. Sizes follow the shell
+   (8 px grid; 12, 14, 18 px text); colours are theme tokens, so one rule
+   serves both schemes. Red and green are not used: a threat level is a
+   word in a neutral badge. */
+
+.nm-wl {
+  max-width: 1200px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nm-wl-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.nm-wl-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-muted {
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-icon {
+  flex: none;
+  vertical-align: -2px;
+}
+
+.nm-wl-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid;
+  border-radius: var(--mantine-radius-sm);
+  font-size: 14px;
+}
+
+.nm-wl-box-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-wl-notices:has(> div:not(:empty)) {
+  padding-bottom: 4px;
+}
+
+.nm-wl-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  font-size: 14px;
+}
+
+.nm-wl-stats strong {
+  font-size: 18px;
+}
+
+.nm-wl-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--nm-text);
+  white-space: nowrap;
+}
+
+td > .nm-wl-badge:first-child,
+.nm-wl-stats > .nm-wl-badge {
+  margin-left: 0;
+}
+
+.nm-wl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+}
+
+.nm-wl-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-wl-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nm-wl-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.nm-wl-quick-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nm-wl-quick-desc {
+  text-align: center;
+  line-height: 1.2;
+}
+
+.nm-wl-table-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.nm-wl-table-head .nm-wl-card-title {
+  flex: 1 1 auto;
+}
+
+.nm-wl-count {
+  padding: 0 6px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.nm-wl-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.nm-wl-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.nm-wl-bulk {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.nm-wl-table-wrap {
+  overflow-x: auto;
+}
+
+.nm-wl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.nm-wl-table th,
+.nm-wl-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--nm-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.nm-wl-table th {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nm-wl-table tr[data-off] td {
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-table tr[data-off] .nm-wl-name {
+  text-decoration: line-through;
+}
+
+.nm-wl-name {
+  font-weight: 600;
+}
+
+.nm-wl-line,
+.nm-wl-annotation {
+  display: block;
+  font-size: 12px;
+}
+
+.nm-wl-annotation {
+  font-style: italic;
+}
+
+.nm-wl-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nm-wl-switch {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mantine-primary-color-filled);
+}
+
+.nm-wl-list {
+  margin: 0;
+  padding-left: 16px;
+}
+
+.nm-wl-empty {
+  margin: 0;
+  padding: 16px 0;
+  text-align: center;
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+/* The page buttons carry the interface's own colours: left to the engine,
+   WebKit on Linux drew them in the dark scheme as white on light grey
+   (contrast about 1.8:1). */
+.nm-wl-pager button {
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-wl-pager button:disabled {
+  color: var(--nm-text-muted);
+  cursor: not-allowed;
+}
+
+.nm-wl-dialog-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.nm-wl-dialog-text {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.nm-wl-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.nm-wl-ids {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface-muted, var(--nm-surface));
+  font-size: 12px;
+}
+
+.nm-wl-ids dt {
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-ids dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nm-wl-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.nm-wl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.nm-wl-field-wide {
+  grid-column: 1 / -1;
+}
+
+.nm-wl-field input:not([type='checkbox']),
+.nm-wl-field select,
+.nm-wl-field textarea {
+  padding: 4px 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface);
+  color: var(--nm-text);
+  font: inherit;
+}
+
+@media (max-width: 600px) {
+  .nm-wl-ids {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Verify Taxonomy IDs, its Databases choice and its job (Task 11). */
+.nm-wl-verify {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-wl-verify-row,
+.nm-wl-databases {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 12px;
+}
+
+.nm-wl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nm-wl-job {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-wl-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.nm-wl-detail-name {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.nm-wl-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.nm-wl-lineage {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* The section toggles of Watchlist Files and Add Custom Species. */
+.nm-wl-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-wl-section-toggle small {
+  font-weight: 400;
+}
+
+.nm-wl-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.nm-wl-files > div {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nm-wl-subheading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--nm-text-muted);
+}
+
+.nm-wl-file-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nm-wl-file {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--nm-border);
+}
+
+.nm-wl-file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.nm-wl-file-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nm-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nm-wl-file-count {
+  font-size: 12px;
+}
+
+.nm-wl-file-desc {
+  padding-left: 24px;
+}
+
+.nm-wl-file-entries {
+  max-height: 320px;
+  overflow-y: auto;
+  margin-left: 12px;
+  padding-left: 8px;
+  border-left: 3px solid var(--nm-border);
+}
+
+.nm-wl-nested {
+  font-size: 12px;
+}
+
+.nm-wl-upload,
+.nm-wl-download {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px dashed var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+  color: var(--nm-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nm-wl-download {
+  border-style: solid;
+  text-decoration: none;
+}
+
+.nm-wl-upload:focus-within,
+.nm-wl-download:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+.nm-wl-upload[data-disabled] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* The file input is reached through its label: the visible control. */
+.nm-wl-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.nm-wl-import {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nm-wl-help-details summary {
+  cursor: pointer;
+}
+
+.nm-wl-help-details p {
+  margin: 4px 0;
+}
+
+.nm-wl-example {
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--nm-surface-muted, var(--nm-surface));
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* Add Custom Species and its lookup. */
+.nm-wl-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-wl-add[hidden] {
+  display: none;
+}
+
+.nm-wl-lookup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nm-wl-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--nm-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.nm-wl-candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.nm-wl-candidate-head > .nm-wl-badge {
+  margin-left: 0;
+}
+
+.nm-wl-candidate-head > button {
+  margin-left: auto;
+}

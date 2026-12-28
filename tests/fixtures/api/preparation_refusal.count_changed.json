@@ -1,0 +1,5 @@
+{
+  "code": "count_changed",
+  "detail": "The genome cache changed since the confirmation was shown, so nothing was deleted. Now: 68 genomes in the cache will be deleted with their BLAST databases; 3 of them belong to no switched-on watchlist organism. Confirm again to delete.",
+  "title": "Genome cache changed"
+}

@@ -1,0 +1,39 @@
+{
+  "collision": {
+    "archive_text": "Renames the subdirectories above into a timestamped _archive_<time>/ subfolder so the new run starts clean. (Recommended.)",
+    "can_continue": true,
+    "cancel_text": "Close this dialog so you can change the Nanometa Live Results Folder (output) in the Configuration tab.",
+    "found": [
+      "kraken2",
+      "fastp",
+      "validation"
+    ],
+    "has_metadata": true,
+    "input_match": true,
+    "key": "8c27492b53a734f6",
+    "notice": "The results folder changed since this dialog opened; review and choose again.",
+    "outdir": "/results/demo",
+    "resume_text": "Keeps the existing results and launches with -resume. Nextflow skips steps whose inputs are unchanged. Only safe when the new input is the same as the previous run.",
+    "sections": [
+      {
+        "heading": "Different watchlist than the previous run.",
+        "level": "warning",
+        "sentence": "The existing results were screened against a different organism set, so verdicts rendered from mixed results will not be comparable. Archive first for a clean screen, or continue knowingly."
+      },
+      {
+        "heading": "Analysis settings differ from the previous run.",
+        "level": "warning",
+        "sentence": "Continuing adds batches classified under these settings to results produced under the previous ones, and the combined report does not record which is which. Archive first for a clean run, or continue knowingly."
+      }
+    ],
+    "settings_rows": [
+      "Kraken2 confidence: 0.05 \u2192 0.3",
+      "Maximum read length: not set \u2192 50000"
+    ],
+    "watchlist_match": false
+  },
+  "epoch": 7,
+  "job": null,
+  "outdir": "/results/demo",
+  "refusal": null
+}

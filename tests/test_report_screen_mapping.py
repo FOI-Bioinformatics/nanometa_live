@@ -21,12 +21,13 @@ entry's own ``alert_threshold`` -- one read of a critical entry rendered
 ACTION REQUIRED where the dashboard rendered MONITORING.
 """
 
-from unittest.mock import MagicMock, patch
+from contextlib import contextmanager
 
 import pandas as pd
 import pytest
 
-from nanometa_live.core.export.report_generator import ReportGenerator
+from nanometa_live.core.export.report_generator import (
+    ReportGenerator, WatchlistInput)
 from nanometa_live.core.taxonomy.taxid_mapping import (
     MappingConfidence,
     TaxidMapping,
@@ -40,11 +41,6 @@ from nanometa_live.core.watchlist.watchlist_manager import (
 
 pytestmark = pytest.mark.unit
 
-_MGR_PATH = (
-    "nanometa_live.core.watchlist.watchlist_manager.get_watchlist_manager"
-)
-
-
 @pytest.fixture(autouse=True)
 def _no_live_collection():
     set_mapping_collection(None)
@@ -57,11 +53,12 @@ def generator(tmp_path):
     return ReportGenerator(str(tmp_path), {"analysis_name": "Test Run"})
 
 
-def _mock_manager(entries):
-    mgr = MagicMock()
-    mgr._loaded = True
-    mgr.get_active_entries.return_value = entries
-    return mgr
+@contextmanager
+def _screening(generator, entries):
+    """Hand ``entries`` to ``generator`` as generate() does (plan 4c: the
+    generator screens the watchlist its caller hands it)."""
+    generator._watchlist = WatchlistInput(entries, None)
+    yield generator
 
 
 def _gtdb_frame():
@@ -102,7 +99,7 @@ class TestTheMappingCollectionIsConsulted:
     def test_the_mapped_node_is_detected(self, generator):
         set_mapping_collection(_collection_mapping_1392_to_node())
 
-        with patch(_MGR_PATH, return_value=_mock_manager(_anthracis_entry())):
+        with _screening(generator, _anthracis_entry()):
             rows = generator._screen_watchlist(_gtdb_frame())
 
         assert rows[0]["detected"] is True, (
@@ -115,7 +112,7 @@ class TestTheMappingCollectionIsConsulted:
         set_mapping_collection(_collection_mapping_1392_to_node())
         frames = {"barcode01": _gtdb_frame()}
 
-        with patch(_MGR_PATH, return_value=_mock_manager(_anthracis_entry())):
+        with _screening(generator, _anthracis_entry()):
             rows = generator._screen_watchlist(_gtdb_frame(), frames)
 
         assert [s["sample"] for s in rows[0]["samples"]] == ["barcode01"]
@@ -144,7 +141,7 @@ class TestTheMappingCollectionIsConsulted:
 
     def test_no_mapping_is_not_an_error(self, generator):
         """A database nobody scanned still screens on taxid plus names."""
-        with patch(_MGR_PATH, return_value=_mock_manager(_anthracis_entry())):
+        with _screening(generator, _anthracis_entry()):
             rows = generator._screen_watchlist(pd.DataFrame([
                 {"taxid": 1, "name": "root", "rank": "R",
                  "reads": 0, "cumul_reads": 900},
@@ -173,7 +170,7 @@ class TestTheNameFallbackIsNormalised:
             {"taxid": 55555, "name": report_name, "rank": "S",
              "reads": 500, "cumul_reads": 500},
         ])
-        with patch(_MGR_PATH, return_value=_mock_manager(_anthracis_entry())):
+        with _screening(generator, _anthracis_entry()):
             rows = generator._screen_watchlist(frame)
 
         assert rows[0]["detected"] is True, (
@@ -188,7 +185,7 @@ class TestTheNameFallbackIsNormalised:
             {"taxid": 1280, "name": "Staphylococcus aureus", "rank": "S",
              "reads": 500, "cumul_reads": 500},
         ])
-        with patch(_MGR_PATH, return_value=_mock_manager(_anthracis_entry())):
+        with _screening(generator, _anthracis_entry()):
             rows = generator._screen_watchlist(frame)
 
         assert rows[0]["detected"] is False
@@ -208,7 +205,7 @@ class TestTheNameFallbackIsNormalised:
             taxid=263, name="Francisella tularensis",
             threat_level=ThreatLevel.CRITICAL, enabled=True,
         )}
-        with patch(_MGR_PATH, return_value=_mock_manager(entries)):
+        with _screening(generator, entries):
             rows = generator._screen_watchlist(frame)
 
         assert rows[0]["reads"] == 900, (
@@ -321,7 +318,7 @@ class TestTheBannerRespectsTheEntryThreshold:
         grafted node.
         """
         set_mapping_collection(_collection_mapping_1392_to_node())
-        with patch(_MGR_PATH, return_value=_mock_manager(_anthracis_entry(10))):
+        with _screening(generator, _anthracis_entry(10)):
             rows = generator._screen_watchlist(_gtdb_frame())
 
         html = self._render_banner().render(data={
@@ -335,7 +332,7 @@ class TestTheBannerRespectsTheEntryThreshold:
 
     def test_the_screen_row_carries_the_verdict(self, generator):
         entries = _anthracis_entry(threshold=1000)
-        with patch(_MGR_PATH, return_value=_mock_manager(entries)):
+        with _screening(generator, entries):
             rows = generator._screen_watchlist(pd.DataFrame([
                 {"taxid": 1, "name": "root", "rank": "R",
                  "reads": 0, "cumul_reads": 900},

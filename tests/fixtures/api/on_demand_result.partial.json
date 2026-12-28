@@ -1,0 +1,8 @@
+{
+  "level": "warning",
+  "method": "minimap2",
+  "result_key": "barcode02|263|minimap2",
+  "sample": "barcode02",
+  "sentence": "Francisella tularensis in barcode02: 25 of 40 reads confirmed, mean identity 91.0% (partial).",
+  "taxid": 263
+}

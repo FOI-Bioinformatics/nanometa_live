@@ -197,6 +197,7 @@ pathogens:
     animal_reservoir: false
 
   - name: "Norovirus"
+    names_alt: ["Norwalk virus"]
     common_name: "Norovirus gastroenteritis"
     taxid_ncbi: 142786
     threat_level: "high"
@@ -264,6 +265,7 @@ pathogens:
     animal_reservoir: false
 
   - name: "Sapovirus"
+    names_alt: ["Sapporo virus"]
     common_name: "Sapovirus gastroenteritis"
     taxid_ncbi: 95341
     threat_level: "moderate"

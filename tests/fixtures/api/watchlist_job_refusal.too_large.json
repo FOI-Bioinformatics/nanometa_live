@@ -1,0 +1,5 @@
+{
+  "code": "too_large",
+  "detail": "The file is larger than 5 MB (5,242,880 bytes), so it was not imported.",
+  "title": "Import refused"
+}

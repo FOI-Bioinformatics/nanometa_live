@@ -1,0 +1,12 @@
+{
+  "collision": null,
+  "epoch": 7,
+  "job": null,
+  "outdir": null,
+  "refusal": {
+    "code": "unexpected",
+    "level": "danger",
+    "message": "The start could not be completed: RuntimeError.",
+    "title": "Not completed"
+  }
+}

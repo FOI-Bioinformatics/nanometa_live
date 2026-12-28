@@ -1,0 +1,5 @@
+{
+  "code": "folder_relative",
+  "detail": "The folder must be named by its full path, for example /Volumes/USB/exports or ~/exports; \"exports\" would be read from the server's working directory.",
+  "title": "Folder not usable"
+}

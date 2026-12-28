@@ -1,0 +1,5 @@
+{
+  "code": "invalid_name",
+  "detail": "'survey.txt' is not a usable watchlist file name: it must end in .yaml or .yml.",
+  "title": "Import refused"
+}

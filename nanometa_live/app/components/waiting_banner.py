@@ -4,7 +4,9 @@ Waiting-for-first-batch banner (U4, 2026-05-09 UX spec).
 A subordinate INFO-blue banner that sits below the verdict banner while
 the pipeline is running but no output has yet been written. The visual
 treatment intentionally stays lighter than the verdict banner; the spec
-calls out that this is informational, not a verdict.
+calls out that this is informational, not a verdict. Its words are the
+Dashboard view's (``viewmodels/dashboard.py``), which also decides when it
+shows (``toggle_waiting_banner``).
 """
 
 from __future__ import annotations
@@ -15,6 +17,10 @@ import dash_bootstrap_components as dbc
 
 def waiting_for_first_batch_banner() -> html.Div:
     """Build the waiting banner (initially hidden via container style)."""
+    # Imported here: the view model imports dashboard_helpers, which imports
+    # the layout that builds this banner.
+    from nanometa_live.viewmodels.dashboard import (
+        WAITING_DETAIL, WAITING_SENTENCE)
     return html.Div(
         [
             dbc.Spinner(
@@ -25,15 +31,8 @@ def waiting_for_first_batch_banner() -> html.Div:
             ),
             html.Div(
                 [
-                    html.Div(
-                        "Pipeline running. Waiting for first batch.",
-                        className="fw-semibold",
-                    ),
-                    html.Div(
-                        "Typically 30 to 90 seconds; depends on input "
-                        "throughput and Kraken2 database load.",
-                        className="small text-muted",
-                    ),
+                    html.Div(WAITING_SENTENCE, className="fw-semibold"),
+                    html.Div(WAITING_DETAIL, className="small text-muted"),
                 ]
             ),
             html.Div(

@@ -13,11 +13,111 @@ needs are not buried:
   navigable section per concern -- Pipeline Source, Database, Processing, Read
   Filtering, Analysis Options, Display, Performance.
 
+Every field's label, help text, tooltip, badge, placeholder, bounds, choices
+and starting value come from the field registry
+(``viewmodels/configuration_fields.FIELDS``), the one definition the
+configuration view and the React page read too. This module decides only the
+layout: rows, columns, icons and colours.
+
 Species watchlist management is handled in the Watchlist & Preparation tab.
 """
 
 from dash import html, dcc
 import dash_bootstrap_components as dbc
+
+from nanometa_live.viewmodels.configuration_fields import FIELD_BY_WIDGET
+from nanometa_live.viewmodels.configuration_groups import (
+    CONFIRMATION_NOTE, CONFIRMATION_TOOLTIP, PIPELINE_SOURCE_NOTE,
+    READ_FILTERING_LEAD, READ_FILTERING_NOTE,
+)
+
+_BADGE_STYLE = {"fontSize": "0.65rem", "verticalAlign": "middle"}
+
+
+def _spec(widget):
+    return FIELD_BY_WIDGET[widget]
+
+
+def _info(info_id):
+    return html.I(className="bi bi-info-circle text-muted ms-1", id=info_id)
+
+
+def _label(widget, info_id=None, badge_color="secondary", status=None):
+    """The field's label: its words, its badge, the required mark and the
+    tooltip's info icon (or a status span)."""
+    spec = _spec(widget)
+    trailing = info_id or spec.badge or spec.required or status
+    kids = [spec.label + " " if trailing else spec.label]
+    if spec.badge:
+        kids.append(dbc.Badge(spec.badge, color=badge_color, className="me-1",
+                              style=_BADGE_STYLE))
+    if spec.required:
+        kids.append(html.Span("*", className="text-danger"))
+    if info_id:
+        kids.append(_info(info_id))
+    if status:
+        kids.append(status)
+    return dbc.Label(kids, html_for=widget)
+
+
+def _help(widget, icon=None, **kwargs):
+    text = _spec(widget).help
+    return dbc.FormText([html.I(className=icon), text] if icon else text, **kwargs)
+
+
+def _tooltip(widget, target):
+    return dbc.Tooltip(_spec(widget).tooltip, target=target)
+
+
+def _number(widget):
+    """A number input with the field's bounds, step and starting value."""
+    spec = _spec(widget)
+    kwargs = {"min": spec.minimum, "max": spec.maximum,
+              "placeholder": spec.placeholder}
+    return dbc.Input(id=widget, type="number",
+                     step=spec.step if spec.step is not None else "any",
+                     value=spec.default,
+                     **{k: v for k, v in kwargs.items() if v is not None})
+
+
+def _options(widget):
+    return [{"label": label, "value": value} for value, label in _spec(widget).choices]
+
+
+def _select(widget, **kwargs):
+    return dbc.Select(id=widget, options=_options(widget),
+                      value=_spec(widget).default, **kwargs)
+
+
+def _switch(widget, **kwargs):
+    spec = _spec(widget)
+    return dbc.Switch(id=widget, label=spec.label, value=spec.default, **kwargs)
+
+
+def _path_input(widget):
+    """A path field with its Browse button and status slot. Validators walk
+    the filesystem, so they fire on blur/Enter, not per keystroke (round-2
+    audit, 2026-08-22)."""
+    browse = {"nanopore-dir-input": "browse-nanopore-dir",
+              "kraken-db-input": "browse-kraken-db",
+              "results-dir-input": "browse-results-dir"}[widget]
+    status = widget.replace("-input", "-status")
+    return dbc.InputGroup([
+        dbc.Input(id=widget, debounce=True, type="text",
+                  placeholder=_spec(widget).placeholder),
+        dbc.Button([html.I(className="bi bi-folder2-open me-1"), "Browse"],
+                   id=browse, color="secondary", outline=True),
+        dbc.InputGroupText(html.Span(id=status, children="")),
+    ])
+
+
+#: The form's fieldset: no frame of its own. While an Apply is answered it
+#: also takes no pointer input (``FORM_FIELDS_PENDING_STYLE``): a disabled
+#: fieldset disables native controls, and the style covers the searchable
+#: dropdowns, which are not native.
+FORM_FIELDS_STYLE = {"border": 0, "padding": 0, "margin": 0, "minWidth": 0}
+FORM_FIELDS_PENDING_STYLE = {**FORM_FIELDS_STYLE, "pointerEvents": "none",
+                             "opacity": 0.65}
 
 
 def create_config_form():
@@ -27,7 +127,11 @@ def create_config_form():
     Returns:
         A dash component representing the configuration form
     """
-    return html.Div([
+    # One fieldset holds every field: Apply disables it while its answer is
+    # pending (apply_config_changes, running=), so no edit is typed that the
+    # answer, or a follow of the service it brings, would then overwrite.
+    return html.Fieldset(id="config-form-fields", disabled=False,
+                         style=FORM_FIELDS_STYLE, children=[
         _essential_settings_card(),
         _confirmation_testing_card(),
         dbc.Accordion(
@@ -59,148 +163,19 @@ def _essential_settings_card():
             ], className="d-flex align-items-center")
         ]),
         dbc.CardBody([
-            # Data Directory.
-            # Label clarified 2026-05-07: "Nanopore Output Directory"
-            # was easily confused with "Results Output Directory"
-            # because both contained the word *output*. The new label
-            # tags this field as INPUT to Nanometa Live (= the
-            # sequencer's output directory) so operators do not mix
-            # them up. The underlying config key
-            # ``nanopore_output_directory`` is unchanged.
+            # The input folder. Labelled as INPUT (2026-05-07) because
+            # "Nanopore Output Directory" was confused with the results
+            # folder; the config key ``nanopore_output_directory`` is unchanged.
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Nanopore Sequence Data Folder ",
-                        dbc.Badge("input", color="info", className="me-1",
-                                  style={"fontSize": "0.65rem", "verticalAlign": "middle"}),
-                        html.Span("*", className="text-danger"),
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="nanopore-dir-info")
-                    ], html_for="nanopore-dir-input"),
-                    dbc.InputGroup([
-                        dbc.Input(
-                            id="nanopore-dir-input",
-                            # Validators walk the filesystem; fire on blur/Enter,
-                            # not per keystroke (round-2 audit, 2026-08-22).
-                            debounce=True,
-                            type="text",
-                            placeholder="/path/to/nanopore/output"
-                        ),
-                        dbc.Button(
-                            [html.I(className="bi bi-folder2-open me-1"), "Browse"],
-                            id="browse-nanopore-dir",
-                            color="secondary",
-                            outline=True
-                        ),
-                        dbc.InputGroupText(
-                            html.Span(id="nanopore-dir-status", children="")
-                        )
-                    ]),
-                    dbc.FormText([
-                        html.I(className="bi bi-arrow-down-circle me-1"),
-                        "Where the sequencer writes FASTQ files; this is the input "
-                        "Nanometa Live reads from.",
-                    ]),
-                    dbc.Tooltip(
-                        "The folder where your sequencer writes data files. "
-                        "Look for a folder containing .fastq or .fastq.gz files. "
-                        "This is the INPUT to Nanometa Live, not where results go.",
-                        target="nanopore-dir-info"
-                    ),
+                    _label("nanopore-dir-input", "nanopore-dir-info", badge_color="info"),
+                    _path_input("nanopore-dir-input"),
+                    _help("nanopore-dir-input", icon="bi bi-arrow-down-circle me-1"),
+                    _tooltip("nanopore-dir-input", "nanopore-dir-info"),
                     html.Div(id="nanopore-dir-feedback", className="mt-1")
                 ], md=12)
             ], className="mb-4"),
-
-            # Input Mode Section
-            dbc.Row([
-                dbc.Col([
-                    html.Div([
-                        html.I(className="bi bi-sliders me-2", style={"fontSize": "16px"}),
-                        html.Strong("Input Mode Settings", className="mb-0 d-inline")
-                    ], className="d-flex align-items-center mb-2 text-muted"),
-                ], md=12)
-            ]),
-            dbc.Row([
-                dbc.Col([
-                    dbc.Label([
-                        "Processing Mode ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="processing-mode-info")
-                    ], html_for="processing-mode-input"),
-                    dbc.Select(
-                        id="processing-mode-input",
-                        options=[
-                            {"label": "Batch (process existing files)", "value": "batch"},
-                            {"label": "Realtime (watch for new files)", "value": "realtime"}
-                        ],
-                        value="batch"
-                    ),
-                    dbc.Tooltip(
-                        "Batch: Process all existing files at once. "
-                        "Realtime: Continuously watch for new files during active sequencing.",
-                        target="processing-mode-info"
-                    ),
-                    dbc.FormText("Batch is recommended for completed sequencing runs")
-                ], md=4),
-                dbc.Col([
-                    dbc.Label([
-                        "Sample Handling ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="sample-handling-info")
-                    ], html_for="sample-handling-input"),
-                    dbc.Select(
-                        id="sample-handling-input",
-                        options=[
-                            {
-                                "label": "single_sample - one merged sample (flat folder, e.g. nanorunner singleplex)",
-                                "value": "single_sample",
-                            },
-                            {
-                                "label": "per_file - each file is its own sample (flat folder)",
-                                "value": "per_file",
-                            },
-                            {
-                                "label": "by_barcode - multiplexed (barcode01/, barcode02/, ...)",
-                                "value": "by_barcode",
-                            },
-                        ],
-                        value="by_barcode"
-                    ),
-                    dbc.Tooltip(
-                        "single_sample: all FASTQ files in one flat folder are pooled into a single sample "
-                        "(matches nanorunner singleplex output). "
-                        "per_file: each FASTQ file in a flat folder is its own sample. "
-                        "by_barcode: each barcode<NN>/ subdirectory is one sample (multiplexed run).",
-                        target="sample-handling-info"
-                    ),
-                    # Auto-detect preview line, populated by a callback
-                    # in config_tab.py that watches the Nanopore Sequence
-                    # Data Folder input and the sample-handling selection.
-                    # Empty until a path is entered.
-                    html.Div(
-                        id="sample-handling-autodetect",
-                        className="mt-1",
-                        children="",
-                    ),
-                    dbc.FormText("How to group input files into samples"),
-                ], md=4),
-                dbc.Col([
-                    dbc.Label([
-                        "Sample Name ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="sample-name-info")
-                    ], html_for="sample-name-input"),
-                    dbc.Input(
-                        id="sample-name-input",
-                        type="text",
-                        value="sample",
-                        placeholder="sample"
-                    ),
-                    dbc.Tooltip(
-                        "Name to use when all files belong to one sample. "
-                        "Only used with 'Single sample' handling mode.",
-                        target="sample-name-info"
-                    ),
-                    dbc.FormText("Used when 'Single sample' is selected")
-                ], md=4, id="sample-name-col")
-            ], className="mb-4"),
-
+            _input_mode_rows(),
             # Negative controls. A multi-select rather than free text because
             # is_negative_control matches the sample name exactly: a typo or a
             # stray space looks declared and silently does nothing. Options are
@@ -209,191 +184,110 @@ def _essential_settings_card():
             # currently present is never dropped.
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Negative Controls ",
-                        html.I(className="bi bi-info-circle text-muted ms-1",
-                               id="negative-controls-info")
-                    ], html_for="negative-controls-input"),
+                    _label("negative-controls-input", "negative-controls-info"),
                     dcc.Dropdown(
                         id="negative-controls-input",
                         options=[],
                         value=[],
                         multi=True,
-                        placeholder="Select the barcodes that are negative controls",
+                        placeholder=_spec("negative-controls-input").placeholder,
                     ),
-                    dbc.Tooltip(
-                        "Samples that are negative controls. A watched organism "
-                        "found in one is reported alongside the detection, with "
-                        "its read count and share of the positive samples, so "
-                        "carryover and barcode crosstalk are visible. Controls "
-                        "are never listed as triggering samples and never "
-                        "suppress a detection.",
-                        target="negative-controls-info"
-                    ),
-                    dbc.FormText(
-                        "Under by_barcode input the name is the barcode "
-                        "directory (barcode16), not the FASTQ file name."
-                    ),
+                    _tooltip("negative-controls-input", "negative-controls-info"),
+                    _help("negative-controls-input"),
                 ], md=12)
             ], className="mb-4"),
-
-            # Kraken2 Database
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Species Identification Database ",
-                        html.Span("*", className="text-danger"),
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="kraken-db-info")
-                    ], html_for="kraken-db-input"),
-                    dbc.InputGroup([
-                        dbc.Input(
-                            id="kraken-db-input",
-                            # Validators walk the filesystem; fire on blur/Enter,
-                            # not per keystroke (round-2 audit, 2026-08-22).
-                            debounce=True,
-                            type="text",
-                            placeholder="/path/to/kraken2/database"
-                        ),
-                        dbc.Button(
-                            [html.I(className="bi bi-folder2-open me-1"), "Browse"],
-                            id="browse-kraken-db",
-                            color="secondary",
-                            outline=True
-                        ),
-                        dbc.InputGroupText(
-                            html.Span(id="kraken-db-status", children="")
-                        )
-                    ]),
-                    dbc.Tooltip(
-                        "Folder containing the Kraken2 reference database used to identify organisms. "
-                        "If you do not have one, download it from the Watchlist & Preparation tab.",
-                        target="kraken-db-info"
-                    ),
+                    _label("kraken-db-input", "kraken-db-info"),
+                    _path_input("kraken-db-input"),
+                    _tooltip("kraken-db-input", "kraken-db-info"),
                     html.Div(id="kraken-db-feedback", className="mt-1")
                 ], md=12)
             ], className="mb-4"),
-
-            # Run name. Surfaced here (moved out of Advanced) because it now
-            # names this run's results folder: <project>/results/<run name>.
-            # The backend key remains ``analysis_name``.
+            # Run name: it names this run's results folder,
+            # <project>/results/<run name>. The key remains ``analysis_name``.
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Run name ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="analysis-name-info")
-                    ], html_for="analysis-name-input"),
+                    _label("analysis-name-input", "analysis-name-info"),
                     dbc.Input(
                         id="analysis-name-input",
                         type="text",
-                        placeholder="e.g. patient_0042_blood",
+                        placeholder=_spec("analysis-name-input").placeholder,
                     ),
-                    dbc.FormText([
-                        html.I(className="bi bi-folder me-1"),
-                        "Names this run's results folder under the project's "
-                        "results/ directory. Spaces and symbols are simplified "
-                        "to a safe folder name.",
-                    ]),
-                    dbc.Tooltip(
-                        "A short label for this analysis run. It becomes the "
-                        "results folder (project/results/<run name>) so each "
-                        "run is kept separate. Reusing a name reuses that "
-                        "folder (you will be prompted to archive or resume).",
-                        target="analysis-name-info"
-                    ),
+                    _help("analysis-name-input", icon="bi bi-folder me-1"),
+                    _tooltip("analysis-name-input", "analysis-name-info"),
                 ], md=12)
             ], className="mb-4"),
-
-            # Results folder -- optional override. Empty means the per-run
-            # folder is derived from the Run name above
-            # (<project>/results/<run name>). Backend key
-            # ``results_output_directory`` is unchanged.
+            # Results folder: an optional override. Empty means the folder is
+            # derived from the Run name; the key is ``results_dir_override``.
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Results folder ",
-                        dbc.Badge("advanced override", color="secondary", className="me-1",
-                                  style={"fontSize": "0.65rem", "verticalAlign": "middle"}),
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="results-dir-info")
-                    ], html_for="results-dir-input"),
-                    dbc.InputGroup([
-                        dbc.Input(
-                            id="results-dir-input",
-                            # Validators walk the filesystem; fire on blur/Enter,
-                            # not per keystroke (round-2 audit, 2026-08-22).
-                            debounce=True,
-                            type="text",
-                            placeholder="Leave empty to use <project>/results/<run name>"
-                        ),
-                        dbc.Button(
-                            [html.I(className="bi bi-folder2-open me-1"), "Browse"],
-                            id="browse-results-dir",
-                            color="secondary",
-                            outline=True
-                        ),
-                        dbc.InputGroupText(
-                            html.Span(id="results-dir-status", children="")
-                        )
-                    ]),
-                    dbc.Tooltip(
-                        "Leave empty (recommended) to keep results inside the "
-                        "project at results/<run name>. Set an explicit path "
-                        "only to write somewhere else, e.g. a scratch disk. "
-                        "This is OUTPUT, not the sequencer's data folder.",
-                        target="results-dir-info"
-                    ),
-                    dbc.FormText([
-                        html.I(className="bi bi-arrow-up-circle me-1"),
-                        "Leave empty to use the project's results/<run name> "
-                        "folder. Created if it does not exist.",
-                    ]),
-                    # Advisory warning when the chosen folder already holds
-                    # results (populated by validate_results_directory).
+                    _label("results-dir-input", "results-dir-info"),
+                    _path_input("results-dir-input"),
+                    _tooltip("results-dir-input", "results-dir-info"),
+                    _help("results-dir-input", icon="bi bi-arrow-up-circle me-1"),
+                    # Advisory when the chosen folder already holds results
+                    # (populated by validate_results_directory).
                     html.Div(id="results-dir-feedback", className="mt-1"),
                 ], md=12)
             ], className="mb-4"),
-
-            # Pipeline Profile (essential - determines how pipeline runs).
-            # Default is ``conda`` per the project convention documented in
-            # CLAUDE.md ("pipeline_profile: conda; always conda for
-            # nanometanf"). Conda is reordered to the top and marked
-            # Recommended; Docker is kept as a secondary option for
-            # workstations that already have Docker Desktop installed.
+            # How tools are run. Conda is the project convention (CLAUDE.md);
+            # Docker is kept for workstations that have Docker Desktop.
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "How tools are run ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="profile-info")
-                    ], html_for="pipeline-profile-input"),
-                    dbc.Select(
-                        id="pipeline-profile-input",
-                        options=[
-                            {"label": "Conda (recommended)", "value": "conda"},
-                            {"label": "Docker", "value": "docker"},
-                            {"label": "Singularity (HPC)", "value": "singularity"},
-                            {"label": "Local (tools already on PATH)", "value": "standard"}
-                        ],
-                        value="conda",
-                        persistence=True,
-                        persistence_type="session",
-                    ),
-                    dbc.Tooltip(
-                        "How pipeline tools (Kraken2, fastp, BLAST, etc.) are "
-                        "supplied to the Nextflow run. "
-                        "Conda: builds isolated environments per tool from a "
-                        "lockfile -- the canonical setup for nanometanf and "
-                        "the only profile this project tests against. "
-                        "Docker: pulls pre-built images; faster startup but "
-                        "needs Docker Desktop running. "
-                        "Singularity: HPC clusters. "
-                        "Local: tools must already be installed in your PATH.",
-                        target="profile-info"
-                    ),
-                    dbc.FormText("Conda is the canonical setup; switch only if Conda is unavailable")
+                    _label("pipeline-profile-input", "profile-info"),
+                    # No browser persistence of its own: the session draft
+                    # restores an unsaved choice and the dirty check marks it
+                    # Modified (with persistence a reload showed the unapplied
+                    # engine as unmodified; Task 9 finding C).
+                    _select("pipeline-profile-input"),
+                    _tooltip("pipeline-profile-input", "profile-info"),
+                    _help("pipeline-profile-input"),
                 ], md=12)
             ], className="mb-4"),
-
         ])
     ], className="mb-4", style={"boxShadow": "0 4px 6px rgba(0,0,0,0.1)"})
+
+
+def _input_mode_rows():
+    """The Input Mode Settings heading and its row: processing mode, sample
+    handling (with the auto-detect line) and the sample name."""
+    return html.Div([
+        dbc.Row([
+            dbc.Col([
+                html.Div([
+                    html.I(className="bi bi-sliders me-2", style={"fontSize": "16px"}),
+                    html.Strong("Input Mode Settings", className="mb-0 d-inline")
+                ], className="d-flex align-items-center mb-2 text-muted"),
+            ], md=12)
+        ]),
+        dbc.Row([
+            dbc.Col([
+                _label("processing-mode-input", "processing-mode-info"),
+                _select("processing-mode-input"),
+                _tooltip("processing-mode-input", "processing-mode-info"),
+                _help("processing-mode-input"),
+            ], md=4),
+            dbc.Col([
+                _label("sample-handling-input", "sample-handling-info"),
+                _select("sample-handling-input"),
+                _tooltip("sample-handling-input", "sample-handling-info"),
+                # Auto-detect preview line, populated by a callback in
+                # config_tab.py from the input folder and the selection.
+                html.Div(id="sample-handling-autodetect", className="mt-1",
+                         children=""),
+                _help("sample-handling-input"),
+            ], md=4),
+            dbc.Col([
+                _label("sample-name-input", "sample-name-info"),
+                dbc.Input(id="sample-name-input", type="text",
+                          value=_spec("sample-name-input").default,
+                          placeholder=_spec("sample-name-input").placeholder),
+                _tooltip("sample-name-input", "sample-name-info"),
+                _help("sample-name-input"),
+            ], md=4, id="sample-name-col")
+        ], className="mb-4"),
+    ])
 
 
 def _confirmation_testing_card():
@@ -415,196 +309,74 @@ def _confirmation_testing_card():
             html.I(className="bi bi-info-circle text-muted ms-2",
                    id="validation-section-info",
                    style={"fontSize": "0.85rem", "cursor": "help"}),
-            dbc.Tooltip(
-                "After initial species identification, confirmation testing "
-                "compares DNA sequences against known reference genomes to "
-                "verify results. This reduces false positives.",
-                target="validation-section-info",
-            ),
+            dbc.Tooltip(CONFIRMATION_TOOLTIP, target="validation-section-info"),
         ]),
         dbc.CardBody([
             dbc.Row([
                 dbc.Col([
-                    # Enabled by default. The on-demand validation
-                    # path now uses ``nextflow run -resume`` against
-                    # nanometanf so previously-validated taxids hit
-                    # the work cache and only the new pair runs --
-                    # cheap enough to be on by default. Operators
-                    # who want pure classification can still toggle
-                    # this off.
-                    dbc.Switch(
-                        id="blast-validation-input",
-                        label="Enable confirmation testing",
-                        value=True
-                    ),
-                    dbc.FormText("Double-check detected species against reference genomes")
+                    # On by default: on-demand validation resumes against the
+                    # pipeline's work cache, so only new pairs run.
+                    _switch("blast-validation-input"),
+                    _help("blast-validation-input"),
                 ], md=4),
                 dbc.Col([
-                    dbc.Label([
-                        "Confirmation Method ",
-                        html.I(className="bi bi-info-circle text-muted ms-1",
-                               id="validation-method-info"),
-                    ], html_for="validation-method-input"),
+                    _label("validation-method-input", "validation-method-info"),
+                    # minimap2 is the default: fast, ONT-optimised, with
+                    # coverage plots; BLAST is 5-10x slower per pair.
                     dcc.Dropdown(
                         id="validation-method-input",
-                        options=[
-                            {"label": "Genome alignment (recommended)", "value": "minimap2"},
-                            {"label": "Sequence search", "value": "blast"},
-                            {"label": "Both (highest confidence, 2x compute)", "value": "both"}
-                        ],
-                        # Default to minimap2: fast, ONT-optimised,
-                        # gives coverage-depth plots + mapping
-                        # confidence. BLAST is more thorough but
-                        # 5-10x slower per pair. Operators can
-                        # switch to "Both" when sample volume is
-                        # low and final-confidence matters.
-                        value="minimap2",
+                        options=_options("validation-method-input"),
+                        value=_spec("validation-method-input").default,
                         clearable=False
                     ),
-                    dbc.Tooltip(
-                        "Sequence search (BLAST) checks individual DNA reads against "
-                        "a reference. Genome alignment (minimap2) maps reads to a full "
-                        "genome. Using both gives the highest confidence.",
-                        target="validation-method-info"
-                    )
+                    _tooltip("validation-method-input", "validation-method-info"),
                 ], md=4),
                 dbc.Col([
-                    dbc.Label([
-                        "Strictness Filter ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="evalue-info")
-                    ], html_for="e-value-cutoff-input"),
-                    dbc.Input(
-                        id="e-value-cutoff-input",
-                        type="number",
-                        min=0,
-                        max=1,
-                        step="any",
-                        value=0.01
-                    ),
-                    dbc.FormText("0.01 is recommended"),
-                    dbc.Tooltip(
-                        "Controls how strict sequence matching is. "
-                        "Lower values are stricter (fewer false positives). "
-                        "0.01 is recommended for most uses.",
-                        target="evalue-info"
-                    )
+                    _label("e-value-cutoff-input", "evalue-info"),
+                    _number("e-value-cutoff-input"),
+                    _help("e-value-cutoff-input"),
+                    _tooltip("e-value-cutoff-input", "evalue-info"),
                 ], md=4)
             ]),
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Sequencing Platform ",
-                        html.I(className="bi bi-info-circle text-muted ms-1",
-                               id="minimap2-preset-info"),
-                    ], html_for="minimap2-preset-input"),
-                    dbc.Select(
-                        id="minimap2-preset-input",
-                        # Options must stay within nanometanf's schema enum
-                        # (map-ont / map-pb / map-hifi). An "sr" option for
-                        # short amplicons was offered here earlier but the
-                        # pipeline rejects it at launch, so the choice was
-                        # silently coerced back to map-ont -- a control that
-                        # does nothing. Nanopore amplicons keep the ONT error
-                        # profile regardless of length, so map-ont is the
-                        # correct preset for them.
-                        options=[
-                            {"label": "Oxford Nanopore (default)", "value": "map-ont"},
-                            {"label": "PacBio HiFi", "value": "map-hifi"},
-                            {"label": "PacBio CLR", "value": "map-pb"}
-                        ],
-                        value="map-ont"
-                    ),
-                    dbc.FormText("Select your sequencing instrument type "
-                                 "(also correct for short ONT amplicons)"),
-                    dbc.Tooltip(
-                        "Choose the sequencing technology that produced your "
-                        "data. Nanopore amplicons under 500 bp also use the "
-                        "Oxford Nanopore preset: read length does not change "
-                        "the error profile the aligner tunes for.",
-                        target="minimap2-preset-info"
-                    )
+                    _label("minimap2-preset-input", "minimap2-preset-info"),
+                    # Options stay within nanometanf's schema enum (map-ont /
+                    # map-pb / map-hifi): an "sr" option was rejected at launch
+                    # and silently coerced back to map-ont. Nanopore amplicons
+                    # keep the ONT error profile, so map-ont is right for them.
+                    _select("minimap2-preset-input"),
+                    _help("minimap2-preset-input"),
+                    _tooltip("minimap2-preset-input", "minimap2-preset-info"),
                 ], md=6),
                 dbc.Col([
-                    dbc.Label([
-                        "Alignment Confidence ",
-                        html.I(className="bi bi-info-circle text-muted ms-1", id="mapq-info")
-                    ], html_for="minimap2-min-mapq-input"),
-                    dbc.Input(
-                        id="minimap2-min-mapq-input",
-                        type="number",
-                        min=0,
-                        max=60,
-                        step=1,
-                        value=30
-                    ),
-                    dbc.FormText("30 is recommended (scale 0-60)"),
-                    dbc.Tooltip(
-                        "Minimum confidence score (0-60) for genome alignments. "
-                        "Higher values keep only highly confident matches. "
-                        "30 is recommended; use 0 to accept all.",
-                        target="mapq-info"
-                    )
+                    _label("minimap2-min-mapq-input", "mapq-info"),
+                    _number("minimap2-min-mapq-input"),
+                    _help("minimap2-min-mapq-input"),
+                    _tooltip("minimap2-min-mapq-input", "mapq-info"),
                 ], md=6)
             ], className="mt-3"),
-            # Percent-identity threshold (moved here from the Read Filtering
-            # card on 2026-05-31 so every validation control lives together)
-            # and the minimum-read gate for the on-demand Validate button.
+            # The percent-identity threshold (moved here from Read Filtering
+            # on 2026-05-31) and the minimum-read gate of on-demand Validate.
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Validation identity threshold (%) ",
-                        html.I(className="bi bi-info-circle text-muted ms-1",
-                               id="validation-identity-info"),
-                    ], html_for="validation-identity-input"),
-                    dbc.Input(
-                        id="validation-identity-input",
-                        type="number",
-                        min=0,
-                        max=100,
-                        step=1,
-                        value=90,
-                    ),
-                    dbc.FormText("Percent identity required to confirm a read (try 80 for amplicons)"),
-                    dbc.Tooltip(
-                        "Minimum percent identity for a read to "
-                        "count as confirming validation. The 90% "
-                        "default is hard for short ONT reads to "
-                        "clear because Q-score noise hits short "
-                        "reads proportionally harder. Try 80% for "
-                        "amplicons.",
-                        target="validation-identity-info",
-                    ),
+                    _label("validation-identity-input", "validation-identity-info"),
+                    _number("validation-identity-input"),
+                    _help("validation-identity-input"),
+                    _tooltip("validation-identity-input", "validation-identity-info"),
                 ], md=6),
                 dbc.Col([
-                    dbc.Label([
-                        "Minimum reads to offer validation ",
-                        html.I(className="bi bi-info-circle text-muted ms-1",
-                               id="min-reads-for-validation-info"),
-                    ], html_for="min-reads-for-validation-input"),
-                    dbc.Input(
-                        id="min-reads-for-validation-input",
-                        type="number",
-                        min=1,
-                        step=1,
-                        value=50,
-                    ),
-                    dbc.FormText("On-demand Validate appears once an organism has this many reads"),
-                    dbc.Tooltip(
-                        "An organism must have at least this many classified "
-                        "reads before the on-demand Validate action is offered "
-                        "on the Organisms tab. Too few reads give an unreliable "
-                        "alignment. Default: 50.",
-                        target="min-reads-for-validation-info",
-                    ),
+                    _label("min-reads-for-validation-input",
+                           "min-reads-for-validation-info"),
+                    _number("min-reads-for-validation-input"),
+                    _help("min-reads-for-validation-input"),
+                    _tooltip("min-reads-for-validation-input",
+                             "min-reads-for-validation-info"),
                 ], md=6),
             ], className="mt-3"),
             dbc.Row([
                 dbc.Col([
-                    dbc.Label([
-                        "Reference Genome Storage ",
-                        html.I(className="bi bi-info-circle text-muted ms-1",
-                               id="genome-cache-info"),
-                    ], html_for="genome-cache-dir-input"),
+                    _label("genome-cache-dir-input", "genome-cache-info"),
                     dbc.Input(
                         id="genome-cache-dir-input",
                         # Validators walk the filesystem; fire on blur/Enter,
@@ -612,23 +384,15 @@ def _confirmation_testing_card():
                         debounce=True,
                         type="text",
                         value="",
-                        placeholder="Path to genome cache (default: the data directory)"
+                        placeholder=_spec("genome-cache-dir-input").placeholder,
                     ),
-                    dbc.FormText("Where downloaded reference genomes are stored on this computer"),
-                    dbc.Tooltip(
-                        "Folder where reference genomes are cached locally. "
-                        "These are downloaded once and reused across analyses.",
-                        target="genome-cache-info"
-                    )
+                    _help("genome-cache-dir-input"),
+                    _tooltip("genome-cache-dir-input", "genome-cache-info"),
                 ], md=12)
             ], className="mt-3"),
             html.Div([
                 html.I(className="bi bi-info-circle me-2"),
-                html.Span(
-                    "Reference genomes are downloaded in the Watchlist & Preparation tab, "
-                    "where you also enable the organisms you want to monitor.",
-                    className="text-muted small"
-                )
+                html.Span(CONFIRMATION_NOTE, className="text-muted small")
             ], className="mt-2")
         ])
     ], className="mb-4", style={"boxShadow": "0 4px 6px rgba(0,0,0,0.1)"})
@@ -639,55 +403,32 @@ def _pipeline_source_item():
     return dbc.AccordionItem([
         dbc.Row([
             dbc.Col([
-                dbc.Label([
-                    "Pipeline Location ",
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="pipeline-source-info")
-                ], html_for="pipeline-source-type-input"),
-                dbc.Select(
-                    id="pipeline-source-type-input",
-                    options=[
-                        {"label": "Remote (GitHub)", "value": "remote"},
-                        {"label": "Local Path", "value": "local"}
-                    ],
-                    value="remote"
-                ),
-                dbc.FormText("Where to load the nanometanf pipeline from"),
-                dbc.Tooltip(
-                    "Remote: Downloads from GitHub (requires internet). "
-                    "Local: Use a local copy of the pipeline.",
-                    target="pipeline-source-info"
-                )
+                _label("pipeline-source-type-input", "pipeline-source-info"),
+                _select("pipeline-source-type-input"),
+                _help("pipeline-source-type-input"),
+                _tooltip("pipeline-source-type-input", "pipeline-source-info"),
             ], md=4),
             dbc.Col([
-                dbc.Label([
-                    "Branch/Version ",
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="pipeline-branch-info")
-                ], html_for="pipeline-branch-input"),
-                dbc.Select(
-                    id="pipeline-branch-input",
-                    options=[
-                        {"label": "master (Stable)", "value": "master"},
-                        {"label": "dev (Development)", "value": "dev"}
-                    ],
-                    value="dev"
-                ),
-                dbc.FormText("Pipeline version to use"),
-                dbc.Tooltip(
-                    "master: Stable release, recommended for production. "
-                    "dev: Latest features, may be less stable.",
-                    target="pipeline-branch-info"
-                )
+                _label("pipeline-branch-input", "pipeline-branch-info"),
+                _select("pipeline-branch-input"),
+                _help("pipeline-branch-input"),
+                _tooltip("pipeline-branch-input", "pipeline-branch-info"),
             ], md=4, id="pipeline-branch-col"),
             dbc.Col([
+                # The label's words and the help follow the source kind
+                # (toggle_pipeline_source_fields): a repository URL from a
+                # configuration file is named as one (CFG-65).
                 dbc.Label([
-                    "Local Pipeline Path ",
-                    html.Span(id="pipeline-path-status", className="ms-1")
+                    html.Span(_spec("pipeline-local-path-input").label,
+                              id="pipeline-local-path-label"),
+                    " ",
+                    html.Span(id="pipeline-path-status", className="ms-1"),
                 ], html_for="pipeline-local-path-input"),
                 dbc.InputGroup([
                     dbc.Input(
                         id="pipeline-local-path-input",
                         type="text",
-                        placeholder="/path/to/nanometanf"
+                        placeholder=_spec("pipeline-local-path-input").placeholder,
                     ),
                     dbc.Button(
                         [html.I(className="bi bi-folder2-open me-1"), "Browse"],
@@ -696,21 +437,18 @@ def _pipeline_source_item():
                         outline=True
                     )
                 ]),
-                dbc.FormText("Path to local nanometanf directory (must contain main.nf)")
+                _help("pipeline-local-path-input", id="pipeline-local-path-help"),
             ], md=4, id="pipeline-local-path-col", style={"display": "none"})
         ]),
-        # Note: offline mode is toggled from the header (live, with immediate
-        # effect and persistence) rather than buried here -- see the
-        # offline-mode-toggle switch and set_offline_mode callback.
-        dbc.FormText(
-            "Tip: toggle Offline mode from the switch in the header bar.",
-            className="mt-2 d-block",
-        ),
+        # Offline mode is toggled from the header (live, with immediate
+        # effect and persistence) -- see the offline-mode-toggle switch and
+        # the set_offline_mode callback.
+        dbc.FormText(PIPELINE_SOURCE_NOTE, className="mt-2 d-block"),
     ], title="Pipeline Source")
 
 
 def _database_settings_item():
-    """Advanced: database notes (taxonomy auto-detected) + hidden compat field."""
+    """Advanced: database notes (taxonomy is detected from the database)."""
     return dbc.AccordionItem([
         dbc.Row([
             dbc.Col([
@@ -718,273 +456,82 @@ def _database_settings_item():
                     html.I(className="bi bi-info-circle text-info me-2"),
                     html.Span(
                         "Taxonomy mapping is handled automatically. "
-                        "Database downloads are available in the Watchlist & Preparation tab.",
+                        "Databases are prepared in advance; set its folder in Species Identification Database above.",
                         className="text-muted small"
                     )
                 ], className="mt-2"),
             ], md=12),
         ]),
-        # Hidden input to maintain backward compatibility
     ], title="Database Settings")
+
+
+def _number_col(widget, info_id, md):
+    """A number field's column: label, input, help and tooltip."""
+    return dbc.Col([
+        _label(widget, info_id),
+        _number(widget),
+        _help(widget),
+        _tooltip(widget, info_id),
+    ], md=md)
+
+
+def _switch_col(widget, info_id, md, badge_color=None):
+    """A switch with its info icon (and badge) on one line, then its help
+    and tooltip."""
+    spec = _spec(widget)
+    line = [_switch(widget, className="mt-3"), _info(info_id)]
+    if spec.badge:
+        line.append(dbc.Badge(spec.badge, color=badge_color, className="ms-2",
+                              style={"fontSize": "0.65rem"}))
+    return dbc.Col([
+        html.Div(line, className="d-flex align-items-center"),
+        _help(widget),
+        _tooltip(widget, info_id),
+    ], md=md)
 
 
 def _processing_settings_item():
     """Advanced: run-level processing knobs."""
+    # The run name moved to Essential Settings. The former "Check Interval"
+    # field was retired in the round-5 audit (C1): real-time intake is
+    # event-driven (watchPath) and the value reached only a logged legacy
+    # parameter.
     return dbc.AccordionItem([
-        # Note: the run name (analysis_name) moved to Essential Settings -- it
-        # now names this run's results folder.
-        # The former "Check Interval" field was retired in the round-5 audit
-        # (C1): real-time intake is event-driven (Nextflow watchPath) and the
-        # value reached only a logged legacy parameter, so it changed nothing.
         dbc.Row([
-            dbc.Col([
-                dbc.Label([
-                    "Realtime Timeout (minutes) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="realtime-timeout-minutes-info")
-                ], html_for="realtime-timeout-minutes-input"),
-                dbc.Input(
-                    id="realtime-timeout-minutes-input",
-                    type="number",
-                    min=1,
-                    max=10080,
-                    step=1,
-                    value=60,
-                    placeholder="Leave empty to run indefinitely"
-                ),
-                dbc.FormText(
-                    "Stop watching once no new file has arrived for this many minutes "
-                    "plus a grace period (5 minutes unless realtime_processing_grace_period "
-                    "is set in the config file). Every detected file resets the clock. "
-                    "Empty = watch until manually stopped."
-                ),
-                dbc.Tooltip(
-                    "Only applies in real-time mode. nanometanf checks the time since the last "
-                    "detected FASTQ file and stops once it exceeds --realtime_timeout_minutes plus "
-                    "the grace period; a run whose files keep arriving is never cut off. Needs "
-                    "nanometanf with the inactivity timer (2026-09-02 or later); older versions "
-                    "treat the value as a wall-clock cap from the start of monitoring. Default 60; "
-                    "clear the field for no timeout.",
-                    target="realtime-timeout-minutes-info"
-                )
-            ], md=6),
-            dbc.Col([
-                dbc.Label([
-                    "Skip pre-existing files older than (minutes) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="max-file-age-info")
-                ], html_for="max-file-age-input"),
-                dbc.Input(
-                    id="max-file-age-input",
-                    type="number",
-                    min=0,
-                    step=1,
-                    value=None,
-                    placeholder="Empty = process every file"
-                ),
-                dbc.FormText(
-                    "Realtime only. Files already in the folder at Start and "
-                    "older than this are not processed; files arriving during "
-                    "the run always are."
-                ),
-                dbc.Tooltip(
-                    "Only applies in real-time mode. At Start the pipeline lists "
-                    "the files already present and skips those whose modification "
-                    "time is older than this many minutes, so a fresh run does "
-                    "not reprocess stale data left in the input folder. Files "
-                    "that arrive while the run is watching are new by definition "
-                    "and are always processed. Leave empty to process everything "
-                    "(demo and archived data); set e.g. 1440 for one day.",
-                    target="max-file-age-info"
-                )
-            ], md=6)
+            _number_col("realtime-timeout-minutes-input",
+                        "realtime-timeout-minutes-info", 6),
+            _number_col("max-file-age-input", "max-file-age-info", 6),
         ], className="mb-3"),
         dbc.Row([
-            dbc.Col([
-                dbc.Label([
-                    "Minimum Detection Count ",
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="min-reads-info")
-                ], html_for="min-reads-per-level-input"),
-                dbc.Input(
-                    id="min-reads-per-level-input",
-                    type="number",
-                    min=1,
-                    step=1,
-                    value=10
-                ),
-                dbc.FormText("Hide organisms detected fewer times than this"),
-                dbc.Tooltip(
-                    "Organisms detected fewer times than this value are hidden "
-                    "from the classification charts. Higher values reduce noise "
-                    "but may hide rare species. Default: 10.",
-                    target="min-reads-info"
-                )
-            ], md=6),
-            dbc.Col([
-                html.Div([
-                    dbc.Switch(
-                        id="memory-mapping-input",
-                        label="Low-memory mode",
-                        value=True,
-                        className="mt-3"
-                    ),
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="memory-mapping-info"),
-                    dbc.Badge("Recommended", color="success", className="ms-2",
-                              style={"fontSize": "0.65rem"}),
-                ], className="d-flex align-items-center"),
-                dbc.FormText("Uses less memory; recommended for laptops and field computers"),
-                dbc.Tooltip(
-                    "When enabled, the species database is read from disk instead of "
-                    "being loaded entirely into memory. Recommended for portable "
-                    "computers and large databases.",
-                    target="memory-mapping-info"
-                )
-            ], md=6)
+            _number_col("min-reads-per-level-input", "min-reads-info", 6),
+            _switch_col("memory-mapping-input", "memory-mapping-info", 6,
+                        badge_color="success"),
         ], className="mb-3"),
         dbc.Row([
+            _switch_col("enable-assembly-input", "enable-assembly-info", 6,
+                        badge_color="warning"),
             dbc.Col([
-                html.Div([
-                    dbc.Switch(
-                        id="enable-assembly-input",
-                        label="Assemble reads into contigs",
-                        value=False,
-                        className="mt-3"
-                    ),
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="enable-assembly-info"),
-                    dbc.Badge("Experimental", color="warning", className="ms-2",
-                              style={"fontSize": "0.65rem"}),
-                ], className="d-flex align-items-center"),
-                dbc.FormText("Adds a metagenome assembly step. The Reports tab "
-                             "shows the assembly, or why there is none. In a "
-                             "live run the reads accumulate and it re-assembles "
-                             "as depth grows."),
-                dbc.Tooltip(
-                    "Runs the pipeline's experimental assembly step on the "
-                    "filtered reads. Flye runs in metagenome mode, so mixed "
-                    "communities assemble per organism. Adds substantial "
-                    "runtime and memory; contigs and assembly statistics are "
-                    "written to the results directory.",
-                    target="enable-assembly-info"
-                )
-            ], md=6),
-            dbc.Col([
-                dbc.Label([
-                    "Assembler ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="assembler-info"),
-                ], html_for="assembler-input"),
+                _label("assembler-input", "assembler-info"),
                 # Miniasm was withdrawn on 2026-09-04, as fastp was from the
-                # QC select. It writes no canonical output, so choosing it
-                # produced nothing on the Reports tab the form named; and it
-                # has no bioconda build for Apple Silicon, so on this hardware
-                # its conda environment cannot even be created (assembly
-                # audit, 2026-09-03). A config file may still request it.
-                dbc.Select(
-                    id="assembler-input",
-                    options=[
-                        {"label": "Flye (metagenome mode, with statistics)", "value": "flye"},
-                    ],
-                    value="flye"
-                ),
-                dbc.FormText("Only used when assembly is enabled"),
-                dbc.Tooltip(
-                    "Flye produces polished contigs and the assembly "
-                    "statistics the Reports tab displays. It runs in "
-                    "metagenome mode.",
-                    target="assembler-info"
-                )
+                # QC select: it writes no canonical output and has no bioconda
+                # build for Apple Silicon. A config file may still request it.
+                _select("assembler-input"),
+                _help("assembler-input"),
+                _tooltip("assembler-input", "assembler-info"),
             ], md=6)
         ]),
         dbc.Row([
             dbc.Col([
-                dbc.Label([
-                    "Assemble ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="assembly-scope-info")
-                ], html_for="assembly-scope-input"),
-                dbc.Select(
-                    id="assembly-scope-input",
-                    options=[
-                        {"label": "The whole sample", "value": "metagenome"},
-                        {"label": "A detected watchlist organism", "value": "targeted"},
-                        {"label": "Both", "value": "both"},
-                    ],
-                    value="metagenome"
-                ),
-                dbc.FormText("Targeted assembly needs confirmation testing on, "
-                             "to select the organism's reads"),
-                dbc.Tooltip(
-                    "Targeted assembles the reads assigned to an organism the "
-                    "run detected, as contig-level evidence beside the "
-                    "confirmation results. It reuses the reads confirmation "
-                    "testing extracts, so it needs that switched on. Whole "
-                    "sample assembles everything for exploration.",
-                    target="assembly-scope-info"
-                )
+                _label("assembly-scope-input", "assembly-scope-info"),
+                _select("assembly-scope-input"),
+                _help("assembly-scope-input"),
+                _tooltip("assembly-scope-input", "assembly-scope-info"),
             ], md=3),
-            dbc.Col([
-                dbc.Label([
-                    "Minimum depth to assemble ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="assembly-min-depth-info")
-                ], html_for="assembly-min-depth-input"),
-                dbc.Input(
-                    id="assembly-min-depth-input",
-                    type="number", min=0, max=1000, step=1, value=30
-                ),
-                dbc.FormText("Below this the run records why it declined, "
-                             "rather than producing fragments"),
-                dbc.Tooltip(
-                    "A usable draft of a bacterial genome needs roughly 30x "
-                    "coverage. Below the floor the pipeline writes what it "
-                    "measured -- the depth reached, the reference size and "
-                    "how much more sequence is needed -- and the Reports tab "
-                    "shows that instead of contigs. On shallow metagenomic "
-                    "input declining is the normal answer, not an error.",
-                    target="assembly-min-depth-info"
-                )
-            ], md=3),
-            dbc.Col([
-                dbc.Label([
-                    "Re-assemble every (files) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="assembly-batch-interval-info")
-                ], html_for="assembly-batch-interval-input"),
-                dbc.Input(
-                    id="assembly-batch-interval-input",
-                    type="number", min=0, max=1000, step=1, value=10
-                ),
-                dbc.FormText("Real-time only. 0 assembles once, at the end"),
-                dbc.Tooltip(
-                    "In a live run the sample's reads accumulate and the "
-                    "assembly is re-attempted every this many files, so it "
-                    "happens when the depth allows rather than at a moment "
-                    "you have to pick. An attempt is skipped if the reads "
-                    "have not grown much since the last one, and a final "
-                    "attempt always runs when the session ends.",
-                    target="assembly-batch-interval-info"
-                )
-            ], md=3),
-            dbc.Col([
-                html.Div([
-                    dbc.Switch(
-                        id="assembly-allow-low-depth-input",
-                        label="Assemble below the floor anyway",
-                        value=False,
-                        className="mt-3"
-                    ),
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="assembly-allow-low-depth-info"),
-                ], className="d-flex align-items-center"),
-                dbc.FormText("Results are labelled as fragments, not genomes"),
-                dbc.Tooltip(
-                    "Produces contigs even when coverage is too low for a "
-                    "genome. Everything it writes is marked as a low-depth "
-                    "draft so no report can present it as an assembled "
-                    "organism. Use it to inspect what is there, not to "
-                    "report a result.",
-                    target="assembly-allow-low-depth-info"
-                )
-            ], md=3),
+            _number_col("assembly-min-depth-input", "assembly-min-depth-info", 3),
+            _number_col("assembly-batch-interval-input",
+                        "assembly-batch-interval-info", 3),
+            _switch_col("assembly-allow-low-depth-input",
+                        "assembly-allow-low-depth-info", 3),
         ], className="mt-3")
     ], title="Processing Settings")
 
@@ -1003,160 +550,23 @@ def _read_filtering_item():
         dbc.Alert(
             [
                 html.I(className="bi bi-info-circle me-2"),
-                html.Strong("For amplicon or short-read protocols: "),
-                "lower the length filter. The defaults below assume ONT "
-                "whole-genome reads (5-50 kb). The validation identity "
-                "threshold is in the Confirmation Testing section above.",
+                html.Strong(READ_FILTERING_LEAD),
+                READ_FILTERING_NOTE,
             ],
             color="light",
             className="small py-2 mb-3 border",
         ),
-
         # Row 1: chopper / filtlong length filters
         dbc.Row([
-            dbc.Col([
-                dbc.Label([
-                    "Minimum read length (bp) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="chopper-minlength-info"),
-                ], html_for="chopper-minlength-input"),
-                dbc.Input(
-                    id="chopper-minlength-input",
-                    type="number",
-                    min=1,
-                    max=50000,
-                    step=1,
-                    value=1000,
-                ),
-                dbc.FormText("Reads shorter than this are dropped (set to 100 for V3-V4 amplicons; 1 disables); applies to the next Start"),
-                dbc.Tooltip(
-                    "chopper --minlength (fastp --length_required when a config file selects fastp). Default 1000 is "
-                    "tuned for whole-genome ONT reads. For V3-V4 "
-                    "(~460 bp) set to 100; for ITS/16S amplicons "
-                    "use 250-500. Set to 1 to disable length "
-                    "filtering (the pipeline rejects 0).",
-                    target="chopper-minlength-info",
-                ),
-            ], md=3),
-            dbc.Col([
-                dbc.Label([
-                    "Minimum mean read quality (Q) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="chopper-quality-info"),
-                ], html_for="chopper-quality-input"),
-                dbc.Input(
-                    id="chopper-quality-input",
-                    type="number",
-                    min=0,
-                    max=50,
-                    step=1,
-                    value=10,
-                ),
-                dbc.FormText("Per-read mean Q-score threshold (lower for short ONT reads)"),
-                dbc.Tooltip(
-                    "chopper --quality (fastp --average_qual when a config file selects fastp). ONT short-read "
-                    "Q-scores trend lower than long-read because "
-                    "the Q-score ramp-up region is a larger "
-                    "fraction of a short read. Try 7 for amplicons.",
-                    target="chopper-quality-info",
-                ),
-            ], md=3),
-            dbc.Col([
-                dbc.Label([
-                    "Filtlong minimum length (bp) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="filtlong-minlength-info"),
-                ], html_for="filtlong-minlength-input"),
-                dbc.Input(
-                    id="filtlong-minlength-input",
-                    type="number",
-                    min=1,
-                    max=50000,
-                    step=1,
-                    value=1000,
-                ),
-                dbc.FormText("Only used when QC tool is filtlong (above)"),
-                dbc.Tooltip(
-                    "Filtlong's --min_length filter. Same "
-                    "amplicon guidance as chopper_minlength: "
-                    "100 for V3-V4, 250-500 for ITS/16S.",
-                    target="filtlong-minlength-info",
-                ),
-            ], md=3),
-            dbc.Col([
-                dbc.Label([
-                    "Maximum read length (bp) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="chopper-maxlength-info"),
-                ], html_for="chopper-maxlength-input"),
-                dbc.Input(
-                    id="chopper-maxlength-input",
-                    type="number",
-                    min=1,
-                    step=1,
-                    value=None,
-                    placeholder="no limit",
-                ),
-                dbc.FormText("Reads longer than this are dropped by chopper and filtlong; empty = no limit"),
-                dbc.Tooltip(
-                    "chopper --maxlength / filtlong --max_length. Leave "
-                    "empty to keep every read. Use it to exclude "
-                    "concatemers or off-size reads in amplicon runs. "
-                    "Not applied under fastp, which trims rather than "
-                    "drops.",
-                    target="chopper-maxlength-info",
-                ),
-            ], md=3),
+            _number_col("chopper-minlength-input", "chopper-minlength-info", 3),
+            _number_col("chopper-quality-input", "chopper-quality-info", 3),
+            _number_col("filtlong-minlength-input", "filtlong-minlength-info", 3),
+            _number_col("chopper-maxlength-input", "chopper-maxlength-info", 3),
         ], className="mb-3"),
-
         # Row 2: kraken2 confidence + minimum hit groups
         dbc.Row([
-            dbc.Col([
-                dbc.Label([
-                    "Kraken2 confidence (0.0-1.0) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="kraken2-confidence-info"),
-                ], html_for="kraken2-confidence-input"),
-                dbc.Input(
-                    id="kraken2-confidence-input",
-                    type="number",
-                    min=0,
-                    max=1,
-                    step="any",
-                    value=0.0,
-                ),
-                dbc.FormText("Per-read classification confidence (0 disables)"),
-                dbc.Tooltip(
-                    "Kraken2 --confidence flag. 0 means accept "
-                    "every classification; raise (0.05-0.2) if "
-                    "you see noise in low-abundance taxa. "
-                    "Database-dependent.",
-                    target="kraken2-confidence-info",
-                ),
-            ], md=6),
-            dbc.Col([
-                dbc.Label([
-                    "Kraken2 minimum hit groups ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="kraken2-hitgroups-info"),
-                ], html_for="kraken2-hitgroups-input"),
-                dbc.Input(
-                    id="kraken2-hitgroups-input",
-                    type="number",
-                    min=0,
-                    max=10,
-                    step=1,
-                    value=0,
-                ),
-                dbc.FormText("Hit groups required (0 disables)"),
-                dbc.Tooltip(
-                    "Kraken2 --minimum-hit-groups. Requires at "
-                    "least N distinct k-mer regions to support "
-                    "a classification. Lowers false positives "
-                    "but loses sensitivity on short reads.",
-                    target="kraken2-hitgroups-info",
-                ),
-            ], md=6),
+            _number_col("kraken2-confidence-input", "kraken2-confidence-info", 6),
+            _number_col("kraken2-hitgroups-input", "kraken2-hitgroups-info", 6),
         ]),
     ], title="Read Filtering")
 
@@ -1166,61 +576,22 @@ def _analysis_options_item():
     return dbc.AccordionItem([
         dbc.Row([
             dbc.Col([
-                dbc.Label([
-                    "Quality Filter ",
-                    html.I(className="bi bi-info-circle text-muted ms-1",
-                           id="qc-tool-info"),
-                ], html_for="qc-tool-input"),
-                dbc.Select(
-                    id="qc-tool-input",
-                    options=[
-                        {"label": "chopper (recommended)", "value": "chopper"},
-                        {"label": "filtlong", "value": "filtlong"},
-                    ],
-                    # Operator preference + matches
-                    # nextflow_schema.json default; closes
-                    # P1 #4 from
-                    # docs/audit-2026-04-30-config-tab.md.
-                    value="chopper"
-                ),
-                dbc.FormText("Tool used to filter out low-quality DNA sequences"),
-                dbc.Tooltip(
-                    "Filters low-quality DNA sequences before species "
-                    "identification. chopper is the nanopore-native default; "
-                    "filtlong weights by quality and reads its own minimum "
-                    "length below. fastp is no longer offered here; a config "
-                    "file can still set qc_tool: fastp for the pipeline.",
-                    target="qc-tool-info"
-                )
+                _label("qc-tool-input", "qc-tool-info"),
+                _select("qc-tool-input"),
+                _help("qc-tool-input"),
+                _tooltip("qc-tool-input", "qc-tool-info"),
             ], md=4),
             dbc.Col([
-                dbc.Switch(
-                    id="skip-nanoplot-input",
-                    label="Skip detailed QC report",
-                    value=False,
-                    className="mt-3"
-                ),
-                dbc.FormText("Makes analysis faster but produces fewer quality details")
+                _switch("skip-nanoplot-input", className="mt-3"),
+                _help("skip-nanoplot-input"),
             ], md=4),
             dbc.Col([
-                dbc.Switch(
-                    id="kraken2-incremental-input",
-                    label="Classify in batches (running totals)",
-                    value=True,
-                    className="mt-3"
-                ),
-                # The old label named live mode, the one mode where this
-                # switch has no effect: the pipeline classifies incrementally
-                # whenever real-time mode is set, whatever this says, because
-                # cumulative reporting depends on it. It decides only in batch
-                # mode (round-5 drills, C3). The callback below disables and
-                # forces it on in real time so the form cannot claim
-                # otherwise.
-                dbc.FormText(
-                    id="kraken2-incremental-help",
-                    children="Classifies each batch as it arrives and keeps a "
-                             "running total. Optional in batch mode.",
-                ),
+                _switch("kraken2-incremental-input", className="mt-3"),
+                # The pipeline classifies incrementally whenever real-time
+                # mode is set, so this switch decides only in batch mode
+                # (round-5 drills, C3); sync_incremental_switch_to_mode
+                # disables it, held on, in real time.
+                _help("kraken2-incremental-input", id="kraken2-incremental-help"),
             ], md=4),
         ], className="mb-3"),
         _batch_chunking_row(),
@@ -1232,26 +603,10 @@ def _batch_chunking_row():
     """The chunked-batch-classification switch of the Analysis Options card."""
     return dbc.Row([
         dbc.Col([
-            dbc.Switch(
-                id="batch-chunking-input",
-                label="Chunked batch classification",
-                value=True,
-                className="mt-1"
-            ),
-            # The measured trade-off, so an operator can decide rather
-            # than hand-edit config.yaml: a win on MinKNOW-sized files
-            # and a loss on very small ones (audit
-            # docs/audit/time-to-first-result-2026-09-06.md, criterion A).
-            dbc.FormText(
-                id="batch-chunking-help",
-                children="Classifies each barcode in growing chunks, the "
-                         "first chunk of every barcode first, so every "
-                         "barcode shows a preliminary result early. Right "
-                         "for MinKNOW-sized files (about 4000 reads each); "
-                         "on very small files it widens the spread between "
-                         "barcodes without shortening the wait. Applies to "
-                         "batch mode only.",
-            ),
+            _switch("batch-chunking-input", className="mt-1"),
+            # The measured trade-off, so an operator can decide rather than
+            # hand-edit config.yaml (docs/audit/time-to-first-result-2026-09-06.md).
+            _help("batch-chunking-input", id="batch-chunking-help"),
         ], md=8),
     ], className="mb-3")
 
@@ -1261,107 +616,46 @@ def _analysis_output_rows():
     return html.Div([
         dbc.Row([
             dbc.Col([
-                dbc.Switch(
-                    id="enable-krona-input",
-                    label="Generate interactive taxonomy charts",
-                    value=False,
-                    className="mt-1"
-                ),
-                dbc.FormText("Creates browsable species classification charts (slower)")
+                _switch("enable-krona-input", className="mt-1"),
+                _help("enable-krona-input"),
             ], md=4),
             dbc.Col([
-                dbc.Switch(
-                    id="enable-nanopore-stats-input",
-                    label="Include sequencing quality summary",
-                    value=False,
-                    className="mt-1"
-                ),
-                dbc.FormText("Adds sequencer-specific metrics to the combined report")
+                _switch("enable-nanopore-stats-input", className="mt-1"),
+                _help("enable-nanopore-stats-input"),
             ], md=4),
         ]),
     ])
 
 
 def _display_settings_item():
-    """Advanced: dashboard refresh + alert threshold."""
+    """Advanced: dashboard refresh."""
+    # "Alert Threshold (reads)" (danger_lower_limit) was removed on
+    # 2026-08-14: it had no consumer while its tooltip claimed it changed
+    # detection sensitivity. Alerting follows each watchlist entry's own
+    # alert_threshold, edited in the Watchlist & Preparation tab.
     return dbc.AccordionItem([
         dbc.Row([
-            dbc.Col([
-                dbc.Label([
-                    "Update Interval (seconds) ",
-                    html.I(className="bi bi-info-circle text-muted ms-1", id="update-interval-info")
-                ], html_for="update-interval-input"),
-                dbc.Input(
-                    id="update-interval-input",
-                    type="number",
-                    min=5,
-                    max=300,
-                    step=1,
-                    value=10
-                ),
-                dbc.FormText("How often the dashboard refreshes (5-300 seconds)"),
-                dbc.Tooltip(
-                    "Controls how frequently the dashboard charts and tables update. "
-                    "Lower values show results faster but increase CPU usage. "
-                    "Different from Check Interval which controls pipeline file scanning.",
-                    target="update-interval-info"
-                )
-            ], md=6),
-            # "Alert Threshold (reads)" (danger_lower_limit) was removed on
-            # 2026-08-14. It had no consumer anywhere in the codebase, while
-            # its tooltip promised "Lower values are more sensitive but may
-            # produce false alerts" -- an explicit, false claim about detection
-            # sensitivity on a biothreat tool. Alerting is driven by each
-            # watchlist entry's own alert_threshold, which superseded this
-            # global and left the control stranded. Edit the threshold on the
-            # entry, in the Watchlist & Preparation tab.
+            _number_col("update-interval-input", "update-interval-info", 6),
         ])
     ], title="Display Settings")
 
 
 def _performance_item():
-    """Advanced: CPU cores, dashboard port, temp cleanup."""
+    """Advanced: CPU cores and the dashboard port."""
+    # "Clean temp files" (remove_temp_files) was removed on 2026-08-14:
+    # nothing acted on it, and wiring it to Nextflow's cleanup would have
+    # deleted work directories and broken -resume.
     return dbc.AccordionItem([
         dbc.Row([
             dbc.Col([
-                dbc.Label("CPU Cores", html_for="cores-input"),
-                dbc.Input(
-                    id="cores-input",
-                    type="number",
-                    min=1,
-                    step=1,
-                    value=None,
-                    placeholder="Pipeline default"
-                ),
-                dbc.FormText(
-                    "Upper bound on the CPUs any single pipeline task may "
-                    "request (nanometanf --max_cpus). Kraken2 scales from it. "
-                    "Empty = the pipeline's own default."
-                )
+                _label("cores-input"),
+                _number("cores-input"),
+                _help("cores-input"),
             ], md=4),
             dbc.Col([
-                dbc.Label("Dashboard Port", html_for="gui-port-input"),
-                dbc.Input(
-                    id="gui-port-input",
-                    type="number",
-                    min=1024,
-                    max=65535,
-                    step=1,
-                    value=8050
-                ),
-                dbc.FormText(
-                    "Network port for this web interface (default: 8050). "
-                    "Takes effect on the next application launch -- the "
-                    "running server keeps the port it started on."
-                )
+                _label("gui-port-input"),
+                _number("gui-port-input"),
+                _help("gui-port-input"),
             ], md=4),
-            # "Clean temp files" (remove_temp_files) removed 2026-08-14.
-            # The switch promised "Remove after processing" and defaulted to
-            # on, while nothing anywhere acted on the value -- it was only
-            # boolean-normalised in two places. Wiring it to Nextflow's
-            # `cleanup` would have started deleting work directories for every
-            # existing installation and broken -resume, so the honest fix was
-            # to stop promising it. Delete a run's work/ directory by hand, or
-            # set `cleanup` in the pipeline config deliberately.
         ])
     ], title="Performance")

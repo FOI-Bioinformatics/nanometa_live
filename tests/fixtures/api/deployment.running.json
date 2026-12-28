@@ -1,0 +1,52 @@
+{
+  "engines": [
+    {
+      "available": true,
+      "engine": "conda",
+      "label": "Conda environments  (this OS+arch only; ~5 GB bundle)",
+      "platform_lead": "Conda mode -- build platform: Linux x86_64. ",
+      "platform_sentence": "Conda mode -- build platform: Linux x86_64. Pre-warmed conda environments only run on a field machine with the same OS and CPU architecture. For cross-platform deployment, switch to Docker mode above.",
+      "pre_warm_applies": true,
+      "target_platform_applies": false
+    },
+    {
+      "available": true,
+      "engine": "docker",
+      "label": "Docker images  (cross-platform; ~2 GB bundle)",
+      "platform_lead": "Docker mode: ",
+      "platform_sentence": "Docker mode: Bundle ships pre-pulled linux/amd64 images. Field machine needs Docker (Desktop on macOS / Windows, Engine on Linux). Build platform Linux x86_64 pulls images compatible with all three host OSes.",
+      "pre_warm_applies": false,
+      "target_platform_applies": true
+    },
+    {
+      "available": false,
+      "engine": "singularity",
+      "label": "Apptainer/Singularity  (apptainer not detected on build host)",
+      "platform_lead": "Apptainer/Singularity mode: ",
+      "platform_sentence": "Apptainer/Singularity mode: Bundle ships .sif files. Field machine must be Linux (x86_64 or arm64) with Apptainer >=1.0 or Singularity >=3.5 installed. Build platform: Linux x86_64.",
+      "pre_warm_applies": false,
+      "target_platform_applies": true
+    }
+  ],
+  "export_during_run": "An analysis is running: a conda pre-warm or a container pull will compete with it for processor time and network.",
+  "import_refused": "A bundle cannot be imported while an analysis is running: the import replaces the reference genomes, BLAST databases, conda environments, pipeline source and container images the run reads. Stop the run or wait for it to finish.",
+  "interrupted": null,
+  "message": null,
+  "offline": false,
+  "running": {
+    "holder": "dash",
+    "sentence": "A preparation started from Dash is running (Export bundle). Wait for it to finish or cancel it there.",
+    "what": "Export bundle"
+  },
+  "state": "ok",
+  "target_platforms": [
+    {
+      "label": "linux/amd64 (Intel/AMD -- most field machines)",
+      "value": "linux/amd64"
+    },
+    {
+      "label": "linux/arm64 (Jetson, Ampere, Raspberry-class)",
+      "value": "linux/arm64"
+    }
+  ]
+}

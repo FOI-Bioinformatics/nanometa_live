@@ -1,0 +1,25 @@
+{
+  "consensus": {
+    "consensus_message": "Results directory not found. Start or configure a run before validation can produce results.",
+    "consensus_state": "none",
+    "consensus_title": "Results Directory Missing",
+    "criteria_text": "Confirmed: hit rate >= 80% of classified reads, mean identity >= 90% and at least 10 validated reads; coverage results must also cover at least 5% of the reference genome (focused, amplicon-like coverage excepted). Partial: hit rate >= 50%. Low Confidence: below that. Minimap2 alignments with MAPQ >= 10 are counted (pipeline setting minimap2_min_mapq).",
+    "default_key": null,
+    "diagnosis": {
+      "code": "no_results_dir",
+      "detail": "Start or configure a run before validation can produce results.",
+      "headline": "Results directory not found.",
+      "severity": "secondary",
+      "title": "Results Directory Missing"
+    },
+    "groups": [],
+    "horizon_note": null,
+    "message": "Results directory not found. Start or configure a run before validation can produce results.",
+    "rows": [],
+    "sample": "All Samples",
+    "scope_text": "Currently showing: all samples (use the sample selector at the top of the dashboard to narrow to one).",
+    "state": "diagnostic"
+  },
+  "epoch": 7,
+  "results_dir": "/results/demo"
+}

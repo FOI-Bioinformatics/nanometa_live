@@ -279,3 +279,88 @@ def kingdom_hint_for_database(config) -> "Optional[str]":
 
     profile = load_profile_for_db(str((config or {}).get("kraken_db", "")))
     return "Bacteria" if profile.nomenclature is Nomenclature.GTDB else None
+
+
+def loaded_database_generates_gtdb_variants() -> bool:
+    """``generates_gtdb_variants`` of the loaded database's profile (the
+    taxid mapping collection's), True when no profile is loaded.
+
+    No profile means the nomenclature has not been established, which
+    ``generates_gtdb_variants`` counts as UNKNOWN: generate. Returning False
+    there left a grafted GTDB name ("Bacillus_A anthracis") unmatched to its
+    NCBI watchlist name before the database was indexed, and the verdict
+    read ALL CLEAR over the select agent's reads. The one definition the
+    watchlist matcher and the alert path read.
+    """
+    from nanometa_live.core.taxonomy import taxid_mapping
+    collection = taxid_mapping.get_mapping_collection()
+    profile = getattr(collection, "profile", None)
+    if profile is None:
+        return True
+    return bool(profile.generates_gtdb_variants)
+
+
+def loaded_database_taxids_are_ncbi() -> bool:
+    """``taxids_are_ncbi`` of the loaded database's profile (the taxid
+    mapping collection's); False when no profile is loaded, because
+    trusting an unverified taxid names the wrong organism while distrusting
+    a good one only skips a shortcut. The one reading the watchlist matcher,
+    the alert path and the views take."""
+    from nanometa_live.core.taxonomy import taxid_mapping
+    collection = taxid_mapping.get_mapping_collection()
+    profile = getattr(collection, "profile", None)
+    return bool(getattr(profile, "taxids_are_ncbi", False))
+
+
+def loaded_database_flags() -> dict:
+    """The two flags the watched-organism matching reads, as plain data.
+
+    ``{"taxids_are_ncbi": ..., "generates_gtdb_variants": ...}`` from the
+    loaded database's profile, with the defaults of the two readers above
+    when none is loaded. A background worker holds no taxid mapping
+    collection, so the main process reads this and hands it over (Dash's
+    ``main-results-due`` Store); the worker's own reading would be the
+    no-profile default whatever database is loaded.
+    """
+    return {
+        "taxids_are_ncbi": loaded_database_taxids_are_ncbi(),
+        "generates_gtdb_variants": loaded_database_generates_gtdb_variants(),
+    }
+
+
+def mapping_collection_signature(mapping_collection) -> "tuple | None":
+    """What a memo of watched-organism matching keys on for the taxid
+    mappings: the collection's identity and its number of mappings (None
+    without one). A rescan gives a new collection, an extension a new count;
+    neither moves a results file. Shared by the verdict's pathogen memo and
+    the Taxonomy view's memo."""
+    if not mapping_collection:
+        return None
+    return (id(mapping_collection), len(mapping_collection.mappings))
+
+
+def matching_inputs() -> "tuple | None":
+    """What watched-organism matching reads besides the results, the
+    configuration and the watchlist: the taxid mapping collection's signature
+    and the loaded profile's two flags. A mapping generation, a Run All or a
+    profile override moves them and no file the hub watches, so the hub
+    keys its verdict and ``config.changed`` on them (final review of plan
+    4e, B-I1). In-memory reads only; None (logged) when they fail."""
+    from nanometa_live.core.taxonomy import taxid_mapping
+    try:
+        return (mapping_collection_signature(
+                    taxid_mapping.get_mapping_collection()),
+                profile_flags(None))
+    except Exception:  # noqa: BLE001 -- the hub keeps the held value
+        logger.exception("Reading the taxid mappings' signature failed")
+        return None
+
+
+def profile_flags(flags) -> "tuple":
+    """``(taxids_are_ncbi, generates_gtdb_variants)`` from ``flags`` (the
+    mapping ``loaded_database_flags`` returns), or from this process's
+    loaded profile when ``flags`` is None."""
+    if flags is None:
+        flags = loaded_database_flags()
+    return (bool(flags.get("taxids_are_ncbi", False)),
+            bool(flags.get("generates_gtdb_variants", True)))

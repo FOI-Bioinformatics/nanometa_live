@@ -47,7 +47,7 @@ pathogens:
 
   - name: "Orthoflavivirus zikaense"
     names_alt: ["Orthoflavivirus_zikaense", "Zika virus", "ZIKV"]
-    taxid_ncbi: 3048448
+    taxid_ncbi: 3048459
     common_name: "Zika"
     threat_level: "high"
     bsl_level: 2
@@ -58,7 +58,7 @@ pathogens:
 
   - name: "Alphavirus chikungunya"
     names_alt: ["Alphavirus_chikungunya", "chikungunya virus", "CHIKV"]
-    taxid_ncbi: 3426295
+    taxid_ncbi: 3426298
     common_name: "Chikungunya"
     threat_level: "high"
     bsl_level: 2

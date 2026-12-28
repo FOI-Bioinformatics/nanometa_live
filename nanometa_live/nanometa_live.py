@@ -36,7 +36,7 @@ def parse_arguments():
     )
 
     parser.add_argument(
-        "--config", help="Path to a configuration file to load on startup (overrides auto-loaded last session)"
+        "--config", help="Path to an existing configuration file to load on startup"
     )
 
     parser.add_argument(
@@ -158,9 +158,12 @@ def main():
     # too so project-scoped singletons (e.g. the taxid mapper, constructed
     # before a config is loaded) resolve to the same place as config-aware
     # callers via NanometaPaths.
-    # Defaults to ~/nanometa-projects/<name> rather than the working
-    # directory, so a launch from a source checkout does not write results and
-    # .nanometa into it (see resolve_project_dir).
+    # Precedence: --project > environment > the --config file's project_dir
+    # when it is the file's own folder (an imported bundle's <home>/config.yaml
+    # names <home>, where the watchlist was restored) >
+    # ~/nanometa-projects/<name>, never the working directory, so a launch
+    # from a source checkout does not write results and .nanometa into it
+    # (see resolve_project_dir).
     project_dir = resolve_project_dir(
         args.project, config_path=getattr(args, "config", None)
     )
@@ -230,6 +233,12 @@ def main():
         config["results_output_directory"] = os.path.abspath(args.main_dir)
         config["main_dir"] = os.path.abspath(args.main_dir)
         logging.info(f"Results directory set to {args.main_dir}")
+    elif not config.get("results_output_directory"):
+        # The folder the next Start writes to, as Reset, Load and a bundle
+        # import name it (C9). Start writes the key back but nothing keeps
+        # it, so a restart with --config after a run opened on no results.
+        from nanometa_live.app.utils.outdir_resolution import resolve_run_outdir
+        config["results_output_directory"] = resolve_run_outdir(config)
 
     # Make the genome / BLAST cache follow --data-dir. The default in
     # ConfigLoader.create_default_config is the legacy "~/.nanometa"
@@ -253,7 +262,11 @@ def main():
     backend_manager = BackendManager(data_dir)
 
     # Create and start the Dash application
-    app = create_app(config, data_dir, backend_manager)
+    from nanometa_live.app.__main__ import (
+        new_interface_link_for, resolve_server)
+    serve = resolve_server(args.debug, backend_manager)
+    app = create_app(config, data_dir, backend_manager,
+                     new_interface_link=new_interface_link_for(serve))
 
     # Dash resets its own logger to INFO during construction, undoing
     # the WARNING level we set in setup_logging. Re-apply here so the
@@ -267,8 +280,10 @@ def main():
 
     # Start the Dash server
     logging.info(f"Starting Nanometa Live v{__version__} server on port {port}")
-    from nanometa_live.app.__main__ import _run_server
-    _run_server(app, host=args.host, port=port, debug=args.debug)
+    from nanometa_live.app.__main__ import _run_server, boot_source_name
+    _run_server(app, host=args.host, port=port, debug=args.debug,
+                backend_manager=backend_manager, config=config, serve=serve,
+                source_name=boot_source_name(args.config))
 
 
 if __name__ == "__main__":

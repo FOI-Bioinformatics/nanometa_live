@@ -110,8 +110,9 @@ class TestPathogenGenomesJson:
         gm = get_genome_manager(cache_dir=str(tmp_path), offline_mode=True)
 
         out = gm.generate_pathogen_genomes_json(
-            taxids=[2992764709],                       # synthetic NCBI taxid
-            taxid_mapping={2992764709: 4007169},       # -> database node
+            [{"taxid": 2992764709,                     # synthetic NCBI taxid
+              "kraken_taxid": 4007169,                 # -> database node
+              "genome_taxid": 2992764709}],
             output_path=tmp_path / "pathogen_genomes.json",
         )
         assert out is not None, (
@@ -129,7 +130,7 @@ class TestPathogenGenomesJson:
         (tmp_path / "genomes" / "263.fasta").write_text(">X\nACGT\n")
         gm = get_genome_manager(cache_dir=str(tmp_path), offline_mode=True)
         out = gm.generate_pathogen_genomes_json(
-            taxids=[263], taxid_mapping={263: 4007169},
+            [{"taxid": 263, "kraken_taxid": 4007169, "genome_taxid": 263}],
             output_path=tmp_path / "pg.json")
         assert out is not None
         import json

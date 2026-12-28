@@ -122,15 +122,22 @@ def _checkout(tmp_path, version):
 
 class TestCheckPipelineCompatibility:
     def test_ok_at_or_above_floor(self, tmp_path):
-        v = pc.check_pipeline_compatibility(str(_checkout(tmp_path, "1.12.0")))
+        v = pc.check_pipeline_compatibility(str(_checkout(tmp_path, "1.12.1")))
         assert v.status == "ok"
-        assert v.found_version == "1.12.0"
-        assert "1.12.0" in v.message
+        assert v.found_version == "1.12.1"
+        assert "1.12.1" in v.message
 
     def test_dev_checkout_of_the_floor_passes_the_default_floor(self, tmp_path):
-        # nanometanf dev is 1.12.0dev: the checkout the floor names, untagged.
-        v = pc.check_pipeline_compatibility(str(_checkout(tmp_path, "1.12.0dev")))
+        # nanometanf dev is 1.12.1dev: the checkout the floor names, untagged.
+        v = pc.check_pipeline_compatibility(str(_checkout(tmp_path, "1.12.1dev")))
         assert v.status == "ok"
+
+    def test_the_release_before_the_aggregate_carry_over_is_below_the_floor(
+            self, tmp_path):
+        # 1.12.0 does not know --validation_previous_aggregate and would
+        # rebuild the aggregate over the one organism an on-demand check names.
+        v = pc.check_pipeline_compatibility(str(_checkout(tmp_path, "1.12.0")))
+        assert v.status == "too_old"
 
     def test_last_release_is_below_the_floor(self, tmp_path):
         # 1.11.0 refuses a digit-only sample_name and the single-taxid

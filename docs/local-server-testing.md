@@ -26,7 +26,7 @@ conda env list      # expect: nanorunner, nf-core
 
 # nf-core hosts BOTH the Nextflow backend (with a bundled JVM) and the Dash
 # frontend. Confirm the toolchain resolves inside it:
-conda run -n nf-core nextflow -version    # expect 26.04.0+
+conda run -n nf-core nextflow -version    # expect 26.10.8+
 conda run -n nf-core python -c "import dash; print(dash.__version__)"   # 4.x
 ```
 

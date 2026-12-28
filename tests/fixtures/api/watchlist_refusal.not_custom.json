@@ -1,0 +1,6 @@
+{
+  "code": "not_custom",
+  "current": null,
+  "detail": "Only a custom species can be removed; an entry of a watchlist file can be switched off.",
+  "title": "Watchlist not changed"
+}

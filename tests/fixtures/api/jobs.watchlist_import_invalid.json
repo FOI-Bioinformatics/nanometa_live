@@ -1,0 +1,10 @@
+{
+  "cancellable": false,
+  "ended_at": "2026-12-01T08:00:31+00:00",
+  "id": "0123456789abcdef0123456789abcdef",
+  "kind": "watchlist_import",
+  "outcome_text": "Invalid watchlist file: Missing 'pathogens' section; No pathogens defined.",
+  "progress_text": "Validating watchlist...",
+  "started_at": "2026-12-01T08:00:00+00:00",
+  "state": "failed"
+}

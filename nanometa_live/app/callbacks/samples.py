@@ -20,8 +20,7 @@ from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
 from nanometa_live.app.utils.batch_progress import batch_progress
 from nanometa_live.app.utils.debounce import (
-    should_skip_update, get_trigger_type,
-    interval_render_is_redundant, mark_rendered,
+    fp_to_store, interval_tick_is_redundant_store,
 )
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.core.utils.sample_labels import display_sample_name
@@ -193,23 +192,21 @@ def _selector_signature(available_samples, freshness, dataless, progress=None):
 
 
 def register_samples(app, backend_manager):
-    # Per-registration memo of the last rendered selector signature. A closure
-    # rather than module state, so a re-registered app -- every test -- starts
-    # clean.
-    _last_selector_signature: dict = {}
-
     @app.callback(
         [
             Output("available-samples", "data"),
             Output("sample-file-mapping", "data"),
+            Output("samples-rendered-fp", "data"),
         ],
         Input("results-fingerprint", "data"),
         Input("update-interval", "n_intervals"),
         State("app-config", "data"),
         State("available-samples", "data"),
         State("sample-file-mapping", "data"),
+        State("samples-rendered-fp", "data"),
     )
-    def update_available_samples(fingerprint, n_intervals, config, prev_samples, prev_mapping):
+    def update_available_samples(fingerprint, n_intervals, config, prev_samples,
+                                 prev_mapping, rendered_fp=None):
         """
         Detect and update available samples from nanometanf output.
 
@@ -223,13 +220,15 @@ def register_samples(app, backend_manager):
         needs one refresh -- but interval ticks are debounced so they are a
         microsecond short-circuit rather than a full scan.
 
-        Short-circuits with PreventUpdate when the detected sample list and
+        Leaves the two Stores as they are when the detected sample list and
         file mapping have not changed since the previous tick, so identical
         content never re-renders downstream subscribers.
         """
-        if get_trigger_type(dash.ctx) == "interval" and interval_render_is_redundant("available_samples", fingerprint):
+        # An interval tick with nothing new since this tab last scanned. The
+        # fingerprint scanned is kept in the tab's own Store, written with
+        # the answer, so a lost answer is scanned again at the next tick.
+        if interval_tick_is_redundant_store(dash.ctx, rendered_fp, fingerprint):
             raise PreventUpdate
-        mark_rendered("available_samples", fingerprint)
 
         if not config:
             new_samples, new_mapping = ["All Samples"], {}
@@ -254,14 +253,15 @@ def register_samples(app, backend_manager):
         # comparison is intentionally on the wire-format dicts/lists Dash
         # sees; identical content means subscribers will not re-render.
         if new_samples == (prev_samples or []) and new_mapping == (prev_mapping or {}):
-            raise PreventUpdate
+            return no_update, no_update, fp_to_store(fingerprint)
 
-        return new_samples, new_mapping
+        return new_samples, new_mapping, fp_to_store(fingerprint)
 
     @app.callback(
         [
             Output("sample-selector", "options"),
             Output("sample-selector", "value"),
+            Output("sample-selector-signature", "data"),
         ],
         Input("available-samples", "data"),
         Input("sample-freshness", "data"),
@@ -271,9 +271,11 @@ def register_samples(app, backend_manager):
         # manifest's failed_samples can be read. It must not re-trigger the
         # selector on every config write.
         State("app-config", "data"),
+        State("sample-selector-signature", "data"),
     )
     def update_sample_selector_options(available_samples, freshness, current_value,
-                                       file_mapping, config=None):
+                                       file_mapping, config=None,
+                                       rendered_signature=None):
         """
         Update sample selector dropdown options.
 
@@ -304,16 +306,26 @@ def register_samples(app, backend_manager):
         except Exception:
             progress = None
 
-        # Rebuild the options only when they would actually differ. The
-        # freshness age ticks every second, so without this the dropdown was
-        # rewritten on every poll, leaving the component permanently pending
-        # -- and Dash defers every callback keyed on a pending component, so
-        # the selected-sample store and the dashboard metric tiles were
-        # starved for whole runs (2026-08-19).
-        signature = _selector_signature(available_samples, freshness, dataless, progress)
-        if signature == _last_selector_signature.get("v"):
+        # Rebuild the options only when the signature differs from the one
+        # this tab last rendered (its own sample-selector-signature Store; a
+        # closure value served every tab of the process and left the others
+        # on their old options, 2026-11-28). A dropdown rewritten on every
+        # poll stays pending, and Dash defers every callback keyed on a
+        # pending component: the selected-sample store and the dashboard
+        # metric tiles were starved for whole runs (2026-08-19).
+        #
+        # The freshness column of the signature is constant: it is given the
+        # map's epoch timestamps, which _freshness_bucket reads as ages, so
+        # every sample with data reads "stale" there and a change of band
+        # alone does not rebuild the options (the label's band lags until
+        # another change). Kept on purpose: following the bands rebuilds the
+        # options on about every tick at 24 and 96 barcodes. Do not change it
+        # without measuring the rebuild rate in a browser; pinned by
+        # tests/test_sample_selector_per_tab.py.
+        signature = [list(row) for row in _selector_signature(
+            available_samples, freshness, dataless, progress)]
+        if signature == rendered_signature:
             raise PreventUpdate
-        _last_selector_signature["v"] = signature
 
         options = []
         for sample in available_samples:
@@ -335,9 +347,9 @@ def register_samples(app, backend_manager):
 
         # Reset to 'All Samples' if current selection is no longer valid
         if current_value and current_value not in available_samples:
-            return options, "All Samples"
+            return options, "All Samples", signature
 
-        return options, no_update
+        return options, no_update, signature
 
     @app.callback(
         Output("sample-freshness", "data"),

@@ -1,10 +1,10 @@
-dash>=4.0.0
+dash>=4.0.0,<4.2  # with 4.2, seven browser tests of Dash tabs fail (4.1.0 passes them); 4.3 imports pydantic itself; with 4.4 and 4.5 the background-job tests fail. Measured 2026-12-14
 dash-ag-grid>=31.0.0
 dash-bootstrap-components>=1.7.1
 dash-daq>=0.6.0
 pandas>=2.2.3
 numpy>=2.0.0  # 1.x is EOL (1.26 ended Sep 2025); suite is tested on numpy 2.x
-plotly>=6.0.0
+plotly>=6.7.0,<6.8  # the frontend's plotly.js (3.5.0) is the one this plotly bundles; tests/test_plotly_versions_agree.py
 ruamel.yaml>=0.18.10
 PyYAML>=6.0.1  # Used by watchlist_loader, pathogen_loader, and other modules
 biopython>=1.85
@@ -29,3 +29,9 @@ openpyxl>=3.1.0  # Required for XLSX export
 # latest. Re-evaluate if Dash gains a non-pickle background-callback backend.
 # numpy floored at 2.x: the 1.x series is end-of-life (1.26 ended Sep 2025)
 # and the test suite runs against numpy 2.x (verified 2026-06 on 2.4.4).
+
+# Typed HTTP API beside the Dash app (Phase 1 of the front-end migration)
+fastapi>=0.135.0  # typed API; server-sent events are built in from 0.135
+uvicorn>=0.54.0  # re-raises SIGINT after shutdown, so the app's handler stops the pipeline
+a2wsgi>=1.10.10  # serves the Dash app inside the ASGI app until Phase 6
+pydantic>=2.12.5

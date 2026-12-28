@@ -1,0 +1,10 @@
+{
+  "epoch": 7,
+  "job": null,
+  "refusal": {
+    "code": "in_progress",
+    "level": "info",
+    "message": "A start or stop is already in progress.",
+    "title": "Please wait"
+  }
+}
