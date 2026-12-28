@@ -15,6 +15,7 @@ from tests.test_api_on_demand import MALLEI, NODE, PSEUDOMALLEI
 from .on_demand_rig import COLI, TULARENSIS
 from .test_v2_deployment import API, DASH_FOLLOW_S, _expect
 from .test_v2_on_demand import DASH_CARDS, _open_dash_organisms, _open_organisms
+from .test_v2_watchlist import DashCalls
 
 pytestmark = pytest.mark.e2e
 
@@ -60,6 +61,32 @@ def _ask(page, star):
     return dialog
 
 
+def _dash_follows(dash, calls, mark, *, holds):
+    """The Dash watched cards follow a star change; when they do not, the
+    tab's callback traffic since ``mark`` is printed.
+
+    This tab polls at the idle cadence (no run is active in the rig), so a
+    rebuild that is asked for and whose answer the renderer discards waits
+    for the next tick, which leaves little of the budget. The assertion
+    failed on two CI runs (2026-12-25 and 2026-12-28) and on neither of
+    them is it known whether the rebuild was asked for, answered, or
+    skipped; it has not been reproduced on this machine, with the race
+    between the star's store write and the entries snapshot forced, nor
+    under a load average of 22. The trace is here to decide that next time.
+    """
+    cards = dash.locator(DASH_CARDS)
+    expect = _expect()(cards)
+    check = expect.to_contain_text if holds else expect.not_to_contain_text
+    try:
+        check(TULARENSIS, timeout=DASH_FOLLOW_S * 1000)
+    except AssertionError:
+        print("\nThe Dash tab's callbacks since the change:")
+        for call in calls.since(mark, ""):
+            print(f"  {call['changed']} -> {call['output'][:140]} "
+                  f"[{call['status']}]")
+        raise
+
+
 def _verdict(server) -> str:
     return server.get_json(f"{API}/verdict")["verdict"]["state"]
 
@@ -75,6 +102,7 @@ def test_the_star_off_and_on_restores_the_entry_and_the_verdict(on_demand, conte
     expect = _expect()
     _open_organisms(page, server)
     _open_dash_organisms(dash, server)
+    calls = DashCalls(dash)
     before, custom = _entries(), _service().state().custom
     title = page.locator(STRIP_TITLE)
     expect(title).to_have_text("ACTION REQUIRED")
@@ -92,6 +120,7 @@ def test_the_star_off_and_on_restores_the_entry_and_the_verdict(on_demand, conte
     assert _entries() == before
     expect(title).to_have_text("ACTION REQUIRED")
 
+    follow_mark = calls.mark()
     _ask(page, _star(page, TULARENSIS)).get_by_role(
         "button", name="Switch off").click()
     expect(page.locator(NOTICES)).to_contain_text(
@@ -102,16 +131,15 @@ def test_the_star_off_and_on_restores_the_entry_and_the_verdict(on_demand, conte
     assert _verdict(server) != "ACTION_REQUIRED"
     entry_id, enabled, level = before[TULARENSIS]
     assert _entries() == {**before, TULARENSIS: (entry_id, False, level)}
-    expect(dash.locator(DASH_CARDS)).not_to_contain_text(
-        TULARENSIS, timeout=DASH_FOLLOW_S * 1000)
+    _dash_follows(dash, calls, follow_mark, holds=False)
 
+    follow_mark = calls.mark()
     _press(page, TULARENSIS)
     expect(_star(page, TULARENSIS)).to_have_attribute("aria-pressed", "true")
     expect(title).to_have_text("ACTION REQUIRED")
     assert _entries() == before
     assert _service().state().custom == custom       # none was added
-    expect(dash.locator(DASH_CARDS)).to_contain_text(
-        TULARENSIS, timeout=DASH_FOLLOW_S * 1000)
+    _dash_follows(dash, calls, follow_mark, holds=True)
 
 
 def test_the_star_of_dash_asks_the_same(on_demand, context):
@@ -119,6 +147,7 @@ def test_the_star_of_dash_asks_the_same(on_demand, context):
     dash = context.new_page()
     expect = _expect()
     _open_dash_organisms(dash, server)
+    calls = DashCalls(dash)
     before = _entries()
     star = dash.locator(f"{DASH_CARDS} button[id*='toggle-watch-entry']").first
     dialog = _ask(dash, star)
@@ -132,12 +161,12 @@ def test_the_star_of_dash_asks_the_same(on_demand, context):
     expect(dialog).to_have_count(0)
     assert _entries() == before
 
+    mark = calls.mark()
     _ask(dash, star).get_by_role("button", name="Switch off").click()
     expect(dialog).to_have_count(0)
     expect(dash.locator("body")).to_contain_text(
         f"{TULARENSIS} is off. Its alert is no longer raised.")
-    expect(dash.locator(DASH_CARDS)).not_to_contain_text(
-        TULARENSIS, timeout=DASH_FOLLOW_S * 1000)
+    _dash_follows(dash, calls, mark, holds=False)
     assert not _entries()[TULARENSIS][1]
 
 
