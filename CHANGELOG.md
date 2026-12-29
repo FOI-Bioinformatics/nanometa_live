@@ -37,7 +37,116 @@ and on-demand validation).
   another computer fail. The frontend's plotly.js is the one plotly 6.7
   bundles.
 
+- **The watchlist is kept across restarts, and entries switched off before
+  this version come back on once.** The lists switched on, custom species,
+  edits and verification results are saved in the project's
+  `watchlist_state.yaml`; earlier versions kept only each entry's on/off
+  switch, in `watchlist_toggle_state.yaml`. That file is not read any more
+  (it is left on disk), so **after upgrading, check the entries you had
+  switched off**: each is screened again until it is switched off once
+  more. The configuration file's `watchlist` block seeds a project's first
+  start only; a saved configuration no longer carries one. A deployment
+  bundle carries the state file. The state file needs a POSIX system.
+- **The application no longer downloads Kraken2 databases.** Databases are
+  prepared in advance and named on the Configuration page, or carried
+  beside a bundle. The Preparation tab's download card and the registry
+  files `kraken2_databases.yaml` and `kraken2_databases.local.yaml` are
+  gone; a registry file left on disk is ignored.
+- **The Deploy Offline wizard is removed from Dash.** Its steps are the
+  Preparation page's Run All followed by Export on the Deployment page.
+- **One preparation at a time per installation.** Run Preparation, a
+  database scan, genome downloads, imports and deletes, a bundle export
+  and a bundle import, from Dash, `/v2` or the command line, take one
+  lock; a second start is refused at once and names what is running.
+  Each stage's last outcome is kept and shown after a restart, a stage
+  that could not fetch every genome reads as a warning rather than done,
+  and genomes are fetched for switched-on organisms only.
+- **Genome deletes and a bundle import are refused during an analysis**,
+  and a Start is refused while a bundle import or an on-demand validation
+  runs.
+- **A bundle is never replaced unless asked.** An export writes under a
+  temporary name and renames the finished archive, so a file with a
+  bundle's name is always a complete bundle; an existing file needs
+  "Replace the existing file" (`--replace` on the command line). An import
+  that stopped partway is stated by the readiness checklist and blocks
+  Start until the bundle is imported again.
+- **Each report export writes a new folder**
+  (`nanometa_report_<date>_<time>`), so an earlier export is not written
+  over. The run-end report stays at `<results>/report/`.
+- **An exported report screens the watchlist the Dashboard screens**, and
+  a report written without a screen says so and why.
+- **A watched family or genus is detected by its own row.** A watchlist
+  entry above species rank (for example *Adenoviridae*, *Norovirus*) was
+  reached only through species whose names contain the entry's name, so a
+  run with 1,800 adenovirus reads read ALL CLEAR. Such an entry now counts
+  the reads of its own report row.
+- **A watched subspecies is counted at its own row.** Its alert stated the
+  reads of the whole species; it now states its own, and names the species
+  row beside it.
+- **Some shipped watchlist entries were renamed or renumbered to NCBI's
+  present taxonomy** (among them the poliovirus species and *Aspergillus
+  fumigatus*). A corrected entry counts as new, so one you had switched
+  off is screened again.
+- **minimap2 identity is measured, not estimated** (nanometanf): reads
+  below the identity threshold are no longer confirmed by minimap2, so
+  lower-accuracy reads that were confirmed at about 99% may now read
+  unconfirmed at their measured identity.
+- **A page opened from another computer can read and cannot change
+  anything**, in Dash as in `/v2`; answers sent to another computer are
+  gzip-compressed.
+
 ### Fixed
+
+- **Old results and runs are dated.** A results folder of last week read
+  "Updated" just now, because the time shown was when the program first
+  saw the files; it is now when the newest result file was written, and a
+  time of another day carries its date.
+- **A run started without confirmation testing no longer reads "pending
+  confirmatory validation"**; it reads "confirmation testing is off".
+- **A new batch no longer makes every open page sum every sample's
+  statistics again.** At 96 barcodes of 60 batches the Dashboard's
+  requests after a change took 284 ms instead of 1,154 ms with one tab
+  open, and 560 ms instead of 4,275 ms with five.
+- **`/v2`: a read that gets no answer ends**, so a page on a connection
+  that died no longer keeps an old verdict on screen unmarked; events
+  arriving faster than a route answers no longer hold back the update.
+- **`/v2`: the keyboard focus stays on the control** after Start, Stop, a
+  watchlist switch and a closed dialog, where it fell to the top of the
+  page.
+- **`/v2`: the Sankey's species labels stay inside the drawing**, negative
+  controls are chosen with checkboxes, and above twelve samples the
+  Organisms page counts the samples by data age instead of drawing a pill
+  for each.
+- **`/v2`: a bundle verification names the bundle it checked**, and its
+  outcome goes when another bundle is named.
+- **A real-time run that classified every file is no longer recorded as
+  stopped.** The program's own inactivity timer fired about five minutes
+  before the pipeline's and ended a healthy run without its final steps.
+- **"Files processed" of a real-time run counts the pipeline's ledger.** A
+  stopped run read "0 files processed" over 85 classified files.
+- **Bundles, from four runs on an air-gapped rig**: `deploy --watchlists`
+  switches the named lists on (it did nothing); a singularity bundle
+  carries the images Nextflow asks for (it carried others, and the run
+  failed at its first task); an image that apptainer cannot pull from its
+  URL is taken from its docker image; a failed pull states the tool's
+  reason; a conda pre-warm no longer fails on a build machine with less
+  memory than the classifier asks for, and states why a scenario failed;
+  an import no longer warns about paths it rewrites and states an input
+  folder that is not on this machine.
+- **The wheel ships the report template.** Every report failed on an
+  installation made with pip.
+- **A Nextflow launcher without its runtime jar is named**, with the
+  remedy, by the import, `nanometa-prepare doctor` and readiness; they
+  said "unknown" or "Could not parse".
+- **The exported report counts organisms on one database row as one
+  detection**, as the Dashboard does, and `nanometa-report --config` reads
+  the project's taxid mappings.
+- **A restart with `--config` after a run shows that run**, where neither
+  the file nor the command line names a results folder.
+- **A GTDB reference genome is used only when it is of the species asked
+  for.** The first search result was taken whatever its name.
+- **A starred organism is recorded by its database number**, so the
+  preparation no longer asks NCBI about a number that is not NCBI's.
 
 - **A new report reaches the screen sooner at 96 barcodes.** After a
   barcode's report arrived, the server checked every barcode's files again,
@@ -455,6 +564,24 @@ and on-demand validation).
   entries' times, sizes and names.
 
 ### Added
+
+- **Each sample's alerts in the `/v2` sample table and selector**: a
+  Watched column and a count on the selector, with "Below threshold" and
+  "Too few reads" kept apart from "None".
+- **A Deployment page in the `/v2` preview** (`/v2/deployment`): bundle
+  export, verify and import as jobs with progress, and a Cancel that ends
+  a running image pull or pre-warm.
+- **A Preparation page in the `/v2` preview** (`/v2/preparation`): the
+  readiness checklist, the eight stages with their last outcomes, Run and
+  Run All with Cancel, the database section and the reference genomes.
+- **A Watchlist page in the `/v2` preview** (`/v2/watchlist`): lists,
+  entries, search, edit, custom species, import, verification and
+  Download as YAML.
+- **Export in the `/v2` preview**: Export Results as a cancellable job
+  with a download, the four Quality Control plots as PNG files and the
+  Taxonomy chart as a standalone file.
+- **The report's "Alert acknowledgements" section** lists every
+  acknowledgement of the run and the alerts that have none.
 
 - **Acknowledge, on-demand validation and the star in the `/v2` preview**
   (plan 4g): Acknowledge on alert cards and in the Pathogen Report, Validate on
