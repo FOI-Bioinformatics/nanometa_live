@@ -65,6 +65,7 @@ READ_NODES = """(sel) => [...document.querySelectorAll(sel + ' .sankey .sankey-n
     width: rect ? rect.getAttribute('width') : null,
     text: label ? label.textContent : '',
     x: label ? label.getAttribute('x') : null,
+    moved: label ? label.getAttribute('transform') || '' : '',
     anchor: label ? label.getAttribute('text-anchor') : null,
   }
 })"""
@@ -96,6 +97,10 @@ def _expected_placement(nodes):
         except (TypeError, ValueError):
             return 18.0
 
+    def shift_of(n):
+        # plotly's own translate of the label, which adds to its x.
+        return x_of(n["moved"]) if n["moved"] else 0.0
+
     xs = [x_of(n["transform"]) for n in nodes if n["text"]]
     left = min(xs) + 5
     out = []
@@ -105,10 +110,21 @@ def _expected_placement(nodes):
         x = x_of(n["transform"])
         if x <= left:
             w = w_of(n["width"])
-            out.append((n["text"], f"{w + 4:g}", "start"))
+            out.append((n["text"], pytest.approx(w + 4 - shift_of(n)), "start"))
         else:
-            out.append((n["text"], "-4", "end"))
+            out.append((n["text"], pytest.approx(-4 - shift_of(n)), "end"))
     return out
+
+
+# Labels that lie over their own node's rectangle.
+COVERING = """(sel) => [...document.querySelectorAll(sel + ' .sankey .sankey-node')].filter((n) => {
+  const label = n.querySelector('.node-label')
+  if (!label || !label.textContent) return false
+  const a = label.getBoundingClientRect()
+  const b = n.querySelector('.node-rect').getBoundingClientRect()
+  return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1
+}).map((n) => n.querySelector('.node-label').textContent)"""
 
 
 def test_plotly_figure_draws_under_the_csp(live_server, page, external_requests,
@@ -142,8 +158,9 @@ def test_plotly_figure_draws_under_the_csp(live_server, page, external_requests,
     # The labels sit as Dash places them, in both kinds of column.
     page.wait_for_function(LABELS_PLACED, arg=SANKEY, timeout=EXPECT_TIMEOUT_MS)
     nodes = page.evaluate(READ_NODES, SANKEY)
-    drawn = [(n["text"], n["x"], n["anchor"]) for n in nodes if n["text"]]
+    drawn = [(n["text"], float(n["x"]), n["anchor"]) for n in nodes if n["text"]]
     assert drawn == _expected_placement(nodes)
+    assert page.evaluate(COVERING, SANKEY) == []
     assert {a for _t, _x, a in drawn} == {"start", "end"}, drawn
 
     page.wait_for_timeout(500)          # anything late would be reported by now
@@ -307,8 +324,9 @@ def test_sankey_labels_are_placed_again_after_a_setting_changes(live_server, pag
     page.wait_for_timeout(1_000)        # the transition (500 ms) and the late placement have ended
     nodes = page.evaluate(READ_NODES, FIGURE)
     assert [n["transform"] for n in nodes] != [n["transform"] for n in before]
-    drawn = [(n["text"], n["x"], n["anchor"]) for n in nodes if n["text"]]
+    drawn = [(n["text"], float(n["x"]), n["anchor"]) for n in nodes if n["text"]]
     assert drawn == _expected_placement(nodes)
+    assert page.evaluate(COVERING, FIGURE) == []
     assert {a for _t, _x, a in drawn} == {"start", "end"}, drawn
 
 
@@ -527,9 +545,10 @@ def test_sankey_labels_are_placed_as_in_dash(taxonomy_scale_server, page):
     _taxonomy_ready(page, server)
     page.wait_for_timeout(1_000)        # the late placement (550 ms) has run
     nodes = page.evaluate(READ_NODES, FIGURE)
-    drawn = [(n["text"], n["x"], n["anchor"]) for n in nodes if n["text"]]
+    drawn = [(n["text"], float(n["x"]), n["anchor"]) for n in nodes if n["text"]]
     print(f"\nSankey labels at 96 samples: {len(drawn)} of {len(nodes)} nodes labelled")
     assert drawn and drawn == _expected_placement(nodes)
+    assert page.evaluate(COVERING, FIGURE) == []
     assert {a for _t, _x, a in drawn} == {"start", "end"}, drawn[:5]
     cut = page.evaluate("""(figure) => {
         const edge = document.querySelector(`${figure} svg.main-svg`).getBoundingClientRect()
