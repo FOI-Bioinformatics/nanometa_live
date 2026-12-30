@@ -29,13 +29,13 @@ export const WORDS = {
   // dash: nanometa_live/app/tabs/watchlist_tab.py
   low: (n: number) => `Low: ${n}`,
   // dash: nanometa_live/app/layouts/watchlist_layout.py
-  criticalTitle: 'Select agents and BSL-3+ pathogens - immediate action on detection',
+  criticalTitle: 'Highest level - a detection above threshold raises ACTION REQUIRED',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
-  highTitle: 'High-risk pathogens - prompt review on detection',
+  highTitle: 'Second level - a detection above threshold raises ACTION REQUIRED',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
-  moderateTitle: 'Common clinical or environmental pathogens - monitor in context',
+  moderateTitle: 'Reported for review - does not by itself raise ACTION REQUIRED',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
-  lowTitle: 'Low-virulence or commensal organisms - logged for completeness',
+  lowTitle: 'Lowest level - reported, no immediate action expected',
   /** The quick-start card (_create_quick_start_section). */
   // dash: nanometa_live/app/layouts/watchlist_layout.py
   quickStartTitle: 'Quick Start -- Select a Watchlist',
@@ -57,7 +57,7 @@ export const WORDS = {
   // dash: nanometa_live/app/layouts/watchlist_layout.py
   risk: 'Risk',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
-  riskTitle: 'Threat level of the organism. Critical: select agents and BSL-3+ pathogens - immediate action on detection. High risk: prompt review. Moderate: monitor in context. Low: logged for completeness. Hover any badge for the full meaning.',
+  riskTitle: 'Threat level set by the watchlist entry. At or above the alert threshold, Critical and High risk raise ACTION REQUIRED; Moderate and Low are reported without raising it. Hover any badge for the full meaning.',
   // dash: nanometa_live/app/layouts/watchlist_layout.py
   safety: 'Safety',
   // dash: nanometa_live/app/layouts/watchlist_layout.py

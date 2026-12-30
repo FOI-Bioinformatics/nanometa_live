@@ -177,19 +177,19 @@ export const WORDS = {
   // dash: nanometa_live/core/config/threat_levels.py
   threatCritical: 'Critical',
   // dash: nanometa_live/core/config/threat_levels.py
-  threatCriticalMeaning: 'Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.',
+  threatCriticalMeaning: 'Highest level. At or above the entry\'s alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.',
   // dash: nanometa_live/core/config/threat_levels.py
   threatHigh: 'High risk',
   // dash: nanometa_live/core/config/threat_levels.py
-  threatHighMeaning: 'High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.',
+  threatHighMeaning: 'Second level. At or above the entry\'s alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.',
   // dash: nanometa_live/core/config/threat_levels.py
   threatModerate: 'Moderate',
   // dash: nanometa_live/core/config/threat_levels.py
-  threatModerateMeaning: 'Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.',
+  threatModerateMeaning: 'A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.',
   // dash: nanometa_live/core/config/threat_levels.py
   threatLow: 'Low',
   // dash: nanometa_live/core/config/threat_levels.py
-  threatLowMeaning: 'Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.',
+  threatLowMeaning: 'Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.',
   // dash: nanometa_live/app/layouts/dashboard_layout.py
   helpClose: 'Close',
 

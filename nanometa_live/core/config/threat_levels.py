@@ -20,6 +20,11 @@ badge/tooltip helpers built on top of it live in
 
 from typing import Dict, List
 
+# A level is a choice made by a watchlist entry, and organisms of every
+# biosafety level carry every one of them. ``meaning`` therefore states only
+# how the tool treats a detection, never a BSL class or a regulatory status;
+# those are the entry's own fields.
+
 # Severity order, most severe first. Use this to sort tables and reports --
 # a plain alphabetical sort puts "low" above "moderate".
 THREAT_LEVEL_ORDER: List[str] = ["critical", "high", "moderate", "low"]
@@ -29,9 +34,8 @@ THREAT_LEVELS: Dict[str, Dict[str, str]] = {
         "label": "Critical",
         "alias": "CRITICAL",
         "meaning": (
-            "Highest-risk organisms: select agents and BSL-3+ pathogens. "
-            "A detection calls for immediate notification and action per "
-            "local protocol."
+            "Highest level. At or above the entry's alert threshold a detection "
+            "raises ACTION REQUIRED; notify and act per local protocol."
         ),
         "action": "Contact your safety officer immediately",
         "hex": "#dc3545",        # saturated identity color (borders, chips)
@@ -44,9 +48,8 @@ THREAT_LEVELS: Dict[str, Dict[str, str]] = {
         "label": "High risk",
         "alias": "HIGH RISK",
         "meaning": (
-            "High-risk pathogens, such as BSL-2 organisms with resistance "
-            "or invasiveness concerns. A detection warrants prompt review "
-            "and follow-up."
+            "Second level. At or above the entry's alert threshold a detection "
+            "raises ACTION REQUIRED; review and follow up promptly."
         ),
         "action": "Follow your safety protocols",
         "hex": "#fd7e14",
@@ -59,8 +62,8 @@ THREAT_LEVELS: Dict[str, Dict[str, str]] = {
         "label": "Moderate",
         "alias": "MODERATE",
         "meaning": (
-            "Common clinical or environmental pathogens. Detections are "
-            "informational and worth monitoring in context."
+            "A detection is reported for review in context; it does not by "
+            "itself raise ACTION REQUIRED."
         ),
         "action": "Document and monitor",
         "hex": "#ffc107",
@@ -73,8 +76,8 @@ THREAT_LEVELS: Dict[str, Dict[str, str]] = {
         "label": "Low",
         "alias": "LOW",
         "meaning": (
-            "Low-virulence or commensal organisms. Logged for completeness; "
-            "no immediate action is expected from a detection."
+            "Lowest level. A detection is reported and does not by itself raise "
+            "ACTION REQUIRED; no immediate action."
         ),
         "action": "No immediate action required",
         "hex": "#17a2b8",

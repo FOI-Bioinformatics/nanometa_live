@@ -249,12 +249,17 @@ pathogens:
 
 ### Threat Level Behavior
 
-| Level | UI Color | Alert Type | Typical Use |
-|-------|----------|------------|-------------|
-| `critical` | Red | Immediate notification | BSL-3+, select agents, WHO critical priority |
-| `high` | Orange | Warning notification | BSL-2 with AMR concerns, invasive pathogens |
-| `moderate` | Yellow | Informational | Common clinical pathogens, environmental indicators |
-| `low` | Blue | Log only | Commensal organisms, low-virulence species |
+| Level | UI Color | A detection at or above the entry's alert threshold |
+|-------|----------|-----------------------------------------------------|
+| `critical` | Red | Raises ACTION REQUIRED; notify and act according to local protocol |
+| `high` | Orange | Raises ACTION REQUIRED; review and follow up promptly |
+| `moderate` | Yellow | Reported for review (MONITORING); does not by itself raise ACTION REQUIRED |
+| `low` | Blue | Reported (MONITORING); no immediate action is expected |
+
+The level is set by the watchlist entry and states how the tool treats a
+detection. It says nothing about the organism's biosafety level or regulatory
+status: an entry carries those in `bsl_level` and `category`, and the shipped
+lists use the level `critical` for organisms of several biosafety levels.
 
 ### Creating Custom Watchlists
 
