@@ -2810,6 +2810,18 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   other Input among the triggers (the tab's `results-fingerprint` or
   `run-state` Store, a watchlist toggle, a sample, setting or tab change)
   is news for that tab and renders, so a new Input needs nothing extra.
+  **The Store holds the fingerprint and a digest of the values of the other
+  Inputs (`render_mark`, 2026-12-30; do not regress).** dash-renderer drops
+  a request in flight when its callback is requested again, and the newer
+  request does not name what fired the older one, so a tick that comes
+  during the round trip of a watchlist change or a new sample reaches the
+  server as a tick alone. Judged by the fingerprint, it was idle and the
+  change was lost until the results changed: the watched cards kept a
+  switched-off organism, and the verdict banner the previous watchlist's
+  verdict. A gate before a background worker keeps the digest in its due
+  Store as `asked` (`gate_tick_is_redundant`), because the worker does not
+  have the gate's Inputs. Fences: `tests/test_superseded_by_a_tick.py`,
+  `tests/e2e/test_dash_superseded_request.py`.
   Deciding from `ctx.triggered_id` let only the fingerprint through: with
   the process memo a second tab kept its previous verdict for up to 120 s
   (review of 2026-11-27), and a watchlist toggle that came with an interval

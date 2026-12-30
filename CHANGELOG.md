@@ -97,6 +97,12 @@ and on-demand validation).
 
 ### Fixed
 
+- **A Dash tab no longer loses a change that a polling tick overtook.** A
+  tick that came while a watchlist change, a new sample or a setting was
+  being answered replaced that request, and was then taken for a tick with
+  nothing new. The watched cards kept an organism that had been switched
+  off, and the verdict banner the verdict of the previous watchlist, until
+  the results next changed. The `/v2` pages were not affected.
 - **Old results and runs are dated.** A results folder of last week read
   "Updated" just now, because the time shown was when the program first
   saw the files; it is now when the newest result file was written, and a

@@ -19,7 +19,7 @@ from typing import List
 import dash
 from dash import Dash, Input, Output, State, ctx, no_update, html
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant_store, fp_to_store,
+    fp_to_store, gate_tick_is_redundant, other_inputs,
 )
 from dash.exceptions import PreventUpdate
 import dash_bootstrap_components as dbc
@@ -212,10 +212,13 @@ def register_main_callbacks(app: Dash):
         # Database, an override) is news: an idle tick that sees one
         # rebuilds, or a quiet page kept the flags it was first built with.
         flags = database_profile.loaded_database_flags()
-        if (interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint)
+        # ``asked`` holds the watchlist, sample and filter click asked for: a
+        # tick that superseded this gate's answer to one of them asks again.
+        if (gate_tick_is_redundant(ctx, rendered_fp, due, _fingerprint)
                 and flags == (due or {}).get("profile")):
             raise PreventUpdate
-        return {"n": int((due or {}).get("n", 0)) + 1, "profile": flags}
+        return {"n": int((due or {}).get("n", 0)) + 1, "profile": flags,
+                "asked": other_inputs(ctx)}
 
     @app.callback(
         [
