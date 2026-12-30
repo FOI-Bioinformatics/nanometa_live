@@ -312,3 +312,52 @@
 .nm-throughput-rate {
   font-weight: 600;
 }
+
+/* A narrow window (a phone held upright): the navigation beside the page left
+   the page about 190 px. It is closed behind the button in the top bar, and
+   opens over the page. Wider windows are unchanged. */
+.nm-burger {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .nm-burger {
+    display: block;
+    flex: none;
+  }
+
+  .nm-topbar {
+    gap: 4px 8px;
+    padding: 4px 16px;
+  }
+
+  .nm-spacer {
+    display: none;
+  }
+
+  .nm-body {
+    position: relative;
+  }
+
+  .nm-nav {
+    display: none;
+  }
+
+  .nm-body[data-nav-open] .nm-nav {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: auto;
+    border-right: 0;
+  }
+
+  /* Under the open menu: out of sight and of the keyboard, its place kept. */
+  .nm-body[data-nav-open] .nm-main {
+    visibility: hidden;
+  }
+
+  .nm-main {
+    padding: 12px;
+  }
+}

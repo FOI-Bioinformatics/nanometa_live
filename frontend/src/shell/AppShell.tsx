@@ -1,3 +1,4 @@
+import { Burger } from '@mantine/core'
 import { Outlet, useMatchRoute } from '@tanstack/react-router'
 
 import './shell.css'
@@ -23,7 +24,9 @@ import { RunStateBadge } from './RunStateBadge'
 import { SampleSelect } from './SampleSelect'
 import { ShellThroughput } from './ThroughputTile'
 import { ThemeToggle } from './ThemeToggle'
+import { useNavMenu } from './useNavMenu'
 import { VerdictStrip } from './VerdictStrip'
+import { OWN_WORDS } from './words'
 import { WatchlistTasksProvider } from '../watchlist/WatchlistTasksProvider'
 import { DeploymentTasksProvider } from '../deployment/DeploymentTasksProvider'
 import { PreparationTasksProvider } from '../preparation/PreparationTasksProvider'
@@ -50,12 +53,14 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * that page and its answer, a notice of the banner. AcknowledgeProvider holds the
  * acknowledgement of an alert for the cards and the report dialog, around
  * both; its answer is a notice of the banner, or of the dialog while it is
- * open. A control that waited for its request gets the focus back
+ * open. In a narrow window the navigation is closed behind a button in the
+ * top bar (useNavMenu). A control that waited for its request gets the focus back
  * (useKeepFocus).
  */
 export function AppShell() {
   useKeepFocus()
   const onDashboard = useMatchRoute()({ to: '/' }) !== false
+  const menu = useNavMenu()
   return (
     <AcknowledgeProvider>
     <ReportHost>
@@ -67,9 +72,19 @@ export function AppShell() {
         <DeploymentTasksProvider>
         <ValidationTasksProvider>
         <WatchProvider>
-        <div className="nm-shell">
+        <div className="nm-shell" onKeyDown={menu.onKeyDown}>
           <header className="nm-banner">
             <div className="nm-topbar">
+              <Burger
+                ref={menu.button}
+                className="nm-burger"
+                size="sm"
+                opened={menu.open}
+                onClick={menu.toggle}
+                aria-label={OWN_WORDS.pagesMenu}
+                aria-expanded={menu.open}
+                aria-controls={menu.id}
+              />
               <span className="nm-title">Nanometa Live</span>
               <RunStateBadge />
               <RunControl />
@@ -90,8 +105,8 @@ export function AppShell() {
             <ValidationNotices />
             <WatchNotices />
           </header>
-          <div className="nm-body">
-            <Navigation />
+          <div className="nm-body" data-nav-open={menu.open || undefined}>
+            <Navigation id={menu.id} onClick={menu.onNavClick} />
             <main className="nm-main">
               <Outlet />
             </main>

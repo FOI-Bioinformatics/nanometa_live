@@ -76,3 +76,47 @@ def test_the_offline_switch_track_stands_out_on_the_header(live_server, browser,
         assert switch.evaluate(TRACK_CONTRAST) >= 3
     finally:
         context.close()
+
+
+def test_at_phone_width_the_navigation_is_behind_a_button(live_server, browser, dataset_with_detection):
+    server = live_server(dataset_with_detection)
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    try:
+        page = context.new_page()
+        page.goto(server + "/v2/?sample=barcode02")
+        button = page.get_by_role("button", name="Pages menu")
+        nav = page.get_by_role("navigation", name="Pages")
+        main = page.get_by_role("main")
+        button.wait_for()
+        assert button.get_attribute("aria-expanded") == "false"
+        assert nav.count() == 0                                  # hidden, also from AT
+        assert main.bounding_box()["width"] == 390
+
+        button.focus()
+        page.keyboard.press("Enter")
+        assert button.get_attribute("aria-expanded") == "true"
+        assert page.evaluate("document.activeElement.textContent") == "Dashboard"
+        assert main.count() == 0                                 # out of reach under the menu
+        page.keyboard.press("Escape")
+        assert nav.count() == 0
+        assert button.evaluate("(el) => el === document.activeElement")
+
+        button.click()
+        link = nav.get_by_role("link", name="Reports")
+        assert link.get_attribute("href") == "/v2/reports?sample=barcode02"
+        link.click()
+        page.wait_for_url("**/v2/reports?sample=barcode02")
+        assert button.get_attribute("aria-expanded") == "false"
+        assert nav.count() == 0
+        assert page.evaluate("document.documentElement.scrollWidth") <= 390
+    finally:
+        context.close()
+
+
+def test_a_wide_window_shows_the_navigation_and_no_button(live_server, page, dataset_clear):
+    server = live_server(dataset_clear)
+    page.goto(server + "/v2/")
+    nav = page.get_by_role("navigation", name="Pages")
+    nav.wait_for()
+    assert nav.bounding_box()["width"] == 200
+    assert page.get_by_role("button", name="Pages menu").count() == 0
