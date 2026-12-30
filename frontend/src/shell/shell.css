@@ -89,6 +89,13 @@
   width: 260px;
 }
 
+/* A long sample name wraps in the list: cut, names that differ only at the
+   end (a replicate number) read alike. */
+.nm-sample-option[data-combobox-option] {
+  display: block;                /* the name wraps with its marks after it */
+  overflow-wrap: anywhere;
+}
+
 .nm-sample-marks {
   font-size: 14px;
   font-weight: 600;
@@ -191,6 +198,46 @@
 .nm-wrap {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* The notices (a run's outcome, an acknowledgement, a refusal) are drawn over
+   the foot of the window: in the header's flow each one that arrived moved the
+   page under the pointer, and the next click landed on another control. */
+.nm-notice-stack {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 100;                  /* above the page, below the dialogs */
+  width: min(576px, 100%);
+  max-height: 40vh;
+  overflow-y: auto;
+  pointer-events: none;          /* only the boxes take the pointer */
+}
+
+.nm-notice-stack .nm-run-notices {
+  max-height: none;
+  overflow: visible;
+}
+
+.nm-notice-stack .nm-run-notice {
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.nm-notice-stack .nm-run-notices > div:not(:empty) ~ div:not(:empty) {
+  margin-top: 8px;
+}
+
+/* Room to scroll the end of the page, and a focused control, clear of them. */
+.nm-shell:has(.nm-notice-stack .nm-run-notice) .nm-main {
+  padding-bottom: 40vh;
+  scroll-padding-bottom: 40vh;
+}
+
+@media print {
+  .nm-notice-stack {
+    display: none;
+  }
 }
 
 .nm-body {
@@ -304,4 +351,53 @@
 
 .nm-throughput-rate {
   font-weight: 600;
+}
+
+/* A narrow window (a phone held upright): the navigation beside the page left
+   the page about 190 px. It is closed behind the button in the top bar, and
+   opens over the page. Wider windows are unchanged. */
+.nm-burger {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .nm-burger {
+    display: block;
+    flex: none;
+  }
+
+  .nm-topbar {
+    gap: 4px 8px;
+    padding: 4px 16px;
+  }
+
+  .nm-spacer {
+    display: none;
+  }
+
+  .nm-body {
+    position: relative;
+  }
+
+  .nm-nav {
+    display: none;
+  }
+
+  .nm-body[data-nav-open] .nm-nav {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: auto;
+    border-right: 0;
+  }
+
+  /* Under the open menu: out of sight and of the keyboard, its place kept. */
+  .nm-body[data-nav-open] .nm-main {
+    visibility: hidden;
+  }
+
+  .nm-main {
+    padding: 12px;
+  }
 }

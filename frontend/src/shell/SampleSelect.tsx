@@ -1,8 +1,9 @@
-import { Select, Text } from '@mantine/core'
+import { Select, Text, type ComboboxItem, type OptionsFilter } from '@mantine/core'
 import { Fragment } from 'react'
 
 import type { SamplesResponse } from '../api/client'
 import { useSamples } from '../api/queries'
+import { middleCut } from '../components/middleCut'
 import { QueryFrame } from '../components/QueryFrame'
 import { SampleMark } from '../components/SampleMark'
 import { SAMPLE_WORDS, sampleMarks } from '../components/sampleWords'
@@ -13,6 +14,10 @@ type Sample = SamplesResponse['samples'][number]
 // The value that stands for All Samples. A sample is a folder name, and a
 // folder name cannot contain '/', so no sample can collide with it.
 const ALL = '/'
+
+// The closed input is one line of a fixed width: a longer name is shown cut
+// in its middle there. The list and the title hold the whole name.
+const SHOWN = 28
 
 // The selector's own words; the marks are shared with the sample list.
 const WORDS = {
@@ -39,9 +44,10 @@ function marksOnly(marks: Mark[]) {
   return <>{marks.map((m, i) => <Fragment key={m.text}>{i > 0 ? ', ' : null}<SampleMark {...m} /></Fragment>)}</>
 }
 
-// The options carry the name alone, so the closed input shows the whole name;
-// each option renders with its marks, and the marks of the selected sample are
-// shown beside the input.
+// The options carry the name alone, so the closed input shows the name (the
+// selected one cut in its middle when long); each option renders with its whole
+// name and its marks, and the marks of the selected sample are shown beside the
+// input.
 function options(samples: Sample[], selected: string | null) {
   const data = [{ value: ALL, label: WORDS.all }, ...samples.map((s) => ({ value: s.name, label: s.display_name }))]
   const marksOf = new Map(samples.map((s) => [s.name, marksFor(s)]))
@@ -52,7 +58,14 @@ function options(samples: Sample[], selected: string | null) {
     data.push({ value: selected, label: selected })
     marksOf.set(selected, [{ text: WORDS.notInFolder }])
   }
-  return { data, marksOf }
+  const names = new Map(data.map((o) => [o.value, o.label]))
+  const shown = data.map((o) => (o.value === (selected ?? ALL) ? { ...o, label: middleCut(o.label, SHOWN) } : o))
+  // Typing searches the whole names, also the one shown cut.
+  const filter: OptionsFilter = ({ options: items, search }) => {
+    const wanted = search.trim().toLowerCase()
+    return (items as ComboboxItem[]).filter((o) => (names.get(o.value) ?? o.label).toLowerCase().includes(wanted))
+  }
+  return { data: shown, marksOf, names, filter }
 }
 
 /** The sample shown by the pages; the choice lives in the URL search parameter `sample`. */
@@ -71,12 +84,12 @@ export function SampleSelect() {
         isEmpty={(d) => d.samples.length === 0 && selected === null}
       >
         {(d) => {
-          const { data, marksOf } = options(d.samples, selected)
+          const { data, marksOf, names, filter } = options(d.samples, selected)
           const selectedMarks = selected === null ? [] : (marksOf.get(selected) ?? [])
           return (
             <Select
               aria-label="Sample"
-              // A long name is cut by the input's width; the whole name is its title.
+              // A long name is shortened in the input; the whole name is its title.
               title={selected ?? WORDS.all}
               size="sm"
               searchable
@@ -84,14 +97,15 @@ export function SampleSelect() {
               maxDropdownHeight={420}
               nothingFoundMessage="No sample matches"
               data={data}
-              renderOption={({ option }) => withMarks(option.label, marksOf.get(option.value) ?? [])}
+              filter={filter}
+              renderOption={({ option }) => withMarks(names.get(option.value) ?? option.label, marksOf.get(option.value) ?? [])}
               value={selected ?? ALL}
               onChange={(value) => setSelected(value === null || value === ALL ? null : value)}
               // The selected sample's marks sit beside the input as its
               // description, visible without opening the list.
               description={selectedMarks.length > 0 ? marksOnly(selectedMarks) : undefined}
               inputWrapperOrder={['input', 'description']}
-              classNames={{ root: 'nm-sample-root', wrapper: 'nm-sample-input', description: 'nm-sample-marks' }}
+              classNames={{ root: 'nm-sample-root', wrapper: 'nm-sample-input', option: 'nm-sample-option', description: 'nm-sample-marks' }}
             />
           )
         }}

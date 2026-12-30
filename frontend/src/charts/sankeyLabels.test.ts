@@ -51,6 +51,17 @@ describe('placeSankeyLabels', () => {
     ])
   })
 
+  it('takes out the translate plotly gives a label, which adds to x', () => {
+    const root = sankey([{ x: 0, w: 22, label: 'Domain' }, { x: 200, w: 22, label: 'Phylum' }, { x: 400, w: 22, label: 'Species' }])
+    const texts = root.querySelectorAll('.node-label')
+    texts[0].setAttribute('transform', 'translate(25.25,12)')
+    texts[1].setAttribute('transform', 'translate(25.25,30.5)')
+    texts[2].setAttribute('transform', 'translate(-3,8)')
+    placeSankeyLabels(root)
+    // With the translate, the labels stand at 26, -4 and -4 from their nodes.
+    expect(labels(root).map((l) => l.x)).toEqual(['0.75', '-29.25', '-1'])
+  })
+
   it('takes a node width of 18 when the rectangle gives none', () => {
     const root = sankey([{ x: 0, label: 'A' }, { x: 100, label: 'B' }, { x: 300, label: 'C' }])
     placeSankeyLabels(root)

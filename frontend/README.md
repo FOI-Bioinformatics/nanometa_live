@@ -26,7 +26,7 @@ plot, cumulative curve, depth histogram and statistics of one result and
 the CSV export, and the Consensus sub-tab, with its statistics and the
 FASTA download), and run control in the shell header (`src/run/`, plan 4a:
 Start and Stop, the Stop confirmation, the collision dialog with Continue
-and "Move existing & start fresh", and a notice region below the header),
+and "Move existing & start fresh", and a notice region over the foot of the window),
 the Configuration page at `/v2/configuration` (`src/configuration/`, plan
 4b: every field with Python's words and feedback, the folder dialog,
 Apply, Reset, Load, Save for Later and Delete) and the offline switch in
@@ -207,8 +207,8 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   decides only which dialog is open and which job it follows, in component
   state, not in the URL. A button that sent a request is disabled until the
   answer.
-- Outcomes are notices, not toasts: the notice region below the header
-  shows the job's progress text, then its outcome, politely; a refusal, a
+- Outcomes are notices, not toasts: the notice region, drawn over the foot
+  of the window so that a notice moves no page content, shows the job's progress text, then its outcome, politely; a refusal, a
   403 and a failed job assertively. A job's notice takes its colour from
   `job.state`. A run that ends by itself, or by a Stop from another tab, is
   shown by the header's run state, not by a notice.
@@ -269,5 +269,5 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   or Watchlist query is held and marks both pages stale only for
   `PAGE_CHANGING_KINDS`. Its write controls stay out of the catalogue.
 - The offline switch in the header reads `/run/status` `offline` and writes
-  `PUT /config/offline`; its notices sit in the page flow below the
-  run-control notices, never over the verdict strip.
+  `PUT /config/offline`; its notices follow the run-control notices over the
+  foot of the window, never over the verdict strip.

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { SamplesResponse } from './api/client'
+import { middleCut } from './components/middleCut'
 import { validateRootSearch } from './router'
 import { SampleSelect } from './shell/SampleSelect'
 import { useSelectedSample } from './shell/useSelectedSample'
@@ -53,7 +54,9 @@ describe('router', () => {
 
     await renderWithData(ui, { seed: { samples: samplesNamed(name) }, url: `/${search}` })
     expect(selected()).toBe(name)
-    expect(screen.getByRole('combobox', { name: 'Sample' })).toHaveValue(name)
+    // The title holds the whole name; the input shortens a long one.
+    expect(screen.getByRole('combobox', { name: 'Sample' })).toHaveAttribute('title', name)
+    expect(screen.getByRole('combobox', { name: 'Sample' })).toHaveValue(middleCut(name, 28))
   })
 
   it('reads ?sample= as All Samples', async () => {

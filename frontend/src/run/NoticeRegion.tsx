@@ -69,7 +69,7 @@ function JobNotice({ id }: { id: string }) {
 }
 
 /**
- * The run control's outcomes, below the header. Two live regions are always
+ * The run control's outcomes, drawn over the foot of the window. Two live regions are always
  * present, so that a change is announced: a polite one (a job's progress and
  * outcome, a cancelled collision) and an assertive one (a refusal, a
  * refused or failed request, a job that failed). Every sentence is the

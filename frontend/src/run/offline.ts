@@ -1,5 +1,5 @@
 // The offline switch's shared state: the switch sits in the top bar and its
-// notices in the banner's flow below the run details (as the run control's
+// notices over the foot of the window (as the run control's
 // NoticeRegion), so both read one provider (OfflineProvider). Kept apart
 // from the provider so that the provider's file exports a component only.
 

@@ -37,7 +37,7 @@ export function WatchStar({ name, organism, request }: {
 }
 
 /**
- * The answer to a star, in two live regions of the banner: polite for a
+ * The answer to a star, a notice in two live regions: polite for a
  * change, assertive for a refusal, a 403 or a request without an answer.
  * Not on the card, which a change moves to the other section.
  */

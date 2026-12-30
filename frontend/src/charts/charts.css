@@ -70,10 +70,11 @@
   font-size: 11px;
 }
 
+/* A long label wraps under its bar: cut at the end, sample names that differ
+   only there read alike. */
 .nm-chart-axis-labels span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .nm-chart-spark {
