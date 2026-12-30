@@ -50,3 +50,29 @@ def test_long_sample_names_under_the_bars_are_not_cut(live_server, page, long_na
     labels.first.wait_for()
     assert sorted(set(labels.all_inner_texts())) == LONG_NAMES
     assert labels.evaluate_all(CUT) == []
+
+
+# The contrast of a switch's border against the header it stands on (WCAG 1.4.11).
+TRACK_CONTRAST = """(el) => {
+  const lum = (css) => css.match(/\\d+/g).slice(0, 3).map((v) => v / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+  const track = lum(getComputedStyle(el).borderTopColor)
+  const under = lum(getComputedStyle(el.closest('header')).backgroundColor)
+  return (Math.max(track, under) + 0.05) / (Math.min(track, under) + 0.05)
+}"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_the_offline_switch_track_stands_out_on_the_header(live_server, browser, dataset_clear, scheme):
+    server = live_server(dataset_clear)
+    context = browser.new_context(color_scheme=scheme)
+    try:
+        page = context.new_page()
+        page.goto(server + "/v2/")
+        switch = page.get_by_role("switch", name="Offline")
+        switch.wait_for()
+        assert not switch.is_checked()
+        assert switch.evaluate(TRACK_CONTRAST) >= 3
+    finally:
+        context.close()

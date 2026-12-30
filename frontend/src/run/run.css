@@ -147,7 +147,9 @@
   width: 32px;
   height: 18px;
   margin: 0;
-  border: 1px solid var(--nm-border);
+  /* The track of a switch that is off is read by its border alone: the page's
+     border colour is too faint on the header (below 3:1 in either scheme). */
+  border: 1px solid var(--nm-tone-neutral-border);
   border-radius: 9px;
   background: var(--nm-surface);
   cursor: pointer;
