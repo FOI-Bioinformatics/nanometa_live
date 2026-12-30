@@ -10,7 +10,6 @@ import { useConnection } from '../api/connection'
 import { useQc } from '../api/queries'
 import { staleWords } from '../components/format'
 import { QueryFrame } from '../components/QueryFrame'
-import { useServerNow } from '../components/serverClock'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { qcStateStyle } from '../theme/tone'
 import { Guidance } from './Guidance'
@@ -50,10 +49,10 @@ export function QcStateNotice({ state, title, message }: { state: Exclude<View['
  * interface: the stage strip, the guidance banner and the two cards under
  * their heading (or the view's own words when it is not "ok").
  */
-export function QcLoaded({ view, serverNow }: { view: View; serverNow: number | null }) {
+export function QcLoaded({ view }: { view: View }) {
   return (
     <>
-      <div data-qc-part="strip"><StageStrip stage={view.stage} serverNow={serverNow} /></div>
+      <div data-qc-part="strip"><StageStrip stage={view.stage} /></div>
       <div data-qc-part="guidance"><Guidance guidance={view.guidance} /></div>
       <div data-qc-part="cards">
         {view.state === 'ok' ? <QualityCards view={view} /> : <QcStateNotice state={view.state} title={view.title} message={view.message} />}
@@ -139,7 +138,6 @@ export function UnknownSample({ detail }: { detail: string | null }) {
 export function QcPageBody({ exportHref, exportPlots = true }: { exportHref?: (sample: string | null) => string; exportPlots?: boolean }) {
   const [sample] = useSelectedSample()
   const query = useQc(sample ?? undefined)
-  const serverNow = useServerNow()
   const error = query.error
   const unknown = query.data === undefined && error instanceof ApiError && error.status === 404
   return (
@@ -149,7 +147,7 @@ export function QcPageBody({ exportHref, exportPlots = true }: { exportHref?: (s
       ) : (
         <>
           <QueryFrame query={query} errorText={OWN_WORDS.qcError}>
-            {(data) => <QcLoaded view={data.view} serverNow={serverNow} />}
+            {(data) => <QcLoaded view={data.view} />}
           </QueryFrame>
           <div data-qc-part="export"><QcExport sample={sample} hrefOf={exportHref} /></div>
         </>

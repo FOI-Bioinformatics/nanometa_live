@@ -1,7 +1,7 @@
 import { useConnection } from '../api/connection'
 import { useDashboard, useRunStatus } from '../api/queries'
 import { elapsedLabel } from '../components/duration'
-import { useServerNow } from '../components/serverClock'
+import { ServerNow } from '../components/serverClock'
 import { StaleMark } from '../components/StateFrame'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { toneStyle } from '../theme/tone'
@@ -51,18 +51,22 @@ export function DashboardWaiting() {
   const [sample] = useSelectedSample()
   const query = useDashboard(sample ?? undefined)
   const run = useRunStatus()
-  const serverNow = useServerNow()
   const connection = useConnection()
   if (query.data === undefined) return null
   const stale = connection === 'lost' || query.isError
   const { waiting, waiting_until } = query.data.view
+  if (!waiting) return null
   return (
-    <WaitingBanner
-      sentence={waiting}
-      receivedAt={stale ? query.dataUpdatedAt : null}
-      until={waiting_until}
-      startedAt={run.data?.run.started_at ?? null}
-      serverNow={serverNow}
-    />
+    <ServerNow>
+      {(now) => (
+        <WaitingBanner
+          sentence={waiting}
+          receivedAt={stale ? query.dataUpdatedAt : null}
+          until={waiting_until}
+          startedAt={run.data?.run.started_at ?? null}
+          serverNow={now}
+        />
+      )}
+    </ServerNow>
   )
 }

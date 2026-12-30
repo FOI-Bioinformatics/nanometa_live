@@ -112,6 +112,9 @@ CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
 - Red only for ACTION REQUIRED and watched organisms, green only for an
   earned ALL CLEAR; every data component has loading, empty, stale and
   error states.
+- The clock belongs to the text that states an age or a duration
+  (`ServerNow` in `src/components/serverClock.ts`), not to a page: a component
+  that calls `useServerNow` is drawn again every second with all it holds.
 - No request leaves the origin: fonts and icons are bundled.
 - The browser computes only what a page cannot ask the server for on every
   keystroke or every second. That is three rules, each defined once in
