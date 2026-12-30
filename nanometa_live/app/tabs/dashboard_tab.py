@@ -33,7 +33,7 @@ from nanometa_live.app.utils.callback_helpers import (
     log_callback_error,
 )
 from nanometa_live.app.utils.debounce import (
-    fp_to_store, interval_tick_is_redundant_store, triggered_by,
+    interval_tick_is_redundant_store, render_mark, triggered_by,
 )
 from nanometa_live.app.components.modern_components import (
     LastUpdatedBadge,
@@ -300,7 +300,7 @@ def register_dashboard_callbacks(app: Dash):
                 and not triggered_by(ctx, "run-state")):
             raise PreventUpdate
         return (_overall_status_cache(config, status, available_samples),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
     def _overall_status_cache(config, status, available_samples):
         """The status cache's value: the overall status of the results, the
@@ -450,7 +450,7 @@ def register_dashboard_callbacks(app: Dash):
             ),
             _verdict_banner_style(descriptor.bg_color, descriptor.border_color),
             time_elapsed, run_state, run_state_color,
-            fp_to_store(_fingerprint),
+            render_mark(ctx, _fingerprint),
         )
 
     # ================================================================
@@ -545,7 +545,7 @@ def register_dashboard_callbacks(app: Dash):
         sequences_count, organisms_count = tile_texts(view)
         return sequences_count, organisms_count, {
             "reads": view.sequences_analysed,
-            "organisms": view.organisms_found}, fp_to_store(rendered)
+            "organisms": view.organisms_found}, render_mark(ctx, rendered)
 
     # ================================================================
     # D3c: Sample table callback
@@ -728,7 +728,7 @@ def register_dashboard_callbacks(app: Dash):
         if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
             raise PreventUpdate
         return (*_alert_panel_outputs(config, status, available_samples),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
     def _alert_panel_outputs(config, status, available_samples):
         """The panel's cards, their style, the acknowledgement line and the

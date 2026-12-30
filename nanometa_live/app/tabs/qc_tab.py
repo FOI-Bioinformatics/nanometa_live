@@ -23,7 +23,8 @@ from dash.exceptions import PreventUpdate
 from nanometa_live.core.utils.chopper_counts import load_chopper_counts
 from nanometa_live.app.app import background_callback_manager
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant_store, fp_to_store,
+    fp_to_store, gate_tick_is_redundant, interval_tick_is_redundant_store,
+    other_inputs, render_mark,
 )
 from nanometa_live.app.tabs.qc_render import (
     after_filtering_source,
@@ -194,7 +195,7 @@ def _register_charts(app: Dash):
         _skip(_fingerprint, rendered_fp, active_tab)
         return (*build_qc_figures(gather_qc_charts(config=config or {},
                                                    main_dir=_main_dir(config))),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
     @app.callback(
         [Output("qc-charts-caption", "children"),
@@ -214,7 +215,7 @@ def _register_charts(app: Dash):
         _skip(_fingerprint, rendered_fp, active_tab)
         return (gather_qc_charts(config=config or {},
                                  main_dir=_main_dir(config)).caption,
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
 
 # =========================================================================
@@ -253,11 +254,12 @@ def _register_technical_statistics(app: Dash):
         handed to the worker: it runs in a fresh process whose caches are
         empty, and would otherwise re-open every batch's counts file.
         """
-        if interval_tick_is_redundant_store(ctx, rendered_fp, _fingerprint):
+        if gate_tick_is_redundant(ctx, rendered_fp, due, _fingerprint):
             raise PreventUpdate
         main_dir = resolve_outdir_for_fingerprint(config)
         chopper = load_chopper_counts(main_dir, _sample) if main_dir else None
         return {"n": int((due or {}).get("n", 0)) + 1,
+                "asked": other_inputs(ctx),
                 "chopper": [chopper.reads_in, chopper.reads_kept] if chopper else None}
 
     @app.callback(
@@ -490,7 +492,7 @@ def _register_table_and_cards(app: Dash):
         table = gather_qc_table(config=config or {}, main_dir=_main_dir(config))
         if table.state == TABLE_STATE_ERROR:
             _warn_table_failure_once(table.message)
-        return table_row_data(table), fp_to_store(_fingerprint)
+        return table_row_data(table), render_mark(ctx, _fingerprint)
 
     @app.callback(
         [Output("base-quality-card-container", "children"), _rendered("base-quality")[0]],
@@ -507,7 +509,7 @@ def _register_table_and_cards(app: Dash):
         _skip(_fingerprint, rendered_fp, active_tab)
         return (render_base_quality(_sample_view(config, selected_sample,
                                                  status, _fingerprint)),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
     @app.callback(
         [Output("read-statistics-card-container", "children"), _rendered("read-stats")[0]],
@@ -524,7 +526,7 @@ def _register_table_and_cards(app: Dash):
         _skip(_fingerprint, rendered_fp, active_tab)
         return (render_read_statistics(_sample_view(config, selected_sample,
                                                     status, _fingerprint)),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
     @app.callback(
         [Output("qc-after-filtering-source", "children"), _rendered("after-filtering")[0]],
@@ -542,7 +544,7 @@ def _register_table_and_cards(app: Dash):
         _skip(_fingerprint, rendered_fp, active_tab)
         return (after_filtering_source(_sample_view(config, selected_sample,
                                                     status, _fingerprint)),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
 
 # =========================================================================
@@ -566,7 +568,7 @@ def _register_strip_and_guidance(app: Dash):
         _skip(_fingerprint, rendered_fp, tab_gated=False)
         return (render_stage_strip(_sample_view(config, selected_sample,
                                                 status, _fingerprint).stage),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
 
     @app.callback(
         [Output("qc-action-guidance-container", "children"), _rendered("guidance")[0]],
@@ -583,4 +585,4 @@ def _register_strip_and_guidance(app: Dash):
         _skip(_fingerprint, rendered_fp, tab_gated=False)
         return (render_guidance(_sample_view(config, selected_sample, status,
                                              _fingerprint).guidance),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))

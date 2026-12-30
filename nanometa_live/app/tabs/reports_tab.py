@@ -14,7 +14,7 @@ from dash import Input, Output, State, ctx
 from dash.exceptions import PreventUpdate
 
 from nanometa_live.app.utils.debounce import (
-    fp_to_store, interval_tick_is_redundant_store,
+    interval_tick_is_redundant_store, render_mark,
 )
 from nanometa_live.app.tabs.reports_helpers import render_reports
 from nanometa_live.app.utils.outdir_resolution import resolve_outdir_for_fingerprint
@@ -55,4 +55,4 @@ def register_reports_callbacks(app, backend_manager=None):
         # request or another tab reads.
         view = gather_reports(config=config, main_dir=results_dir)
         return (render_reports(view, lambda key: report_link(key, results_dir)),
-                fp_to_store(_fingerprint))
+                render_mark(ctx, _fingerprint))
