@@ -42,7 +42,7 @@
       "taxid": 562,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null

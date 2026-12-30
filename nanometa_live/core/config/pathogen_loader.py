@@ -28,8 +28,8 @@ logger = logging.getLogger(__name__)
 class ThreatLevel(Enum):
     """Threat level classification for pathogens."""
 
-    CRITICAL = "critical"  # BSL-3/4, immediate action required
-    HIGH = "high"  # BSL-2+, significant concern
+    CRITICAL = "critical"  # immediate action required
+    HIGH = "high"  # significant concern
     MODERATE = "moderate"  # Monitor closely
     LOW = "low"  # Common, generally not dangerous
     UNKNOWN = "unknown"  # Not characterized
@@ -525,7 +525,7 @@ class PathogenDatabase:
         return [p for p in self._pathogens.values() if p.threat_level == level]
 
     def get_critical_pathogens(self) -> List[PathogenEntry]:
-        """Get all critical threat level pathogens (BSL-3/4)."""
+        """Get all critical threat level pathogens."""
         return self.get_pathogens_by_threat_level(ThreatLevel.CRITICAL)
 
     def get_high_risk_pathogens(self) -> List[PathogenEntry]:

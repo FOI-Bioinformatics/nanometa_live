@@ -4889,7 +4889,7 @@
         "taxid": 4000024,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -4910,7 +4910,7 @@
         "taxid": 4000023,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -4931,7 +4931,7 @@
         "taxid": 4000022,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -4952,7 +4952,7 @@
         "taxid": 4000021,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -4973,7 +4973,7 @@
         "taxid": 4000020,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -4994,7 +4994,7 @@
         "taxid": 4000019,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5015,7 +5015,7 @@
         "taxid": 4000018,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5036,7 +5036,7 @@
         "taxid": 4000017,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5057,7 +5057,7 @@
         "taxid": 4000016,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5078,7 +5078,7 @@
         "taxid": 4000015,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5099,7 +5099,7 @@
         "taxid": 4000014,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5120,7 +5120,7 @@
         "taxid": 4000013,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5141,7 +5141,7 @@
         "taxid": 4000012,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5162,7 +5162,7 @@
         "taxid": 4000011,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5183,7 +5183,7 @@
         "taxid": 4000010,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5204,7 +5204,7 @@
         "taxid": 4000009,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5225,7 +5225,7 @@
         "taxid": 4000008,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5246,7 +5246,7 @@
         "taxid": 4000007,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5267,7 +5267,7 @@
         "taxid": 4000006,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5288,7 +5288,7 @@
         "taxid": 4000005,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5309,7 +5309,7 @@
         "taxid": 4000004,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5330,7 +5330,7 @@
         "taxid": 4000003,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5351,7 +5351,7 @@
         "taxid": 4000002,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5372,7 +5372,7 @@
         "taxid": 4000001,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5393,7 +5393,7 @@
         "taxid": 4000000,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5414,7 +5414,7 @@
         "taxid": 4000025,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5435,7 +5435,7 @@
         "taxid": 4000026,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5456,7 +5456,7 @@
         "taxid": 4000027,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5477,7 +5477,7 @@
         "taxid": 4000028,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5498,7 +5498,7 @@
         "taxid": 4000029,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5519,7 +5519,7 @@
         "taxid": 4000030,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5540,7 +5540,7 @@
         "taxid": 4000031,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5561,7 +5561,7 @@
         "taxid": 4000032,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5582,7 +5582,7 @@
         "taxid": 4000033,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5603,7 +5603,7 @@
         "taxid": 4000034,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5624,7 +5624,7 @@
         "taxid": 4000035,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5645,7 +5645,7 @@
         "taxid": 4000036,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5666,7 +5666,7 @@
         "taxid": 4000037,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5687,7 +5687,7 @@
         "taxid": 4000038,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5708,7 +5708,7 @@
         "taxid": 4000039,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5729,7 +5729,7 @@
         "taxid": 4000040,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5750,7 +5750,7 @@
         "taxid": 4000041,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5771,7 +5771,7 @@
         "taxid": 4000042,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5792,7 +5792,7 @@
         "taxid": 4000043,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5813,7 +5813,7 @@
         "taxid": 4000044,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5834,7 +5834,7 @@
         "taxid": 4000045,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5855,7 +5855,7 @@
         "taxid": 4000046,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5876,7 +5876,7 @@
         "taxid": 4000047,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5897,7 +5897,7 @@
         "taxid": 4000048,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -5918,7 +5918,7 @@
         "taxid": 4000049,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -5939,7 +5939,7 @@
         "taxid": 4000050,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -5960,7 +5960,7 @@
         "taxid": 4000051,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -5981,7 +5981,7 @@
         "taxid": 4000052,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6002,7 +6002,7 @@
         "taxid": 4000053,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6023,7 +6023,7 @@
         "taxid": 4000054,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6044,7 +6044,7 @@
         "taxid": 4000055,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6065,7 +6065,7 @@
         "taxid": 4000056,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6086,7 +6086,7 @@
         "taxid": 4000057,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6107,7 +6107,7 @@
         "taxid": 4000058,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6128,7 +6128,7 @@
         "taxid": 4000059,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6149,7 +6149,7 @@
         "taxid": 4000060,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6170,7 +6170,7 @@
         "taxid": 4000061,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6191,7 +6191,7 @@
         "taxid": 4000062,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6212,7 +6212,7 @@
         "taxid": 4000063,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6233,7 +6233,7 @@
         "taxid": 4000064,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6254,7 +6254,7 @@
         "taxid": 4000065,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6275,7 +6275,7 @@
         "taxid": 4000066,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6296,7 +6296,7 @@
         "taxid": 4000067,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6317,7 +6317,7 @@
         "taxid": 4000068,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6338,7 +6338,7 @@
         "taxid": 4000069,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6359,7 +6359,7 @@
         "taxid": 4000070,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6380,7 +6380,7 @@
         "taxid": 4000071,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6401,7 +6401,7 @@
         "taxid": 4000072,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6422,7 +6422,7 @@
         "taxid": 4000073,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6443,7 +6443,7 @@
         "taxid": 4000074,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6464,7 +6464,7 @@
         "taxid": 4000075,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6485,7 +6485,7 @@
         "taxid": 4000076,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6506,7 +6506,7 @@
         "taxid": 4000077,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6527,7 +6527,7 @@
         "taxid": 4000078,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6548,7 +6548,7 @@
         "taxid": 4000079,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6569,7 +6569,7 @@
         "taxid": 4000080,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6590,7 +6590,7 @@
         "taxid": 4000081,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6611,7 +6611,7 @@
         "taxid": 4000082,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6632,7 +6632,7 @@
         "taxid": 4000083,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6653,7 +6653,7 @@
         "taxid": 4000084,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6674,7 +6674,7 @@
         "taxid": 4000085,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6695,7 +6695,7 @@
         "taxid": 4000086,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6716,7 +6716,7 @@
         "taxid": 4000087,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6737,7 +6737,7 @@
         "taxid": 4000088,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6758,7 +6758,7 @@
         "taxid": 4000089,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6779,7 +6779,7 @@
         "taxid": 4000090,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6800,7 +6800,7 @@
         "taxid": 4000091,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6821,7 +6821,7 @@
         "taxid": 4000092,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6842,7 +6842,7 @@
         "taxid": 4000093,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6863,7 +6863,7 @@
         "taxid": 4000094,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6884,7 +6884,7 @@
         "taxid": 4000095,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6905,7 +6905,7 @@
         "taxid": 4000096,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -6926,7 +6926,7 @@
         "taxid": 4000097,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -6947,7 +6947,7 @@
         "taxid": 4000098,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -6968,7 +6968,7 @@
         "taxid": 4000099,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -6989,7 +6989,7 @@
         "taxid": 4000100,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7010,7 +7010,7 @@
         "taxid": 4000101,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7031,7 +7031,7 @@
         "taxid": 4000102,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7052,7 +7052,7 @@
         "taxid": 4000103,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7073,7 +7073,7 @@
         "taxid": 4000104,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7094,7 +7094,7 @@
         "taxid": 4000105,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7115,7 +7115,7 @@
         "taxid": 4000106,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7136,7 +7136,7 @@
         "taxid": 4000107,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7157,7 +7157,7 @@
         "taxid": 4000108,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7178,7 +7178,7 @@
         "taxid": 4000109,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7199,7 +7199,7 @@
         "taxid": 4000110,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7220,7 +7220,7 @@
         "taxid": 4000111,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7241,7 +7241,7 @@
         "taxid": 4000112,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7262,7 +7262,7 @@
         "taxid": 4000113,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7283,7 +7283,7 @@
         "taxid": 4000114,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7304,7 +7304,7 @@
         "taxid": 4000115,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7325,7 +7325,7 @@
         "taxid": 4000116,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7346,7 +7346,7 @@
         "taxid": 4000117,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7367,7 +7367,7 @@
         "taxid": 4000118,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7388,7 +7388,7 @@
         "taxid": 4000119,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7409,7 +7409,7 @@
         "taxid": 4000120,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7430,7 +7430,7 @@
         "taxid": 4000121,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7451,7 +7451,7 @@
         "taxid": 4000122,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7472,7 +7472,7 @@
         "taxid": 4000123,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7493,7 +7493,7 @@
         "taxid": 4000124,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -7514,7 +7514,7 @@
         "taxid": 4000125,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -7535,7 +7535,7 @@
         "taxid": 4000126,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": []
       },
       {
@@ -7556,7 +7556,7 @@
         "taxid": 4000127,
         "threat_label": "Low",
         "threat_level": "low",
-        "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+        "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
         "validation": []
       },
       {
@@ -7577,7 +7577,7 @@
         "taxid": 4000128,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       }
     ],

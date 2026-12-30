@@ -115,28 +115,28 @@ def _create_stats_bar() -> dbc.Card:
                         "Critical: 0",
                         id="watchlist-stat-critical",
                         color="danger",
-                        title="Select agents and BSL-3+ pathogens - immediate action on detection",
+                        title="Highest level - a detection above threshold raises ACTION REQUIRED",
                         className="me-2"
                     ),
                     dbc.Badge(
                         "High: 0",
                         id="watchlist-stat-high",
                         color="warning",
-                        title="High-risk pathogens - prompt review on detection",
+                        title="Second level - a detection above threshold raises ACTION REQUIRED",
                         className="me-2"
                     ),
                     dbc.Badge(
                         "Moderate: 0",
                         id="watchlist-stat-moderate",
                         color="secondary",
-                        title="Common clinical or environmental pathogens - monitor in context",
+                        title="Reported for review - does not by itself raise ACTION REQUIRED",
                         className="me-2"
                     ),
                     dbc.Badge(
                         "Low: 0",
                         id="watchlist-stat-low",
                         color="secondary",
-                        title="Low-virulence or commensal organisms - logged for completeness",
+                        title="Lowest level - reported, no immediate action expected",
                     ),
                 ], width="auto", className="me-4"),
 
@@ -374,12 +374,11 @@ def _create_pathogens_table_section() -> dbc.Card:
                                id="risk-header-info",
                                style={"fontSize": "0.7rem", "cursor": "help"}),
                         dbc.Tooltip(
-                            "Threat level of the organism. Critical: select "
-                            "agents and BSL-3+ pathogens - immediate action "
-                            "on detection. High risk: prompt review. "
-                            "Moderate: monitor in context. Low: logged for "
-                            "completeness. Hover any badge for the full "
-                            "meaning.",
+                            "Threat level set by the watchlist entry. At or "
+                            "above the alert threshold, Critical and High risk "
+                            "raise ACTION REQUIRED; Moderate and Low are "
+                            "reported without raising it. Hover any badge for "
+                            "the full meaning.",
                             target="risk-header-info",
                             placement="top",
                         ),

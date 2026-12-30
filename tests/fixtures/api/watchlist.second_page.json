@@ -42,7 +42,7 @@
       "taxid": 95008,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -87,7 +87,7 @@
       "taxid": 95011,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -132,7 +132,7 @@
       "taxid": 95014,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -177,7 +177,7 @@
       "taxid": 95017,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -222,7 +222,7 @@
       "taxid": 95020,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -267,7 +267,7 @@
       "taxid": 95023,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -312,7 +312,7 @@
       "taxid": 95026,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
