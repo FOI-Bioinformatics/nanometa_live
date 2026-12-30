@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { JobView, PreparationResponse, ReadinessResponse } from '../api/client'
 import { PREPARATION_POLL_MS } from '../api/queries'
+import { COALESCE_MS } from '../api/refresh'
 import { page } from '../run/context'
 import { OWN_WORDS as RUN_WORDS } from '../run/words'
 import { axeViolations } from '../test/axe'
@@ -57,7 +58,7 @@ async function show(body: PreparationResponse, extra: Routes = {}, url = '/prepa
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

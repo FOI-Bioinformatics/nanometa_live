@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { COALESCE_MS } from '../api/refresh'
 import { fixture } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
 import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
@@ -28,7 +29,7 @@ const count = (url: string) => vi.mocked(fetch).mock.calls.filter((c) => String(
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

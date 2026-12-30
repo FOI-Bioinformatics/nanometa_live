@@ -22,7 +22,8 @@ import {
 } from './connection'
 import { EVENT_TYPES, INVALIDATES, STREAM_NAME } from './events'
 import { keys } from './keys'
-import { useRunStatus } from './queries'
+import { useAlerts, useDashboard, useNotices, useRunStatus, useSamples, useSampleTable, useVerdict } from './queries'
+import { COALESCE_MS } from './refresh'
 
 function Probe() {
   return <span data-testid="conn">{useConnection()}</span>
@@ -138,6 +139,7 @@ describe('ConnectionProvider', () => {
       tab.invalidate.mockClear()
       await emit(source, type)
       const mapped = INVALIDATES[type]
+      if (mapped !== 'all') await advance(COALESCE_MS)   // an event's keys are read after the window
       const expected = mapped === 'all' ? [ALL] : mapped.map((queryKey) => [{ queryKey }, { cancelRefetch: false }])
       expect(tab.invalidate.mock.calls, type).toEqual(expected)
     }
@@ -170,6 +172,78 @@ describe('ConnectionProvider', () => {
     await advance(1_000)
     expect(sent).toBe(before + 1)                  // asked once more, after that request
     expect(shown()).toBe(sent)
+  })
+
+  describe('the events of one hub tick', () => {
+    // The Dashboard's queries, on a server whose answers take 100 ms.
+    const ROUTES = ['/verdict', '/alerts', '/samples', '/dashboard', '/dashboard/samples', '/run/notices', '/run/status']
+    function Dashboard() {
+      useVerdict(); useAlerts(); useSamples(); useDashboard(undefined); useSampleTable(); useNotices(); useRunStatus()
+      return null
+    }
+    const reads = () => Object.fromEntries(ROUTES.map((r) => [r, calls(`/api/v1${r}`)]))
+    const each = (n: number, status = n) => ({ ...Object.fromEntries(ROUTES.map((r) => [r, n])), '/run/status': status })
+
+    async function dashboard() {
+      mountTab(<Dashboard />)
+      fetchMock.mockImplementation(() => new Promise<Response>((resolve) => {
+        setTimeout(() => resolve(Response.json(fixture('run_status', 'standby'))), 100)
+      }))
+      await advance(0)
+      await advance(1_000)
+      fetchMock.mockClear()
+      return FakeEventSource.instances[0]
+    }
+
+    it('one tick, one read per route', async () => {
+      const source = await dashboard()
+      for (const type of ['results.changed', 'samples.changed', 'verdict.changed']) {
+        await emit(source, type)
+        await advance(3)
+      }
+      await advance(1_000)
+      expect(reads()).toEqual(each(1, 0))
+      fetchMock.mockClear()
+      for (const type of ['run.status', 'results.changed', 'config.changed', 'samples.changed', 'verdict.changed']) {
+        await emit(source, type)
+      }
+      await advance(1_000)
+      expect(reads()).toEqual(each(1))
+    })
+
+    it('an event after the coalesced read still causes a read, once the request in flight has ended', async () => {
+      const source = await dashboard()
+      await emit(source, 'results.changed')
+      await emit(source, 'verdict.changed')
+      await advance(COALESCE_MS)
+      expect(reads()['/verdict']).toBe(1)
+      await emit(source, 'verdict.changed')           // the next tick; the first read is unanswered
+      await advance(1_000)
+      expect(reads()).toEqual({ ...each(1, 0), '/verdict': 2, '/alerts': 2, '/samples': 2, '/dashboard/samples': 2 })
+      await emit(source, 'verdict.changed')           // and one after every answer
+      await advance(1_000)
+      expect(reads()['/verdict']).toBe(3)
+    })
+
+    it('a steady stream of events does not hold the read back', async () => {
+      const source = await dashboard()
+      for (let ms = 0; ms < COALESCE_MS; ms += 10) {
+        await emit(source, 'verdict.changed')
+        await advance(10)
+      }
+      expect(reads()['/verdict']).toBe(1)
+    })
+
+    it('hello in the window restarts the requests in flight at once, and they are not read again after it', async () => {
+      const source = await dashboard()
+      await emit(source, 'verdict.changed')
+      await advance(COALESCE_MS)                      // a request is in flight
+      await emit(source, 'verdict.changed')
+      await emit(source, 'hello')
+      expect(reads()['/verdict']).toBe(2)             // at once, not after the window
+      await advance(1_000)
+      expect(reads()['/verdict']).toBe(2)
+    })
   })
 
   it('invalidates everything on hello and on resync', async () => {

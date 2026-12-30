@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
 import { renderWithProviders } from '../test/render'
+import { toneStyle } from '../theme/tone'
 import { FreshnessRow } from './FreshnessRow'
+
+// Each pill asks for its tone once when it is drawn, so the calls count the pills drawn.
+vi.mock('../theme/tone', async (original) => {
+  const tone = await original<typeof import('../theme/tone')>()
+  return { ...tone, toneStyle: vi.fn(tone.toneStyle) }
+})
 
 const two = fixture('samples', 'two')
 const NOW = new Date(2026, 10, 28, 9, 0, 0).getTime()
@@ -63,6 +70,19 @@ describe('FreshnessRow', () => {
     expect(container.querySelectorAll('.nm-org-fresh-sample')).toHaveLength(96)
     fireEvent.click(screen.getByRole('button', { name: 'Hide samples' }))
     expect(container.querySelectorAll('.nm-org-fresh-sample')).toHaveLength(0)
+  })
+
+  it('a tick of the clock draws only the pills whose label changes', () => {
+    // Four samples count seconds; the other 92 are minutes or hours old, or of unknown age.
+    const many = Array.from({ length: 96 }, (_, i) => ({ ...two.samples[0], name: `b${i}`, display_name: `b${i}`,
+      last_data_at: i < 4 ? two.server_time - 5 : i < 50 ? two.server_time - 130 : i < 90 ? two.server_time - 9_000 : null }))
+    show(many)
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 96 samples' }))
+    expect(screen.getAllByText('5s')).toHaveLength(4)
+    vi.mocked(toneStyle).mockClear()
+    for (let i = 0; i < 5; i++) act(() => { vi.advanceTimersByTime(1_000) })
+    expect(screen.getAllByText('10s')).toHaveLength(4)
+    expect(vi.mocked(toneStyle).mock.calls).toHaveLength(4 * 5)
   })
 
   it('ages advance with the clock without a request', () => {

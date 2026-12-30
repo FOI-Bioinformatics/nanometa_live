@@ -1,7 +1,7 @@
 import { IconArrowRight } from '@tabler/icons-react'
 
 import type { QcResponse } from '../api/client'
-import { FreshnessBadge } from '../dashboard/FreshnessBadge'
+import { LiveFreshnessBadge } from '../dashboard/FreshnessBadge'
 import { qcLevelStyle } from '../theme/tone'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -28,14 +28,14 @@ function SlotBox({ slot, name }: { slot: Slot; name: 'raw' | 'filtered' | 'class
  * Without a strip (no results folder, a failed read) it waits for data, in
  * the words of the current interface.
  */
-export function StageStrip({ stage, serverNow }: { stage: Stage | null; serverNow: number | null }) {
+export function StageStrip({ stage }: { stage: Stage | null }) {
   if (stage === null) {
     return <p className="nm-qc-strip nm-qc-waiting">{WORDS.waitingForData}</p>
   }
   const rate = qcLevelStyle(stage.classification_rate.level)
   return (
     <div className="nm-qc-strip">
-      <FreshnessBadge changedAt={stage.data_changed_at} serverNow={serverNow} />
+      <LiveFreshnessBadge changedAt={stage.data_changed_at} />
       <div className="nm-qc-slots" role="group" aria-label={OWN_WORDS.stripName}>
         <SlotBox slot={stage.raw} name="raw" />
         <div className="nm-qc-arrow">

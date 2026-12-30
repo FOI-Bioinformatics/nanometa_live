@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CollisionView, JobView, RefusalView, RunStartResponse, RunStatusResponse, RunStopResponse } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { axeViolations } from '../test/axe'
 import { fixture, index } from '../test/fixtures'
 import { renderWithData, type Answers } from '../test/render'
@@ -53,7 +54,7 @@ const calls = (path: string) => vi.mocked(fetch).mock.calls
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

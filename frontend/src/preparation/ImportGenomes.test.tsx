@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ConfigFoldersResponse, JobView, PrepUnrecognisedResponse } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { OWN_WORDS as FOLDER_OWN, WORDS as FOLDER_WORDS } from '../components/folderWords'
 import { axeViolations } from '../test/axe'
 import { fixture } from '../test/fixtures'
@@ -43,7 +44,7 @@ const group = (name: string) => within(within(section()).getByRole('group', { na
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 const importPolite = () => within(section()).getByRole('status', { name: OWN_WORDS.importNotices })

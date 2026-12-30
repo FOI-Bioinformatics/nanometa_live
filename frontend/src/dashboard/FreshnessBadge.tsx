@@ -4,7 +4,7 @@ import { useDashboard } from '../api/queries'
 import { useConnection } from '../api/connection'
 import { ageBand, ageLabel, type AgeBand } from '../components/age'
 import { moment } from '../components/format'
-import { useServerNow } from '../components/serverClock'
+import { ServerNow } from '../components/serverClock'
 import { StaleMark } from '../components/StateFrame'
 import { useSelectedSample } from '../shell/useSelectedSample'
 import { TILE_ICONS, toneStyle } from '../theme/tone'
@@ -61,18 +61,22 @@ export function FreshnessBadge({ changedAt, serverNow }: { changedAt: number | n
   )
 }
 
+/** The badge with the server clock: on a tick only the badge is drawn again. */
+export function LiveFreshnessBadge({ changedAt }: { changedAt: number | null }) {
+  return <ServerNow>{(now) => <FreshnessBadge changedAt={changedAt} serverNow={now} />}</ServerNow>
+}
+
 /** The badge on the Dashboard, from the figures' query and the server clock. */
 export function DashboardFreshness() {
   const [sample] = useSelectedSample()
   const query = useDashboard(sample ?? undefined)
-  const serverNow = useServerNow()
   const connection = useConnection()
   if (query.data === undefined) return null
   const stale = connection === 'lost' || query.isError
   return (
     <div className="nm-freshness-row">
       {stale ? <StaleMark receivedAt={query.dataUpdatedAt} mark="compact" /> : null}
-      <FreshnessBadge changedAt={query.data.view.data_changed_at} serverNow={serverNow} />
+      <LiveFreshnessBadge changedAt={query.data.view.data_changed_at} />
     </div>
   )
 }

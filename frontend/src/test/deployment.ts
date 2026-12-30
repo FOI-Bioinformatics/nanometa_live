@@ -6,6 +6,7 @@ import { act, screen, within } from '@testing-library/react'
 import { vi } from 'vitest'
 
 import type { ConfigFoldersResponse, DeploymentResponse, JobView } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { OWN_WORDS, WORDS } from '../deployment/words'
 import { fixture } from './fixtures'
 import { renderApp } from './render'
@@ -68,6 +69,6 @@ export async function show(body: DeploymentResponse, extra: Routes = {}, url = '
 export async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }

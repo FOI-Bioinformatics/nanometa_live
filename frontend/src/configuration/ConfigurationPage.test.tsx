@@ -6,6 +6,7 @@ import cases from '@fixtures/rules.config_numbers.json'
 import type {
   ConfigFieldView, ConfigFoldersResponse, ConfigurationResponse, ConfigurationViewModel,
 } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { OWN_WORDS as FOLDER_OWN_WORDS, WORDS as FOLDER_WORDS } from '../components/folderWords'
 import { page } from '../run/context'
 import { axeViolations } from '../test/axe'
@@ -95,7 +96,7 @@ async function settle() {
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 
