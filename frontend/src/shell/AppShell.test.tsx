@@ -36,6 +36,17 @@ describe('AppShell', () => {
     }
   }, 90_000)
 
+  // Drawn over the page (shell.css); in the header's flow a notice that
+  // arrived moved the page under the pointer.
+  it('holds every notice region in the one stack over the page, inside the banner', async () => {
+    installStreamFakes()
+    await renderApp({ seed })
+    const banner = screen.getByRole('banner')
+    const regions = [...banner.querySelectorAll('.nm-run-notices')]
+    expect(regions.length).toBeGreaterThanOrEqual(4)
+    for (const region of regions) expect(region.parentElement).toHaveClass('nm-notice-stack')
+  })
+
   // The button is drawn in a narrow window only (shell.css): hidden here, so
   // it has no computed name and is found by its class.
   it('opens the navigation from a button that states it, and closes it on Escape and on a page', async () => {

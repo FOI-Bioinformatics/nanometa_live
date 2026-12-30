@@ -117,7 +117,7 @@ function NoticeBox({ notice, onDismiss }: { notice: AckNotice; onDismiss: () => 
 /**
  * The answer to an acknowledgement, in two live regions: polite for one that
  * was recorded, assertive for a refusal, a 403 or a request without an
- * answer. Drawn in the banner's flow beside the other notices, on every page
+ * answer. Drawn beside the other notices over the foot of the window, on every page
  * and whatever became of the card, and in the Pathogen Report dialog, which
  * hides the page from assistive technology: the one of the two that is in
  * use holds the notice.

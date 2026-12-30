@@ -36,11 +36,12 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * run state, the run control (Start or Stop), the offline switch, throughput
  * and controls (one row), the connection notice when the page is
  * not receiving events (directly above the strip it qualifies), the verdict
- * strip, the run details, which wrap freely on their own line, and the run
- * control's notices (RunControlProvider holds its dialogs) and the offline
- * switch's (OfflineProvider), both in the flow, never over the strip. The
- * banner does not scroll; the navigation and the page below it do, each on
- * its own. The Pathogen Report dialog is held
+ * strip and the run details, which wrap freely on their own line. The
+ * notices of the run control (RunControlProvider holds its dialogs), the
+ * offline switch (OfflineProvider) and the others follow in the document but
+ * are drawn over the foot of the window, so that one arriving moves no page
+ * content and never covers the strip. The banner does not scroll; the
+ * navigation and the page below it do, each on its own. The Pathogen Report dialog is held
  * here for every page (ReportHost), so the URL that names it opens it on any
  * page and after a reload. The export the Dashboard's Export Results
  * dialog follows is held here too (ExportFollowProvider), so leaving the
@@ -50,9 +51,9 @@ import { PreparationTasksProvider } from '../preparation/PreparationTasksProvide
  * Deployment page's (DeploymentTasksProvider), and the Organisms page's
  * on-demand validation (ValidationTasksProvider), which the banner states
  * while its dialog does not. WatchProvider holds the request of a star on
- * that page and its answer, a notice of the banner. AcknowledgeProvider holds the
+ * that page and its answer, a notice. AcknowledgeProvider holds the
  * acknowledgement of an alert for the cards and the report dialog, around
- * both; its answer is a notice of the banner, or of the dialog while it is
+ * both; its answer is a notice of the page, or of the dialog while it is
  * open. In a narrow window the navigation is closed behind a button in the
  * top bar (useNavMenu). A control that waited for its request gets the focus back
  * (useKeepFocus).
@@ -99,11 +100,15 @@ export function AppShell() {
             <ConnectionNotice />
             <VerdictStrip acknowledged={!onDashboard} />
             <HeaderStatus />
-            <NoticeRegion />
-            <OfflineNotices />
-            <AcknowledgeNotices place="page" />
-            <ValidationNotices />
-            <WatchNotices />
+            {/* Over the page, not in the header's flow: a notice that arrives
+                moves nothing under the pointer (shell.css). */}
+            <div className="nm-notice-stack">
+              <NoticeRegion />
+              <OfflineNotices />
+              <AcknowledgeNotices place="page" />
+              <ValidationNotices />
+              <WatchNotices />
+            </div>
           </header>
           <div className="nm-body" data-nav-open={menu.open || undefined}>
             <Navigation id={menu.id} onClick={menu.onNavClick} />

@@ -200,6 +200,46 @@
   overflow-wrap: anywhere;
 }
 
+/* The notices (a run's outcome, an acknowledgement, a refusal) are drawn over
+   the foot of the window: in the header's flow each one that arrived moved the
+   page under the pointer, and the next click landed on another control. */
+.nm-notice-stack {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 100;                  /* above the page, below the dialogs */
+  width: min(576px, 100%);
+  max-height: 40vh;
+  overflow-y: auto;
+  pointer-events: none;          /* only the boxes take the pointer */
+}
+
+.nm-notice-stack .nm-run-notices {
+  max-height: none;
+  overflow: visible;
+}
+
+.nm-notice-stack .nm-run-notice {
+  pointer-events: auto;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.nm-notice-stack .nm-run-notices > div:not(:empty) ~ div:not(:empty) {
+  margin-top: 8px;
+}
+
+/* Room to scroll the end of the page, and a focused control, clear of them. */
+.nm-shell:has(.nm-notice-stack .nm-run-notice) .nm-main {
+  padding-bottom: 40vh;
+  scroll-padding-bottom: 40vh;
+}
+
+@media print {
+  .nm-notice-stack {
+    display: none;
+  }
+}
+
 .nm-body {
   flex: 1 1 auto;
   display: flex;

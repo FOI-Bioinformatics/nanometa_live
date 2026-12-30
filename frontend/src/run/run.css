@@ -8,7 +8,7 @@
 }
 
 /* A long refusal (a readiness refusal lists its failing checks) scrolls
-   instead of pushing the page below the fold at 390 px. */
+   instead of covering the page at 390 px. */
 .nm-run-notices {
   max-height: 30vh;
   overflow: auto;
@@ -121,8 +121,9 @@
 }
 
 /* The offline switch in the top bar: a native checkbox (role switch) drawn
-   as a track, and the OFFLINE badge while it is on. Its notices are in the
-   banner's flow (OfflineNotices, the .nm-run-notices rules above). */
+   as a track, and the OFFLINE badge while it is on. Its notices are with the
+   others over the foot of the window (OfflineNotices, the .nm-run-notices
+   rules above and .nm-notice-stack in shell.css). */
 .nm-offline {
   display: inline-flex;
   align-items: center;

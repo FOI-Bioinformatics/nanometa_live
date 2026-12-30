@@ -120,3 +120,26 @@ def test_a_wide_window_shows_the_navigation_and_no_button(live_server, page, dat
     nav.wait_for()
     assert nav.bounding_box()["width"] == 200
     assert page.get_by_role("button", name="Pages menu").count() == 0
+
+
+def test_an_acknowledgement_notice_moves_nothing_on_the_page(live_server, page, dataset_with_detection):
+    server = live_server(dataset_with_detection)
+    page.goto(server + "/v2/")
+    button = page.get_by_role("button", name="Acknowledge", exact=True)
+    button.wait_for()
+    report = page.get_by_role("button", name="View Report")
+    where = report.bounding_box()
+    button.click()
+    notice = page.locator(".nm-ack-notices [role=status] .nm-run-notice")
+    notice.wait_for()
+    assert report.bounding_box() == where
+    # Over the foot of the window, clear of the verdict strip.
+    box = notice.bounding_box()
+    assert box["y"] + box["height"] <= page.viewport_size["height"]
+    assert box["y"] > page.locator(".nm-strip").bounding_box()["y"] + 48
+    # The end of the page can be scrolled clear of it.
+    page.get_by_role("main").evaluate("(el) => el.scrollTo(0, el.scrollHeight)")
+    last = page.locator("main .nm-sample-row").last.bounding_box()
+    assert last["y"] + last["height"] <= notice.bounding_box()["y"]
+    notice.get_by_role("button", name="Close notice").click()
+    notice.wait_for(state="detached")

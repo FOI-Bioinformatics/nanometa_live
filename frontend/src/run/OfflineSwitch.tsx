@@ -91,10 +91,10 @@ export function OfflineSwitch() {
 }
 
 /**
- * The offline switch's answer, in the banner's flow below the run details,
- * beside the run control's notices: two live regions, polite for Python's
- * notice and assertive for a refusal, a 403 or a failed request. In the
- * flow, never placed over the verdict strip or a dialog.
+ * The offline switch's answer, beside the run control's notices: two live
+ * regions, polite for Python's notice and assertive for a refusal, a 403 or a
+ * failed request. Drawn over the foot of the window (.nm-notice-stack), never
+ * over the verdict strip or a dialog.
  */
 export function OfflineNotices() {
   const { notice, dismiss } = useOffline()
