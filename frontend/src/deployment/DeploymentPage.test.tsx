@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ConfigFoldersResponse, DeploymentResponse, JobView } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { WORDS as FOLDER_WORDS } from '../components/folderWords'
 import { page } from '../run/context'
 import { OWN_WORDS as RUN_WORDS } from '../run/words'
@@ -61,7 +62,7 @@ async function show(body: DeploymentResponse, extra: Routes = {}, url = '/deploy
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

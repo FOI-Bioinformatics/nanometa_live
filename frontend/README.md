@@ -102,6 +102,11 @@ CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
   Pathogen Report the parameter `report` (`alert:<taxid>`,
   `organism:<taxid>` or `watched:<entry_key>`, `src/report/opening.ts`),
   so a reload keeps both; any other `report` text opens nothing.
+- The events of one hub tick arrive about a millisecond apart and make
+  overlapping queries stale: `src/api/refresh.ts` collects their keys for
+  `COALESCE_MS` (30 ms) and reads each query once. An event after that is
+  read again. A test that emits an event waits `COALESCE_MS` before it counts
+  requests, also when it asserts that there was none.
 - One event stream per browser profile, shared with Dash tabs (Web Lock and
   `BroadcastChannel` named `nanometa-sse`).
 - Red only for ACTION REQUIRED and watched organisms, green only for an

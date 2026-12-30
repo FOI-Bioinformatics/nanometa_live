@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { WatchlistEntryView, WatchlistResponse } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { PAGER_WORDS } from '../components/pagerWords'
 import { page } from '../run/context'
 import { OWN_WORDS as RUN_WORDS } from '../run/words'
@@ -50,7 +51,7 @@ const reads = (fetch: ReturnType<typeof serve>) => requests(fetch, 'GET /watchli
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

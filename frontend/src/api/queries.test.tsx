@@ -18,6 +18,7 @@ import {
   useSamples,
   useVerdict,
 } from './queries'
+import { COALESCE_MS } from './refresh'
 
 function mount(ui: ReactNode) {
   const client = new QueryClient()
@@ -208,7 +209,7 @@ describe('queries', () => {
     expect(count('/api/v1/samples/a/organisms')).toBe(1)
     await act(async () => {
       FakeEventSource.instances[0].emit(type)
-      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(COALESCE_MS)
     })
     expect(count('/api/v1/organisms'), type).toBe(2)
     expect(count('/api/v1/samples/a/organisms'), type).toBe(2)
@@ -239,7 +240,7 @@ describe('queries', () => {
     for (const url of urls) expect(count(url), url).toBe(1)
     await act(async () => {
       FakeEventSource.instances[0].emit('config.changed')
-      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(COALESCE_MS)
     })
     return Object.fromEntries(urls.map((url) => [url, count(url)]))
   }

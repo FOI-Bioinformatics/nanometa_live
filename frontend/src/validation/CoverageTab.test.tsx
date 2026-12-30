@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ValidationCoverageResponse } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { fixture } from '../test/fixtures'
 import { renderApp, type Answers } from '../test/render'
 import { FakeEventSource, installStreamFakes, uninstallStreamFakes } from '../test/streamFakes'
@@ -36,7 +37,7 @@ const search = (router: { state: { location: { search: unknown } } }) => router.
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

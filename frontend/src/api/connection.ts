@@ -25,8 +25,11 @@
 // longer than HEARTBEAT_TIMEOUT_MS by the clock starts the probing at once.
 // The refetch after a successful probe does not cancel a refetch still in
 // flight (cancelRefetch: false), so a slow request is not restarted every
-// interval. Nor does an event's (refresh.ts): the request in flight finishes
-// and the query is then read once more. A read that is never answered is
+// interval. Nor does an event's (refresh.ts): the events of one tick are
+// collected for COALESCE_MS and read once, and a request in flight finishes
+// and the query is then read once more. What makes the page read everything
+// (hello, resync, the first event after a gap, a tab made visible) is not
+// collected: it restarts the requests in flight at once. A read that is never answered is
 // abandoned by the client (READ_TIMEOUT_MS).
 //
 // Any stream event makes the page live and stops the probing; when events
@@ -156,7 +159,7 @@ function watchConnection(queryClient: QueryClient, report: (state: Connection) =
         refetchAll()
         resynced()
       } else {
-        for (const queryKey of mapped) refresher.refresh(queryKey)
+        refresher.refresh(mapped)
         if (type === 'job.done') void jobEnded()
       }
     }
