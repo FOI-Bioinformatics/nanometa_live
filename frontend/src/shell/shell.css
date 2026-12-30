@@ -89,6 +89,13 @@
   width: 260px;
 }
 
+/* A long sample name wraps in the list: cut, names that differ only at the
+   end (a replicate number) read alike. */
+.nm-sample-option[data-combobox-option] {
+  display: block;                /* the name wraps with its marks after it */
+  overflow-wrap: anywhere;
+}
+
 .nm-sample-marks {
   font-size: 14px;
   font-weight: 600;

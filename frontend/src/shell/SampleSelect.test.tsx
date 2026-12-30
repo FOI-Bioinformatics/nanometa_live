@@ -49,6 +49,21 @@ describe('SampleSelect', () => {
     expect(within(moderate).getByText('2 alerts').closest('[data-tone]')).toHaveAttribute('data-tone', 'caution')
   })
 
+  it('keeps the end of a long selected name in the input and the whole name in the list', async () => {
+    const body = structuredClone(fixture('samples', 'two'))
+    const long = [1, 2].map((n) => `2026_field_exercise_LVS_dilution_replicate${n}`)
+    body.samples.forEach((s, i) => { s.name = long[i]; s.display_name = long[i] })
+    await renderWithData(<SampleSelect />, { seed: { samples: body }, url: `/?sample=${long[1]}` })
+    expect((input() as HTMLInputElement).value).toMatch(/^2026_.*….*replicate2$/)
+    expect(input()).toHaveAttribute('title', long[1])
+    const options = await openList()
+    expect(options.map((o) => o.textContent)).toEqual(['All Samples', ...long])
+    // Typing searches the whole name, also the middle of the one shown cut.
+    await userEvent.clear(input())
+    await userEvent.type(input(), 'LVS_dilution_replicate2')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([long[1]])
+  })
+
   it('writes the choice to the sample search parameter and clears it for All Samples', async () => {
     const { router } = await renderWithData(<SampleSelect />, { seed: { samples: fixture('samples', 'two') } })
     await openList()

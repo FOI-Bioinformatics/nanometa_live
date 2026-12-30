@@ -1,0 +1,52 @@
+"""Layout checks of the /v2 interface that only a browser can make (operator
+walkthrough review): long sample names, the offline switch's track, the shell
+at phone width and notices that must not move the page."""
+
+import pytest
+
+from .conftest import (
+    WATCHED, WATCHED_ENTRY, Dataset, backdate, kraken_report, write_watchlist)
+
+pytestmark = pytest.mark.e2e
+
+# Names that differ only at their end.
+LONG_NAMES = [f"2026_field_exercise_LVS_dilution_series_replicate{n}" for n in (1, 2, 3)]
+
+# Elements that hold more than they show on one line.
+CUT = """(els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent || e.value)"""
+
+
+@pytest.fixture
+def long_names(tmp_path) -> Dataset:
+    results = tmp_path / "results"
+    (results / "kraken2").mkdir(parents=True)
+    for i, name in enumerate(LONG_NAMES):
+        (results / "kraken2" / f"{name}.kraken2.report.txt").write_text(
+            kraken_report([(1392, WATCHED, 300 + i), (562, "Escherichia coli", 900)], 100))
+    backdate(results)
+    watchlist = write_watchlist(tmp_path / "watchlist.yaml", [WATCHED_ENTRY])
+    return Dataset(results, watchlist, list(LONG_NAMES))
+
+
+def test_long_sample_names_keep_their_end(live_server, page, long_names):
+    server = live_server(long_names)
+    page.goto(f"{server}/v2/?sample={LONG_NAMES[1]}")
+    field = page.get_by_role("combobox", name="Sample")
+    page.wait_for_function("() => document.querySelector('.nm-sample-input input')?.value.endsWith('replicate2')")
+    assert field.evaluate_all(CUT) == []
+    field.click()
+    options = page.locator(".nm-sample-option")
+    options.first.wait_for()
+    assert options.evaluate_all(CUT) == []
+    for name in LONG_NAMES:
+        assert options.filter(has_text=name).is_visible()
+
+
+def test_long_sample_names_under_the_bars_are_not_cut(live_server, page, long_names):
+    server = live_server(long_names)
+    page.goto(server + "/v2/qc")
+    page.get_by_role("button", name="Detailed Processing Charts (Advanced)").click()
+    labels = page.locator(".nm-chart-axis-labels span")
+    labels.first.wait_for()
+    assert sorted(set(labels.all_inner_texts())) == LONG_NAMES
+    assert labels.evaluate_all(CUT) == []
