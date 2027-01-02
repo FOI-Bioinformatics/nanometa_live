@@ -6095,7 +6095,10 @@ The API changes only by addition within v1.
   whole name in the title (`components/middleCut.ts`). The Sankey label
   rule subtracts the `translate` plotly gives each label (28 of 82 labels
   covered their own node), in `charts/sankeyLabels.ts` and Dash's
-  `custom.js`. Mantine `Select` options stay in the DOM while closed, so an
+  `custom.js`. Dash's script observes the page body, not the plot:
+  Dash replaces the placeholder element that first carries the plot's id, and
+  an observer on it placed no label on a freshly opened tab
+  (`tests/e2e/test_dash_taxonomy_labels.py`). Mantine `Select` options stay in the DOM while closed, so an
   element added per option counts against the Dashboard's budget, which
   measures 2,981 of 3,000 elements at 96 samples with 30 acknowledged cards.
 - **A threat level's description says how a detection is treated, nothing
