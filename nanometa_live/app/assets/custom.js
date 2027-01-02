@@ -123,26 +123,29 @@ document.addEventListener('keydown', function(event) {
         });
     }
 
-    // Observe the classification plot for Sankey renders
+    // Observe the page for Sankey renders inside the classification plot.
+    // The observer is on the body, not on the plot: Dash first draws a
+    // placeholder element with the plot's id while the graph component
+    // loads and then REPLACES it, so an observer attached to the element
+    // found first watched a node that had left the page, and no label of a
+    // freshly opened tab was ever placed.
+    var timer = null;
     var observer = new MutationObserver(function(mutations) {
         var plotDiv = document.getElementById('classification-plot');
         if (!plotDiv) return;
-        // Debounce: reposition after DOM settles
-        clearTimeout(observer._timer);
-        observer._timer = setTimeout(function() {
-            repositionSankeyLabels(plotDiv);
+        var inside = mutations.some(function(m) { return plotDiv.contains(m.target); });
+        if (!inside) return;
+        // Debounce: reposition after DOM settles. Setting x and text-anchor
+        // is an attribute change, which this observer does not watch.
+        clearTimeout(timer);
+        timer = setTimeout(function() {
+            var current = document.getElementById('classification-plot');
+            if (current) repositionSankeyLabels(current);
         }, 150);
     });
 
-    // Start observing once the DOM is ready
     function startObserving() {
-        var plotDiv = document.getElementById('classification-plot');
-        if (plotDiv) {
-            observer.observe(plotDiv, {childList: true, subtree: true});
-        } else {
-            // Retry until the element exists
-            setTimeout(startObserving, 500);
-        }
+        observer.observe(document.body, {childList: true, subtree: true});
     }
 
     if (document.readyState === 'loading') {

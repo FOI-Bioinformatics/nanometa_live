@@ -97,6 +97,8 @@ and on-demand validation).
 
 ### Fixed
 
+- In the Dash interface the Taxonomy tab's flow chart labels were never moved beside their nodes on a freshly opened page, so many labels lay over their own node. The script watched a placeholder element that Dash replaces when the chart loads; it now watches the page.
+
 - **A Dash tab no longer loses a change that a polling tick overtook.** A
   tick that came while a watchlist change, a new sample or a setting was
   being answered replaced that request, and was then taken for a tick with

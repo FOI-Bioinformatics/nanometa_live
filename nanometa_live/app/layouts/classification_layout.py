@@ -284,9 +284,6 @@ def create_classification_layout() -> html.Div:
             ])
         ]),
 
-        # Hidden div for clientside label-repositioning callback
-        html.Div(id='classification-label-reposition', style={'display': 'none'}),
-
         html.Hr(className="my-4"),
 
         # Help Section - contextual to selected chart type
