@@ -5,6 +5,8 @@ from .conftest import wait_until
 from .test_v2_deployment import _open_dash
 from .test_v2_taxonomy import COVERING, READ_NODES, _expected_placement
 
+pytestmark = pytest.mark.e2e
+
 PLOT = "#classification-plot"
 
 
