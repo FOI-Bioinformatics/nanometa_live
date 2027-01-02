@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useId } from 'react'
+import { useId, type MouseEvent } from 'react'
 
 type Page = { name: string; to: '/' | '/organisms' | '/taxonomy' | '/qc' | '/validation' | '/reports' | '/configuration' | '/watchlist' | '/preparation' | '/deployment' }
 
@@ -50,9 +50,9 @@ function NavGroup({ name, pages }: (typeof GROUPS)[number]) {
 
 // The catalogue of components is review material, not an operator's page:
 // one small link at the foot, outside the page groups.
-export function Navigation() {
+export function Navigation({ id, onClick }: { id?: string; onClick?: (e: MouseEvent) => void }) {
   return (
-    <nav aria-label="Pages" className="nm-nav">
+    <nav id={id} aria-label="Pages" className="nm-nav" onClick={onClick}>
       {GROUPS.map((g) => <NavGroup key={g.name} {...g} />)}
       <div className="nm-nav-foot">
         <Link to="/catalogue" search={(prev) => prev} className="nm-nav-foot-link">Component catalogue</Link>

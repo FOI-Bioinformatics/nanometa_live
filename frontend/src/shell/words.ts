@@ -20,4 +20,6 @@ export const OWN_WORDS = {
   throughput: 'Throughput',
   // The run status request failed and nothing was received; Dash makes no such request.
   throughputError: 'Throughput unavailable',
+  // The button that opens the navigation in a narrow window; Dash has none.
+  pagesMenu: 'Pages menu',
 }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 
 import { useRunStatus, useSamples } from '../api/queries'
 
@@ -41,4 +41,14 @@ export function useServerNow(): number | null {
   if (answers.length === 0) return null
   const newest = answers.reduce((a, b) => (b.server > a.server ? b : a))
   return newest.server + Math.max(0, (now - newest.at) / 1000)
+}
+
+/**
+ * Draws `children` with the server's clock (useServerNow), every second.
+ * Only what the function returns is drawn again on a tick, so it belongs
+ * around the text that states an age or a duration, never around a page: a
+ * page that called the hook itself drew its 96-row table every second.
+ */
+export function ServerNow({ children }: { children: (serverNow: number | null) => ReactNode }): ReactNode {
+  return children(useServerNow())
 }

@@ -407,7 +407,7 @@ def test_watched_rows_one_per_entry_detected_first(monkeypatch):
     assert first.rank_label == "Species"
     assert anthracis.threat_level == "critical"
     assert anthracis.threat_label == "Critical"
-    assert anthracis.threat_meaning.startswith("Highest-risk organisms")
+    assert anthracis.threat_meaning.startswith("Highest level.")
     assert first.abundance_text == f"{first.abundance:.1f}%"
     assert view.watched_total == 4
     # A watched taxon is marked on its organism row.

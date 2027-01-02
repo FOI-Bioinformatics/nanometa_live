@@ -2,7 +2,7 @@ import type { RunStatusResponse } from '../api/client'
 import { useRunStatus } from '../api/queries'
 import { stallAge } from '../components/duration'
 import { QueryFrame } from '../components/QueryFrame'
-import { useServerNow } from '../components/serverClock'
+import { ServerNow } from '../components/serverClock'
 import { throughputStyle } from '../theme/tone'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -52,13 +52,14 @@ export function ThroughputTile({ throughput: t, serverNow }: { throughput: Throu
   )
 }
 
-/** The tile in the top bar, from the run status. */
+/** The tile in the top bar, from the run status; only a stall has an age, so only it follows the clock. */
 export function ShellThroughput() {
   const query = useRunStatus()
-  const serverNow = useServerNow()
   return (
     <QueryFrame query={query} inline retry={false} errorText={OWN_WORDS.throughputError} staleMark="compact">
-      {({ throughput }) => <ThroughputTile throughput={throughput} serverNow={serverNow} />}
+      {({ throughput }) => (throughput.state === 'stalled'
+        ? <ServerNow>{(now) => <ThroughputTile throughput={throughput} serverNow={now} />}</ServerNow>
+        : <ThroughputTile throughput={throughput} serverNow={null} />)}
     </QueryFrame>
   )
 }

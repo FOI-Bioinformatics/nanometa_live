@@ -17,7 +17,7 @@ from dash import Dash, Input, Output, State, ctx, no_update, ALL
 from dash.exceptions import PreventUpdate
 
 from nanometa_live.app.utils.debounce import (
-    interval_tick_is_redundant_store, fp_to_store,
+    interval_tick_is_redundant_store, render_mark,
 )
 from nanometa_live.app.utils.callback_helpers import log_callback_error
 from nanometa_live.app.tabs import validation_render as render
@@ -119,7 +119,7 @@ def register_validation_callbacks(app: Dash):
         try:
             return build_validation_store(
                 config, backend_status, selected_sample, batch_id
-            ), fp_to_store(_fingerprint)
+            ), render_mark(ctx, _fingerprint)
 
         except Exception as e:
             log_callback_error("load_validation_data", e)
@@ -507,7 +507,7 @@ def register_validation_callbacks(app: Dash):
                                 sample=selected_sample, main_dir=results_dir)
         store = consensus.consensus_store(view, results_dir, selected_sample)
         # A failed read is not stamped: the next tick must retry.
-        stamped = no_update if view.state == "error" else fp_to_store(_fingerprint)
+        stamped = no_update if view.state == "error" else render_mark(ctx, _fingerprint)
         return store, stamped
 
     @app.callback(

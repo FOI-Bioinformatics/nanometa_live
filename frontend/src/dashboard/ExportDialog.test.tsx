@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   ConfigFoldersResponse, ExportDefaults, ExportRefusal, ExportStarted, ExportStatus, JobCancelRefusal, JobView,
 } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { OWN_WORDS as FOLDER_OWN_WORDS, WORDS as FOLDER_WORDS } from '../components/folderWords'
 import { page } from '../run/context'
 import { axeViolations } from '../test/axe'
@@ -32,7 +33,7 @@ const calls = (path: string) => vi.mocked(fetch).mock.calls
 async function emit(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }
 

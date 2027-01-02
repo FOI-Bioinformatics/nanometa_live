@@ -97,6 +97,17 @@ and on-demand validation).
 
 ### Fixed
 
+- **A Dash tab no longer loses a change that a polling tick overtook.** A
+  tick that came while a watchlist change, a new sample or a setting was
+  being answered replaced that request, and was then taken for a tick with
+  nothing new. The watched cards kept an organism that had been switched
+  off, and the verdict banner the verdict of the previous watchlist, until
+  the results next changed. The `/v2` pages were not affected.
+- **A threat level's description no longer claims a biosafety class.** The
+  text of the level "Critical" read "select agents and BSL-3+ pathogens" and
+  was shown for every organism at that level, among them *Listeria
+  monocytogenes* (BSL-2, not a select agent). Each level now states only how
+  a detection is treated; the biosafety level stays the entry's own field.
 - **Old results and runs are dated.** A results folder of last week read
   "Updated" just now, because the time shown was when the program first
   saw the files; it is now when the newest result file was written, and a

@@ -9,7 +9,6 @@ import type { ReactNode } from 'react'
 import type { QcResponse } from '../api/client'
 import { useQc } from '../api/queries'
 import { QueryFrame } from '../components/QueryFrame'
-import { useServerNow } from '../components/serverClock'
 import { QcExport, QcPageBody } from '../qc/QcPage'
 import { OWN_WORDS } from '../qc/words'
 
@@ -25,13 +24,12 @@ export function QcPagePart() {
 }
 
 /** One part of the page, in the states of the page's own query. */
-export function QcPart({ draw }: { draw: (view: View, serverNow: number | null) => ReactNode }) {
+export function QcPart({ draw }: { draw: (view: View) => ReactNode }) {
   const query = useQc(undefined)
-  const serverNow = useServerNow()
   return (
     <div className="nm-qc-page">
       <QueryFrame query={query} errorText={OWN_WORDS.qcError}>
-        {(d) => draw(d.view, serverNow)}
+        {(d) => draw(d.view)}
       </QueryFrame>
     </div>
   )

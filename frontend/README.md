@@ -26,7 +26,7 @@ plot, cumulative curve, depth histogram and statistics of one result and
 the CSV export, and the Consensus sub-tab, with its statistics and the
 FASTA download), and run control in the shell header (`src/run/`, plan 4a:
 Start and Stop, the Stop confirmation, the collision dialog with Continue
-and "Move existing & start fresh", and a notice region below the header),
+and "Move existing & start fresh", and a notice region over the foot of the window),
 the Configuration page at `/v2/configuration` (`src/configuration/`, plan
 4b: every field with Python's words and feedback, the folder dialog,
 Apply, Reset, Load, Save for Later and Delete) and the offline switch in
@@ -102,11 +102,19 @@ CSS import in plotly's `src/registry.js` (the lazy `plotly-*.css` chunk).
   Pathogen Report the parameter `report` (`alert:<taxid>`,
   `organism:<taxid>` or `watched:<entry_key>`, `src/report/opening.ts`),
   so a reload keeps both; any other `report` text opens nothing.
+- The events of one hub tick arrive about a millisecond apart and make
+  overlapping queries stale: `src/api/refresh.ts` collects their keys for
+  `COALESCE_MS` (30 ms) and reads each query once. An event after that is
+  read again. A test that emits an event waits `COALESCE_MS` before it counts
+  requests, also when it asserts that there was none.
 - One event stream per browser profile, shared with Dash tabs (Web Lock and
   `BroadcastChannel` named `nanometa-sse`).
 - Red only for ACTION REQUIRED and watched organisms, green only for an
   earned ALL CLEAR; every data component has loading, empty, stale and
   error states.
+- The clock belongs to the text that states an age or a duration
+  (`ServerNow` in `src/components/serverClock.ts`), not to a page: a component
+  that calls `useServerNow` is drawn again every second with all it holds.
 - No request leaves the origin: fonts and icons are bundled.
 - The browser computes only what a page cannot ask the server for on every
   keystroke or every second. That is three rules, each defined once in
@@ -199,8 +207,8 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   decides only which dialog is open and which job it follows, in component
   state, not in the URL. A button that sent a request is disabled until the
   answer.
-- Outcomes are notices, not toasts: the notice region below the header
-  shows the job's progress text, then its outcome, politely; a refusal, a
+- Outcomes are notices, not toasts: the notice region, drawn over the foot
+  of the window so that a notice moves no page content, shows the job's progress text, then its outcome, politely; a refusal, a
   403 and a failed job assertively. A job's notice takes its colour from
   `job.state`. A run that ends by itself, or by a Stop from another tab, is
   shown by the header's run state, not by a notice.
@@ -261,5 +269,5 @@ More: `docs/developer-guide.md`, section "Frontend (React, preview)".
   or Watchlist query is held and marks both pages stale only for
   `PAGE_CHANGING_KINDS`. Its write controls stay out of the catalogue.
 - The offline switch in the header reads `/run/status` `offline` and writes
-  `PUT /config/offline`; its notices sit in the page flow below the
-  run-control notices, never over the verdict strip.
+  `PUT /config/offline`; its notices follow the run-control notices over the
+  foot of the window, never over the verdict strip.

@@ -727,8 +727,8 @@ type QcView = QcResponse['view']
  * whether the page draws anything for a view (the guidance banner is not
  * drawn without guidance).
  */
-const QC_DRAW: Record<string, [(v: QcView, serverNow: number | null) => ReactNode, (v: QcView) => boolean]> = {
-  'qc-stage-strip': [(v, now) => <StageStrip stage={v.stage} serverNow={now} />, () => true],
+const QC_DRAW: Record<string, [(v: QcView) => ReactNode, (v: QcView) => boolean]> = {
+  'qc-stage-strip': [(v) => <StageStrip stage={v.stage} />, () => true],
   'qc-guidance': [(v) => <Guidance guidance={v.guidance} />, (v) => v.guidance.tone !== 'none'],
   'qc-cards': [(v) => (v.state === 'ok' ? <QualityCards view={v} />
     : <QcStateNotice state={v.state} title={v.title} message={v.message} />), () => true],

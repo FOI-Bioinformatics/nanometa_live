@@ -323,7 +323,8 @@ def test_gate_hands_chopper_counts_to_the_worker(qc_app, tmp_path, _fresh_loader
     gate = get_callback_fn(qc_app, "qc-stats-due")
     with ctx_trigger("results-fingerprint"):
         due = gate("fp-gate", "barcode01", 0, None, {"n": 1}, config)
-    assert due == {"n": 2, "chopper": [150, 120]}
+    # The due Store also holds what the gate asked for (debounce.other_inputs).
+    assert (due["n"], due["chopper"]) == (2, [150, 120])
 
 
 def test_worker_uses_the_handed_over_counts(qc_app, tmp_path, _fresh_loaders):

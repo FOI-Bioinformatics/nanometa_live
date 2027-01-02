@@ -1776,7 +1776,7 @@
         "taxid": 4004711,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": [
           {
             "detail": "92% (832/900)",
@@ -1810,7 +1810,7 @@
         "taxid": 4005020,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": [
           {
             "detail": "12% (22/180)",
@@ -1844,7 +1844,7 @@
         "taxid": 4000549,
         "threat_label": "Moderate",
         "threat_level": "moderate",
-        "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+        "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
         "validation": [
           {
             "detail": "64% verified (14 of 22 reads)",
@@ -1872,7 +1872,7 @@
         "taxid": 4002115,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -1893,7 +1893,7 @@
         "taxid": 4001702,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -1914,7 +1914,7 @@
         "taxid": 4008266,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       },
       {
@@ -1935,7 +1935,7 @@
         "taxid": 4006310,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -1956,7 +1956,7 @@
         "taxid": 4007741,
         "threat_label": "High risk",
         "threat_level": "high",
-        "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+        "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
         "validation": []
       },
       {
@@ -1977,7 +1977,7 @@
         "taxid": 4003802,
         "threat_label": "Critical",
         "threat_level": "critical",
-        "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+        "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
         "validation": []
       }
     ],

@@ -14,12 +14,14 @@ requests; do not meet it by removing that refetch.
 """
 
 import json
+import os
 import re
+import time
 from collections import Counter
 
 import pytest
 
-from .conftest import SCALE_HITS, SCALE_SAMPLES
+from .conftest import SCALE_HITS, SCALE_SAMPLES, kraken_report, wait_until
 from .budgets import check_budget
 
 pytestmark = pytest.mark.e2e
@@ -159,3 +161,82 @@ def test_sample_select_stays_responsive_at_96(scale_server, page):
     assert elapsed_ms is not None, "the URL never changed"
     check_budget(elapsed_ms <= SELECT_BUDGET_MS, elapsed_ms)
     _expect()(select).to_have_value(target["display_name"])
+
+
+# Notes every stream event and every request of the page with its time, in
+# order. Installed before any script of the page.
+RECORD_EVENTS = """
+(() => {
+  const log = []
+  window.__nmLog = log
+  const fetch = window.fetch
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || String(input)
+    log.push({request: new URL(url, location.href).pathname, at: performance.now()})
+    return fetch.apply(this, arguments)
+  }
+  const Source = window.EventSource
+  window.EventSource = class extends Source {
+    addEventListener(type, fn) {
+      super.addEventListener(type, (e) => {
+        log.push({event: type, at: performance.now()})
+        fn(e)
+      })
+    }
+  }
+})()
+"""
+# As COALESCE_MS in frontend/src/api/refresh.ts.
+COALESCE_MS = 30
+# The routes the Dashboard reads again when the results change.
+RESULTS_ROUTES = {"/api/v1/verdict", "/api/v1/alerts", "/api/v1/samples", "/api/v1/dashboard",
+                  "/api/v1/dashboard/samples", "/api/v1/run/notices"}
+
+
+def _add_reads(report, reads):
+    """Give every species of a flat report ``reads`` more reads, as a settled file."""
+    rows = [line.split("\t") for line in report.read_text().splitlines()]
+    species = [(int(r[4]), r[5].strip(), int(r[1]) + reads) for r in rows[2:]]
+    report.write_text(kraken_report(species, unclassified=int(rows[0][1])))
+    then = time.time() - 5
+    os.utime(report, (then, then))
+
+
+def _windows(log):
+    """How many windows the page collects the noted events in: 1 for the
+    events of one tick, more when the machine delivered them far apart."""
+    count, opened = 0, None
+    for at in (e["at"] for e in log if "event" in e and e["event"] != "heartbeat"):
+        if opened is None or at - opened > COALESCE_MS:
+            count, opened = count + 1, at
+    return count
+
+
+def test_one_results_change_reads_each_route_once(scale_server, dataset_96x129, page):
+    """The hub announces one change of the results as two or more events
+    (results.changed, then samples.changed and verdict.changed), which make
+    overlapping queries stale; the page reads each route once for them. Until
+    2026-12-30 it read /verdict, /alerts, /samples and /dashboard/samples
+    twice: 10 requests for 6 routes."""
+    page.add_init_script(RECORD_EVENTS)
+    _open(page, scale_server)
+    report = dataset_96x129.results_dir / "kraken2" / "barcode05.kraken2.report.txt"
+    rounds = []
+    for reads in (1_000, 2_000, 3_000):
+        page.wait_for_timeout(2_000)        # the refetches of earlier events are over
+        page.evaluate("window.__nmLog.length = 0")
+        _add_reads(report, reads)
+        scale_server.hub.wake()
+        wait_until(lambda: page.evaluate("window.__nmLog.some((e) => e.event === 'verdict.changed')"),
+                   30, "the verdict's change to be announced")
+        page.wait_for_timeout(2_000)        # a second read of a route would follow its first
+        log = page.evaluate("window.__nmLog")
+        started = log[0]["at"]
+        print("\n" + ", ".join(f"{e.get('event') or e['request']} +{e['at'] - started:.1f}" for e in log))
+        rounds.append((_windows(log), Counter(_api_paths([e["request"] for e in log if "request" in e]))))
+    print(f"windows and requests per route for one results change: "
+          f"{[(w, dict(sorted(r.items()))) for w, r in rounds]}")
+    for windows, per_route in rounds:
+        assert set(per_route) == RESULTS_ROUTES, per_route
+        assert max(per_route.values()) <= windows, (windows, per_route)
+    assert min(windows for windows, _ in rounds) == 1, "no change arrived within one window"

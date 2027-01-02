@@ -2810,6 +2810,18 @@ ACTIVE after a run ended under the idle cadence). Five rules:
   other Input among the triggers (the tab's `results-fingerprint` or
   `run-state` Store, a watchlist toggle, a sample, setting or tab change)
   is news for that tab and renders, so a new Input needs nothing extra.
+  **The Store holds the fingerprint and a digest of the values of the other
+  Inputs (`render_mark`, 2026-12-30; do not regress).** dash-renderer drops
+  a request in flight when its callback is requested again, and the newer
+  request does not name what fired the older one, so a tick that comes
+  during the round trip of a watchlist change or a new sample reaches the
+  server as a tick alone. Judged by the fingerprint, it was idle and the
+  change was lost until the results changed: the watched cards kept a
+  switched-off organism, and the verdict banner the previous watchlist's
+  verdict. A gate before a background worker keeps the digest in its due
+  Store as `asked` (`gate_tick_is_redundant`), because the worker does not
+  have the gate's Inputs. Fences: `tests/test_superseded_by_a_tick.py`,
+  `tests/e2e/test_dash_superseded_request.py`.
   Deciding from `ctx.triggered_id` let only the fingerprint through: with
   the process memo a second tab kept its previous verdict for up to 120 s
   (review of 2026-11-27), and a watchlist toggle that came with an interval
@@ -6055,6 +6067,43 @@ The API changes only by addition within v1.
   the focus (`frontend/src/shell/keepFocus.test.ts`,
   `tests/e2e/test_v2_run_control.py::test_the_keyboard_focus_stays_on_the_run_control`,
   `tests/e2e/test_v2_watchlist.py::test_a_switch_keeps_the_keyboard_focus`).
+- **The events of one hub tick cause one read per route** (2026-12-30; `/v2`
+  only). `createRefresher` (`api/refresh.ts`) collects the keys of events
+  that arrive within `COALESCE_MS` (30 ms, not extended by later events) and
+  reads each query once after them; before, one results change at 96 samples
+  cost the Dashboard 10 requests for 6 routes, with `/verdict`, `/alerts`,
+  `/samples` and `/dashboard/samples` read twice. The read is sent after the
+  events, never at the first one: the channel shared with Dash carries the
+  bare event type, so an event of a later tick cannot be told from one of
+  the same tick. `hello`, `resync`, the first event after a gap and a tab
+  made visible are not collected. A test that emits an event waits
+  `COALESCE_MS` before it counts requests (`api/connection.test.tsx`, "one
+  tick, one read per route";
+  `tests/e2e/test_v2_scale.py::test_one_results_change_reads_each_route_once`).
+- **The clock belongs to the text that states an age** (2026-12-30;
+  `ServerNow`, `components/serverClock.ts`), never to a page. Quality Control
+  drew its 96-row table every second: 362 to 407 component renders per
+  second while idle against 5 now, and the Organisms age pills 298 against 1
+  (`qc/QcPage.clock.test.tsx`, `FreshnessRow.test.tsx`).
+- **Layout rules of `/v2`** (2026-12-30; `tests/e2e/test_v2_layout.py`). The
+  notices (run, offline, acknowledge, validation, star) are one stack fixed
+  over the foot of the window (`.nm-notice-stack`), so none moves the page
+  under the pointer (Acknowledge moved the next card 48 px); a new notice
+  region goes inside it. Up to 640 px wide the navigation is closed behind
+  the top bar's "Pages menu" button (`shell/useNavMenu.ts`). A long sample
+  name is never cut at its end: it wraps, or is cut in the middle with the
+  whole name in the title (`components/middleCut.ts`). The Sankey label
+  rule subtracts the `translate` plotly gives each label (28 of 82 labels
+  covered their own node), in `charts/sankeyLabels.ts` and Dash's
+  `custom.js`. Mantine `Select` options stay in the DOM while closed, so an
+  element added per option counts against the Dashboard's budget, which
+  measures 2,981 of 3,000 elements at 96 samples with 30 acknowledged cards.
+- **A threat level's description says how a detection is treated, nothing
+  about the organism** (2026-12-30; `core/config/threat_levels.py`). The
+  level "critical" read "select agents and BSL-3+ pathogens" and was shown
+  for every organism at that level; the shipped lists give it to organisms
+  of BSL 1 to 4. The biosafety level and category are the entry's own
+  fields (`tests/test_threat_levels.py`).
 - **A date is stated unless it is today's, and the data's time is its files'**
   (2026-12-24; both interfaces). `data_changed_at` and the `ts` of Dash's
   `results-fingerprint` are when the newest result file was written, from the

@@ -5,6 +5,7 @@ import { act, screen, within } from '@testing-library/react'
 import { vi } from 'vitest'
 
 import type { JobView, WatchlistResponse } from '../api/client'
+import { COALESCE_MS } from '../api/refresh'
 import { fixture } from './fixtures'
 import { renderApp } from './render'
 import { json, serve, type Routes } from './serve'
@@ -47,6 +48,6 @@ export async function showWatchlist(body: WatchlistResponse, extra: Routes = {})
 export async function emitEvent(type: string) {
   await act(async () => {
     FakeEventSource.instances[0].emit(type)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(COALESCE_MS)
   })
 }

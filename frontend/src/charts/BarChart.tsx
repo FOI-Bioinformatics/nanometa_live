@@ -109,7 +109,7 @@ export function BarChart({ title, bars, yLabel, caption, xLabel = 'Sample', rang
       {reference ? <span className="nm-chart-ylabel">{reference.label}</span> : null}
       <div className="nm-chart-axis-labels" style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }} aria-hidden="true">
         {bars.map((b, i) => (i % step === 0
-          ? <span key={b.key} data-axis-label="" style={{ gridColumn: `${i + 1} / span ${Math.min(step, n - i)}` }}>{b.label}</span>
+          ? <span key={b.key} data-axis-label="" title={b.label} style={{ gridColumn: `${i + 1} / span ${Math.min(step, n - i)}` }}>{b.label}</span>
           : null))}
       </div>
       <ChartTable title={title} head={yLabel} xLabel={xLabel} rows={bars} ranges={ranges} reference={reference}

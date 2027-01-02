@@ -65,14 +65,14 @@ def _dash_follows(dash, calls, mark, *, holds):
     """The Dash watched cards follow a star change; when they do not, the
     tab's callback traffic since ``mark`` is printed.
 
-    This tab polls at the idle cadence (no run is active in the rig), so a
-    rebuild that is asked for and whose answer the renderer discards waits
-    for the next tick, which leaves little of the budget. The assertion
-    failed on two CI runs (2026-12-25 and 2026-12-28) and on neither of
-    them is it known whether the rebuild was asked for, answered, or
-    skipped; it has not been reproduced on this machine, with the race
-    between the star's store write and the entries snapshot forced, nor
-    under a load average of 22. The trace is here to decide that next time.
+    The assertion failed on two CI runs (2026-12-24 and 2026-12-28), before
+    the trace was printed. A loop of star changes failed the same way on a
+    laptop: an interval tick asked for ``main-results-due`` while the answer
+    to the change was on its way, the renderer dropped that answer, and the
+    gate took the tick for an idle one. Fixed in ``app/utils/debounce.py``
+    (``tests/e2e/test_dash_superseded_request.py``). In a new failure, look
+    first for a ``main-results-due`` request by ``update-interval`` alone
+    that ended with 204, and whether the worker was asked for at all.
     """
     cards = dash.locator(DASH_CARDS)
     expect = _expect()(cards)

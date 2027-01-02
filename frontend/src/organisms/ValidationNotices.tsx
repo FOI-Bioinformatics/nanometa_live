@@ -96,7 +96,7 @@ export function OutcomeBox({ outcome, onLeave, onDismiss }: { outcome: Outcome; 
 }
 
 /**
- * The on-demand validation in the banner's flow, on every page and while its
+ * The on-demand validation among the notices, on every page and while its
  * dialog does not state it: that one left running continues, and its outcome
  * with the link to the result, until it is closed or the link followed. Also
  * an answer that arrived after the page with the dialog was left.

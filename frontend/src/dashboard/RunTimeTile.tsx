@@ -2,7 +2,7 @@ import type { RunStatusResponse } from '../api/client'
 import { useRunStatus } from '../api/queries'
 import { durationClock } from '../components/duration'
 import { QueryFrame } from '../components/QueryFrame'
-import { useServerNow } from '../components/serverClock'
+import { ServerNow } from '../components/serverClock'
 import { runColor, TILE_ICONS } from '../theme/tone'
 import { OWN_WORDS, WORDS } from './words'
 
@@ -42,13 +42,14 @@ export function RunTimeTile({ run, serverNow }: { run: Run; serverNow: number | 
   )
 }
 
-/** The figure on the Dashboard, from the run status and the server clock. */
+/** The figure on the Dashboard, from the run status; it follows the server clock only while its time is still counted. */
 export function DashboardRunTime() {
   const query = useRunStatus()
-  const serverNow = useServerNow()
   return (
     <QueryFrame query={query} retry={false} errorText={OWN_WORDS.runTimeError} staleMark="compact">
-      {({ run }) => <RunTimeTile run={run} serverNow={serverNow} />}
+      {({ run }) => (runSeconds(run, null) === null
+        ? <ServerNow>{(now) => <RunTimeTile run={run} serverNow={now} />}</ServerNow>
+        : <RunTimeTile run={run} serverNow={null} />)}
     </QueryFrame>
   )
 }

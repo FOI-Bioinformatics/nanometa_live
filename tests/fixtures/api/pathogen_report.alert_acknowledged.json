@@ -79,7 +79,7 @@
     "taxid_validation_label": "Name found in NCBI/GTDB (2026-08-19)",
     "threat_label": "CRITICAL THREAT LEVEL",
     "threat_level": "critical",
-    "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+    "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
     "tone": "alarm",
     "validation": [
       {

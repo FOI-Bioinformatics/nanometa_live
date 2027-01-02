@@ -42,7 +42,7 @@
       "taxid": 1392,
       "threat_label": "Critical",
       "threat_level": "critical",
-      "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+      "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -87,7 +87,7 @@
       "taxid": 263,
       "threat_label": "Critical",
       "threat_level": "critical",
-      "threat_meaning": "Highest-risk organisms: select agents and BSL-3+ pathogens. A detection calls for immediate notification and action per local protocol.",
+      "threat_meaning": "Highest level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; notify and act per local protocol.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -132,7 +132,7 @@
       "taxid": 95000,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -177,7 +177,7 @@
       "taxid": 95003,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -222,7 +222,7 @@
       "taxid": 95006,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -267,7 +267,7 @@
       "taxid": 95009,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -312,7 +312,7 @@
       "taxid": 95012,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -357,7 +357,7 @@
       "taxid": 95015,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -402,7 +402,7 @@
       "taxid": 95018,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -447,7 +447,7 @@
       "taxid": 95021,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -492,7 +492,7 @@
       "taxid": 95024,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -537,7 +537,7 @@
       "taxid": 95027,
       "threat_label": "High risk",
       "threat_level": "high",
-      "threat_meaning": "High-risk pathogens, such as BSL-2 organisms with resistance or invasiveness concerns. A detection warrants prompt review and follow-up.",
+      "threat_meaning": "Second level. At or above the entry's alert threshold a detection raises ACTION REQUIRED; review and follow up promptly.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -582,7 +582,7 @@
       "taxid": 562,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -627,7 +627,7 @@
       "taxid": 95001,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -672,7 +672,7 @@
       "taxid": 95004,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -717,7 +717,7 @@
       "taxid": 95007,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -762,7 +762,7 @@
       "taxid": 95010,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -807,7 +807,7 @@
       "taxid": 95013,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -852,7 +852,7 @@
       "taxid": 95016,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -897,7 +897,7 @@
       "taxid": 95019,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -942,7 +942,7 @@
       "taxid": 95022,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -987,7 +987,7 @@
       "taxid": 95025,
       "threat_label": "Moderate",
       "threat_level": "moderate",
-      "threat_meaning": "Common clinical or environmental pathogens. Detections are informational and worth monitoring in context.",
+      "threat_meaning": "A detection is reported for review in context; it does not by itself raise ACTION REQUIRED.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -1032,7 +1032,7 @@
       "taxid": 95002,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -1077,7 +1077,7 @@
       "taxid": 95005,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null
@@ -1122,7 +1122,7 @@
       "taxid": 95008,
       "threat_label": "Low",
       "threat_level": "low",
-      "threat_meaning": "Low-virulence or commensal organisms. Logged for completeness; no immediate action is expected from a detection.",
+      "threat_meaning": "Lowest level. A detection is reported and does not by itself raise ACTION REQUIRED; no immediate action.",
       "validated": false,
       "validation_label": "Name not looked up",
       "verification": null

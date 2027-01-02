@@ -110,16 +110,16 @@ document.addEventListener('keydown', function(event) {
 
         nodeData.forEach(function(nd) {
             if (!nd.label || !nd.label.textContent) return;
-            if (nd.x <= leftThreshold) {
-                // Leftmost column: label RIGHT of node
-                nd.label.setAttribute('x', nd.w + 4);
-                nd.label.setAttribute('text-anchor', 'start');
-            } else {
-                // Every other column: label LEFT of node (to the right of the
-                // last column it would be cut by the edge of the drawing)
-                nd.label.setAttribute('x', -4);
-                nd.label.setAttribute('text-anchor', 'end');
-            }
+            // Leftmost column: label RIGHT of node. Every other column: label
+            // LEFT of node (to the right of the last column it would be cut by
+            // the edge of the drawing). plotly moves each label by a translate
+            // of its own, which adds to x; x takes it out, or a label placed to
+            // the left covers its node.
+            var right = nd.x <= leftThreshold;
+            var moved = /translate\(\s*([^,\s)]+)/.exec(nd.label.getAttribute('transform') || '');
+            var shift = (moved && parseFloat(moved[1])) || 0;
+            nd.label.setAttribute('x', (right ? nd.w + 4 : -4) - shift);
+            nd.label.setAttribute('text-anchor', right ? 'start' : 'end');
         });
     }
 

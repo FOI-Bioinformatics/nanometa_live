@@ -7,7 +7,11 @@ and no surface explained what a level means. core/config/threat_levels.py
 is now the single source; these tests pin the consumers to it.
 """
 
+import re
+from pathlib import Path
+
 import pytest
+import yaml
 
 pytestmark = pytest.mark.unit
 
@@ -115,3 +119,78 @@ class TestReportUsesSharedDefinition:
         assert "data.threat_legend" in template
         assert "w.threat_label" in template
         assert 'sort(attribute="threat_level")' not in template
+
+
+# A level is a watchlist's choice and says nothing about the organism: the
+# shipped lists give "critical" to organisms of every biosafety level. The
+# Pathogen Report of Listeria monocytogenes (BSL-2, not a select agent) once
+# read "select agents and BSL-3+ pathogens" from the level's description.
+_ORGANISM_CLAIM = re.compile(
+    r"bsl|biosafety|containment|select[ -]agent|regulat|virulen|commensal"
+    r"|resistan|invasive|clinical|environmental",
+    re.IGNORECASE,
+)
+
+_WATCHLISTS = (Path(__file__).resolve().parents[1]
+               / "nanometa_live" / "core" / "config" / "data" / "watchlists")
+
+
+def _shipped_entries():
+    for path in sorted(_WATCHLISTS.rglob("*.yaml")):
+        for entry in (yaml.safe_load(path.read_text()) or {}).get("pathogens", []):
+            yield pytest.param(entry, id=f"{path.stem}:{entry['name']}")
+
+
+class TestALevelClaimsNothingAboutTheOrganism:
+    @pytest.mark.parametrize("entry", list(_shipped_entries()))
+    def test_the_description_shown_for_a_shipped_entry(self, entry):
+        info = threat_level_info(entry["threat_level"])
+        assert info is THREAT_LEVELS[entry["threat_level"]]
+        assert not _ORGANISM_CLAIM.search(info["meaning"])
+
+    def test_the_short_hover_texts_of_the_watchlist_page(self):
+        from nanometa_live.app.layouts.watchlist_layout import (
+            _create_stats_bar,
+        )
+
+        titles = []
+
+        def walk(node):
+            node_id = str(getattr(node, "id", "") or "")
+            if node_id.startswith("watchlist-stat-") and getattr(node, "title", None):
+                titles.append(node.title)
+            children = getattr(node, "children", None)
+            for child in children if isinstance(children, list) else [children]:
+                if child is not None and not isinstance(child, str):
+                    walk(child)
+
+        walk(_create_stats_bar())
+        assert len(titles) == len(THREAT_LEVEL_ORDER)
+        for title in titles:
+            assert not _ORGANISM_CLAIM.search(title)
+
+    def test_the_listeria_report(self):
+        from nanometa_live.core.watchlist.watchlist_manager import (
+            WatchlistManager,
+        )
+        from nanometa_live.viewmodels.pathogen_report import _watched_fields
+
+        manager = WatchlistManager()
+        manager.load_config({"watchlist": {"builtin": ["foodborne"]}})
+        entry = next(e for e in manager.get_active_entries().values()
+                     if e.name == "Listeria monocytogenes")
+        fields = _watched_fields(entry, entry.taxid)
+        assert (fields["threat_level"], fields["bsl"]) == ("critical", "BSL-2")
+        # The reference list links every record to the Select Agent Program.
+        text = " ".join(str(v) for k, v in fields.items()
+                        if k != "references").lower()
+        assert "select agent" not in text
+        assert "bsl-3" not in text
+
+    def test_each_description_states_what_the_verdict_does(self):
+        from nanometa_live.app.tabs.dashboard_helpers import _classify_dangerous
+
+        for level, info in THREAT_LEVELS.items():
+            alarms = any(_classify_dangerous([{"threat_level": level}]))
+            assert "ACTION REQUIRED" in info["meaning"]
+            assert ("does not by itself raise" in info["meaning"]) is not alarms

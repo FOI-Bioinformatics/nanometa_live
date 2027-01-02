@@ -16,8 +16,8 @@ from nanometa_live.app.utils.callback_helpers import (
     validate_config_and_get_main_dir,
 )
 from nanometa_live.app.utils.debounce import (
-    fp_to_store,
     interval_tick_is_redundant_store,
+    render_mark,
 )
 from nanometa_live.app.tabs.main_tab import _has_output
 from nanometa_live.app.tabs.taxonomy_render import render_taxonomy
@@ -239,7 +239,7 @@ def register_classification_callbacks(app: Dash):
             settings=settings, n_samples=len(samples),
             has_output=_has_output(selected_sample, available_samples,
                                    file_mapping, config))
-        return (*render_taxonomy(view), fp_to_store(_fingerprint))
+        return (*render_taxonomy(view), render_mark(ctx, _fingerprint))
 
     # NOTE: toggle_levels_visibility callback removed (Dash 4 cleanup).
     # It always returned {"display": "block"} regardless of input.

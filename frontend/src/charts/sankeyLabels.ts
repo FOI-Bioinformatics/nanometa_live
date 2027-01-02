@@ -4,8 +4,16 @@
 // of the leftmost column are placed to the right of their nodes and the
 // labels of every other column to the left. The rightmost column's stood to
 // the right too until 2026-12-24, outside the drawing, which cut the species
-// names ("F. tula"), the watched ones among them. Keep the two in
-// step: the browser test in tests/e2e/test_v2_taxonomy.py checks the rule.
+// names ("F. tula"), the watched ones among them. plotly also moves each
+// label by a translate of its own (past the node, to the right of most
+// columns), which adds to `x`; `x` takes it out, or a label placed to the left
+// covered its node. Keep the two in step: the browser test in
+// tests/e2e/test_v2_taxonomy.py checks the rule.
+
+/** How far plotly's own transform moves a label sideways. */
+function shiftOf(label: Element): number {
+  return parseFloat(/translate\(\s*([^,\s)]+)/.exec(label.getAttribute('transform') ?? '')?.[1] ?? '') || 0
+}
 
 /** Place the labels of the Sankey drawn inside `root`; a root without one is left alone. */
 export function placeSankeyLabels(root: Element): void {
@@ -32,14 +40,10 @@ export function placeSankeyLabels(root: Element): void {
   const leftThreshold = minX + 5
   for (const nd of nodes) {
     if (!nd.label || !nd.label.textContent) continue
-    if (nd.x <= leftThreshold) {
-      // Leftmost column: the label to the right of the node.
-      nd.label.setAttribute('x', String(nd.w + 4))
-      nd.label.setAttribute('text-anchor', 'start')
-    } else {
-      // Every other column: the label to the left of the node.
-      nd.label.setAttribute('x', '-4')
-      nd.label.setAttribute('text-anchor', 'end')
-    }
+    // Leftmost column: the label to the right of the node; every other
+    // column: to its left. Either way 4 px from the node.
+    const right = nd.x <= leftThreshold
+    nd.label.setAttribute('x', String((right ? nd.w + 4 : -4) - shiftOf(nd.label)))
+    nd.label.setAttribute('text-anchor', right ? 'start' : 'end')
   }
 }

@@ -1,4 +1,5 @@
-import { act, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fixture } from '../test/fixtures'
@@ -34,6 +35,46 @@ describe('AppShell', () => {
       uninstallStreamFakes()
     }
   }, 90_000)
+
+  // Drawn over the page (shell.css); in the header's flow a notice that
+  // arrived moved the page under the pointer.
+  it('holds every notice region in the one stack over the page, inside the banner', async () => {
+    installStreamFakes()
+    await renderApp({ seed })
+    const banner = screen.getByRole('banner')
+    const regions = [...banner.querySelectorAll('.nm-run-notices')]
+    expect(regions.length).toBeGreaterThanOrEqual(4)
+    for (const region of regions) expect(region.parentElement).toHaveClass('nm-notice-stack')
+  })
+
+  // The button is drawn in a narrow window only (shell.css): hidden here, so
+  // it has no computed name and is found by its class.
+  it('opens the navigation from a button that states it, and closes it on Escape and on a page', async () => {
+    installStreamFakes()
+    const { router } = await renderApp({ seed })
+    const user = userEvent.setup()
+    const button = document.querySelector('.nm-burger') as HTMLButtonElement
+    expect(button).toHaveAttribute('aria-label', 'Pages menu')
+    const nav = screen.getByRole('navigation', { name: 'Pages' })
+    const body = nav.parentElement as HTMLElement
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveAttribute('aria-controls', nav.id)
+    expect(body).not.toHaveAttribute('data-nav-open')
+
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(body).toHaveAttribute('data-nav-open')
+    expect(within(nav).getByRole('link', { name: 'Dashboard' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveFocus()
+
+    fireEvent.click(button)
+    await user.click(within(nav).getByRole('link', { name: 'Reports' }))
+    expect(router.state.location.pathname).toMatch(/reports$/)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(body).not.toHaveAttribute('data-nav-open')
+  })
 
   it('links to the current interface with a normal page load', async () => {
     installStreamFakes()
